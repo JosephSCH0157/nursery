@@ -1,3 +1,4 @@
+import type { HammerLocalPlayback } from "./useHammerLocalPlayback";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { MediaRef } from "../../../../packages/contracts/hammer/media-resolver.contract";
 import type { HammerEditInstruction } from "../../../../packages/contracts/hammer/edit-instruction.contract";
@@ -7,7 +8,8 @@ import { cloneHammerAudioPolish } from "../prep/hammerAudioPolish";
 import type { HammerMediaBackboneRuntimeSummary } from "../media/hammerMediaBackbone";
 import { executeDialogueAudioRenderWithBackend, processDialogueAudioWithBackend, resolveHammerAudioProcessingBackend, type HammerDialogueRenderExecutionResult } from "./hammerAudioProcessingBackend";
 import { buildHammerDevMediaUrl, loadCanonicalAudioPolishPreviewUrl } from "../lib/previewSource";
-import { createHammerPlaybackSourceResolutionGuard, resolveHammerRawPlaybackSourceWithDiagnostics, resolveHammerSignedMediaRefreshDelayMs, selectHammerEffectivePlaybackUrl, type HammerRawPlaybackSource } from "./hammerCanonicalPlayback";
+import type { HammerRawPlaybackSource } from "./hammerCanonicalPlayback";
+import { useHammerRawPlaybackSource } from "./useHammerRawPlaybackSource";
 import { applyHammerStudioRackNativePreview } from "./hammerStudioRackNativePreview";
 import { buildHammerAudioDspPlan, buildHammerAudioRenderIdentity, fingerprintHammerAudio } from "./hammerAudioDspPlan";
 import { validateHammerExactAudioReleaseReceipt } from "./hammerExactAudioReceipt";
@@ -159,6 +161,7 @@ export function useHammerAudioFinishingPreviewRefs() {
 }
 
 export type HammerAudioFinishingPreviewRuntimeArgs = {
+  localPlayback?: Pick<HammerLocalPlayback, "active" | "source">;
   activeTool: string; currentPass: string; compareMode: HammerAudioFinalizationCompareMode;
   rack: HammerStudioRackState; transcriptSegments: HammerTranscriptSegment[];
   workspaceId: string; workpieceId: string; historyHeadEntryId: string | null; canonicalRecordingId: string | null; recordingRevisionId: string | null;
@@ -177,14 +180,14 @@ export function useHammerAudioFinishingPreviewEffects(
   setPreviewSrc: Dispatch<SetStateAction<string | null>>,
   refs: ReturnType<typeof useHammerAudioFinishingPreviewRefs>,
 ) {
-  const [canonicalPlaybackRefreshEpoch, setCanonicalPlaybackRefreshEpoch] = useState(0); const rawPlaybackResolutionGuardRef = useRef<ReturnType<typeof createHammerPlaybackSourceResolutionGuard> | null>(null);
-  if (!rawPlaybackResolutionGuardRef.current) rawPlaybackResolutionGuardRef.current = createHammerPlaybackSourceResolutionGuard();
   const {
     activeTool, currentPass, compareMode, rack, transcriptSegments, workspaceId,
-    workpieceId, historyHeadEntryId, canonicalRecordingId, recordingRevisionId, runtime, mediaRef, localRootAbs, preferredPlayback, hasAudibleProcessing, ffmpegAvailable, playbackMediaSrc,
-    previewVideoSrc, setPlaybackMediaSrc, setPreviewVideoSrc, setRawPlaybackSource, setRenderStatus, inferMime,
+    workpieceId, historyHeadEntryId, runtime, mediaRef, localRootAbs, preferredPlayback, hasAudibleProcessing, ffmpegAvailable, playbackMediaSrc,
+    previewVideoSrc, setRenderStatus,
   } = args;
-  const shouldUseProcessed = activeTool === "audio" && currentPass === "audio_finalization" && compareMode === "after" && hasAudibleProcessing;
+  const localSource = args.localPlayback?.source ?? null;
+  const localSelected = args.localPlayback?.active ?? false;
+  const shouldUseProcessed = !localSelected && activeTool === "audio" && currentPass === "audio_finalization" && compareMode === "after" && hasAudibleProcessing;
   useEffect(() => {
     const current = refs.previewSrcToRevokeRef.current;
     if (current?.startsWith("blob:") && current !== previewSrc) URL.revokeObjectURL(current);
@@ -194,15 +197,15 @@ export function useHammerAudioFinishingPreviewEffects(
   useEffect(() => {
     const current = refs.playbackSrcToRevokeRef.current;
     if (current?.startsWith("blob:") && current !== playbackMediaSrc) URL.revokeObjectURL(current);
-    refs.playbackSrcToRevokeRef.current = playbackMediaSrc?.startsWith("blob:") && playbackMediaSrc !== previewSrc ? playbackMediaSrc : null;
+    refs.playbackSrcToRevokeRef.current = playbackMediaSrc?.startsWith("blob:") && playbackMediaSrc !== previewSrc && playbackMediaSrc !== localSource?.url ? playbackMediaSrc : null;
     return () => { const next = refs.playbackSrcToRevokeRef.current; if (next?.startsWith("blob:")) URL.revokeObjectURL(next); refs.playbackSrcToRevokeRef.current = null; };
-  }, [playbackMediaSrc, previewSrc, refs.playbackSrcToRevokeRef]);
+  }, [playbackMediaSrc, previewSrc, localSource?.url, refs.playbackSrcToRevokeRef]);
   useEffect(() => {
     const current = refs.videoSrcToRevokeRef.current;
     if (current?.startsWith("blob:") && current !== previewVideoSrc) URL.revokeObjectURL(current);
-    refs.videoSrcToRevokeRef.current = previewVideoSrc?.startsWith("blob:") ? previewVideoSrc : null;
+    refs.videoSrcToRevokeRef.current = previewVideoSrc?.startsWith("blob:") && previewVideoSrc !== localSource?.url ? previewVideoSrc : null;
     return () => { const next = refs.videoSrcToRevokeRef.current; if (next?.startsWith("blob:")) URL.revokeObjectURL(next); refs.videoSrcToRevokeRef.current = null; };
-  }, [previewVideoSrc, refs.videoSrcToRevokeRef]);
+  }, [previewVideoSrc, localSource?.url, refs.videoSrcToRevokeRef]);
   useEffect(() => {
     if (!shouldUseProcessed) {
       if (import.meta.env.DEV && currentPass === "audio_finalization" && activeTool === "audio") console.info("[Hammer][AudioComparePreview] inactive", { compareMode: compareMode, studioRackHasAudibleProcessing: hasAudibleProcessing, playbackBackendPreference: rack.backend_preference });
@@ -262,33 +265,7 @@ export function useHammerAudioFinishingPreviewEffects(
     setPreviewSrc,
     shouldUseProcessed,
   ]);
-  useEffect(() => {
-    let active = true;
-    let refreshTimer: number | null = null;
-    const resolutionToken = rawPlaybackResolutionGuardRef.current!.begin(); setRawPlaybackSource(null);
-    const resolveRaw = async () => {
-      const rawMediaRef = mediaRef; const path = rawMediaRef?.local_relpath ?? null;
-      if (!path || !rawMediaRef) { setPreviewVideoSrc(null); return null; }
-      if (localRootAbs) { const url = buildHammerDevMediaUrl(localRootAbs, path); setPreviewVideoSrc(url); return url; }
-      const source = await resolveHammerRawPlaybackSourceWithDiagnostics({ workspaceId, workpieceId, canonicalRecordingId, recordingRevisionId, mediaRef: rawMediaRef, path, mimeType: inferMime({ path, kind: rawMediaRef.kind }) });
-      if (!source) { if (active) { setRawPlaybackSource(null); setPreviewVideoSrc(null); } return null; }
-      const url = source.url;
-      if (!active || !rawPlaybackResolutionGuardRef.current!.accepts(resolutionToken)) { if (url.startsWith("blob:")) URL.revokeObjectURL(url); return null; }
-      if (source.expiresAt) refreshTimer = window.setTimeout(() => setCanonicalPlaybackRefreshEpoch((value) => value + 1), resolveHammerSignedMediaRefreshDelayMs(source.expiresAt));
-      setRawPlaybackSource(source); setPreviewVideoSrc(url); return url;
-    };
-    void (async () => { const raw = await resolveRaw(); if (!active) return; let polished: string | null = null; if (preferredPlayback.kind === "polished") { if (preferredPlayback.local_relpath && localRootAbs) polished = buildHammerDevMediaUrl(localRootAbs, preferredPlayback.local_relpath); else if (preferredPlayback.workpiece_path) { try { polished = await loadCanonicalAudioPolishPreviewUrl({ workpieceId: workpieceId, workpiecePath: preferredPlayback.workpiece_path, mimeType: preferredPlayback.mime_type }); } catch { polished = null; } } } if (!active) { if (polished?.startsWith("blob:")) URL.revokeObjectURL(polished); return; } setPlaybackMediaSrc(selectHammerEffectivePlaybackUrl({ rawUrl: raw, processedUrl: previewSrc, polishedUrl: polished, useProcessed: shouldUseProcessed, preferPolished: preferredPlayback.kind === "polished" })); })();
-    return () => { active = false; if (refreshTimer !== null) window.clearTimeout(refreshTimer); };
-  }, [
-    previewSrc, canonicalPlaybackRefreshEpoch, activeTool, compareMode, currentPass, inferMime, localRootAbs, mediaRef,
-    preferredPlayback.kind,
-    preferredPlayback.local_relpath,
-    preferredPlayback.mime_type,
-    preferredPlayback.workpiece_path,
-    setPlaybackMediaSrc, setPreviewVideoSrc, setRawPlaybackSource,
-    workpieceId, workspaceId, canonicalRecordingId, recordingRevisionId,
-    shouldUseProcessed,
-  ]);
+  useHammerRawPlaybackSource(args, previewSrc, shouldUseProcessed);
   return shouldUseProcessed;
 }
 

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile } from "node:fs/promises";
+import { readFile, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer, type Plugin } from "vite";
 import { chromium } from "playwright";
 import { TongsCommitService } from "@forge/tongs/workpiece-commit-api";
@@ -98,7 +100,9 @@ function canonicalOpenFixtureService(signedUrl: () => string): TongsCommitServic
 }
 
 test("rendered Hammer Play transport advances real VP9/Opus media and its playhead", async () => {
+  const cacheRoot = await mkdtemp(join(tmpdir(), "forge-canonical-playback-"));
   const server = await createServer({
+    cacheDir: join(cacheRoot, "app"),
     root: new URL("../../..", import.meta.url).pathname,
     logLevel: "error",
     server: { host: "127.0.0.1", port: 0 },
@@ -157,6 +161,7 @@ test("rendered Hammer Play transport advances real VP9/Opus media and its playhe
     await page.close();
     await browser.close();
     await server.close();
+    await rm(cacheRoot, { recursive: true, force: true });
   }
 });
 
@@ -234,7 +239,9 @@ test("normal canonical open plays real WebM whose container duration is unknown"
       });
     },
   };
+  const cacheRoot = await mkdtemp(join(tmpdir(), "forge-canonical-playback-"));
   const server = await createServer({
+    cacheDir: join(cacheRoot, "app"),
     root: new URL("../../..", import.meta.url).pathname,
     logLevel: "error",
     plugins: [signedMediaPlugin],
@@ -245,6 +252,7 @@ test("normal canonical open plays real WebM whose container duration is unknown"
   assert.ok(address && typeof address !== "string");
   origin = `http://127.0.0.1:${address.port}`;
   const mediaServer = await createServer({
+    cacheDir: join(cacheRoot, "media"),
     root: new URL("../../..", import.meta.url).pathname,
     configFile: false,
     logLevel: "error",
@@ -397,5 +405,6 @@ test("normal canonical open plays real WebM whose container duration is unknown"
     await browser.close();
     await mediaServer.close();
     await server.close();
+    await rm(cacheRoot, { recursive: true, force: true });
   }
 });
