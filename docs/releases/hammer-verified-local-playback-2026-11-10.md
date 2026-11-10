@@ -1,6 +1,7 @@
 # Hammer canonical and verified local playback — local certification
 
-Status: release candidate; **release blocked by bundle budgets**, not deployed.
+Status: release candidate; bundle repair follow-up below clears the local size gate.
+Not deployed; release CI and hosted acceptance remain pending.
 Evidence date: 2026-11-10. Branch: `codex/hammer-verified-local-playback`.
 
 ## Baseline and scope
@@ -31,7 +32,7 @@ cloud playback, as the UI explains. Cloud-only source selection remains availabl
 Cloud preload may already have occurred before selecting a file; this feature
 does not promise to eliminate that initial download or required remote processing.
 
-## Local checks
+## Initial local checks (before bundle repair)
 
 - Focused canonical/source/transport/local integrity suite: 18/18 passing.
 - Existing real-media Chromium suite: 2/2 passing, including cross-origin
@@ -80,9 +81,8 @@ baseline, large-file range benchmark, or proof across every supported browser.
 
 ## Separate hosted acceptance and release gates
 
-1. Resolve the existing bundle-budget failure through a reviewed size reduction
-   or separately approved budget decision. The combined candidate is not ready
-   for release approval while that gate fails.
+1. Review the focused bundle repair below and require the unchanged budget gate
+   to pass in release CI. The local size failure is resolved; gzip headroom is tight.
 2. After separate release approval, use the Git-backed production policy in
    `AGENTS.md`; verify the published commit. No merge or deployment is authorized
    by this report.
@@ -97,3 +97,51 @@ baseline, large-file range benchmark, or proof across every supported browser.
 
 Hosted acceptance remains pending. Unrelated `forge-nav.json` edits and the other
 chat's audible-CORS release report are preserved outside the Phase 2 commit.
+
+
+## Focused bundle repair — 2026-11-10
+
+The original increase was the new `hashLocalMedia.worker.ts` → `hashLocalMedia.ts`
+→ `@noble/hashes/sha2.js` and `utils.js` bundle: 5,915 JS / 2,936 gzip bytes.
+SHA-512 was already removed by tree-shaking. Moving code to a lazy chunk would
+not reduce this gate's totals: it counts every emitted JS asset, including workers.
+The final repair leaves the hashing modules and worker **byte-for-byte unchanged**.
+
+The five-source-file correction removes unrelated eager work:
+
+- `hammerNavigation.ts` imports `dev/hammerStubLaunches.ts`, which imports
+  `hammerLaunchPresets.ts` and `transcriptFixtures.ts`. Construct the two fixture
+  indexes on first request, preserving cached templates and cloned results.
+  This removes about 5.7 KB of otherwise retained initialization from the gate.
+- `hammerRevisionEditorialAuthorityWriter.ts` imports the exact
+  `packages/tongs/src/hammer-editorial-authority-commit` implementation instead of
+  the `@forge/tongs` barrel. This avoids unrelated roles, registry, storage,
+  taxonomy and duplicate orchestration initialization; the commit algorithm is
+  unchanged. Measured additional reduction: 734 gzip bytes.
+- `hammerWorkspaceShellCore.ts` resolves its nine pass entries directly rather
+  than allocating an eager Map.
+- `packages/tongs/src/hammer-orchestration-contract.ts` marks four static Set
+  allocations pure. They remain whenever their validators are used; no allowed
+  values, validation branches, defaults or authority rules change.
+
+| Existing gate | Before | After | Limit |
+| --- | ---: | ---: | ---: |
+| Entry JS | 216,961 | 207,866 | 225,000 |
+| All JS, including worker | 277,849 | 268,754 | 275,000 |
+| Gzip JS + entry CSS | 93,218 | 90,374 | 90,400 |
+
+Reduction: 9,095 JS bytes and 2,844 gzip bytes. Gzip headroom is **26 bytes**
+on this WSL/Node 20.20.0 build; release CI must independently pass the same gate.
+No limits, dependency versions, build exclusions or test assertions changed.
+
+Final validation: 46 focused tests pass (including development launch/navigation,
+pass routing, persistence, editorial authority and playback/integrity), Hammer
+TypeScript, type/architecture ratchets and focused ESLint pass. Built orchestration
+validators retain valid values and reject unknown values. Full production integration
+compilation and the unchanged bundle verifier pass. All three Chromium tests pass
+on the final serial run, including Infinity duration, cross-origin audible output,
+terminal-position playback/replay, local integrity failures and cloud recovery.
+One concurrent run timed out on fixture-page navigation before playback assertions;
+the serial rerun passed without changing timeouts or assertions. Reproduce it from
+`apps/nursery` with `node --import tsx --test --test-concurrency=1 tests/hammer-playback-rendered.test.mts tests/hammer-local-playback-rendered.test.mts`.
+No merge, deployment, database, billing or infrastructure changes were performed.
