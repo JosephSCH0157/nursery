@@ -62,6 +62,8 @@ export const SCALABLE_FORGE_FINANCIAL_ADMISSION_SHA256 = "838f14fdd5801bcb842fa6
 // Exact forward-byte registration only; this does not certify historical upgrade equivalence.
 export const TONGS_ATOMIC_SCRIPT_PUBLICATION_PATH = "supabase/migrations/20261111054816_tongs_atomic_script_publication.sql";
 export const TONGS_ATOMIC_SCRIPT_PUBLICATION_SHA256 = "96a030a3ec2dbdbca94a58596fa3b03ad1b84b3a5770d5fd15eb85eb44d90025";
+export const TONGS_EPISODE_SPLIT_ATOMIC_PUBLICATION_PATH = "supabase/migrations/20261111171955_tongs_episode_split_atomic_publication.sql";
+export const TONGS_EPISODE_SPLIT_ATOMIC_PUBLICATION_SHA256 = "1b877534479687054953befc5e353e13dcc297dcc1303ef610a2dfb0292bb3dc";
 export const HISTORICAL_MANIFEST_PATH = "docs/database/baseline/v1-gate1/historical-migrations.sha256.json";
 export const HISTORICAL_MANIFEST_SHA256 = "66a094037af456e95b34ec0ca3fb18bcc791d296fa6c2619af9639a87f7d7f40";
 
@@ -1271,6 +1273,7 @@ export function verifyFrozenEvidence({
       ["hammer-canary-renewal-tooling-compatibility", "20261104212918", HAMMER_CANARY_RENEWAL_TOOLING_COMPATIBILITY_PATH, HAMMER_CANARY_RENEWAL_TOOLING_COMPATIBILITY_SHA256],
       ["scalable-forge-financial-admission", "20261105025313", SCALABLE_FORGE_FINANCIAL_ADMISSION_PATH, SCALABLE_FORGE_FINANCIAL_ADMISSION_SHA256],
       ["tongs-atomic-script-publication", "20261111054816", TONGS_ATOMIC_SCRIPT_PUBLICATION_PATH, TONGS_ATOMIC_SCRIPT_PUBLICATION_SHA256],
+      ["tongs-episode-split-atomic-publication", "20261111171955", TONGS_EPISODE_SPLIT_ATOMIC_PUBLICATION_PATH, TONGS_EPISODE_SPLIT_ATOMIC_PUBLICATION_SHA256],
     ].map(([gate, version, path, sha256]) => ({ gate, contract: { sharedTailAddition: { version, path, sha256 } } })),
   ];
   return verifyAnchoredFileSet({ root, head, anchor, trustSuccessor, successors, scope, requireExactWorktreeBytes });

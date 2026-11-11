@@ -70,3 +70,45 @@ this change. Hosted migration and deployment need separate approval and a verifi
 upgrade preflight. Old clients' generic script writes intentionally fail closed;
 coordinate backend/schema/frontend release. Never roll back by restoring unsafe
 mutable script writes.
+
+## Episode-split recovery compatibility
+
+Forward migration `20261111171955_tongs_episode_split_atomic_publication.sql`
+coordinates `apply_episode_split_recovery` with this ledger without changing the
+registered publication migration or its guard. New recoveries require an admitted
+workspace owner (including service-transport callers), an active source episode,
+`expected_source_script_revision`, `expected_source_script_hash`, and distinct
+source/destination publication-operation UUIDs in the hashed manifest. Existing
+completed recovery receipts replay before these new fields are required.
+
+Recovery locks admission and membership, then the source episode, registry basis,
+and existing authority sequences. It rejects a changed script basis before any
+canonical writes. It validates staged scripts against the immutable approval
+bytes, hashes, sizes and exact operation-scoped publication paths. The existing
+security-definer recovery function creates private prepared ledger entries and
+performs the registry updates through the unchanged publication guard. It does
+not invoke the service-transport-only publication RPC on an authenticated owner's
+behalf or spoof the owner's JWT. Both terminal publication receipts/events and
+the original recovery receipt commit in the same transaction. Errors roll back
+all database changes; ordinary publication contends on the same episode lock.
+
+The incident operator retains its default dry run and completed-receipt short
+circuit. A new operation requires explicitly reviewed
+`--expected-script-revision=<integer> --expected-script-hash=<sha256>`; it never
+silently rebases. Script staging uses deterministic operation IDs, create-only
+uploads, and full readback verification. Only a confirmed 404 permits creation.
+Existing staged objects must match; no overwrite or automatic deletion is added.
+After interruption, retry the same manifest/operation/basis. If the basis changed,
+stop for review. Uncommitted staged objects can remain after failure: retain them
+until exact-scope cleanup is separately authorized and current registry/receipt
+references have been checked. Never delete committed recovery objects on retry.
+
+Local certification:
+`SUPABASE_DB_CONTAINER=supabase_db_forge-gate-e1-pre node scripts/certify-episode-split-publication-isolated.mjs`
+uses a schema-only copy from guarded `baseline-v1` head `20261104071802`, seeds
+synthetic legacy rows before installing the publication guard, and applies the two
+forward publication/recovery migrations in order. It does not replay or fabricate
+migration history. This proves narrow schema/behavior compatibility, not full-tail
+upgrade or authentic historical financial-state equivalence. No Storage data is
+copied. Cross-system Storage integrity and the unresolved production writer-cutover
+boundary remain separate release gates.

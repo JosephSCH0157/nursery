@@ -137,6 +137,7 @@ try {
     "supabase/migrations/20261104212918_hammer_canary_renewal_tooling_compatibility.sql",
     "supabase/migrations/20261105025313_scalable_forge_financial_admission.sql",
     "supabase/migrations/20261111054816_tongs_atomic_script_publication.sql",
+    "supabase/migrations/20261111171955_tongs_episode_split_atomic_publication.sql",
   ];
   assert.equal(published.successorFileCount, expectedSuccessorPaths.length);
   assert.deepEqual(
