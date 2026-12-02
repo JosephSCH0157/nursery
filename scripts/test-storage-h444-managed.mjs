@@ -10,7 +10,7 @@ import {randomBytes} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {canonical,sha256,LIMITS,validatePlan,collectH444Export,dumpRequest} from './lib/storage-h444-exporter.mjs';
 import {validateAcquisitionAuthorization,authenticObservationSQL,PROTECTED_FINANCIAL_TABLES} from './lib/storage-h444-authorization.mjs';
-import {MANAGED_ACQUISITION_SCHEMA,isManagedAcquisition,validateManagedExecutionApproval,managedExecutionCommitment,MANAGED_TYPE_INVENTORY_SQL,validateManagedTypeInventory} from './lib/storage-h444-managed.mjs';
+import {MANAGED_ACQUISITION_SCHEMA,isManagedAcquisition,validateManagedExecutionApproval,validateManagedRecovery,managedExecutionCommitment,MANAGED_TYPE_INVENTORY_SQL,validateManagedTypeInventory} from './lib/storage-h444-managed.mjs';
 import {syntheticExportFixture} from './fixtures/storage-h444-export-source.mjs';
 import {interventionFixture} from './fixtures/storage-quench-intervention-fixture.mjs';
 import {INTERVENTION_CATALOG_SQL,QUENCH_OBSERVATION_SQL,QUENCH_FUNCTIONS,canonical as interventionCanonical} from './lib/storage-quench-intervention.mjs';
@@ -24,7 +24,7 @@ import {restrictSyntheticOutputDirectory,decryptExportBundle,decryptMetadataEvid
 
 const versions=JSON.parse(readFileSync('docs/database/certification/storage-full-tail-446.json')).migrations.slice(0,444).map(m=>m.version);
 const seal=(a,plan)=>{a.planSha256=sha256(canonical(plan));const approvalBytes=Buffer.from(canonical(a));return {approvalBytes,approvedSha256:sha256(approvalBytes),head:plan.candidate};};
-function recovery(project='wtvdjndyxegudufrompx'){return {schema:'forge.hosted-recovery-readiness.v1',project_ref:project,dashboard_verified:true,backup_kind:'daily',verified_at:new Date(Date.now()-10000).toISOString(),latest_restorable_at:new Date(Date.now()-3600000).toISOString(),recovery_operator:'SYNTHETIC_OWNER',restore_authorizer:'SYNTHETIC_OWNER',owner_approval_reference:'FORGE-H444-MANAGED:SYNTHETIC_NOT_OWNER_APPROVAL',restore_scope_acknowledged:true,unrelated_data_impact_acknowledged:true};}
+function recovery(project='wtvdjndyxegudufrompx',at=Date.now()){return {schema:'forge.hosted-recovery-readiness.v1',project_ref:project,dashboard_verified:true,backup_kind:'daily',verified_at:new Date(at-10000).toISOString(),latest_restorable_at:new Date(at-3600000).toISOString(),recovery_operator:'SYNTHETIC_OWNER',restore_authorizer:'SYNTHETIC_OWNER',owner_approval_reference:'FORGE-H444-MANAGED:SYNTHETIC_NOT_OWNER_APPROVAL',restore_scope_acknowledged:true,unrelated_data_impact_acknowledged:true};}
 function managed(a,serverVersionNum='170006',roleName='postgres'){return {mode:'CONTROLLED_READ_ONLY_EXECUTION',credentialReference:'Credential001',credentialReadOnly:false,roleName,serverVersionNum,executionSha256:managedExecutionCommitment().sha256,interventionCandidate:a.candidate,independentReviewer:a.independentReviewer,reviewReference:'SYNTHETIC_CONTROLLED_PATH_REVIEW',reviewVerdict:'PASS_REVIEWED_CONTROLLED_READ_ONLY_PATH',riskAcceptanceReference:'SYNTHETIC_PRIVILEGED_CREDENTIAL_RISK',ownerSupervisionReference:'SYNTHETIC_OWNER_PRESENT',exclusiveDdlReference:'SYNTHETIC_EXCLUSIVE_DDL',recoveryEvidenceSha256:sha256(Buffer.from(canonical(recovery()))),recoveryApprovalPrefix:'FORGE-H444-MANAGED:',maximumAttempts:1,automaticRetries:0};}
 function fixture(){
  const {plan}=syntheticExportFixture(versions);const start=Date.now()-1000,end=Date.now()+1200000;
@@ -33,6 +33,15 @@ function fixture(){
  return {a,plan};
 }
 const validate=({a,plan})=>validateAcquisitionAuthorization({...seal(a,plan),plan,synthetic:true});
+
+test('synthetic recovery predates the whole approval window even after slow fixture setup',()=>{
+ const {a}=fixture(),start=Date.parse(a.notBefore);
+ const check=at=>{const bytes=Buffer.from(canonical(recovery(a.sourceProject,at)));a.managedExecutionApproval.recoveryEvidenceSha256=sha256(bytes);return ()=>validateManagedRecovery(bytes,a);};
+ // Reproduce setup taking longer than the fixture's ten-second backdating.
+ // Keep the production rejection of evidence dated after notBefore intact.
+ assert.throws(check(start+11000),/managed_recovery_invalid/);
+ assert.doesNotThrow(check(start));
+});
 
 test('v4 explicitly permits reviewed controlled postgres execution without declaring its credential safe',()=>{
  const f=fixture();assert.equal(MANAGED_ACQUISITION_SCHEMA,'forge.h444-acquisition-approval.v4');assert.equal(isManagedAcquisition(f.a),true);assert.equal(validate(f).principal,'postgres');assert.equal(validateManagedExecutionApproval(f.a),f.a.managedExecutionApproval);assert.equal(f.a.managedExecutionApproval.credentialReadOnly,false);assert.ok(!('principalApproval' in f.a));validatePlan(f.plan,f.a.planSha256,versions,{...seal(f.a,f.plan),synthetic:true});
@@ -95,7 +104,7 @@ test('managed route preserves read-only snapshot, real schema dump, rollback and
   const base={...JSON.parse(request.authorization.approvalBytes),financialSha256:observation.financialSha256};const intervention=interventionFixture(base,{originalCatalog,correctedCatalog,beforeJson:before.recordsCanonical,afterJson:after.recordsCanonical});
   const output=join(directory,'forge-h444-offline-'+randomBytes(8).toString('hex'));await mkdir(output);await restrictSyntheticOutputDirectory(output);
   const end=Date.now()+1200000,a={...base,schema:MANAGED_ACQUISITION_SCHEMA,principal:'postgres',destination:output,planSha256:sha256(canonical(f.plan)),expiresAt:new Date(end).toISOString(),cleanupDeadline:new Date(end+7*86400000).toISOString(),intervention:intervention.binding};
-  const recoveryEvidenceBytes=Buffer.from(canonical(recovery(f.plan.sourceProject)));a.managedExecutionApproval={...managed(a,(await admin('SHOW server_version_num;')).toString().trim()),recoveryEvidenceSha256:sha256(recoveryEvidenceBytes)};
+  const recoveryEvidenceBytes=Buffer.from(canonical(recovery(f.plan.sourceProject,Date.parse(a.notBefore))));a.managedExecutionApproval={...managed(a,(await admin('SHOW server_version_num;')).toString().trim()),recoveryEvidenceSha256:sha256(recoveryEvidenceBytes)};
   request={...request,plan:f.plan,interventionReceiptBytes:intervention.bytes,recoveryEvidenceBytes,authorization:seal(a,f.plan)};
   await t.test('real type inventory passes reviewed serializers and rejects a selected domain before row reads or catalog deparse',async()=>{
    const inventory=JSON.parse((await admin('BEGIN READ ONLY; SET LOCAL search_path=pg_catalog; '+MANAGED_TYPE_INVENTORY_SQL+'; ROLLBACK;')).toString());assert.ok(validateManagedTypeInventory(inventory,f.plan).checkedTypes>0);
