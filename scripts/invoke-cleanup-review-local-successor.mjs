@@ -1,10 +1,10 @@
 // Owner-authorized retained-fixture exception to fresh B1 reassembly.
 // No linked/hosted operation, arbitrary SQL, reset, or history repair is supported.
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, writeFileSync, realpathSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, realpathSync, existsSync } from 'node:fs';
 import { resolve, join, basename, sep } from 'node:path';
 import { tmpdir } from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
 const root = process.cwd();
@@ -41,7 +41,8 @@ assert.deepEqual(beforeHistory.map(r => r.version), expected);
 const directory = join(workdir, 'supabase/migrations');
 // Validate every old assembled byte before admitting the sole new shared-tail file.
 const oldNames = ['20261021020814_canonical_baseline_v1.sql', ...canonical.filter(n => n !== name)];
-assert.deepEqual(readdirSync(directory).filter(n => n.endsWith('.sql')).sort(), oldNames.sort());
+assert.deepEqual(readdirSync(directory).filter(n => n.endsWith('.sql') && n !== name).sort(), oldNames.sort());
+if (existsSync(join(directory, name))) assert.equal(digest(readFileSync(join(directory, name))), digest(migration));
 for (const n of oldNames) {
   const source = n.startsWith('20261021') ? join(root, 'database/canonical-baseline-v1/supabase/migrations', n) : join(root, 'supabase/migrations', n);
   assert.equal(digest(readFileSync(join(directory, n))), digest(readFileSync(source)), n);
@@ -51,9 +52,11 @@ const catalog = () => query(`begin read only; set local search_path=pg_catalog; 
 const rowsSql = `select coalesce(jsonb_object_agg(name,hash),'{}') from (select n.nspname||'.'||c.relname name, encode(extensions.digest(convert_to(coalesce((xpath('/table/row/v/text()',query_to_xml(format('select coalesce(jsonb_agg(x order by x::text),''[]''::jsonb)::text v from (select to_jsonb(t) x from %I.%I t) q',n.nspname,c.relname),false,true,'')))[1]::text,'null'),'UTF8'),'sha256'),'hex') hash from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('tongs','public','forge_meta') and c.relkind='r') s;`;
 const beforeCatalog = catalog(), beforeRows = query(rowsSql);
 writeFileSync(join(evidence, 'successor-before.json'), JSON.stringify({ history: beforeHistory, catalog: beforeCatalog, rows: beforeRows }));
-writeFileSync(join(directory, name), migration, { flag: 'wx' });
+if (!existsSync(join(directory, name))) writeFileSync(join(directory, name), migration, { flag: 'wx' });
 run('pwsh', ['-NoProfile', '-File', 'scripts/verify-supabase-lineage.ps1', '-Lineage', 'baseline', '-Workdir', workdir, '-DatabaseTarget', 'local', '-Mode', 'upgrade']);
-const pending = cli(['db', 'push', '--local', '--dry-run', '--workdir', workdir, '--agent=no']);
+const discovery = spawnSync('supabase.exe', ['db', 'push', '--local', '--dry-run', '--workdir', workdir, '--agent=no'], {encoding:'utf8'});
+assert.equal(discovery.status,0,discovery.stderr);
+const pending = discovery.stdout + discovery.stderr;
 assert.deepEqual([...new Set(pending.match(/2026\d{10}/g))], [version]);
 writeFileSync(join(evidence, 'successor-discovery.log'), pending);
 writeFileSync(join(evidence, 'successor-apply.log'), cli(['migration', 'up', '--local', '--workdir', workdir, '--yes', '--agent=no']));
