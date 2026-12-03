@@ -19,6 +19,7 @@ import { loadLastMirrorStatus, type MirrorLastStatus } from "../lib/mirror";
 import { tongsApiRequest } from "../lib/tongs-api";
 import type { AppShellContext } from "./AppShell";
 import WorkspaceRequiredNotice from "./WorkspaceRequiredNotice";
+import DownloadRecordingButton from "@hammer/app/DownloadRecordingButton";
 import "./TongsStorage.css";
 
 type WorkspaceRole = "viewer" | "editor" | "admin" | "owner";
@@ -100,6 +101,7 @@ type DeleteWorkpieceResult = {
 };
 
 type WorkpieceSummary = {
+  hasCanonicalRecording: boolean;
   id: string;
   label: string | null;
   updated_at: string | null;
@@ -182,10 +184,12 @@ function normalizeWorkpieceSummary(value: unknown): WorkpieceSummary | null {
     updated_at?: unknown;
     archived_at?: unknown;
     archive_reason?: unknown;
+    canonical_recording?: { id?: unknown; media_path?: unknown } | null;
   };
   if (typeof row.id !== "string" || !row.id.trim()) return null;
   return {
     id: row.id,
+    hasCanonicalRecording: Boolean(row.canonical_recording?.id && row.canonical_recording?.media_path),
     label: typeof row.label === "string" && row.label.trim() ? row.label : null,
     updated_at: typeof row.updated_at === "string" && row.updated_at.trim() ? row.updated_at : null,
     archived_at: typeof row.archived_at === "string" && row.archived_at.trim() ? row.archived_at : null,
@@ -1629,6 +1633,13 @@ export default function TongsStorage() {
             </div>
 
             {selectedRoot.role === "recordings" ? (
+              <>
+              {workspaceEpisodes.filter((episode) => episode.hasCanonicalRecording).map((episode) => (
+                <div key={episode.id} className="tongs-storage__tree-panel">
+                  <h4>{episode.label || "Untitled episode"}</h4>
+                  <DownloadRecordingButton key={`${workspaceId}:${episode.id}`} workspaceId={workspaceId!} workpieceId={episode.id} />
+                </div>
+              ))}
               <StorageListingPanel
                 title="Canonical Workpiece Recordings"
                 treeState={canonicalRecordingsTreeState}
@@ -1638,6 +1649,7 @@ export default function TongsStorage() {
                 unavailablePlaceholder="Select the Recordings role root to inspect canonical kept takes."
                 footnote="These recordings come from canonical workpiece kept-take truth. Workspace role-root contents remain a separate read-only topology view below."
               />
+              </>
             ) : null}
 
             <StorageListingPanel
