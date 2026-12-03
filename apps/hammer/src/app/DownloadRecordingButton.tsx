@@ -16,7 +16,7 @@ export default function DownloadRecordingButton(props: RecordingDownloadTarget &
     } finally { setBusy(false); }
   }
   return <div>
-    <button type="button" className={props.className} disabled={busy} onClick={() => void download()}>
+    <button type="button" className={props.className} disabled={busy} onClick={download}>
       {busy ? "Preparing Download…" : "Download Recording"}
     </button>
     {message ? <p role="status">{message}</p> : null}
