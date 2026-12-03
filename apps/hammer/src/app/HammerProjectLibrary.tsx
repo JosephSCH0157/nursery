@@ -12,6 +12,7 @@ import { loadWorkpieceMediaPreviewUrl } from "../lib/hammerSourceDeskMediaApi";
 import { intake, pickMediaFile } from "../lib/hammerIntakeRecordingApi";
 import { useNewTakeThenOpen as adoptNewTakeThenOpen } from "./hammerTakeAdoption";
 import HammerWorkspaceSelection from "./HammerWorkspaceSelection";
+import DownloadRecordingButton from "./DownloadRecordingButton";
 import type { HammerShellWorkspaceOption, HammerWorkspaceResolutionState } from "./hammerShellContext";
 import "./HammerProjectLibrary.css";
 
@@ -439,6 +440,10 @@ export default function HammerProjectLibrary(props: HammerProjectLibraryProps): 
                   ) : null}
                 </div>
                 <div className="hammer-project-library__card-actions">
+                  {project.recording.hasCanonicalRecording ? (
+                    <DownloadRecordingButton workspaceId={project.workspaceId} workpieceId={project.workpieceId}
+                      className="hammer-project-library__button hammer-project-library__button--secondary hammer-project-library__button--card" />
+                  ) : null}
                   {project.recording.hasCanonicalRecording ? (
                     <button
                       type="button"

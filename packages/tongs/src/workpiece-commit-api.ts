@@ -1335,6 +1335,11 @@ export type ReadHammerCanonicalTranscriptResult =
 
 export type ReadHammerPlayableMediaRequest = ReadHammerCanonicalTranscriptRequest;
 
+export type OriginalRecordingDownloadResult = {
+  url: string; download_filename: string; byte_size: number; source_sha256: string;
+  canonical_recording_id: string; media_path: string; content_type: string; expires_at: string;
+};
+
 export type ReadHammerPlayableMediaResult = {
   canonical_recording_id: string;
   recording_revision_id: string;
@@ -3730,6 +3735,11 @@ export type TongsCommitApiService = {
     input: ReadHammerCanonicalTranscriptRequest,
     options?: { userAccessToken?: string | null },
   ): Promise<ReadHammerCanonicalTranscriptResult>;
+  readOriginalRecordingDownload(
+    workspaceId: string,
+    workpieceId: string,
+    options?: { userAccessToken?: string | null },
+  ): Promise<OriginalRecordingDownloadResult>;
   readHammerPlayableMedia(
     workspaceId: string,
     workpieceId: string,
@@ -4275,6 +4285,7 @@ export type TongsCommitApiService = {
   createWorkpieceMediaUrl(
     workpieceId: string,
     path: string,
+    downloadFilename?: string,
   ): Promise<{
     url: string;
     content_type: string;
@@ -13374,6 +13385,53 @@ export class TongsCommitService {
       throw new HttpError(409, "hammer_canonical_transcript_malformed", "The saved transcript receipt is incomplete.");
     }
     return { outcome: "found", authority, canonical_transcript: { id: transcriptId, operation_id: operationId, persisted_at: persistedAt, artifact_path: artifactPath, source_sha256: signature, transcript_json: transcript } };
+  }
+
+  /** Resolve the selected original through the existing registry and Storage signer.
+   * Legacy canonical rows may predate media_signature; the exact registered file
+   * still supplies immutable byte identity. Playback's stricter contract is unchanged.
+   */
+  async readOriginalRecordingDownload(
+    workspaceId: string, workpieceId: string,
+    options?: { userAccessToken?: string | null },
+  ): Promise<OriginalRecordingDownloadResult> {
+    await this.assertWorkspaceRoleFromAccessToken(workspaceId, "viewer", options?.userAccessToken);
+    await this.getWorkspaceOrThrow(workspaceId);
+    await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
+    const tongs = this.supabase.schema("tongs") as unknown as UntypedTongsSchemaClient;
+    const episode = await tongs.from("episodes").select("canonical_recording_id,label")
+      .eq("workspace_id", workspaceId).eq("id", workpieceId).maybeSingle();
+    if (episode.error) throw new HttpError(502, "db_read_failed", "The episode recording could not be verified.");
+    const recordingId = readStringField(episode.data, "canonical_recording_id");
+    if (!recordingId) throw new HttpError(409, "recording_download_unavailable", "This episode has no canonical recording.");
+    const recording = await tongs.from("canonical_recordings")
+      .select("id,media_path,media_bytes,media_signature,media_content_type")
+      .eq("id", recordingId).eq("workspace_id", workspaceId).eq("workpiece_id", workpieceId).maybeSingle();
+    if (recording.error || !isRecord(recording.data)) throw new HttpError(502, "recording_download_unavailable", "The canonical recording could not be verified.");
+    const path = normalizeRelativePath(readStringField(recording.data, "media_path"));
+    const file = await tongs.from("workpiece_files")
+      .select("bytes,hash_algo,hash_value,storage_bucket,storage_key")
+      .eq("workpiece_id", workpieceId).eq("path", path).maybeSingle();
+    if (file.error || !isRecord(file.data)) throw new HttpError(409, "recording_download_identity_unverified", "The original recording has no verified file registration.");
+    const bytes = positiveSafeInteger(file.data.bytes);
+    const sha = (readStringField(file.data, "hash_value") ?? "").toLowerCase();
+    const canonicalSha = readStringField(recording.data, "media_signature")?.toLowerCase().replace(/^sha256:/, "");
+    if (!bytes || bytes !== positiveSafeInteger(recording.data.media_bytes)
+      || file.data.hash_algo !== "sha256" || !/^[a-f0-9]{64}$/.test(sha)
+      || (canonicalSha != null && canonicalSha !== sha)
+      || file.data.storage_bucket !== this.bucket || file.data.storage_key !== buildStorageKey(workpieceId, path)) {
+      throw new HttpError(409, "recording_download_identity_unverified", "The original recording size, hash, or storage binding could not be verified.");
+    }
+    const extension = path.match(/\.[a-zA-Z0-9]{1,16}$/)?.[0] ?? "";
+    let title = (readStringField(episode.data, "label") ?? "Recording")
+      .replace(/\p{C}/gu, "").replace(/[<>:"/\\|?*]/g, "-")
+      .replace(/\s+/g, " ").slice(0, 160).replace(/[. ]+$/g, "").trim() || "Recording";
+    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(title)) title = `Recording - ${title}`;
+    const filename = `${title}${extension}`;
+    const signed = await this.createWorkpieceMediaUrl(workpieceId, path, filename);
+    return { ...signed, canonical_recording_id: recordingId, media_path: path,
+      download_filename: filename, byte_size: bytes, source_sha256: sha,
+      content_type: readStringField(recording.data, "media_content_type") ?? signed.content_type };
   }
 
   async readHammerPlayableMedia(
@@ -27292,6 +27350,7 @@ export class TongsCommitService {
   async createWorkpieceMediaUrl(
     workpieceId: string,
     path: string,
+    downloadFilename?: string,
   ): Promise<{
     url: string;
     content_type: string;
@@ -27302,7 +27361,7 @@ export class TongsCommitService {
     const expiresInSeconds = 3600;
     const { data, error } = await this.supabase.storage
       .from(this.bucket)
-      .createSignedUrl(storageKey, expiresInSeconds);
+      .createSignedUrl(storageKey, expiresInSeconds, downloadFilename ? { download: downloadFilename } : undefined);
     if (error || !data?.signedUrl) {
       throw new HttpError(
         502,
@@ -43312,6 +43371,18 @@ export function createTongsCommitApiHandlerWithService(
           { userAccessToken },
         );
         return jsonResponse(200, { ok: true, data: result });
+      }
+
+      if (parts.length === 6 && parts[0] === "tongs" && parts[1] === "workspaces"
+        && parts[3] === "workpieces" && parts[5] === "recording-download") {
+        requireMethod(request, "GET");
+        const workspaceId = normalizeUuid(decodeURIComponent(parts[2]), "workspace_id");
+        const workpieceId = normalizeUuid(decodeURIComponent(parts[4]), "workpiece_id");
+        const userAccessToken = requireUserAccessTokenHeader(request);
+        const result = await service.readOriginalRecordingDownload(workspaceId, workpieceId, { userAccessToken });
+        const response = jsonResponse(200, { ok: true, data: result });
+        response.headers.set("cache-control", "no-store");
+        return response;
       }
 
       if (

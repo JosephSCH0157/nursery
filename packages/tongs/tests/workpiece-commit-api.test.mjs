@@ -186,7 +186,9 @@ function canonicalPlayableMediaFixture({
     ? `anvil-completion:${completionId}`
     : "recording-session:brad";
   const results = {
-    episodes: { data: { canonical_recording_id: recordingId, active_revision_id: revisionId }, error: null },
+    episodes: { data: { canonical_recording_id: recordingId, active_revision_id: revisionId, label: "Florida Oranges" }, error: null },
+    workpiece_files: { data: { bytes: 120617428, hash_algo: "sha256", hash_value: sha,
+      storage_bucket: "forge-workpieces", storage_key: `workpieces/${workpieceId}/${canonicalOverrides.media_path ?? "recordings/brad.webm"}` }, error: null },
     canonical_recordings: { data: {
       id: recordingId, workspace_id: workspaceId, workpiece_id: workpieceId,
       media_id: mediaId, media_path: "recordings/brad.webm",
@@ -222,21 +224,75 @@ function canonicalPlayableMediaFixture({
   const signedPaths = [];
   const supabase = {
     schema: () => schema,
-    storage: { from: () => ({ async createSignedUrl(path, expiresIn) {
-      signedPaths.push({ path, expiresIn });
+    storage: { from: () => ({ async createSignedUrl(path, expiresIn, options) {
+      signedPaths.push({ path, expiresIn, ...(options ? { options } : {}) });
       return { data: { signedUrl: "https://storage.example/brad.webm?token=private" }, error: null };
     } }) },
   };
   const service = new TongsCommitService(supabase, "forge-workpieces");
   service.getWorkspaceOrThrow = async () => ({ id: workspaceId });
   service.assertWorkpieceInWorkspace = async () => undefined;
+  service.getCradleOrThrow = async () => ({ id: workpieceId });
   service.assertWorkspaceRoleFromAccessToken = async (_id, role) => {
     assert.equal(role, "viewer");
     if (roleError) throw roleError;
     return { userId: "viewer", role: "viewer" };
   };
-  return { service, workspaceId, workpieceId, recordingId, revisionId, sha, signedPaths, completionId, receiptId };
+  return { service, workspaceId, workpieceId, recordingId, revisionId, sha, signedPaths, completionId, receiptId, results };
 }
+
+test("original recording download uses current authority, attachment filename, and no state writes", async () => {
+  const f = canonicalPlayableMediaFixture();
+  const before = structuredClone(f.results);
+  const r = await f.service.readOriginalRecordingDownload(f.workspaceId, f.workpieceId, { userAccessToken: "viewer" });
+  assert.equal(r.download_filename, "Florida Oranges.webm");
+  assert.equal(r.source_sha256, f.sha);
+  assert.equal(r.byte_size, 120617428);
+  assert.deepEqual(f.signedPaths, [{ path: `workpieces/${f.workpieceId}/recordings/brad.webm`, expiresIn: 3600, options: { download: "Florida Oranges.webm" } }]);
+  assert.deepEqual(f.results, before);
+});
+
+test("original download rejects unauthorized users and unverifiable size before signing", async () => {
+  const denied = canonicalPlayableMediaFixture({ roleError: Object.assign(new Error("denied"), { code: "workspace_access_denied" }) });
+  await assert.rejects(denied.service.readOriginalRecordingDownload(denied.workspaceId, denied.workpieceId, { userAccessToken: "unrelated" }), { code: "workspace_access_denied" });
+  assert.equal(denied.signedPaths.length, 0);
+  const unknown = canonicalPlayableMediaFixture({ canonicalOverrides: { media_bytes: null } });
+  await assert.rejects(unknown.service.readOriginalRecordingDownload(unknown.workspaceId, unknown.workpieceId, { userAccessToken: "viewer" }), { code: "recording_download_identity_unverified" });
+  assert.equal(unknown.signedPaths.length, 0);
+});
+
+test("download filename sanitizes episode text and preserves the original extension", async () => {
+  const f = canonicalPlayableMediaFixture({ canonicalOverrides: { media_path: "recordings/original.MOV" } });
+  f.results.episodes.data.label = 'Florida/Oranges: \r\n"original"';
+  const r = await f.service.readOriginalRecordingDownload(f.workspaceId, f.workpieceId, { userAccessToken: "viewer" });
+  assert.match(r.download_filename, /\.MOV$/);
+  assert.doesNotMatch(r.download_filename, /[\r\n/\\:"]/);
+});
+
+test("legacy originals require an exact registry binding without relaxing canonical playback", async () => {
+  const f = canonicalPlayableMediaFixture({ canonicalOverrides: { media_signature: null } });
+  const r = await f.service.readOriginalRecordingDownload(f.workspaceId, f.workpieceId, { userAccessToken: "viewer" });
+  assert.equal(r.source_sha256, f.sha);
+  f.results.workpiece_files.data.storage_key = "workpieces/unrelated/original.webm";
+  await assert.rejects(f.service.readOriginalRecordingDownload(f.workspaceId, f.workpieceId, { userAccessToken: "viewer" }), { code: "recording_download_identity_unverified" });
+  await assert.rejects(f.service.readHammerPlayableMedia(f.workspaceId, f.workpieceId, { canonical_recording_id: f.recordingId, recording_revision_id: f.revisionId, source_sha256: f.sha }, { userAccessToken: "viewer" }), { code: "hammer_playable_media_authority_invalid" });
+});
+
+test("download HTTP route is read-only, requires user authorization, and never caches signed receipts", async () => {
+  const f = canonicalPlayableMediaFixture();
+  const handler = createTongsCommitApiHandlerWithService(f.service);
+  const url = `http://localhost/tongs/workspaces/${f.workspaceId}/workpieces/${f.workpieceId}/recording-download`;
+  const unauthorized = await handler(new Request(url));
+  assert.equal(unauthorized.status, 401);
+  assert.equal(f.signedPaths.length, 0);
+  const response = await handler(new Request(url, { headers: { "x-forge-user-authorization": "Bearer viewer" } }));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal((await response.json()).data.download_filename, "Florida Oranges.webm");
+  const post = await handler(new Request(url, { method: "POST", headers: { "x-forge-user-authorization": "Bearer viewer" } }));
+  assert.equal(post.status, 405);
+  assert.equal(f.signedPaths.length, 1);
+});
 
 test("canonical playable media is viewer-authorized and signs only the server-resolved active source", async () => {
   const fixture = canonicalPlayableMediaFixture();
