@@ -1,0 +1,78 @@
+// Owner-authorized retained-fixture exception to fresh B1 reassembly.
+// No linked/hosted operation, arbitrary SQL, reset, or history repair is supported.
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, writeFileSync, realpathSync } from 'node:fs';
+import { resolve, join, basename, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+
+const root = process.cwd();
+const args = Object.fromEntries(process.argv.slice(2).map((v, i, a) => i % 2 ? null : [v, a[i + 1]]).filter(Boolean));
+assert.deepEqual(Object.keys(args).sort(), ['--evidence', '--workdir']);
+const workdir = realpathSync(args['--workdir']);
+assert.ok(workdir.startsWith(realpathSync(tmpdir()) + sep));
+assert.match(basename(workdir), /^forge-baseline-v1-cert-[a-f0-9]{32}$/);
+const evidence = realpathSync(args['--evidence']);
+assert.ok(evidence.startsWith(realpathSync(join(root, '.git')) + sep));
+const version = '20261203234235';
+const name = version + '_tongs_cleanup_review_bounded_conflicts.sql';
+const digest = b => createHash('sha256').update(b).digest('hex');
+const migration = readFileSync(join(root, 'supabase/migrations', name));
+const project = /project_id\s*=\s*"([^"]+)"/.exec(readFileSync(join(workdir, 'supabase/config.toml'), 'utf8'))?.[1];
+assert.match(project ?? '', /^forge-baseline-v1-[a-f0-9]{12}$/);
+const container = 'supabase_db_' + project;
+const run = (exe, a, input) => execFileSync(exe, a, { input, encoding: 'utf8', maxBuffer: 150 * 1024 * 1024 });
+const cli = a => run('supabase.exe', a);
+assert.equal(cli(['--version']).trim(), '2.84.2');
+run('docker', ['info', '--format', '{{.ServerVersion}}']);
+run('node', ['scripts/verify-frozen-git-evidence.mjs', '--scope', 'all', '--require-exact-worktree-bytes']);
+const sql = q => run('docker', ['exec', '-i', container, 'psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'postgres'], q).trim();
+const query = q => JSON.parse(sql(q));
+const history = () => query("select jsonb_agg(to_jsonb(m) order by version) from supabase_migrations.schema_migrations m;");
+const beforeHistory = history();
+assert.equal(sql('select lineage from forge_meta.database_lineage where singleton'), 'baseline-v1');
+assert.equal(beforeHistory.length, 35);
+assert.equal(beforeHistory.at(-1).version, '20261125023622');
+const canonical = readdirSync(join(root, 'supabase/migrations')).filter(n => /^\d{14}_.*\.sql$/.test(n) && n.slice(0, 14) >= '20261022000000').sort();
+assert.equal(canonical.at(-1), name);
+const expected = ['20261021020814', ...canonical.filter(n => n !== name).map(n => n.slice(0, 14))];
+assert.deepEqual(beforeHistory.map(r => r.version), expected);
+const directory = join(workdir, 'supabase/migrations');
+// Validate every old assembled byte before admitting the sole new shared-tail file.
+const oldNames = ['20261021020814_canonical_baseline_v1.sql', ...canonical.filter(n => n !== name)];
+assert.deepEqual(readdirSync(directory).filter(n => n.endsWith('.sql')).sort(), oldNames.sort());
+for (const n of oldNames) {
+  const source = n.startsWith('20261021') ? join(root, 'database/canonical-baseline-v1/supabase/migrations', n) : join(root, 'supabase/migrations', n);
+  assert.equal(digest(readFileSync(join(directory, n))), digest(readFileSync(source)), n);
+}
+const catalogSql = readFileSync(join(root, 'supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql'), 'utf8').trim().replace(/;$/, '');
+const catalog = () => query(`begin read only; set local search_path=pg_catalog; select coalesce(jsonb_agg(to_jsonb(r) order by category,identity),'[]') from (${catalogSql}) r; rollback;`);
+const rowsSql = `select coalesce(jsonb_object_agg(name,hash),'{}') from (select n.nspname||'.'||c.relname name, encode(extensions.digest(convert_to(coalesce((xpath('/table/row/v/text()',query_to_xml(format('select coalesce(jsonb_agg(x order by x::text),''[]''::jsonb)::text v from (select to_jsonb(t) x from %I.%I t) q',n.nspname,c.relname),false,true,'')))[1]::text,'null'),'UTF8'),'sha256'),'hex') hash from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('tongs','public','forge_meta') and c.relkind='r') s;`;
+const beforeCatalog = catalog(), beforeRows = query(rowsSql);
+writeFileSync(join(evidence, 'successor-before.json'), JSON.stringify({ history: beforeHistory, catalog: beforeCatalog, rows: beforeRows }));
+writeFileSync(join(directory, name), migration, { flag: 'wx' });
+run('pwsh', ['-NoProfile', '-File', 'scripts/verify-supabase-lineage.ps1', '-Lineage', 'baseline', '-Workdir', workdir, '-DatabaseTarget', 'local', '-Mode', 'upgrade']);
+const pending = cli(['db', 'push', '--local', '--dry-run', '--workdir', workdir, '--agent=no']);
+assert.deepEqual([...new Set(pending.match(/2026\d{10}/g))], [version]);
+writeFileSync(join(evidence, 'successor-discovery.log'), pending);
+writeFileSync(join(evidence, 'successor-apply.log'), cli(['migration', 'up', '--local', '--workdir', workdir, '--yes', '--agent=no']));
+const afterHistory = history(), afterCatalog = catalog(), afterRows = query(rowsSql);
+assert.deepEqual(afterHistory.filter(r => r.version !== version), beforeHistory);
+assert.equal(afterHistory.length, 36);
+assert.equal(afterHistory.at(-1).version, version);
+assert.deepEqual(afterRows, beforeRows, 'application, financial and lineage data must not change');
+assert.equal(afterCatalog.length, beforeCatalog.length);
+const delta = afterCatalog.map((r, i) => ({ before: beforeCatalog[i], after: r })).filter(d => JSON.stringify(d.before) !== JSON.stringify(d.after));
+assert.equal(delta.length, 1, 'exactly one catalog function may change');
+const d = delta[0];
+assert.match(d.before.identity, /^tongs\.read_cleanup_review_basis\(/);
+assert.equal(d.after.identity, d.before.identity);
+const b = JSON.parse(d.before.canonical), a = JSON.parse(d.after.canonical);
+assert.equal((b.definition.match(/errcode='40001'/g) ?? []).length, 3);
+assert.equal(a.definition, b.definition.replaceAll("errcode='40001'", "errcode='PT409'"));
+assert.deepEqual({ ...a, definition: null }, { ...b, definition: null });
+run('pwsh', ['-NoProfile', '-File', 'scripts/verify-supabase-lineage.ps1', '-Lineage', 'baseline', '-Workdir', workdir, '-DatabaseTarget', 'local', '-Mode', 'preflight']);
+const result = { schema: 'forge.cleanup-review-local-successor.v1', candidate: run('git', ['rev-parse', 'HEAD']).trim(), migration: name, sha256: digest(migration), lineage: 'baseline-v1', historyCount: 36, priorHistoryUnchanged: true, applicationAndFinancialRowsUnchanged: true, catalogDelta: delta, hostedExecution: false };
+writeFileSync(join(evidence, 'successor-result.json'), JSON.stringify(result, null, 2));
+console.log(JSON.stringify({ ...result, catalogDelta: 'Exactly three error-code changes in one function; ownership, ACLs and all other catalog rows unchanged' }));
