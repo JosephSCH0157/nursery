@@ -36871,7 +36871,10 @@ export class TongsCommitService {
             ? row.source_kind
             : undefined,
         source_authority_id: row.source_authority_id ?? undefined,
-        source_sha256: verified?.sha256,
+        // The import projection is supplied by the committed, readback-verified
+        // import authority. Anvil hashes still require its verification receipt.
+        source_sha256: verified?.sha256 ?? (row.source_kind === "hammer_import"
+          ? normalizedMediaSha256(row.media_hash) ?? undefined : undefined),
       });
     }
 
