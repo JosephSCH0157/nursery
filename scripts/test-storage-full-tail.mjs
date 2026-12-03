@@ -3,8 +3,23 @@ import assert from 'node:assert/strict';
 import {readFileSync,mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {validateContract,pendingVersions,exactPending,readPinned,stage,validateStorageCiProvenance} from './lib/forge-storage-full-tail.mjs';
+import {validateContract,pendingVersions,exactPending,readPinned,stage,validateStorageCiProvenance,cleanupSuccessor,digest} from './lib/forge-storage-full-tail.mjs';
 const contract=JSON.parse(readFileSync('docs/database/certification/storage-full-tail-446.json'));
+
+test('cleanup successor stages identical pinned bytes on both lineages without extending old contracts',()=>{
+ const a=mkdtempSync(join(tmpdir(),'forge-baseline-v1-cert-cleanup-'));
+ const b=mkdtempSync(join(tmpdir(),'forge-gate5d-lane-cleanup-'));
+ try{
+  for(const dir of [a,b])mkdirSync(join(dir,'supabase/migrations'),{recursive:true});
+  const baseline=stage(process.cwd(),a,'baseline',cleanupSuccessor.version);
+  const historical=stage(process.cwd(),b,'historical',cleanupSuccessor.version);
+  assert.equal(baseline.count,36);assert.equal(historical.count,449);
+  const name=cleanupSuccessor.path.split('/').at(-1);
+  assert.equal(digest(readFileSync(join(a,'supabase/migrations',name))),cleanupSuccessor.sha256);
+  assert.deepEqual(readFileSync(join(a,'supabase/migrations',name)),readFileSync(join(b,'supabase/migrations',name)));
+  assert.equal(contract.target,'20261113214832');
+ }finally{rmSync(a,{recursive:true});rmSync(b,{recursive:true});}
+});
 test('CI requires the exact six Storage migrations through 446 without expanding hosted authorization',()=>{
  const p={lineage:'baseline-v1',head:contract.target,versions:pendingVersions(contract,'baseline','20261105025313')};
  validateStorageCiProvenance(contract,p);

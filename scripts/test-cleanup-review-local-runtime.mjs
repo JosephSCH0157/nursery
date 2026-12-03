@@ -37,7 +37,7 @@ try{
     const child=spawn('docker',psql);let out='',err='',writer=false;
     child.stdout.on('data',b=>{out+=b;if(!writer&&out.includes('snapshot_ready')){writer=true;try{sql(`update ${schema}.probe set value=1 where id=1;`);}catch(e){reject(e);}}});
     child.stderr.on('data',b=>err+=b);child.on('error',reject);child.on('close',code=>resolve({code,out,err,writer}));
-    child.stdin.end(`\\set VERBOSITY verbose\nbegin isolation level repeatable read; select value from ${schema}.probe where id=1; select 'snapshot_ready'; select pg_sleep(1); update ${schema}.probe set value=value+1 where id=1; commit;`);
+    child.stdin.end(`\set VERBOSITY verbose\nbegin isolation level repeatable read; select value from ${schema}.probe where id=1; select 'snapshot_ready'; select pg_sleep(1); update ${schema}.probe set value=value+1 where id=1; commit;`);
   });
   assert.ok(result.writer);assert.notEqual(result.code,0);assert.match(result.err,/40001/);assert.doesNotMatch(result.err,/PT409/);
   assert.equal(sql(`begin isolation level repeatable read; update ${schema}.probe set value=value+1 where id=1 returning value; commit;`),'2');
