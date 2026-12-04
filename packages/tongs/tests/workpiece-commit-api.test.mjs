@@ -525,6 +525,86 @@ test("future canonical creation projects the server-verified completion duration
   assert.equal(canonical.media_duration_ms, 603848);
 });
 
+test("future imported canonical creation preserves the committed import hash", async () => {
+  const workspaceId = "11111111-1111-4111-8111-111111111111";
+  const workpieceId = "22222222-2222-4222-8222-222222222222";
+  const completionId = "33333333-3333-4333-8333-333333333333";
+  const sha = "a".repeat(64);
+  const { ...projectionSupabase } = createReadyQueueSupabase({
+    workspaceId,
+    episodes: [{
+      id: workpieceId, workspace_id: workspaceId, label: "Future verified take",
+      updated_at: "2026-11-09T00:00:00.000Z", created_at: "2026-11-09T00:00:00.000Z",
+      archived_at: null, archived_by: null, archive_reason: null,
+    }],
+    recordedRows: [{
+      workpiece_id: workpieceId,
+      completion_id: completionId,
+      keep_id: null,
+      capture_session_id: "55555555-5555-4555-8555-555555555555",
+      media_path: "recordings/future.webm",
+      media_hash: sha,
+      media_content_type: "video/webm;codecs=vp9,opus",
+      media_bytes: 4096,
+      completion_evidence: { artifact_validation: { sha256: "b".repeat(64) } },
+      completed_at: "2026-11-09T00:00:00.000Z",
+      kept_at: "2026-11-09T00:01:00.000Z",
+      source_kind: "hammer_import",
+      source_authority_id: completionId,
+    }],
+  });
+  const projectionService = new TongsCommitService(projectionSupabase, "forge-workpieces");
+  projectionService.getCradleOrThrow = async () => ({ workspace_id: workspaceId });
+  const truth = await projectionService.getWorkpieceRecordingTruth(workpieceId);
+  assert.equal(truth.latest_kept_take?.duration_ms, null);
+  assert.equal(truth.latest_kept_take?.source_sha256, sha);
+  assert.equal(truth.latest_kept_take?.source_authority_id, completionId);
+
+  let inserted = null;
+  const creationSchema = {
+    from(table) {
+      if (table === "canonical_recordings") return {
+        select() {
+          const builder = { eq() { return builder; }, async maybeSingle() { return { data: null, error: null }; } };
+          return builder;
+        },
+        insert(row) {
+          inserted = structuredClone(row);
+          return { select() { return { async single() { return { data: { id: "66666666-6666-4666-8666-666666666666", ...row }, error: null }; } }; } };
+        },
+      };
+      if (table === "episodes") return {
+        update() {
+          const builder = { eq() { return builder; }, async or() { return { error: null }; } };
+          return builder;
+        },
+      };
+      if (table === "workpiece_events") return {
+        insert(row) {
+          return { select() { return { async single() { return { data: { id: 1, created_at: "2026-11-09T00:02:00.000Z", ...row }, error: null }; } }; } };
+        },
+      };
+      throw new Error(`Unexpected creation table: ${table}`);
+    },
+  };
+  const creationService = new TongsCommitService({ schema: () => creationSchema }, "forge-workpieces");
+  creationService.getWorkspaceOrThrow = async () => ({ id: workspaceId });
+  creationService.assertWorkpieceInWorkspace = async () => undefined;
+  creationService.assertWorkspaceRole = async () => ({ userId: "77777777-7777-4777-8777-777777777777", role: "editor" });
+  creationService.getWorkpieceRecordingTruth = async () => truth;
+  const canonical = await creationService.ensureHammerCanonicalRecording(
+    workspaceId,
+    workpieceId,
+    { written_by: { tool: "hammer", tool_version: "test", lane: "forge-managed" } },
+  );
+  assert.equal(inserted.media_duration_ms, null);
+  assert.equal(inserted.media_signature, sha);
+  assert.equal(inserted.media_id, `hammer-import:${completionId}`);
+  assert.equal(inserted.source_kind, "hammer_import");
+  assert.equal(inserted.source_authority_id, completionId);
+  assert.equal(canonical.media_duration_ms, null);
+});
+
 test("workpiece job insert classifies only the exact financial halt as non-retryable", () => {
   const classified = classifyWorkpieceJobInsertError({
     code: "42501",
