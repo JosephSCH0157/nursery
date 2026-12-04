@@ -94,6 +94,9 @@ if($IncludeConvergence){
  if($q.storage_stage -ne 8 -or $q.storage_contract_ok -ne $true){throw '448 Quench ACL convergence failed'}
 }
 if((Sql $financialSql) -cne $before){throw 'Preexisting financial state changed through full tail'}
+# The installed legacy target stays exact. Assemble the current shared tail for
+# canonical lineage validation, leaving later adopted migrations pending only.
+Stage '20261203234235'
 & (Join-Path $repo 'scripts/verify-supabase-lineage.ps1') -Lineage baseline -Workdir $Workdir -DatabaseTarget local -Mode preflight -RepositoryRoot $repo|Out-Null
 foreach($file in @('scalable_forge_financial_admission.sql','public_slice_a_security_behavior.sql')){
  $path=Join-Path $repo "supabase/tests/$file";docker cp $path "${Container}:/tmp/full-tail-test.sql"|Out-Null

@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {PAYLOAD, PROJECT, releaseFor, STORAGE_RELEASES} from './lib/storage-successor-release-contract.mjs';
 import {readConvergenceSuccessor} from './lib/storage-quench-successor.mjs';
 import {readAdmissionSuccessor} from './lib/storage-admission-successor.mjs';
+import {cleanupSuccessor} from './lib/forge-storage-full-tail.mjs';
 
 const CONFIGURATION = ['supabase/config.toml', 'supabase/templates/password_changed_notification.html'];
 const PRIVATE_BASE = '.git/forge-private-evidence/storage-successor-release';
@@ -49,15 +50,16 @@ export function validateSuccessorPayload(repo) {
   const {contract:admission}=readAdmissionSuccessor(repo);
   git(repo,'merge-base','--is-ancestor',admission.sourceCandidate,'HEAD');
   const convergence=readConvergenceSuccessor(repo);
-  const repositoryNames=[...names,admission.migration.path,convergence.migration.path];
+  const repositoryNames=[...names,admission.migration.path,convergence.migration.path,cleanupSuccessor.path];
   assert.equal(sha256(git(repo,'show',`HEAD:${convergence.migration.path}`)),convergence.migration.sha256,'convergence_suffix_hash');
+  assert.equal(sha256(git(repo,'show',`HEAD:${cleanupSuccessor.path}`)),cleanupSuccessor.sha256,'cleanup_suffix_hash');
   assert.deepEqual(list('HEAD'), repositoryNames, 'committed_migration_inventory');
   assert.deepEqual(readdirSync(join(repo, 'supabase/migrations')).filter(p => p.endsWith('.sql'))
     .map(p => `supabase/migrations/${p}`).sort(), repositoryNames, 'working_migration_inventory');
   assert.equal(sha256(git(repo,'show',`HEAD:${admission.migration.path}`)),admission.migration.sha256,'adopted_suffix_hash');
   // Recognize only the pinned repository suffix. Legacy packages still select
-  // exclusively from the unchanged 446-file payload; 447 is never included.
-  git(repo, 'diff', '--exit-code', PAYLOAD, 'HEAD', '--', 'supabase/migrations', ...CONFIGURATION, `:(exclude)${admission.migration.path}`,`:(exclude)${convergence.migration.path}`);
+  // exclusively from the unchanged 446-file payload; 447–449 are never included.
+  git(repo, 'diff', '--exit-code', PAYLOAD, 'HEAD', '--', 'supabase/migrations', ...CONFIGURATION, `:(exclude)${admission.migration.path}`,`:(exclude)${convergence.migration.path}`,`:(exclude)${cleanupSuccessor.path}`);
   git(repo, 'diff', '--exit-code', 'HEAD', '--', 'supabase/migrations', ...CONFIGURATION);
   const files = payloadFiles(repo, [...names, ...CONFIGURATION]);
   for (const path of files.keys()) {

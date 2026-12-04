@@ -22,9 +22,9 @@ export function pendingVersions(c,lineage,after,through=c.target){
  return c.migrations.filter(f=>f.version>after&&f.version<=through&&(lineage==='historical'||f.version>='20261022000000')).map(f=>f.version);
 }
 export function exactPending(actual,expected){if(JSON.stringify(actual)!==JSON.stringify(expected))throw Error('Full-tail pending prefix differs: '+actual.join(','));}
-export function validateStorageCiProvenance(c,p,{includeAdmission=false,includeConvergence=false}={}){
+export function validateStorageCiProvenance(c,p,{includeAdmission=false,includeConvergence=false,includeCleanup=false}={}){
  validateContract(c);
- const suffix=includeConvergence?[admissionSuccessor.migration.version,convergenceSuccessor.migration.version]:includeAdmission?[admissionSuccessor.migration.version]:[];
+ const suffix=includeCleanup?[admissionSuccessor.migration.version,convergenceSuccessor.migration.version,cleanupSuccessor.version]:includeConvergence?[admissionSuccessor.migration.version,convergenceSuccessor.migration.version]:includeAdmission?[admissionSuccessor.migration.version]:[];
  if(p.lineage!=='baseline-v1'||p.head!==(suffix.at(-1)??c.target))throw Error('Wrong full-tail CI lineage/head');
  exactPending(p.versions,[...pendingVersions(c,'baseline','20261105025313'),...suffix]);
 }
@@ -68,5 +68,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
  else if(args.action==='stage')console.log(JSON.stringify(stage(root,args.workdir,args.lineage,args.through)));
  else if(args.action==='template'){const p=readPinned(root);if(!Object.hasOwn(p.contract.templatesAndFixtures,args.path))throw Error('Unpinned template');writeFileSync(args.output,p.blobs.get(args.path));}
  else if(args.action==='pending'){const c=readPinned(root).contract;console.log(JSON.stringify(pendingVersions(c,args.lineage,args.after,args.through)));}
- else {const p=readPinned(root);console.log(JSON.stringify({ok:true,head:p.head,scope:'legacy-through-446',target:p.contract.target,historicalCount:446,baselineCount:33,repositoryTarget:p.convergence.migration.version,repositoryHistoricalCount:p.convergence.historicalCount,repositoryBaselineCount:p.convergence.baselineCount}));}
+ else {const p=readPinned(root);console.log(JSON.stringify({ok:true,head:p.head,scope:'legacy-through-446',target:p.contract.target,historicalCount:446,baselineCount:33,repositoryTarget:p.cleanup.version,repositoryHistoricalCount:p.convergence.historicalCount+1,repositoryBaselineCount:p.convergence.baselineCount+1}));}
 }

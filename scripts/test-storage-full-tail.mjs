@@ -27,6 +27,28 @@ test('CI requires the exact six Storage migrations through 446 without expanding
   const wrong=structuredClone(p);change(wrong);assert.throws(()=>validateStorageCiProvenance(contract,wrong));
  }
 });
+
+test('current CI explicitly admits exact449 and legacy scopes still reject the new head',()=>{
+ const base=pendingVersions(contract,'baseline','20261105025313');
+ const suffix=['20261120161347','20261125023622',cleanupSuccessor.version];
+ const current={lineage:'baseline-v1',head:cleanupSuccessor.version,versions:[...base,...suffix]};
+ validateStorageCiProvenance(contract,current,{includeCleanup:true});
+ for(const mode of [{},{includeAdmission:true},{includeConvergence:true}])assert.throws(()=>validateStorageCiProvenance(contract,current,mode));
+ const prior={lineage:'baseline-v1',head:'20261125023622',versions:[...base,...suffix.slice(0,2)]};
+ validateStorageCiProvenance(contract,prior,{includeConvergence:true});
+ assert.throws(()=>validateStorageCiProvenance(contract,prior,{includeCleanup:true}));
+ for(const change of [x=>x.lineage='historical-v1',x=>x.head='20261125023622',x=>x.versions.pop(),x=>x.versions.splice(base.length,1),x=>x.versions.reverse(),x=>x.versions.push(cleanupSuccessor.version),x=>x.versions.push('20261204000000')]){
+  const wrong=structuredClone(current);change(wrong);assert.throws(()=>validateStorageCiProvenance(contract,wrong,{includeCleanup:true}));
+ }
+});
+
+test('legacy certification stages the full repository suffix for preflight without applying it',()=>{
+ const runner=readFileSync('scripts/certify-storage-full-tail-baseline-stage.ps1','utf8');
+ const pendingStage=runner.indexOf("Stage '20261203234235'");
+ const preflight=runner.indexOf("-DatabaseTarget local -Mode preflight",pendingStage);
+ assert.ok(pendingStage>0&&preflight>pendingStage);
+ assert.doesNotMatch(runner.slice(pendingStage,preflight),/\bApply\b|migration up/);
+});
 test('exact full tail and original scoped runner identities remain pinned',()=>{
  const verified=readPinned(process.cwd());assert.equal(verified.contract.migrations.length,446);
  assert.equal(pendingVersions(contract,'historical',contract.historicalAnchor,'20261104071802').length,26);
