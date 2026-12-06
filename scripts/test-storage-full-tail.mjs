@@ -1,10 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
+import {readFileSync,mkdtempSync,mkdirSync,writeFileSync,rmSync,realpathSync,readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {validateContract,pendingVersions,exactPending,readPinned,stage,validateStorageCiProvenance,cleanupSuccessor,digest} from './lib/forge-storage-full-tail.mjs';
+import {join,sep} from 'node:path';
+import {validateContract,pendingVersions,exactPending,readPinned,stage,validateStorageCiProvenance,cleanupSuccessor,tongsAuthorizationSuccessor,digest} from './lib/forge-storage-full-tail.mjs';
 const contract=JSON.parse(readFileSync('docs/database/certification/storage-full-tail-446.json'));
+
+test('authorization successor and complete common tail have identical bytes for H and B1',()=>{
+ const a=mkdtempSync(join(tmpdir(),'forge-baseline-v1-cert-tongs-auth-'));
+ const b=mkdtempSync(join(tmpdir(),'forge-gate5d-lane-tongs-auth-'));
+ try{
+  for(const dir of [a,b])mkdirSync(join(dir,'supabase/migrations'),{recursive:true});
+  assert.equal(stage(process.cwd(),a,'baseline',tongsAuthorizationSuccessor.version).count,37);
+  assert.equal(stage(process.cwd(),b,'historical',tongsAuthorizationSuccessor.version).count,450);
+  const files=dir=>readdirSync(join(dir,'supabase/migrations')).filter(name=>name.slice(0,14)>='20261022000000').sort();
+  assert.deepEqual(files(a),files(b));assert.equal(files(a).length,36);
+  for(const name of files(a))assert.deepEqual(readFileSync(join(a,'supabase/migrations',name)),readFileSync(join(b,'supabase/migrations',name)),name);
+  assert.equal(digest(readFileSync(join(a,'supabase/migrations',tongsAuthorizationSuccessor.path.split('/').at(-1)))),tongsAuthorizationSuccessor.sha256);
+ }finally{
+  for(const dir of [a,b]){
+   const exact=realpathSync(dir);assert.ok(exact.startsWith(realpathSync(tmpdir())+sep));
+   assert.match(exact,/forge-(baseline-v1-cert|gate5d-lane)-tongs-auth-[^\\/]+$/);
+   rmSync(exact,{recursive:true});
+  }
+ }
+});
 
 test('cleanup successor stages identical pinned bytes on both lineages without extending old contracts',()=>{
  const a=mkdtempSync(join(tmpdir(),'forge-baseline-v1-cert-cleanup-'));

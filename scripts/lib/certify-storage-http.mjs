@@ -70,7 +70,7 @@ export async function certifyStorageHttp({run,sql,database,workspace,episode,cap
    const read=async()=>({data:JSON.parse(sql(`select row_to_json(r) from tongs.${table} r where ${filters.join(' and ')};`).trim()||'null'),error:null});
    const query={select:()=>query,eq:(key,id)=>{assert.ok(['id','workspace_id','user_id'].includes(key));assert.match(id,/^[a-f0-9-]{36}$/);filters.push(`${key}='${id}'`);return query;},single:read,maybeSingle:read};return query;
   }};}});
-  const commit=(path,json)=>service.commitWorkspaceFile(workspace,{path,json,written_by:{tool:'storage-cert',tool_version:'1',lane:'fixture'}},{userAccessToken:userToken});
+  const commit=(path,json)=>service.commitWorkspaceFile(workspace,{path,json,user_access_token:userToken,written_by:{tool:'storage-cert',tool_version:'1',lane:'fixture'}});
   const a=await commit('billing-cert/a.json',{value:1});assert.equal(capacity().used_bytes,a.bytes);
   await commit('billing-cert/a.json',{value:2});assert.equal(capacity().used_bytes,a.bytes,'overwrite counted once');
   await commit('billing-cert/a.json',{value:2});assert.equal(capacity().used_bytes,a.bytes,'explicit retry counted once');
