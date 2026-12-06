@@ -10537,42 +10537,6 @@ export class TongsCommitService {
     }
   }
 
-  private async resolveRecordingSessionCreator(
-    workspace: WorkspaceRow,
-  ): Promise<string> {
-    if (workspace.created_by) return workspace.created_by;
-
-    const { data, error } = await this.supabase
-      .schema("tongs")
-      .from("workspace_members")
-      .select("user_id,created_at")
-      .eq("workspace_id", workspace.id)
-      .order("created_at", { ascending: true })
-      .limit(1);
-
-    if (error) {
-      throw new HttpError(
-        502,
-        "db_read_failed",
-        "Failed to resolve recording session creator",
-        {
-          reason: error.message,
-        },
-      );
-    }
-
-    const fallback = data?.[0]?.user_id ?? null;
-    if (!fallback) {
-      throw new HttpError(
-        409,
-        "workspace_creator_missing",
-        "Workspace has no creator/member to assign recording session created_by",
-      );
-    }
-
-    return fallback;
-  }
-
   private async resolveUserIdFromAccessToken(
     accessToken: string | null | undefined,
   ): Promise<string | null> {
@@ -24103,7 +24067,7 @@ export class TongsCommitService {
   ): Promise<RecordingSessionRow> {
     const initiatingUser = await this.assertWorkspaceRoleFromAccessToken(input.workspace_id, "editor", options?.userAccessToken);
 
-    const workspace = await this.getWorkspaceOrThrow(input.workspace_id);
+    await this.getWorkspaceOrThrow(input.workspace_id);
     const createdBy = initiatingUser.userId;
     const title = input.title?.trim() || "Recording Session";
     const calendarEventId =
@@ -24277,7 +24241,7 @@ export class TongsCommitService {
   ): Promise<RecordingSessionRow> {
     const initiatingUser = await this.assertWorkspaceRoleFromAccessToken(workspaceId, "editor", options?.userAccessToken);
 
-    const workspace = await this.getWorkspaceOrThrow(workspaceId);
+    await this.getWorkspaceOrThrow(workspaceId);
     const createdBy = initiatingUser.userId;
     const endsAt = typeof input.ends_at === "undefined" ? null : input.ends_at;
     const calendarEventId =
