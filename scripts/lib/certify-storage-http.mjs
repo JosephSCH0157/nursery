@@ -53,13 +53,29 @@ export async function certifyStorageHttp({run,sql,database,workspace,episode,cap
    const {certifyManifestConcurrencyHttp}=await import('./certify-manifest-concurrency-http.mjs');
    console.log(JSON.stringify({manifestConcurrency:await certifyManifestConcurrencyHttp({sql,client,workspace,episode,capacity})}));
   }
-  const service=new TongsCommitService({storage:client.storage,schema:s=>{assert.equal(s,'tongs');return{from:table=>{assert.equal(table,'workspaces');return{select:()=>({eq:(key,id)=>{assert.equal(key,'id');assert.equal(id,workspace);return{single:async()=>({data:workspaceRow,error:null})};}})}}};}});
-  const commit=(path,json)=>service.commitWorkspaceFile(workspace,{path,json,written_by:{tool:'storage-cert',tool_version:'1',lane:'fixture'}});
+  const owner=workspaceRow.created_by,userToken=jwt('authenticated',owner);
+  // This quota-only adapter verifies its disposable signed identity and reads
+  // current real SQL ownership/membership. End-user HTTP is certified separately.
+  const service=new TongsCommitService({storage:client.storage,auth:{async getUser(token){
+   try{
+    const [header,payload,signature,...extra]=token.split('.');assert.equal(extra.length,0);
+    assert.equal(JSON.parse(Buffer.from(header,'base64url')).alg,'HS256');
+    assert.equal(signature,createHmac('sha256',secret).update(`${header}.${payload}`).digest('base64url'));
+    const claims=JSON.parse(Buffer.from(payload,'base64url'));assert.equal(claims.role,'authenticated');assert.equal(claims.sub,owner);assert.ok(claims.exp>Date.now()/1000);
+    assert.equal(sql(`select exists(select 1 from auth.users where id='${owner}');`).trim(),'t');
+    return{data:{user:{id:owner}},error:null};
+   }catch{return{data:{user:null},error:{message:'Invalid disposable identity'}};}
+  }},schema:s=>{assert.equal(s,'tongs');return{from:table=>{
+   assert.ok(['workspaces','workspace_members'].includes(table));const filters=[];
+   const read=async()=>({data:JSON.parse(sql(`select row_to_json(r) from tongs.${table} r where ${filters.join(' and ')};`).trim()||'null'),error:null});
+   const query={select:()=>query,eq:(key,id)=>{assert.ok(['id','workspace_id','user_id'].includes(key));assert.match(id,/^[a-f0-9-]{36}$/);filters.push(`${key}='${id}'`);return query;},single:read,maybeSingle:read};return query;
+  }};}});
+  const commit=(path,json)=>service.commitWorkspaceFile(workspace,{path,json,written_by:{tool:'storage-cert',tool_version:'1',lane:'fixture'}},{userAccessToken:userToken});
   const a=await commit('billing-cert/a.json',{value:1});assert.equal(capacity().used_bytes,a.bytes);
   await commit('billing-cert/a.json',{value:2});assert.equal(capacity().used_bytes,a.bytes,'overwrite counted once');
   await commit('billing-cert/a.json',{value:2});assert.equal(capacity().used_bytes,a.bytes,'explicit retry counted once');
   const downloaded=await client.storage.from('forge-workpieces').download(a.storage_key);assert.equal(downloaded.error,null);assert.match(await downloaded.data.text(),/2/);
-  sql(`update tongs.workspaces set created_by=null where id='${workspace}';`);
+  sql(`insert into tongs.workspace_members(workspace_id,user_id,role) values('${workspace}','${owner}','editor') on conflict(workspace_id,user_id) do update set role='editor';update tongs.workspaces set created_by=null where id='${workspace}';`);
   await assert.rejects(commit('billing-cert/unknown.json',{x:1}),e=>e.code==='storage_usage_unverified');
   assert.equal((await client.storage.from('forge-workpieces').remove([a.storage_key])).error,null,'unknown usage does not block deletion');
   sql(`update tongs.workspaces set created_by='${workspaceRow.created_by}' where id='${workspace}';`);

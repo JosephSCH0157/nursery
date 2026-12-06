@@ -9,7 +9,7 @@ import {readConvergenceSuccessor,convergenceSuccessor} from './storage-quench-su
 import {INTERVENTION_CATALOG_CAPTURE_SQL,catalogDocument} from './storage-quench-intervention.mjs';
 // Explicit successor: old through-446/448 scopes remain pinned.
 export const cleanupSuccessor=Object.freeze({version:'20261203234235',path:'supabase/migrations/20261203234235_tongs_cleanup_review_bounded_conflicts.sql',sha256:'0a731582f7724a8a0c4f85053c17161406cce5222324e0873a115c62353b6d82'});
-export const tongsAuthorizationSuccessor=Object.freeze({version:'20261206100519',path:'supabase/migrations/20261206100519_tongs_authorization_boundary.sql',sha256:'0ed0df5caa51af3f37cc8f6b0b354560e621a08dbc2b1ed6a49d77bcab97e1ee'});
+export const tongsAuthorizationSuccessor=Object.freeze({version:'20261206100519',path:'supabase/migrations/20261206100519_tongs_authorization_boundary.sql',sha256:'52b1e18d19f544174c06ac9d940f997f665b5ed9213bccf6950c749c20f9ce46'});
 export const digest=b=>createHash('sha256').update(b).digest('hex');
 export function validateContract(c){
  if(c.sourceCandidate!=='674011bf88f8f6d179e362fd394dda49b38e155f'||c.historicalAnchor!=='20261018120000'||c.historicalAnchorCount!==411||c.schema!=='forge.storage-full-tail-contract.v1'||c.target!=='20261113214832'||c.migrations.length!==446||c.baselineCount!==33)throw Error('Unreviewed full-tail contract');

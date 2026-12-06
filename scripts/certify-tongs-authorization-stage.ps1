@@ -25,11 +25,39 @@ function ApplyPending([string[]]$Expected){
 }
 if((Sql 'select lineage from forge_meta.database_lineage where singleton') -cne 'baseline-v1'){throw 'Wrong installed lineage'}
 if((Sql 'select max(version) from supabase_migrations.schema_migrations') -cne '20261104143249'){throw 'Certified provider-alignment predecessor required'}
+Stage '20261105025313'
+ApplyPending @('20261104212918','20261105025313')
+# Preserve the existing governed synthetic Storage accounting/quota/CAS suite.
+# Its derived database contains no creator inventory or provider activation.
+$saved=@{}
+foreach($key in @('SUPABASE_DB_CONTAINER','FORGE_STORAGE_HISTORICAL_ACCOUNTING_CERT','FORGE_STORAGE_HTTP_CERT','FORGE_STORAGE_PRIVATE_INVENTORY','FORGE_STRIPE_SANDBOX_CERT','FORGE_STORAGE_REVIEW_PRIVILEGES')){$saved[$key]=[Environment]::GetEnvironmentVariable($key,'Process')}
+Push-Location $repo
+try {
+ $env:SUPABASE_DB_CONTAINER=$Container
+ $env:FORGE_STORAGE_HISTORICAL_ACCOUNTING_CERT='1';$env:FORGE_STORAGE_HTTP_CERT='1'
+ $env:FORGE_STORAGE_PRIVATE_INVENTORY=$null;$env:FORGE_STRIPE_SANDBOX_CERT=$null
+ $env:FORGE_STORAGE_REVIEW_PRIVILEGES=$Lane
+ & node scripts/certify-storage-capacity-isolated.mjs --review-corrections *> (Join-Path $EvidenceDirectory "$Lane-storage-accounting-cas.log")
+ if($LASTEXITCODE -ne 0){throw 'Governed synthetic Storage/accounting/CAS regression failed'}
+} finally {
+ Pop-Location
+ foreach($key in $saved.Keys){[Environment]::SetEnvironmentVariable($key,$saved[$key],'Process')}
+}
 Stage '20261203234235'
-$expected=@(Get-ChildItem -LiteralPath (Join-Path $Workdir 'supabase/migrations') -Filter '*.sql'|Sort-Object Name|Where-Object {$_.BaseName.Substring(0,14) -gt '20261104143249'}|ForEach-Object {$_.BaseName.Substring(0,14)})
+$expected=@(Get-ChildItem -LiteralPath (Join-Path $Workdir 'supabase/migrations') -Filter '*.sql'|Sort-Object Name|Where-Object {$_.BaseName.Substring(0,14) -gt '20261105025313'}|ForEach-Object {$_.BaseName.Substring(0,14)})
 ApplyPending $expected
 $catalogRows=(Get-Content (Join-Path $repo 'supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql') -Raw).Trim().TrimEnd(';')
-function Catalog {Sql ("begin read only;set local search_path=pg_catalog;select jsonb_agg(to_jsonb(r) order by category,identity) from ("+$catalogRows+") r;rollback;")}
+function Catalog {
+ $storage=@'
+ union all select 'storage_policy',schemaname||'.'||tablename||'.'||policyname,
+   jsonb_build_object('roles',roles,'command',cmd,'permissive',permissive,'using',qual,'check',with_check)::text
+ from pg_policies where schemaname='storage'
+ union all select 'storage_object_acl','storage.objects',
+   jsonb_build_object('acl',relacl,'owner',pg_get_userbyid(relowner),'rls',relrowsecurity,'forced',relforcerowsecurity)::text
+ from pg_class where oid='storage.objects'::regclass
+'@
+ Sql ("begin read only;set local search_path=pg_catalog;select jsonb_agg(to_jsonb(r) order by category,identity) from (select * from ("+$catalogRows+") canonical"+$storage+") r;rollback;")
+}
 $before=Catalog
 [IO.File]::WriteAllText((Join-Path $EvidenceDirectory "$Lane-before-catalog.json"),$before,[Text.UTF8Encoding]::new($false))
 Stage '20261206100519'

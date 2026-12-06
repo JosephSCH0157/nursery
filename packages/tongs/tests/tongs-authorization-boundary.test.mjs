@@ -119,3 +119,20 @@ test('conflicting user headers cannot dispatch an operation', async () => {
   assert.equal(response.status, 401);
   assert.equal(called, false);
 });
+
+for (const name of ['getReadyProductionScript','getCanonicalScriptApproval','getWorkpieceImageMap','getWorkpieceVisualPackage','listWorkpieceStorage']) {
+  test(`${name}: identity precedes private episode content`,async()=>{
+    const f=fixture();
+    f.service.getCradleOrThrow=async()=>{f.effects.push('private episode content');throw Error('Protected read reached');};
+    await assert.rejects(f.service[name](workpiece),error=>error.status===401);
+    assert.deepEqual(f.effects,[]);
+  });
+}
+for(const name of ['transitionAnvilTakeCompletedV2','establishAnvilCaptureAuthority','importHammerRecording']) {
+  test(`${name}: fabricated identity cannot reach recording content`,async()=>{
+    const f=fixture();
+    f.service.getCradleOrThrow=async()=>{f.effects.push('private episode content');throw Error('Protected read reached');};
+    await assert.rejects(f.service[name](workpiece,{user_access_token:'fabricated'}),error=>error.status===401);
+    assert.deepEqual(f.effects,[]);
+  });
+}

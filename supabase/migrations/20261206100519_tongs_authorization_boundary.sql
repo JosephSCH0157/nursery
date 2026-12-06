@@ -180,13 +180,15 @@ create or replace function tongs.create_recording_session(
 returns tongs.recording_sessions
 language plpgsql
 security invoker
-set search_path = tongs, pg_temp
+set search_path = pg_catalog, tongs
 as $$
 declare
   v_session tongs.recording_sessions;
   v_title text := coalesce(nullif(btrim(p_title), ''), 'Recording Session');
 begin
-  perform tongs.assert_workspace_role(p_workspace_id, 'editor');
+  if tongs.has_workspace_role(p_workspace_id, 'editor') is not true then
+    raise exception 'Editor workspace authority required' using errcode='42501';
+  end if;
   if auth.uid() is null or p_created_by is distinct from auth.uid() then
     raise exception 'Recording session actor must be the verified initiating user' using errcode='42501';
   end if;
@@ -252,7 +254,7 @@ create or replace function tongs.replace_recording_session_items(
 returns setof tongs.recording_session_items
 language plpgsql
 security invoker
-set search_path = tongs, pg_temp
+set search_path = pg_catalog, tongs
 as $$
 declare
   v_workspace_id uuid;
@@ -274,7 +276,9 @@ begin
     raise exception 'recording_session_not_found' using errcode = 'P0002';
   end if;
 
-  perform tongs.assert_workspace_role(v_workspace_id, 'editor');
+  if tongs.has_workspace_role(v_workspace_id, 'editor') is not true then
+    raise exception 'Editor workspace authority required' using errcode='42501';
+  end if;
 
   delete from tongs.recording_session_items
   where session_id = p_session_id;
@@ -437,8 +441,16 @@ create function tongs.enforce_storage_actor_publication_v1() returns trigger
 language plpgsql security definer set search_path = pg_catalog, tongs, auth, storage as $$
 declare proof jsonb := new.user_metadata->'forge_user_authority'; canonical_workspace uuid;
 begin
+  -- Storage updates last_accessed_at on reads. Those updates do not publish
+  -- bytes or change object identity and must not depend on the former writer.
+  if tg_op='UPDATE' and new.bucket_id is not distinct from old.bucket_id
+    and new.name is not distinct from old.name and new.version is not distinct from old.version
+    and new.metadata is not distinct from old.metadata
+    and new.user_metadata is not distinct from old.user_metadata then
+    return new;
+  end if;
   -- Existing internal service contracts remain separate from browser commits.
-  if proof is null then return null; end if;
+  if proof is null then return new; end if;
   if new.bucket_id <> 'forge-workpieces' then
     raise exception 'Unsupported authorized publication bucket' using errcode='42501';
   end if;
@@ -453,14 +465,14 @@ begin
     raise exception 'Storage publication workspace mismatch' using errcode='42501';
   end if;
   perform tongs.assert_verified_storage_actor_v1(canonical_workspace,(proof->>'actor_user_id')::uuid);
-  return null;
+  return new;
 end $$;
 alter function tongs.enforce_storage_actor_publication_v1() owner to postgres;
 revoke all on function tongs.enforce_storage_actor_publication_v1() from public, anon, authenticated, service_role;
--- Deferred execution ignores rollback-only Storage permission probes and guards
--- the actual object/manifest registry transaction before it can commit.
-create constraint trigger tongs_storage_actor_publication_v1
-after insert or update on storage.objects deferrable initially deferred
+-- Reject unauthorized publication before Storage can enqueue replacement cleanup.
+-- Checking at transaction commit is too late to preserve the previous physical version.
+create trigger tongs_storage_actor_publication_v1
+before insert or update on storage.objects
 for each row execute function tongs.enforce_storage_actor_publication_v1();
 
 create function tongs.lock_browser_artifact_authority_v1() returns trigger

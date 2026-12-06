@@ -10,6 +10,8 @@ export async function certifyManifestConcurrencyHttp({sql,client,workspace,episo
  const serviceSql=q=>sql(`set role service_role;set request.jwt.claims='{"role":"service_role"}';${q}`);
  const parsed=q=>JSON.parse(serviceSql(q).trim());
  const events=[];
+ const actorUserId=sql(`select created_by from tongs.workspaces where id=${quote(workspace)};`).trim();
+ assert.match(actorUserId,/^[a-f0-9-]{36}$/);
  const make=()=>{
   const service=new TongsCommitService({storage:client.storage,schema:()=>({
    rpc:async(name,args)=>{assert.equal(name,'read_workpiece_manifest_version');return {data:parsed(`select tongs.read_workpiece_manifest_version(${quote(args.p_workpiece_id)});`),error:null};},
@@ -24,7 +26,7 @@ export async function certifyManifestConcurrencyHttp({sql,client,workspace,episo
   return service;
  };
  const cradle={id:episode,workspace_id:workspace,created_at:'2026-08-01T00:00:00Z'};
- const commit=(service,path)=>service.commitFileBytes({cradle,path,contentType:'application/json',fileType:'json',writtenBy:{tool:'storage-cert',tool_version:'1',lane:'fixture'},bytes:new TextEncoder().encode('{"synthetic":true}'),commitMode:'replace'});
+ const commit=(service,path)=>service.commitFileBytes({cradle,path,contentType:'application/json',fileType:'json',writtenBy:{tool:'storage-cert',tool_version:'1',lane:'fixture'},bytes:new TextEncoder().encode('{"synthetic":true}'),commitMode:'replace',actorUserId});
  const manifestKey=`workpieces/${episode}/manifest.json`,paths=[];
  let casConflicts=0;
  for(let round=0;round<25;round++){

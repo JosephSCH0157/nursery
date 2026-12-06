@@ -4215,6 +4215,14 @@ function createImageMapAssetSupabase({ assets = [], brollPlan = null, referenceP
           throw new Error(`Unexpected RPC: ${name}`);
         },
         from(tableName) {
+          if (tableName === "episodes") return { select(columns) {
+            assert.equal(columns,"workspace_id");
+            return {eq(field,id){assert.equal(field,"id");return {async maybeSingle(){
+              const asset=state.assetRows.find(row=>row.workpiece_id===id);
+              assert.ok(asset,"Canonical synthetic asset/workpiece fixture required");
+              return {data:{workspace_id:asset.workspace_id},error:null};
+            }}}};
+          }};
           if (tableName === "workpiece_image_map_sequences") {
             return {
               select() {
@@ -8532,6 +8540,7 @@ test("TongsCommitService.getCanonicalScriptApproval returns typed 503 when canon
       assert.equal(schemaName, "tongs");
       return {
         from(tableName) {
+          if (tableName === "episodes") return {select(columns){assert.equal(columns,"workspace_id");return {eq(field,id){assert.equal(field,"id");assert.equal(id,workpieceId);return {async maybeSingle(){return {data:{workspace_id:workspaceId},error:null};}};}};}};
           if (tableName !== "workpiece_script_approval_sequences") {
             throw new Error(`Unexpected table: ${tableName}`);
           }
@@ -10994,6 +11003,7 @@ test("TongsCommitService.listWorkpieceStorage returns nested canonical workpiece
       assert.equal(schemaName, "tongs");
       return {
         from(tableName) {
+          if (tableName === "episodes") return {select(columns){assert.equal(columns,"workspace_id");return {eq(field,id){assert.equal(field,"id");assert.equal(id,workpieceId);return {async maybeSingle(){return {data:{workspace_id:workspaceId},error:null};}};}};}};
           assert.equal(tableName, "assets");
           return {
             select() {

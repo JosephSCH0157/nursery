@@ -9966,10 +9966,14 @@ export class TongsCommitService {
       return this.assertWorkspaceRole(job.data.workspace_id, role, { userId: job.data.requested_by });
     }
     if (!token?.trim()) throw new HttpError(401, "missing_user_token_header", "A verified user access token is required.");
+    return this.assertWorkspaceRoleFromAccessToken(await this.resolveWorkpieceWorkspaceId(workpieceId), role, token);
+  }
+
+  private async resolveWorkpieceWorkspaceId(workpieceId: string): Promise<string> {
     const result = await this.supabase.schema("tongs").from("episodes").select("workspace_id").eq("id", workpieceId).maybeSingle();
     if (result.error) throw new HttpError(502, "db_read_failed", "Unable to resolve workpiece authority.");
     if (!result.data) throw new HttpError(404, "workpiece_not_found", "Workpiece not found.");
-    return this.assertWorkspaceRoleFromAccessToken(result.data.workspace_id, role, token);
+    return result.data.workspace_id;
   }
 
   private async authorizeRecordingSession(sessionId: string, role: WorkspaceRole, token?: string | null) {
@@ -15711,10 +15715,10 @@ export class TongsCommitService {
     input: ResetHammerWorkpieceToRawRequest,
     options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<ResetHammerWorkpieceToRawResult> {
-    await this.getWorkspaceOrThrow(workspaceId);
-    const cradle = await this.getCradleOrThrow(workpieceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRole(workspaceId, "editor", options);
+    await this.getWorkspaceOrThrow(workspaceId);
+    const cradle = await this.getCradleOrThrow(workpieceId);
 
     const warnings: string[] = [];
     const nowIso = new Date().toISOString();
@@ -17626,8 +17630,9 @@ export class TongsCommitService {
     workpieceId: string,
     options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ReadyProductionScript> {
+
+    await this.assertWorkspaceRole(await this.resolveWorkpieceWorkspaceId(workpieceId), "viewer", options);
     const cradle = await this.getCradleOrThrow(workpieceId);
-    await this.assertWorkspaceRole(cradle.workspace_id, "viewer", options);
     const tongs = this.supabase.schema(
       "tongs",
     ) as unknown as UntypedTongsSchemaClient;
@@ -17810,6 +17815,7 @@ export class TongsCommitService {
       input.user_access_token,
       "user_access_token",
     );
+    await this.authorizeWorkpieceRole(workpieceId, "editor", token);
     const cradle = await this.getCradleOrThrow(workpieceId);
     if (cradle.workspace_id !== input.workspace_id) {
       throw new HttpError(
@@ -17934,6 +17940,7 @@ export class TongsCommitService {
       input.user_access_token,
       "user_access_token",
     );
+    await this.authorizeWorkpieceRole(workpieceId, "editor", token);
     const cradle = await this.getCradleOrThrow(workpieceId);
     if (cradle.workspace_id !== input.workspace_id)
       throw new HttpError(
@@ -18262,6 +18269,7 @@ export class TongsCommitService {
       input.user_access_token,
       "user_access_token",
     );
+    await this.authorizeWorkpieceRole(workpieceId, "editor", token);
     const cradle = await this.getCradleOrThrow(workpieceId);
     if (cradle.workspace_id !== input.workspace_id)
       throw new HttpError(
@@ -19175,12 +19183,13 @@ export class TongsCommitService {
         "Only ready script paths can be deleted from this endpoint",
       );
     }
-    const cradle = await this.getCradleOrThrow(workpieceId);
+
     await this.assertWorkspaceRoleFromAccessToken(
-      cradle.workspace_id,
+      await this.resolveWorkpieceWorkspaceId(workpieceId),
       "editor",
       options?.userAccessToken,
     );
+    const cradle = await this.getCradleOrThrow(workpieceId);
 
     const warnings: string[] = [];
 
@@ -19791,12 +19800,13 @@ export class TongsCommitService {
     assetId: string,
     options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailAssetSummary> {
-    const cradle = await this.getCradleOrThrow(workpieceId);
+
     await this.assertWorkspaceRoleFromAccessToken(
-      cradle.workspace_id,
+      await this.resolveWorkpieceWorkspaceId(workpieceId),
       "viewer",
       options?.userAccessToken,
     );
+    const cradle = await this.getCradleOrThrow(workpieceId);
     return thumbnailAssetSummary(
       await this.getThumbnailAssetRow(workpieceId, assetId),
     );
@@ -23472,6 +23482,8 @@ export class TongsCommitService {
       );
     }
 
+    await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
+    await this.assertWorkspaceRoleFromAccessToken(input.workspace_id, "editor", input.user_access_token);
     const workspace = await this.getWorkspaceOrThrow(input.workspace_id);
     const episode = await this.getCradleOrThrow(workpieceId);
     if (episode.id !== input.episode_id) {
@@ -24480,6 +24492,7 @@ export class TongsCommitService {
     await this.authorizeRecordingSession(sessionId, "editor", options?.userAccessToken);
 
     const session = await this.getRecordingSessionOrThrow(sessionId);
+    await this.assertWorkpieceInWorkspace(input.episode_id, session.workspace_id);
     const episode = await this.getCradleOrThrow(input.episode_id);
     if (episode.workspace_id !== session.workspace_id) {
       throw new HttpError(
@@ -25057,12 +25070,13 @@ export class TongsCommitService {
     workpieceId: string,
     options?: ListWorkpieceStorageOptions,
   ): Promise<WorkpieceStorageListing> {
-    const cradle = await this.getCradleOrThrow(workpieceId);
+
     await this.assertWorkspaceRoleFromAccessToken(
-      cradle.workspace_id,
+      await this.resolveWorkpieceWorkspaceId(workpieceId),
       "viewer",
       options?.userAccessToken,
     );
+    const cradle = await this.getCradleOrThrow(workpieceId);
 
     const prefix = normalizeOptionalRelativePath(options?.prefix ?? null);
     const depth =
@@ -26710,8 +26724,9 @@ export class TongsCommitService {
     workpieceId: string,
     options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceImageMapResponseData> {
+
+    await this.assertWorkspaceRole(await this.resolveWorkpieceWorkspaceId(workpieceId), "viewer", options);
     const cradle = await this.getCradleOrThrow(workpieceId);
-    await this.assertWorkspaceRole(cradle.workspace_id, "viewer", options);
 
     const state = await this.readWorkpieceImageMapState(
       workpieceId,
@@ -27099,8 +27114,9 @@ export class TongsCommitService {
     workpieceId: string,
     options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>> {
+
+    await this.assertWorkspaceRole(await this.resolveWorkpieceWorkspaceId(workpieceId), "viewer", options);
     const cradle = await this.getCradleOrThrow(workpieceId);
-    await this.assertWorkspaceRole(cradle.workspace_id, "viewer", options);
     const tongs = this.supabase.schema(
       "tongs",
     ) as unknown as UntypedTongsSchemaClient;
@@ -27682,8 +27698,9 @@ export class TongsCommitService {
     workpieceId: string,
     options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceVisualPackageResponseData> {
+
+    await this.assertWorkspaceRole(await this.resolveWorkpieceWorkspaceId(workpieceId), "viewer", options);
     const cradle = await this.getCradleOrThrow(workpieceId);
-    await this.assertWorkspaceRole(cradle.workspace_id, "viewer", options);
 
     const state = await this.readWorkpieceImageMapState(
       workpieceId,
@@ -36979,12 +36996,13 @@ export class TongsCommitService {
     input: CommitSourceDeskAssetRequest,
     options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<CommitSourceDeskAssetResult> {
-    const cradle = await this.getCradleOrThrow(workpieceId);
+
     const auth = await this.assertWorkspaceRoleFromAccessToken(
-      cradle.workspace_id,
+      await this.resolveWorkpieceWorkspaceId(workpieceId),
       "editor",
       options?.userAccessToken,
     );
+    const cradle = await this.getCradleOrThrow(workpieceId);
     const path = normalizeRelativePath(input.path);
     if (!path.startsWith("assets/uploads/introoutro/"))
       throw new HttpError(
@@ -37084,12 +37102,7 @@ export class TongsCommitService {
     workpieceId: string,
     options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<void> {
-    const cradle = await this.getCradleOrThrow(workpieceId);
-    await this.assertWorkspaceRoleFromAccessToken(
-      cradle.workspace_id,
-      "viewer",
-      options?.userAccessToken,
-    );
+    await this.authorizeWorkpieceRole(workpieceId, "viewer", options?.userAccessToken, options?.trustedJobId);
   }
 
   private async listCanonicalRecordingProjectionsByWorkpieceIds(
