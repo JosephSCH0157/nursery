@@ -9,10 +9,16 @@ function env(name, fallback = undefined) {
 
 const baseUrl = env("TONGS_SMOKE_BASE_URL", "http://127.0.0.1:5173");
 const token = env("TONGS_API_TOKEN");
+const userAuthorization = env("TONGS_SMOKE_USER_ACCESS_TOKEN");
 const workspaceId = env("TONGS_SMOKE_WORKSPACE_ID");
 
 if (!workspaceId) {
   console.error("Missing TONGS_SMOKE_WORKSPACE_ID");
+  process.exit(1);
+}
+
+if (!userAuthorization) {
+  console.error("Missing TONGS_SMOKE_USER_ACCESS_TOKEN (authenticated Forge user token)");
   process.exit(1);
 }
 
@@ -23,6 +29,7 @@ if (!token) {
 function headers() {
   const out = {
     "content-type": "application/json",
+    "x-forge-user-authorization": userAuthorization,
   };
   if (token) out.authorization = `Bearer ${token}`;
   return out;
