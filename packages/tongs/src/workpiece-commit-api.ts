@@ -16733,14 +16733,20 @@ export class TongsCommitService {
   private async upsertWorkpieceFile(
     rows: Database["tongs"]["Tables"]["workpiece_files"]["Insert"][],
     userAccessToken?: string | null,
+    verifiedActorUserId?: string,
   ): Promise<void> {
     // The Storage transaction registers manifests. A later app upsert could
     // overwrite a newer publication's registry hash.
     rows = rows.filter((row) => row.path !== MANIFEST_PATH);
     if (rows.length === 0) return;
-    if (userAccessToken && !this.userClientFactory) throw new HttpError(503, "user_authority_unavailable", "Caller-scoped registry authority is unavailable.");
-    const client = userAccessToken ? this.userClientFactory!(userAccessToken) : this.supabase;
-    const { error } = await client
+    if (userAccessToken && !verifiedActorUserId) throw new HttpError(503, "user_authority_unavailable", "Verified registry actor is unavailable.");
+    // Direct registry DML is deliberately service-only. The caller-bound RPC
+    // retains that contract and locks canonical membership in its transaction.
+    const { error } = userAccessToken
+      ? await (this.supabase.schema("tongs") as unknown as UntypedTongsSchemaClient).rpc("register_verified_workpiece_files_v1", {
+          p_actor_user_id: verifiedActorUserId, p_files: rows,
+        })
+      : await this.supabase
       .schema("tongs")
       .from("workpiece_files")
       .upsert(rows, { onConflict: "workpiece_id,path" });
@@ -16941,7 +16947,7 @@ export class TongsCommitService {
           written_by_tool_version: args.writtenBy.tool_version,
           written_by_lane: args.writtenBy.lane,
         },
-      ], args.userAccessToken);
+      ], args.userAccessToken, args.actorUserId);
 
       incompleteStage = "manifest_read";
       const manifest = await this.loadManifestOrDefault(args.cradle);
@@ -17273,7 +17279,7 @@ export class TongsCommitService {
         written_by_tool_version: writtenBy.tool_version,
         written_by_lane: writtenBy.lane,
       },
-    ], options?.userAccessToken);
+    ], options?.userAccessToken, initiatingUser.userId);
 
     const createdEvent = await this.insertEvent({
       workpieceId: cradle.id,
@@ -18729,6 +18735,7 @@ export class TongsCommitService {
     workpieceId: string,
     input: BeginRecordingUploadSessionRequest,
   ): Promise<BeginRecordingUploadSessionResponse> {
+    await this.authorizeWorkpieceRole(workpieceId, "editor", input.user_access_token);
     const cradle = await this.getCradleOrThrow(workpieceId);
     const authorityResult = await (
       this.supabase.schema("tongs") as unknown as UntypedTongsSchemaClient
@@ -27425,11 +27432,19 @@ export class TongsCommitService {
   }> {
     await this.authorizeWorkpieceRole(workpieceId, "viewer", options?.userAccessToken, options?.trustedJobId);
 
-    await this.getCradleOrThrow(workpieceId);
+    const cradle = await this.getCradleOrThrow(workpieceId);
     const storageKey = buildStorageKey(workpieceId, path);
     const registered = await this.readWorkpieceFileMetadata(workpieceId, path);
     if (!registered || registered.storage_bucket !== this.bucket || registered.storage_key !== storageKey) {
-      throw new HttpError(404, "media_object_not_registered", "The requested object is not a registered canonical workpiece file.");
+      // Reference clips, generated visuals and B-roll use the canonical asset
+      // registry rather than workpiece_files. Resolve the exact ready object;
+      // neither a caller-selected prefix nor a pending asset establishes identity.
+      const asset = await this.supabase.schema("tongs").from("assets")
+        .select("id").eq("workspace_id", cradle.workspace_id).eq("workpiece_id", workpieceId)
+        .eq("path", path).eq("storage_bucket", this.bucket).eq("storage_key", storageKey)
+        .eq("status", "ready").limit(1).maybeSingle();
+      if (asset.error) throw new HttpError(502, "db_read_failed", "Canonical media identity is unavailable.");
+      if (!asset.data) throw new HttpError(404, "media_object_not_registered", "The requested object is not a registered canonical workpiece file or ready asset.");
     }
     const expiresInSeconds = 3600;
     const { data, error } = await this.supabase.storage

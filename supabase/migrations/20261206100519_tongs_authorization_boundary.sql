@@ -401,6 +401,38 @@ end $$;
 alter function tongs.assert_verified_storage_actor_v1(uuid,uuid) owner to postgres;
 revoke all on function tongs.assert_verified_storage_actor_v1(uuid,uuid) from public, anon, authenticated, service_role;
 
+-- Registry DML remains service-only. Browser commits pass only the actor already
+-- verified by the server; canonical membership is locked until registration ends.
+create function tongs.register_verified_workpiece_files_v1(p_actor_user_id uuid, p_files jsonb)
+returns void language plpgsql security definer set search_path = pg_catalog, tongs, auth as $$
+declare item tongs.workpiece_files%rowtype; canonical_workspace uuid;
+begin
+  if auth.role() is distinct from 'service_role' or p_actor_user_id is null then
+    raise exception 'Verified service registry context required' using errcode='42501';
+  end if;
+  if jsonb_typeof(p_files) is distinct from 'array' then
+    raise exception 'Registry rows required' using errcode='22023';
+  end if;
+  for item in select * from jsonb_populate_recordset(null::tongs.workpiece_files,p_files) loop
+    select workspace_id into canonical_workspace from tongs.episodes where id=item.workpiece_id for share;
+    perform tongs.assert_verified_storage_actor_v1(canonical_workspace,p_actor_user_id);
+    if item.path='manifest.json' or item.storage_bucket<>'forge-workpieces'
+       or item.storage_key is distinct from 'workpieces/'||item.workpiece_id::text||'/'||item.path then
+      raise exception 'Invalid canonical registry identity' using errcode='42501';
+    end if;
+    insert into tongs.workpiece_files(workpiece_id,path,file_type,content_type,bytes,hash_algo,hash_value,storage_bucket,storage_key,written_by_tool,written_by_tool_version,written_by_lane)
+    values(item.workpiece_id,item.path,item.file_type,item.content_type,item.bytes,item.hash_algo,item.hash_value,item.storage_bucket,item.storage_key,item.written_by_tool,item.written_by_tool_version,item.written_by_lane)
+    on conflict(workpiece_id,path) do update set
+      file_type=excluded.file_type,content_type=excluded.content_type,bytes=excluded.bytes,
+      hash_algo=excluded.hash_algo,hash_value=excluded.hash_value,storage_bucket=excluded.storage_bucket,
+      storage_key=excluded.storage_key,written_by_tool=excluded.written_by_tool,
+      written_by_tool_version=excluded.written_by_tool_version,written_by_lane=excluded.written_by_lane;
+  end loop;
+end $$;
+alter function tongs.register_verified_workpiece_files_v1(uuid,jsonb) owner to postgres;
+revoke all on function tongs.register_verified_workpiece_files_v1(uuid,jsonb) from public, anon, authenticated, service_role;
+grant execute on function tongs.register_verified_workpiece_files_v1(uuid,jsonb) to service_role;
+
 create function tongs.enforce_storage_actor_publication_v1() returns trigger
 language plpgsql security definer set search_path = pg_catalog, tongs, auth, storage as $$
 declare proof jsonb := new.user_metadata->'forge_user_authority'; canonical_workspace uuid;

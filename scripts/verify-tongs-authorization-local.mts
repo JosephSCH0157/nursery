@@ -7,6 +7,7 @@ import { resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createTongsCommitService, createTongsCommitApiHandlerWithService } from '../packages/tongs/src/workpiece-commit-api.ts';
 import { withAdmissionEnforcement } from '../apps/nursery/server/auth/admission-enforcement.ts';
+import { silentWav } from '../packages/tongs/tests/fixtures/recording-upload.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const args = Object.fromEntries(process.argv.slice(2).map((value, i, all) => i % 2 ? null : [value, all[i + 1]]).filter(Boolean) as string[][]);
@@ -55,7 +56,7 @@ try {
   const oldMap = new Map(before.map((row: any) => [key(row), JSON.stringify(row)]));
   const newMap = new Map(after.map((row: any) => [key(row), JSON.stringify(row)]));
   const changed = [...new Set([...oldMap.keys(), ...newMap.keys()])].filter(k => oldMap.get(k) !== newMap.get(k));
-  const allowed = /tongs_boundary_|create_recording_session\(|replace_recording_session_items\(|enforce_browser_record_attribution_v1|enforce_browser_session_attribution_v1|enforce_browser_event_attribution_v1|assert_verified_storage_actor_v1|enforce_storage_actor_publication_v1|tongs_storage_actor_publication_v1|lock_browser_artifact_authority_v1|lock_browser_file_authority_v1|lock_browser_event_authority_v1/;
+  const allowed = /register_verified_workpiece_files_v1|tongs_boundary_|create_recording_session\(|replace_recording_session_items\(|enforce_browser_record_attribution_v1|enforce_browser_session_attribution_v1|enforce_browser_event_attribution_v1|assert_verified_storage_actor_v1|enforce_storage_actor_publication_v1|tongs_storage_actor_publication_v1|lock_browser_artifact_authority_v1|lock_browser_file_authority_v1|lock_browser_event_authority_v1/;
   // pg_depend is represented by one aggregate catalog row. Pin its exact
   // reviewed additions rather than allowing arbitrary changes to that row.
   const dependencies = (rows: any[]) => new Set<string>(JSON.parse(rows.find(row => row.category === 'dependency_set' && row.identity === 'public+tongs').canonical)
@@ -63,9 +64,9 @@ try {
   const oldDependencies = dependencies(before), newDependencies = dependencies(after);
   assert.deepEqual([...oldDependencies].filter(row => !newDependencies.has(row)), [], 'Existing dependencies must remain intact');
   const addedDependencies = [...newDependencies].filter(row => !oldDependencies.has(row)).sort();
-  assert.equal(addedDependencies.length, 152);
+  assert.equal(addedDependencies.length, 154);
   assert.equal(createHash('sha256').update(addedDependencies.join('\n')).digest('hex'),
-    '61772c389a4be985322eb49a52e59c0dc54254c792ce0530849ee57e09ef5ea9', 'Unapproved dependency additions');
+    '29a8011a64237b1359ebafc1b4e437610571f68ae6f5a6b4390ad4aace61db35', 'Unapproved dependency additions');
   assert.ok(changed.length > 0);
   assert.deepEqual(changed.filter(k => k !== 'dependency_set|public+tongs' && !allowed.test(String(k))), [], 'Unapproved catalog differences');
   pass('full catalog delta constrained to the reviewed authorization objects', changed);
@@ -173,12 +174,61 @@ try {
   for(const actor of ['viewer','editor']) { assert.equal((await request(actor,'DELETE',`/tongs/recording-sessions/${session}`)).status,403); }
   assert.equal((await request('admin','DELETE',`/tongs/recording-sessions/${session}`)).status,200); pass('session deletion requires admin');
 
+  const attachmentId = randomUUID();
+  must(await db.from('hearth_attachments').insert({id:attachmentId,workspace_id:workspaceA,episode_id:workpieceA,
+    filename:'synthetic.txt',mime_type:'text/plain',size_bytes:0,storage_path:'attachments/synthetic.txt',
+    storage_key:`workpieces/${workpieceA}/attachments/synthetic.txt`,created_by:users.owner.id}), 'seed synthetic attachment');
+  for (const actor of actors) {
+    const allowed = ['editor','admin','owner'].includes(actor), denied = ['anonymous','fabricated'].includes(actor) ? 401 : 403;
+    const creation = await request(actor,'POST','/tongs/cradles',{workspace_id:workspaceA,metadata:{title:'Synthetic created workpiece'},created_by:{user_id:users.unrelated.id},written_by});
+    assert.equal(allowed ? creation.status===201 : creation.status===denied,true,`${actor}/workpiece creation: ${JSON.stringify(creation)}`);
+    const attachment = await request(actor,'PATCH',`/tongs/hearth/attachments/${attachmentId}/extracted-text`,{workspace_id:workspaceA,extracted_text:'Synthetic creator text'});
+    assert.equal(allowed ? attachment.status===200 : attachment.status===denied,true,`${actor}/attachment mutation: ${JSON.stringify(attachment)}`);
+    pass(`${actor}: workpiece creation and attachment mutation`);
+  }
+  // Establish a real venue-neutral capture through the existing caller-bound
+  // Bellows authority. No capture rows, approvals or lineage markers are forged.
+  const editorDb=createClient(status.API_URL,status.ANON_KEY,{global:{headers:{Authorization:`Bearer ${users.editor.token}`}},auth:{persistSession:false,autoRefreshToken:false}}).schema('tongs');
+  const capture=must(await editorDb.rpc('establish_recording_capture_authority',{p_workspace_id:workspaceA,p_workpiece_id:workpieceA,p_venue:'bellows',p_execution_id:null,p_operation_key:`authorization-${randomUUID()}`}), 'establish canonical synthetic capture');
+  assert.equal(capture.outcome,'established',JSON.stringify(capture));
+  const wav=silentWav(), uploadId=`obs_${randomUUID()}`;
+  const uploadBody={capture_authority_id:capture.capture_authority.id,upload_id:uploadId,path:'recordings/authorization.wav',content_type:'audio/wav',written_by,total_bytes:wav.length,total_chunks:1,chunk_size_bytes:3145728};
+  const beginPath=`/tongs/workpieces/${workpieceA}/recording-upload/begin`, uploadPath=`/tongs/workpieces/${workpieceA}/recording-upload/${uploadId}`;
+  for (const actor of actors) {
+    const allowed=['editor','admin','owner'].includes(actor), denied=['anonymous','fabricated'].includes(actor)?401:403;
+    const response=await request(actor,'POST',beginPath,uploadBody);
+    assert.equal(allowed?response.status===200:response.status===denied,true,`${actor}/upload begin: ${JSON.stringify(response)}`);
+    pass(`${actor}: real Storage upload initiation and resumption`,response.status);
+  }
+  for (const phase of ['chunk','finalize']) for (const actor of actors) {
+    const allowed=['editor','admin','owner'].includes(actor), denied=['anonymous','fabricated'].includes(actor)?401:403;
+    const response=await request(actor,'POST',`${uploadPath}/${phase}`,phase==='chunk'?{index:0,total_chunks:1,bytes_base64:wav.toString('base64')}:{});
+    assert.equal(allowed?response.status===200:response.status===denied,true,`${actor}/upload ${phase}: ${JSON.stringify(response)}`);
+    pass(`${actor}: real Storage upload ${phase}`,response.status);
+  }
+  const resumed=await request('editor','POST',beginPath,uploadBody);
+  assert.equal(resumed.status,200,JSON.stringify(resumed));
+  assert.equal(resumed.payload.data.finalized_result.hash,createHash('sha256').update(wav).digest('hex'));
+  pass('finalized upload recovery preserves canonical byte hash and receipt');
+  must(await db.from('workspace_members').insert({workspace_id:workspaceA,user_id:users.revoked.id,role:'editor'}),'admit synthetic active collaborator');
+  const activeId=`obs_${randomUUID()}`;
+  const active=await request('revoked','POST',beginPath,{...uploadBody,upload_id:activeId,path:'recordings/revoked.wav'});
+  assert.equal(active.status,200,JSON.stringify(active));
+  must(await db.from('workspace_members').delete().eq('workspace_id',workspaceA).eq('user_id',users.revoked.id),'remove active upload collaborator');
+  for(const phase of ['chunk','finalize']) {
+    const rejected=await request('revoked','POST',`/tongs/workpieces/${workpieceA}/recording-upload/${activeId}/${phase}`,phase==='chunk'?{index:0,total_chunks:1,bytes_base64:wav.toString('base64')}:{});
+    assert.equal(rejected.status,403,JSON.stringify(rejected));
+  }
+  pass('membership revocation during active capture denies continuation and finalization');
+
   for(const role of ['viewer','unrelated']) {
     const client=createClient(status.API_URL,status.ANON_KEY,{global:{headers:{Authorization:`Bearer ${users[role].token}`}},auth:{persistSession:false,autoRefreshToken:false}}).schema('tongs');
     const direct=await client.from('recording_sessions').insert({workspace_id:workspaceA,title:'Forbidden',created_by:users[role].id,starts_at:new Date().toISOString()});
     assert.ok(direct.error,`Direct Data API denied ${role}`);
     const rpc=await client.rpc('create_recording_session',{p_workspace_id:workspaceA,p_title:'Forbidden',p_created_by:users[role].id,p_calendar_event_id:null});
     assert.ok(rpc.error,`Direct RPC denied ${role}`);
+    const registry=await client.rpc('register_verified_workpiece_files_v1',{p_actor_user_id:users.owner.id,p_files:[]});
+    assert.ok(registry.error,'Untrusted clients cannot invoke the service-only registry contract');
   }
   pass('direct Data API/RPC viewer and other-tenant writes denied');
 

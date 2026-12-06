@@ -7,7 +7,7 @@ const workpiece = '22222222-2222-4222-8222-222222222222';
 const session = '33333333-3333-4333-8333-333333333333';
 const written_by = { tool: 'anvil', tool_version: 'test', lane: 'forge-managed' };
 
-function fixture(role = 'editor') {
+function fixture(role = 'editor', media = {}) {
   const effects = [];
   const client = {
     auth: { getUser: async token => token === 'valid'
@@ -15,14 +15,17 @@ function fixture(role = 'editor') {
       : { data: { user: null }, error: { message: 'invalid token' } } },
     schema: () => ({ from(table) {
       let single = false;
-      const rows = () => table === 'workspaces' ? { id: workspace, created_by: 'owner' }
+      const filters = [];
+      const rows = () => table === 'assets' ? (media.asset && filters.every(([key,value]) => media.asset[key] === value) ? media.asset : null)
+        : table === 'workspaces' ? { id: workspace, created_by: 'owner' }
         : table === 'workspace_members' ? (['viewer', 'editor', 'admin'].includes(role) ? { role } : null)
-        : table === 'workpiece_files' ? { storage_bucket: 'forge-workpieces', storage_key: `workpieces/${workpiece}/recordings/test.wav`, content_type: 'audio/wav' }
+        : table === 'workpiece_files' ? (media.registryMissing ? null : { storage_bucket: 'forge-workpieces', storage_key: `workpieces/${workpiece}/recordings/test.wav`, content_type: 'audio/wav' })
         : { id: session, workspace_id: workspace, starts_at: '2026-01-01T00:00:00Z' };
       let query;
       query = new Proxy({}, { get(_, key) {
         if (key === 'then') return (resolve, reject) => Promise.resolve({ data: single ? rows() : [rows()], error: null }).then(resolve, reject);
-        return () => {
+        return (...args) => {
+          if (key === 'eq') filters.push(args);
           if (key === 'single' || key === 'maybeSingle') single = true;
           if (['insert', 'update', 'delete', 'upsert'].includes(key)) effects.push(`db:${key}`);
           return query;
@@ -57,6 +60,16 @@ for (const [name, invoke] of mutations) test(`${name}: missing identity is denie
   const f = fixture();
   await assert.rejects(invoke(f.service), error => error.status === 401);
   assert.deepEqual(f.effects, []);
+});
+
+test('registered ready assets preserve media playback; foreign, pending and unregistered objects cannot be signed', async () => {
+  const asset = {id:'asset',workspace_id:workspace,workpiece_id:workpiece,path:'assets/reference.mp4',storage_bucket:'forge-workpieces',storage_key:`workpieces/${workpiece}/assets/reference.mp4`,status:'ready'};
+  for (const candidate of [asset,{...asset,workspace_id:'foreign'},{...asset,status:'pending'},null]) {
+    const f=fixture('viewer',{registryMissing:true,asset:candidate});
+    const operation=f.service.createWorkpieceMediaUrl(workpiece,asset.path,undefined,{userAccessToken:'valid'});
+    if(candidate===asset){await operation;assert.deepEqual(f.effects,['sign']);}
+    else{await assert.rejects(operation,error=>error.status===404);assert.deepEqual(f.effects,[]);}
+  }
 });
 
 for (const role of ['nonmember', 'revoked', 'viewer', 'editor', 'admin', 'owner']) {

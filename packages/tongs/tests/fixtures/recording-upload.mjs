@@ -54,6 +54,10 @@ export function recordingFixture() {
   }
   const schema = { from, async rpc(name, args) {
     calls.push({ op: 'rpc', name, args: structuredClone(args) });
+    if (name === 'register_verified_workpiece_files_v1') {
+      assertRegistryActor(args.p_actor_user_id);
+      return from('workpiece_files').upsert(args.p_files);
+    }
     if (name === 'read_workpiece_manifest_version') {const version=versions.get(`workpieces/${args.p_workpiece_id}/manifest.json`);return {data:{exists:!!version,version:version??null},error:null};}
     if (name === 'establish_recording_capture_authority') {
       const authority = { ...tables.recording_capture_authorities[0], operation_key: args.p_operation_key,
@@ -65,6 +69,9 @@ export function recordingFixture() {
     if (name !== 'recording_transition_take_completed_verified') throw Error(`Unexpected fixture RPC: ${name}`);
     return { data: { outcome: 'saved', completion: { id: ids.other }, verified_duration_ms: args.p_duration_ms }, error: null };
   } };
+  function assertRegistryActor(actor) {
+    if (actor !== ids.owner) throw Error('Unexpected verified registry actor');
+  }
   const supabase = {
     schema: () => schema,
     auth: { async getUser(token) { return token === 'owner' || token === faults.ownerToken || token === 'viewer'

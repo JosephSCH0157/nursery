@@ -40,5 +40,16 @@ $after=Catalog
 Push-Location (Join-Path $repo 'apps/nursery')
 try {
  & pnpm exec tsx ../../scripts/verify-tongs-authorization-local.mts --workdir $Workdir --container $Container --lane $Lane --evidence $EvidenceDirectory
- if($LASTEXITCODE -ne 0){throw 'Real database/Storage authorization matrix failed'}
+ if($LASTEXITCODE -ne 0){
+   # Optional diagnostic window owns only this disposable stack. It never turns
+   # a failed attempt into a pass, and the governed runner still tears it down.
+   if($env:FORGE_TONGS_AUTH_DEBUG_HOLD -eq '1'){
+     $hold=Join-Path $EvidenceDirectory 'debug-hold'
+     [IO.File]::WriteAllText($hold,'Remove this exact marker to end the disposable diagnostic window.')
+     @{workdir=$Workdir;container=$Container;lane=$Lane}|ConvertTo-Json|Set-Content (Join-Path $EvidenceDirectory 'debug-context.json')
+     $deadline=[DateTime]::UtcNow.AddMinutes(20)
+     while((Test-Path -LiteralPath $hold) -and [DateTime]::UtcNow -lt $deadline){Start-Sleep -Seconds 1}
+   }
+   throw 'Real database/Storage authorization matrix failed'
+ }
 } finally {Pop-Location}
