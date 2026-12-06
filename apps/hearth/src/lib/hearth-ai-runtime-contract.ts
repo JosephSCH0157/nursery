@@ -101,9 +101,7 @@ export type HearthChatRequest = {
 };
 
 export type HearthSttRequest = {
-  workpiece_id: string;
-  storage_key: string;
-  mime_type?: string;
+  upload_id: string;
   lane?: HearthAiLane;
 };
 
@@ -590,18 +588,14 @@ export function isValidHearthChatRequest(value: unknown): value is HearthChatReq
 export function normalizeHearthSttRequest(value: unknown): HearthSttRequest | null {
   if (!isRecord(value)) return null;
 
-  const workpieceId = readTrimmedField(value, "workpiece_id");
-  const storageKey = readTrimmedField(value, "storage_key");
-  if (!workpieceId || !storageKey) return null;
+  const uploadId = readTrimmedField(value, "upload_id");
+  if (!isUuid(uploadId)) return null;
 
-  const mimeType = readTrimmedField(value, "mime_type") ?? undefined;
   const laneRaw = readTrimmedField(value, "lane");
   const lane = isHearthAiLane(laneRaw) ? laneRaw : undefined;
 
   return {
-    workpiece_id: workpieceId,
-    storage_key: storageKey,
-    ...(mimeType ? { mime_type: mimeType } : {}),
+    upload_id: uploadId,
     ...(lane ? { lane } : {}),
   };
 }

@@ -13,6 +13,8 @@ const USER_ID = "a1111111-1111-4111-8111-111111111111";
 const WORKSPACE_ID = "a2222222-2222-4222-8222-222222222222";
 const EPISODE_ID = "a3333333-3333-4333-8333-333333333333";
 const WORKPIECE_ID = "a4444444-4444-4444-8444-444444444444";
+const STT_UPLOAD_ID = "a5555555-5555-4555-8555-555555555555";
+const STT_STORAGE_KEY = `workpieces/${WORKPIECE_ID}/stt/${STT_UPLOAD_ID}.webm`;
 const ACCESS_TOKEN = "matrix-user-token";
 
 type UsageEventRow = {
@@ -44,6 +46,7 @@ class MockMatrixBackend {
   public chargedRequestIds = new Set<string>();
   public chatCalls = 0;
   public sttCalls = 0;
+  public sttStorageReads: string[] = [];
   public ownerCostCalls: string[] = [];
   public tokenBalance: number;
   public failDeduction = false;
@@ -51,6 +54,7 @@ class MockMatrixBackend {
   public policyReply: PolicyReply = "allow";
   public ownerAuthorityReply: OwnerAuthorityReply = "not_owner";
   public scriptReply: string | null = null;
+  public denySttUploadAuthority = false;
 
   private readonly originalFetch: typeof fetch;
   private chatTemperature400Used = false;
@@ -113,6 +117,7 @@ class MockMatrixBackend {
       }
 
       if (url.includes("/storage/v1/object/") && init?.method === "GET") {
+        this.sttStorageReads.push(url);
         return new Response(new Blob(["fake audio bytes"], { type: "audio/webm" }), {
           status: 200,
           headers: { "content-type": "audio/webm" },
@@ -186,6 +191,35 @@ class MockMatrixBackend {
           provider_model_id: "gpt-5.3",
           display_name: "GPT-5.3",
           tradeoff_summary: "Money-path matrix fixture model.",
+        });
+      }
+
+      if (url.endsWith("/rest/v1/rpc/resolve_hearth_stt_upload") && init?.method === "POST") {
+        if (this.denySttUploadAuthority) {
+          return jsonResponse(403, { message: "hearth_stt_upload_not_available" });
+        }
+        return jsonResponse(200, {
+          upload_id: STT_UPLOAD_ID,
+          workspace_id: WORKSPACE_ID,
+          workpiece_id: WORKPIECE_ID,
+          storage_bucket: "forge-workpieces",
+          storage_key: STT_STORAGE_KEY,
+          mime_type: "audio/webm",
+          byte_size: 16,
+          state: "ready",
+        });
+      }
+
+      if (url.endsWith("/rest/v1/rpc/consume_hearth_stt_upload") && init?.method === "POST") {
+        return jsonResponse(200, {
+          upload_id: STT_UPLOAD_ID,
+          workspace_id: WORKSPACE_ID,
+          workpiece_id: WORKPIECE_ID,
+          storage_bucket: "forge-workpieces",
+          storage_key: STT_STORAGE_KEY,
+          mime_type: "audio/webm",
+          byte_size: 16,
+          state: "consumed",
         });
       }
 
@@ -372,9 +406,7 @@ async function runTest2HearthSttHappyPath(): Promise<void> {
       body: JSON.stringify({
         lane: "forge",
         action_id: actionId,
-        workpiece_id: WORKPIECE_ID,
-        storage_key: `workpieces/${WORKPIECE_ID}/stt/chunk.webm`,
-        mime_type: "audio/webm",
+        upload_id: STT_UPLOAD_ID,
       }),
     }));
 
@@ -440,6 +472,43 @@ async function runTest3AnvilHappyPath(): Promise<void> {
   }
 }
 
+async function runHearthSttCrossTenantAuthorityMatrix(): Promise<void> {
+  const priorMode = process.env.FORGE_OPENAI_TRANSCRIPTION_EXECUTION_MODE;
+  try {
+    for (const mode of ["inactive", "shadow", "enforce", "halt_new"] as const) {
+      process.env.FORGE_OPENAI_TRANSCRIPTION_EXECUTION_MODE = mode;
+      const backend = new MockMatrixBackend();
+      backend.denySttUploadAuthority = true;
+      backend.install();
+      try {
+        const handler = createHearthAiHandler(buildHearthConfig());
+        const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.stt}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${ACCESS_TOKEN}`,
+          },
+          body: JSON.stringify({
+            lane: "forge",
+            upload_id: "b5555555-5555-4555-8555-555555555555",
+            workpiece_id: "b4444444-4444-4444-8444-444444444444",
+            storage_key: "workpieces/b4444444-4444-4444-8444-444444444444/stt/victim.webm",
+          }),
+        }));
+
+        assert.equal(response.status, 403, `${mode} must reject an upload outside caller authority`);
+        assert.equal(backend.sttStorageReads.length, 0, `${mode} must deny before storage download`);
+        assert.equal(backend.sttCalls, 0, `${mode} must deny before provider submission`);
+      } finally {
+        backend.restore();
+      }
+    }
+  } finally {
+    if (priorMode === undefined) delete process.env.FORGE_OPENAI_TRANSCRIPTION_EXECUTION_MODE;
+    else process.env.FORGE_OPENAI_TRANSCRIPTION_EXECUTION_MODE = priorMode;
+  }
+}
+
 async function runTest4MissingAuthBlocked(): Promise<void> {
   {
     const backend = new MockMatrixBackend();
@@ -474,8 +543,7 @@ async function runTest4MissingAuthBlocked(): Promise<void> {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           lane: "forge",
-          workpiece_id: WORKPIECE_ID,
-          storage_key: `workpieces/${WORKPIECE_ID}/stt/chunk.webm`,
+          upload_id: STT_UPLOAD_ID,
         }),
       }));
 
@@ -546,9 +614,7 @@ async function runTest5ForcedDeductionFailure(): Promise<void> {
           body: JSON.stringify({
             lane: "forge",
             action_id: actionId,
-            workpiece_id: WORKPIECE_ID,
-            storage_key: `workpieces/${WORKPIECE_ID}/stt/chunk.webm`,
-            mime_type: "audio/webm",
+            upload_id: STT_UPLOAD_ID,
           }),
         }));
         assert.equal(response.status, 502);
@@ -729,6 +795,7 @@ async function runOwnerAuthorityFailClosedMatrix(): Promise<void> {
 async function main(): Promise<void> {
   await runTest1HearthChatHappyPath();
   await runTest2HearthSttHappyPath();
+  await runHearthSttCrossTenantAuthorityMatrix();
   await runTest3AnvilHappyPath();
   await runTest4MissingAuthBlocked();
   await runTest5ForcedDeductionFailure();
