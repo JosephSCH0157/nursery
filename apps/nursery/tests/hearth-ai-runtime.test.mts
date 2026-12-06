@@ -383,8 +383,7 @@ test("createHearthAiHandler keeps stt error semantics when text api key is missi
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      workpiece_id: "workpiece-1",
-      storage_key: "workpieces/workpiece-1/stt/audio.webm",
+      upload_id: "11111111-1111-4111-8111-111111111111",
       lane: "forge",
     }),
   }));
