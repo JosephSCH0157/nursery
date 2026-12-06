@@ -73,8 +73,8 @@ test('permission, timeout, unavailable and misleading not-found failures fail cl
 
 async function finalizedFixture() {
   const f = recordingFixture(); const result = await begin(f);
-  await f.service.uploadRecordingChunk(ids.workpiece, result.upload_id, { index: 0, total_chunks: 1, bytes_base64: silentWav().toString('base64') });
-  const receipt = await f.service.finalizeRecordingUpload(ids.workpiece, result.upload_id);
+  await f.service.uploadRecordingChunk(ids.workpiece, result.upload_id, { index: 0, total_chunks: 1, bytes_base64: silentWav().toString('base64') }, { userAccessToken: "owner" });
+  const receipt = await f.service.finalizeRecordingUpload(ids.workpiece, result.upload_id, { userAccessToken: "owner" });
   return { f, receipt };
 }
 

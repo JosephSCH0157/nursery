@@ -9951,6 +9951,11 @@ export class TongsCommitService {
   }
 
   
+  private userScopedClient(token?: string | null): SupabaseClient<Database> {
+    if (!token || !this.userClientFactory) throw new HttpError(503, "user_authority_unavailable", "Caller-scoped Tongs authority is unavailable.");
+    return this.userClientFactory(token);
+  }
+
   private async authorizeWorkpieceRole(workpieceId: string, role: WorkspaceRole, token?: string | null, trustedJobId?: string) {
     if (trustedJobId) {
       const job = await this.supabase.schema("tongs").from("workpiece_jobs").select("workspace_id,workpiece_id,requested_by,status").eq("id", trustedJobId).maybeSingle();
@@ -11558,7 +11563,7 @@ export class TongsCommitService {
       options?.userAccessToken,
     );
 
-    const tongsUntyped = this.supabase.schema("tongs") as unknown as {
+    const tongsUntyped = this.userScopedClient(options?.userAccessToken).schema("tongs") as unknown as {
       from: (table: string) => {
         update: (value: Record<string, unknown>) => {
           eq: (
@@ -17087,7 +17092,7 @@ export class TongsCommitService {
     const writtenBy = input.written_by ?? DEFAULT_WRITTEN_BY;
     const status = input.status?.trim() || "draft";
 
-    const { data: episode, error: episodeError } = await this.supabase
+    const { data: episode, error: episodeError } = await this.userScopedClient(options?.userAccessToken)
       .schema("tongs")
       .from("episodes")
       .insert({
@@ -17207,6 +17212,7 @@ export class TongsCommitService {
       buildStorageKey(cradle.id, "metadata.json"),
       metadataBytes,
       "application/json",
+      { forge_user_authority: { actor_user_id: initiatingUser.userId, workspace_id: cradle.workspace_id } },
     );
     await uploadStorageObject(
       this.supabase,
@@ -17214,11 +17220,13 @@ export class TongsCommitService {
       buildStorageKey(cradle.id, "assets/assets.json"),
       assetsBytes,
       "application/json",
+      { forge_user_authority: { actor_user_id: initiatingUser.userId, workspace_id: cradle.workspace_id } },
     );
     const finalized = await this.publishManifest(
       manifest,
       writtenBy,
       nowIso,
+      initiatingUser.userId,
     );
 
 
@@ -17265,10 +17273,11 @@ export class TongsCommitService {
         written_by_tool_version: writtenBy.tool_version,
         written_by_lane: writtenBy.lane,
       },
-    ]);
+    ], options?.userAccessToken);
 
     const createdEvent = await this.insertEvent({
       workpieceId: cradle.id,
+      userAccessToken: options?.userAccessToken,
       eventName: "workpiece.created",
       payload: {
         workspace_id: cradle.workspace_id,
@@ -18669,6 +18678,7 @@ export class TongsCommitService {
 
   private async saveRecordingUploadSessionState(
     state: RecordingUploadSessionState,
+    actorUserId: string,
   ): Promise<void> {
     const key = buildRecordingUploadSessionStorageKey(
       state.workpiece_id,
@@ -18681,6 +18691,7 @@ export class TongsCommitService {
       key,
       bytes,
       "application/json",
+      { forge_user_authority: { actor_user_id: actorUserId, workspace_id: state.workspace_id } },
     );
   }
 
@@ -18745,7 +18756,7 @@ export class TongsCommitService {
         "This recording is bound to a different episode.",
       );
     }
-    await this.assertWorkspaceRoleFromAccessToken(
+    const initiatingUser = await this.assertWorkspaceRoleFromAccessToken(
       cradle.workspace_id,
       "editor",
       input.user_access_token,
@@ -18866,7 +18877,7 @@ export class TongsCommitService {
     };
     const key = buildRecordingUploadSessionStorageKey(workpieceId, uploadId);
     const { error } = await this.supabase.storage.from(this.bucket).upload(
-      key, uint8ToArrayBuffer(canonicalJsonBytes(state)), { upsert: false, contentType: "application/json" },
+      key, uint8ToArrayBuffer(canonicalJsonBytes(state)), { upsert: false, contentType: "application/json", metadata: { forge_user_authority: { actor_user_id: initiatingUser.userId, workspace_id: cradle.workspace_id } } },
     );
     if (error) {
       if (await this.recordingSessionStorageStatus(error) !== 409) {
@@ -18894,6 +18905,7 @@ export class TongsCommitService {
     input: UploadRecordingChunkRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<UploadRecordingChunkResponse> {
     const state = await this.authorizeRecordingUpload(workpieceId, uploadId, options?.userAccessToken);
+    const initiatingUser = await this.authorizeWorkpieceRole(workpieceId, "editor", options?.userAccessToken);
     if (state.finalized_at) throw new HttpError(409, "upload_session_finalized", "Recording upload session is already finalized");
     if (input.total_chunks !== state.total_chunks) {
       throw new HttpError(
@@ -18959,6 +18971,7 @@ export class TongsCommitService {
       chunkKey,
       bytes,
       "application/octet-stream",
+      { forge_user_authority: { actor_user_id: initiatingUser.userId, workspace_id: state.workspace_id } },
     );
 
     const nowIso = new Date().toISOString();
@@ -18968,7 +18981,7 @@ export class TongsCommitService {
       updated_at: nowIso,
     };
     state.updated_at = nowIso;
-    await this.saveRecordingUploadSessionState(state);
+    await this.saveRecordingUploadSessionState(state, initiatingUser.userId);
 
     return {
       upload_id: state.upload_id,
@@ -19076,7 +19089,7 @@ export class TongsCommitService {
     state.finalized_at = finalizedAt;
     state.final_result = result;
     state.updated_at = finalizedAt;
-    await this.saveRecordingUploadSessionState(state);
+    await this.saveRecordingUploadSessionState(state, initiatingUser.userId);
     await this.deleteRecordingUploadArtifacts(state, true);
 
     return {
@@ -24138,7 +24151,7 @@ export class TongsCommitService {
       await this.getWorkspaceOrThrow(options.workspace_id);
     }
 
-    let query = this.supabase
+    let query = this.userScopedClient(authority?.userAccessToken)
       .schema("tongs")
       .from("recording_sessions")
       .select("*");
@@ -24263,7 +24276,7 @@ export class TongsCommitService {
       await this.assertCalendarEventWorkspace(calendarEventId, workspaceId);
     }
 
-    const { data, error } = await this.supabase
+    const { data, error } = await this.userScopedClient(options?.userAccessToken)
       .schema("tongs")
       .from("recording_sessions")
       .insert({
@@ -24296,7 +24309,7 @@ export class TongsCommitService {
     }
 
     if (calendarEventId) {
-      const { error: calendarLinkError } = await this.supabase
+      const { error: calendarLinkError } = await this.userScopedClient(options?.userAccessToken)
         .schema("tongs")
         .from("calendar_events")
         .update({ session_id: data.id })
@@ -24365,7 +24378,7 @@ export class TongsCommitService {
       );
     }
 
-    const { data, error } = await this.supabase
+    const { data, error } = await this.userScopedClient(options?.userAccessToken)
       .schema("tongs")
       .from("recording_sessions")
       .update(update)
@@ -24399,7 +24412,7 @@ export class TongsCommitService {
 
     await this.getRecordingSessionOrThrow(sessionId);
 
-    const { error } = await this.supabase
+    const { error } = await this.userScopedClient(options?.userAccessToken)
       .schema("tongs")
       .from("recording_sessions")
       .delete()
@@ -24425,7 +24438,7 @@ export class TongsCommitService {
 
     await this.getWorkspaceOrThrow(workspaceId);
 
-    let query = this.supabase
+    let query = this.userScopedClient(options?.userAccessToken)
       .schema("tongs")
       .from("recording_sessions")
       .select("*")
@@ -24469,7 +24482,7 @@ export class TongsCommitService {
       );
     }
 
-    const { data, error } = await this.supabase
+    const { data, error } = await this.userScopedClient(options?.userAccessToken)
       .schema("tongs")
       .from("recording_session_episodes")
       .upsert(
@@ -24513,7 +24526,7 @@ export class TongsCommitService {
 
     await this.getRecordingSessionOrThrow(sessionId);
 
-    const { error } = await this.supabase
+    const { error } = await this.userScopedClient(options?.userAccessToken)
       .schema("tongs")
       .from("recording_session_episodes")
       .delete()
@@ -24539,7 +24552,7 @@ export class TongsCommitService {
 
     await this.getRecordingSessionOrThrow(sessionId);
 
-    const { data: links, error: linksError } = await this.supabase
+    const { data: links, error: linksError } = await this.userScopedClient(options?.userAccessToken)
       .schema("tongs")
       .from("recording_session_episodes")
       .select("*")
@@ -24563,7 +24576,7 @@ export class TongsCommitService {
     }
 
     const episodeIds = links.map((row) => row.episode_id);
-    const { data: episodes, error: episodesError } = await this.supabase
+    const { data: episodes, error: episodesError } = await this.userScopedClient(options?.userAccessToken)
       .schema("tongs")
       .from("episodes")
       .select("id,workspace_id,label,created_at,updated_at")

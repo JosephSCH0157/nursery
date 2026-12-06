@@ -145,6 +145,7 @@ try {
     "supabase/migrations/20261120161347_storage_accounting_identity_admission.sql",
     "supabase/migrations/20261125023622_quench_public_execute_convergence.sql",
     "supabase/migrations/20261203234235_tongs_cleanup_review_bounded_conflicts.sql",
+    "supabase/migrations/20261206100519_tongs_authorization_boundary.sql",
   ];
   assert.equal(published.successorFileCount, expectedSuccessorPaths.length);
   assert.deepEqual(

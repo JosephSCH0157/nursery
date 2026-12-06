@@ -36,7 +36,7 @@ function fixture(role = 'editor') {
       createSignedUrl: async () => { effects.push('sign'); return { data: { signedUrl: 'https://synthetic.invalid' }, error: null }; },
     }) },
   };
-  const service = new TongsCommitService(client, 'forge-workpieces', null, null);
+  const service = new TongsCommitService(client, 'forge-workpieces', null, () => client);
   service.getCradleOrThrow = async () => ({ id: workpiece, workspace_id: workspace });
   service.getRecordingSessionOrThrow = async () => ({ id: session, workspace_id: workspace, starts_at: '2026-01-01T00:00:00Z' });
   service.commitFileBytes = async () => { effects.push('publish'); return {}; };
@@ -74,4 +74,35 @@ test('public dispatcher never accepts a deployment token without end-user identi
   const response = await handler(new Request('https://synthetic.invalid/tongs/recording-sessions', { headers: { authorization: 'Bearer deployment' } }));
   assert.equal(response.status, 401);
   assert.equal(dispatched, false);
+});
+
+test('fabricated identity fails before a generic file effect', async () => {
+  const f = fixture('editor');
+  await assert.rejects(f.service.commitFile(workpiece, { path: 'metadata.json', json: {}, written_by, user_access_token: 'fabricated' }), error => error.status === 401);
+  assert.deepEqual(f.effects, []);
+});
+
+for (const role of ['viewer', 'editor', 'admin', 'owner', 'nonmember', 'revoked']) {
+  test(`session deletion enforces admin authority for ${role}`, async () => {
+    const f = fixture(role);
+    const operation = f.service.deleteRecordingSession(session, { userAccessToken: 'valid' });
+    if (['admin', 'owner'].includes(role)) { await operation; assert.deepEqual(f.effects, ['db:delete']); }
+    else { await assert.rejects(operation, error => error.status === 403); assert.deepEqual(f.effects, []); }
+  });
+}
+
+test('planner cannot enumerate without a workspace scope', async () => {
+  const f = fixture('owner');
+  await assert.rejects(f.service.listRecordingSessionsForPlanner({}, { userAccessToken: 'valid' }), error => error.code === 'workspace_scope_required');
+  assert.deepEqual(f.effects, []);
+});
+
+test('conflicting user headers cannot dispatch an operation', async () => {
+  let called = false;
+  const handler = createTongsCommitApiHandlerWithService({ listRecordingSessionsForPlanner: async () => { called = true; return []; } });
+  const response = await handler(new Request('https://synthetic.invalid/tongs/recording-sessions', {
+    headers: { 'x-forge-user-token': 'first', 'x-forge-user-authorization': 'Bearer second' },
+  }));
+  assert.equal(response.status, 401);
+  assert.equal(called, false);
 });

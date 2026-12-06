@@ -475,7 +475,11 @@ test("future canonical creation projects the server-verified completion duration
   });
   const projectionService = new TongsCommitService(projectionSupabase, "forge-workpieces");
   projectionService.getCradleOrThrow = async () => ({ workspace_id: workspaceId });
-  const truth = await projectionService.getWorkpieceRecordingTruth(workpieceId);
+  projectionService.authorizeWorkpieceRole = async (id, role, token) => {
+    assert.equal(id, workpieceId); assert.equal(role, "viewer"); assert.equal(token, "projection-viewer");
+    return { userId: "projection-viewer", role: "viewer" };
+  };
+  const truth = await projectionService.getWorkpieceRecordingTruth(workpieceId, { userAccessToken: "projection-viewer" });
   assert.equal(truth.latest_kept_take?.duration_ms, 603848);
   assert.equal(truth.latest_kept_take?.source_sha256, sha);
   assert.equal(truth.latest_kept_take?.source_authority_id, completionId);
@@ -555,7 +559,11 @@ test("future imported canonical creation preserves the committed import hash", a
   });
   const projectionService = new TongsCommitService(projectionSupabase, "forge-workpieces");
   projectionService.getCradleOrThrow = async () => ({ workspace_id: workspaceId });
-  const truth = await projectionService.getWorkpieceRecordingTruth(workpieceId);
+  projectionService.authorizeWorkpieceRole = async (id, role, token) => {
+    assert.equal(id, workpieceId); assert.equal(role, "viewer"); assert.equal(token, "projection-viewer");
+    return { userId: "projection-viewer", role: "viewer" };
+  };
+  const truth = await projectionService.getWorkpieceRecordingTruth(workpieceId, { userAccessToken: "projection-viewer" });
   assert.equal(truth.latest_kept_take?.duration_ms, null);
   assert.equal(truth.latest_kept_take?.source_sha256, sha);
   assert.equal(truth.latest_kept_take?.source_authority_id, completionId);
@@ -671,6 +679,8 @@ function thumbnailReconciliationFixture({ pointer = null, acknowledged = false, 
     schema(name) {
       assert.equal(name, "tongs");
       return { from(table) {
+        if (table === "episodes") return { select() { return this; }, eq() { return this; }, async maybeSingle() { return { data: { workspace_id: workspaceId }, error: null }; } };
+
         if (table === "workpiece_files") return {
           select() { return this; }, eq() { return this; },
           async maybeSingle() { return { data: { updated_at: state.metadataRevision }, error: null }; },
@@ -3494,6 +3504,11 @@ function createRoleGateSupabase({ userId, workspaceId, workspaceOwnerId, memberR
       assert.equal(schemaName, "tongs");
       return {
         from(tableName) {
+          if (tableName === "episodes") return {
+            select() { return this; }, eq() { return this; },
+            async maybeSingle() { return { data: { workspace_id: workspaceId }, error: null }; },
+          };
+
           if (tableName === "workspaces") {
             return {
               select() {
@@ -4607,7 +4622,7 @@ test("POST /tongs/cradles dispatches createCradle", async () => {
 
   const request = new Request("http://localhost/tongs/cradles", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "x-forge-user-authorization": "Bearer authorized_fixture", "content-type": "application/json" },
     body: JSON.stringify({ workspace_id: "11111111-1111-4111-8111-111111111111" }),
   });
 
@@ -5213,7 +5228,7 @@ test("POST /tongs/workpieces/:id/commit-file preserves 404/403 style upstream fa
 
   const request = new Request("http://localhost/tongs/workpieces/11111111-1111-4111-8111-111111111111/commit-file", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "x-forge-user-authorization": "Bearer authorized_fixture", "content-type": "application/json" },
     body: JSON.stringify({
       path: "recordings/audio.webm",
       content_type: "audio/webm",
@@ -5241,7 +5256,7 @@ test("POST /tongs/workpieces/:id/append-event dispatches appendEvent", async () 
 
   const request = new Request("http://localhost/tongs/workpieces/11111111-1111-4111-8111-111111111111/append-event", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "x-forge-user-authorization": "Bearer authorized_fixture", "content-type": "application/json" },
     body: JSON.stringify({
       event_name: "workpiece.note",
       payload: { message: "hello" },
@@ -5266,7 +5281,7 @@ test("GET /tongs/workpieces/:id/recording-truth dispatches getWorkpieceRecording
   const { service, calls } = mockService();
   const handler = createTongsCommitApiHandlerWithService(service);
 
-  const request = new Request("http://localhost/tongs/workpieces/11111111-1111-4111-8111-111111111111/recording-truth", {
+  const request = new Request("http://localhost/tongs/workpieces/11111111-1111-4111-8111-111111111111/recording-truth", { headers: { "x-forge-user-authorization": "Bearer authorized_fixture" },
     method: "GET",
   });
 
@@ -5760,7 +5775,7 @@ test("GET /tongs/workpieces/:id/media-url returns a short-lived canonical storag
   const handler = createTongsCommitApiHandlerWithService(service, "secret");
   const response = await handler(new Request(
     "http://localhost/tongs/workpieces/11111111-1111-4111-8111-111111111111/media-url?path=assets%2Fbroll-v2%2Fbeat%2Fvideo.mp4",
-    { headers: { authorization: "Bearer secret" } },
+    { headers: { "x-forge-user-authorization": "Bearer authorized_fixture", authorization: "Bearer secret" } },
   ));
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
@@ -6920,7 +6935,7 @@ test("POST /tongs/workspaces/:id/recording-sessions dispatches createRecordingSe
     "http://localhost/tongs/workspaces/11111111-1111-4111-8111-111111111111/recording-sessions",
     {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "x-forge-user-authorization": "Bearer authorized_fixture", "content-type": "application/json" },
       body: JSON.stringify({
         title: "Session One",
         starts_at: "2026-03-01T10:00:00.000Z",
@@ -6944,7 +6959,7 @@ test("GET /tongs/workspaces/:id/recording-sessions dispatches listRecordingSessi
 
   const request = new Request(
     "http://localhost/tongs/workspaces/11111111-1111-4111-8111-111111111111/recording-sessions?starts_at=2026-03-01T00:00:00.000Z&limit=20",
-    { method: "GET" },
+    { headers: { "x-forge-user-authorization": "Bearer authorized_fixture" }, method: "GET" },
   );
 
   const response = await handler(request);
@@ -6965,7 +6980,7 @@ test("POST /api/recording-sessions dispatches createRecordingSessionRecord", asy
 
   const request = new Request("http://localhost/api/recording-sessions", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "x-forge-user-authorization": "Bearer authorized_fixture", "content-type": "application/json" },
     body: JSON.stringify({
       workspace_id: "11111111-1111-4111-8111-111111111111",
     }),
@@ -6988,7 +7003,7 @@ test("GET /api/recording-sessions dispatches listRecordingSessionsForPlanner", a
 
   const request = new Request(
     "http://localhost/api/recording-sessions?workspace_id=11111111-1111-4111-8111-111111111111&limit=20",
-    { method: "GET" },
+    { headers: { "x-forge-user-authorization": "Bearer authorized_fixture" }, method: "GET" },
   );
 
   const response = await handler(request);
@@ -7008,7 +7023,7 @@ test("GET /api/recording-sessions/:id dispatches getRecordingSessionRecord", asy
 
   const request = new Request(
     "http://localhost/api/recording-sessions/22222222-2222-4222-8222-222222222222",
-    { method: "GET" },
+    { headers: { "x-forge-user-authorization": "Bearer authorized_fixture" }, method: "GET" },
   );
 
   const response = await handler(request);
@@ -7030,7 +7045,7 @@ test("PUT /api/recording-sessions/:id/items dispatches replaceRecordingSessionIt
     "http://localhost/api/recording-sessions/22222222-2222-4222-8222-222222222222/items",
     {
       method: "PUT",
-      headers: { "content-type": "application/json" },
+      headers: { "x-forge-user-authorization": "Bearer authorized_fixture", "content-type": "application/json" },
       body: JSON.stringify({
         items: [
           {
@@ -7068,7 +7083,7 @@ test("PUT /api/recording-sessions/:id/items rejects duplicate episode_id", async
     "http://localhost/api/recording-sessions/22222222-2222-4222-8222-222222222222/items",
     {
       method: "PUT",
-      headers: { "content-type": "application/json" },
+      headers: { "x-forge-user-authorization": "Bearer authorized_fixture", "content-type": "application/json" },
       body: JSON.stringify({
         items: [
           {
@@ -7101,7 +7116,7 @@ test("PATCH /tongs/recording-sessions/:id dispatches updateRecordingSession", as
     "http://localhost/tongs/recording-sessions/22222222-2222-4222-8222-222222222222",
     {
       method: "PATCH",
-      headers: { "content-type": "application/json" },
+      headers: { "x-forge-user-authorization": "Bearer authorized_fixture", "content-type": "application/json" },
       body: JSON.stringify({
         status: "active",
       }),
@@ -7126,7 +7141,7 @@ test("POST /tongs/recording-sessions/:id/episodes dispatches attachEpisodeToSess
     "http://localhost/tongs/recording-sessions/22222222-2222-4222-8222-222222222222/episodes",
     {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "x-forge-user-authorization": "Bearer authorized_fixture", "content-type": "application/json" },
       body: JSON.stringify({
         episode_id: "33333333-3333-4333-8333-333333333333",
         position: 1,
@@ -7150,7 +7165,7 @@ test("GET /tongs/recording-sessions/:id/episodes dispatches listSessionEpisodes"
 
   const request = new Request(
     "http://localhost/tongs/recording-sessions/22222222-2222-4222-8222-222222222222/episodes",
-    { method: "GET" },
+    { headers: { "x-forge-user-authorization": "Bearer authorized_fixture" }, method: "GET" },
   );
 
   const response = await handler(request);
@@ -7169,7 +7184,7 @@ test("DELETE /tongs/recording-sessions/:id/episodes/:episodeId dispatches detach
 
   const request = new Request(
     "http://localhost/tongs/recording-sessions/22222222-2222-4222-8222-222222222222/episodes/33333333-3333-4333-8333-333333333333",
-    { method: "DELETE" },
+    { headers: { "x-forge-user-authorization": "Bearer authorized_fixture" }, method: "DELETE" },
   );
 
   const response = await handler(request);
@@ -10485,6 +10500,11 @@ test("TongsCommitService.commitWorkspaceFile maps oversized storage uploads to 4
     },
   }, "forge-workpieces", null);
 
+  service.assertWorkspaceRoleFromAccessToken = async (id, role, token) => {
+    assert.equal(id, workspaceId); assert.equal(token, "io-fixture-owner");
+    assert.equal(role, "editor");
+    return { userId: "io-fixture-owner", role: "owner" };
+  };
   service.getWorkspaceOrThrow = async () => ({
     id: workspaceId,
     created_by: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
@@ -10495,6 +10515,7 @@ test("TongsCommitService.commitWorkspaceFile maps oversized storage uploads to 4
 
   await assert.rejects(
     () => service.commitWorkspaceFile(workspaceId, {
+      user_access_token: "io-fixture-owner",
       path: "metadata.json",
       json: { title: "Episode" },
       written_by: {
@@ -10530,6 +10551,11 @@ test("TongsCommitService.commitWorkspaceFile writes canonical role-root keys whe
     },
   }, "forge-workpieces", null);
 
+  service.assertWorkspaceRoleFromAccessToken = async (id, role, token) => {
+    assert.equal(id, workspaceId); assert.equal(token, "io-fixture-owner");
+    assert.equal(role, "editor");
+    return { userId: "io-fixture-owner", role: "owner" };
+  };
   service.getWorkspaceOrThrow = async () => ({
     id: workspaceId,
     created_by: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
@@ -10539,6 +10565,7 @@ test("TongsCommitService.commitWorkspaceFile writes canonical role-root keys whe
   });
 
   const result = await service.commitWorkspaceFile(workspaceId, {
+      user_access_token: "io-fixture-owner",
     path: "recordings/session-index.json",
     json: { takes: 3 },
     written_by: {
@@ -10592,6 +10619,11 @@ test("TongsCommitService.readWorkspaceJson falls back to owner-prefixed legacy r
     },
   }, "forge-workpieces", null);
 
+  service.assertWorkspaceRoleFromAccessToken = async (id, role, token) => {
+    assert.equal(id, workspaceId); assert.equal(token, "io-fixture-owner");
+    assert.equal(role, "viewer");
+    return { userId: "io-fixture-owner", role: "owner" };
+  };
   service.getWorkspaceOrThrow = async () => ({
     id: workspaceId,
     created_by: ownerUserId,
@@ -10600,7 +10632,7 @@ test("TongsCommitService.readWorkspaceJson falls back to owner-prefixed legacy r
     storage_profile: null,
   });
 
-  const result = await service.readWorkspaceJson(workspaceId, "recordings/index.json");
+  const result = await service.readWorkspaceJson(workspaceId, "recordings/index.json", { userAccessToken: "io-fixture-owner" });
 
   assert.equal(downloadCalls.length, 2);
   assert.equal(downloadCalls[0], `workspaces/${workspaceId}/recordings/index.json`);
