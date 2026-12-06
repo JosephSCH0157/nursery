@@ -1,3 +1,4 @@
+import { readTongsUserAccessToken } from "./user-authorization.js";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { mergeManifestDelta, ManifestConflictError } from "./manifest-concurrency.js";
 import { evaluateReferenceVisualReadiness } from "@forge/shared/reference-visual-readiness";
@@ -3305,30 +3306,31 @@ function asRunwayTransportError(error: unknown): {
 
 export type TongsCommitApiService = {
   cleanupReview?: TongsCommitService["cleanupReview"];
-  createCradle(input: CreateCradleRequest): Promise<CreateCradleResponse>;
+  createCradle(input: CreateCradleRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<CreateCradleResponse>;
   commitFile(
     workpieceId: string,
     input: CommitFileRequest,
+    context?: { trustedJobId?: string },
   ): Promise<CommitFileResponse>;
   acquireBrollCandidate(
     workpieceId: string,
     input: AcquireBrollCandidateRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   commitYouTubeReferenceClip(
     workpieceId: string,
     input: CommitYouTubeReferenceClipRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   interpretBrollMotionPrompt(
     workpieceId: string,
     input: InterpretBrollMotionPromptRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   editBrollMotionPrompt(
     workpieceId: string,
     input: EditBrollMotionPromptRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   proposeRunwayReadyBrollPrompt(
     workpieceId: string,
@@ -3336,24 +3338,24 @@ export type TongsCommitApiService = {
     beatId: string,
     expectedRevisionId: string,
     expectedRevision: number,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   readBrollMotionPromptStatus(
     workpieceId: string,
     workspaceId: string,
     beatId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   readBrollRunwayOperationStatus(
     workpieceId: string,
     workspaceId: string,
     operationId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   reconcileBrollRunwayOperation(
     workpieceId: string,
     input: ReconcileBrollRunwayRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   transitionHearthScriptReady(
     workpieceId: string,
@@ -3362,11 +3364,11 @@ export type TongsCommitApiService = {
   reconcileHearthApprovedScriptReady(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HearthReadyTransitionResult>;
   getReadyProductionScript(
     workpieceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ReadyProductionScript>;
   transitionAnvilTakeCompleted(
     workpieceId: string,
@@ -3412,11 +3414,11 @@ export type TongsCommitApiService = {
   uploadRecordingChunk(
     workpieceId: string,
     uploadId: string,
-    input: UploadRecordingChunkRequest,
+    input: UploadRecordingChunkRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<UploadRecordingChunkResponse>;
   finalizeRecordingUpload(
     workpieceId: string,
-    uploadId: string,
+    uploadId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<FinalizeRecordingUploadResponse>;
   commitWorkspaceFile(
     workspaceId: string,
@@ -3430,16 +3432,16 @@ export type TongsCommitApiService = {
   deleteWorkpiece(
     workpieceId: string,
     input: DeleteWorkpieceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<DeleteWorkpieceResult>;
   resolveWorkpieceAssetVariant(
     workpieceId: string,
     input: ResolveWorkpieceAssetVariantRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ReturnType<typeof resolveForgeAssetVariant>>;
   resolveCanonicalAssetAuthority(
     input: ResolveCanonicalAssetAuthorityRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<CanonicalAssetAuthority>;
   generateEpisodeThumbnail(
     workpieceId: string,
@@ -3448,189 +3450,189 @@ export type TongsCommitApiService = {
   stageThumbnailAsset(
     workpieceId: string,
     input: StageThumbnailAssetRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailAssetSummary>;
   commitThumbnailAssetReference(
     workpieceId: string,
     input: CommitThumbnailAssetReferenceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailAssetSummary>;
   transitionThumbnailAsset(
     workpieceId: string,
     input: TransitionThumbnailAssetRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailAssetSummary>;
   readThumbnailAsset(
     workpieceId: string,
     assetId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailAssetSummary>;
   reconcileThumbnailAssets(
     workpieceId: string,
     input: ReconcileThumbnailAssetsRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ReconcileThumbnailAssetsResponse>;
   renderThumbnailComposite(
     workpieceId: string,
     input: RenderThumbnailCompositeRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailAssetSummary>;
   getThumbnailBrandStatus(
     workpieceId: string,
     input: ThumbnailBrandStatusRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailBrandStatus>;
   applyWorkspaceDefaultThumbnailBrand(
     workpieceId: string,
     input: ApplyWorkspaceDefaultThumbnailBrandRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   beginThumbnailBrandSetup(
     workpieceId: string,
     input: BeginThumbnailBrandSetupRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json> | null>;
   uploadThumbnailBrandSetupAsset(
     workpieceId: string,
     input: UploadThumbnailBrandAssetRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json> | null>;
   markThumbnailBrandAssetReady(
     workpieceId: string,
     input: ThumbnailBrandAssetReadyRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json> | null>;
   advanceThumbnailBrandSetup(
     workpieceId: string,
     stage: "profile" | "binding" | "verify",
     input: ThumbnailBrandSetupStageRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json> | null>;
   getThumbnailBrandSetupReceipt(
     workpieceId: string,
     workspaceId: string,
     operationId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json> | null>;
   commitThumbnailCandidateSet(
     workpieceId: string,
     input: CommitThumbnailCandidateSetRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   recoverBrandedThumbnailCandidateSet(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   getThumbnailCandidateSetProjection(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailCandidateSetProjection>;
   decideThumbnailCandidateBrand(
     workpieceId: string,
     input: DecideThumbnailCandidateBrandRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   createRecordingSessionRecord(
-    input: CreateRecordingSessionRecordRequest,
+    input: CreateRecordingSessionRecordRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<RecordingSessionRow>;
   listRecordingSessionsForPlanner(
-    options?: RecordingSessionListOptions,
+    options?: RecordingSessionListOptions, authority?: { userAccessToken?: string | null }
   ): Promise<RecordingSessionRow[]>;
-  getRecordingSessionRecord(sessionId: string): Promise<RecordingSessionRecord>;
+  getRecordingSessionRecord(sessionId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<RecordingSessionRecord>;
   replaceRecordingSessionItems(
     sessionId: string,
-    input: ReplaceRecordingSessionItemsRequest,
+    input: ReplaceRecordingSessionItemsRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<RecordingSessionItemDTO[]>;
   createRecordingSession(
     workspaceId: string,
-    input: CreateRecordingSessionRequest,
+    input: CreateRecordingSessionRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<RecordingSessionRow>;
   updateRecordingSession(
     sessionId: string,
-    patch: UpdateRecordingSessionRequest,
+    patch: UpdateRecordingSessionRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<RecordingSessionRow>;
-  deleteRecordingSession(sessionId: string): Promise<void>;
+  deleteRecordingSession(sessionId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<void>;
   listRecordingSessions(
     workspaceId: string,
-    range?: RecordingSessionListRange,
+    range?: RecordingSessionListRange, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<RecordingSessionRow[]>;
   listCalendarEventAssignmentsForEvent(
     workspaceId: string,
     calendarEventId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<CalendarEventAssignmentRow[]>;
   listHearthWorkpiecePresence(
     workspaceId: string,
     workpieceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HearthWorkpiecePresenceRow[]>;
   createHearthAttachment(
     input: CreateHearthAttachmentInput,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HearthAttachmentRecord>;
   listHearthAttachments(
     input: ListHearthAttachmentsInput,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HearthAttachmentRecord[]>;
   updateHearthAttachmentExtractedText(
     input: UpdateHearthAttachmentExtractedTextInput,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HearthAttachmentRecord>;
   upsertHearthWorkpiecePresence(
     workspaceId: string,
     workpieceId: string,
     input: UpsertHearthWorkpiecePresenceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HearthWorkpiecePresenceRow>;
   readHammerWorkpieceState(
     workspaceId: string,
     workpieceId: string,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<HammerPersistenceSnapshot>;
   clearHammerTranscriptPointer(
     workspaceId: string,
     workpieceId: string,
     input: ClearHammerTranscriptPointerRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<ClearHammerTranscriptPointerResult>;
   saveHammerWorkpieceState(
     workspaceId: string,
     workpieceId: string,
     input: SaveHammerWorkpieceStateRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<HammerPersistenceSnapshot>;
   ensureHammerCanonicalRecording(
     workspaceId: string,
     workpieceId: string,
     input: EnsureHammerCanonicalRecordingRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<CanonicalRecordingRecord>;
   adoptLatestKeptTakeForHammer(
     workspaceId: string,
     workpieceId: string,
     input: AdoptLatestKeptTakeForHammerRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<AdoptLatestKeptTakeForHammerResult>;
   sealHammerCanonicalBaseline(
     workspaceId: string,
     workpieceId: string,
     canonicalRecordingId: string,
     input: SealHammerCanonicalBaselineRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<SealHammerCanonicalBaselineResult>;
   createHammerRecordingRevision(
     workspaceId: string,
     workpieceId: string,
     input: CreateHammerRecordingRevisionRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<RecordingRevisionRecord>;
   readHammerRecordingRevision(
     workspaceId: string,
     workpieceId: string,
     revisionId: string,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<{
     canonical_recording: CanonicalRecordingRecord;
     revision: RecordingRevisionRecord;
@@ -3640,28 +3642,28 @@ export type TongsCommitApiService = {
     workpieceId: string,
     revisionId: string,
     input: SaveHammerRecordingRevisionRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<RecordingRevisionRecord>;
   startHammerHistoryEpoch(
     workspaceId: string,
     workpieceId: string,
     revisionId: string,
     input: StartHammerHistoryEpochRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HammerHistoryEpochCommitResult>;
   readHammerHistoryEpochOperation(
     workspaceId: string,
     workpieceId: string,
     revisionId: string,
     idempotencyKey: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HammerHistoryEpochReadbackResult>;
   advanceHammerHistoryEpochHead(
     workspaceId: string,
     workpieceId: string,
     revisionId: string,
     input: AdvanceHammerHistoryEpochHeadRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HammerHistoryEpochHeadCommitResult>;
   readHammerHistoryEpochHeadOperation(
     workspaceId: string,
@@ -3679,7 +3681,7 @@ export type TongsCommitApiService = {
     workpieceId: string,
     revisionId: string,
     input: CommitHammerHistoryAtomicRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HammerHistoryAtomicResult>;
   readHammerHistoryAtomicOperation(
     workspaceId: string,
@@ -3697,7 +3699,7 @@ export type TongsCommitApiService = {
     workpieceId: string,
     revisionId: string,
     input: AcknowledgeHammerEditorialAuthorityRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<{
     acknowledgement: Record<string, unknown>;
     revision: RecordingRevisionRecord;
@@ -3708,73 +3710,73 @@ export type TongsCommitApiService = {
     revisionId: string,
     path: string,
     expectedUpdatedAt: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<void>;
   resetHammerRecordingRevision(
     workspaceId: string,
     workpieceId: string,
     revisionId: string,
     input: ResetHammerRecordingRevisionRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<ResetHammerRecordingRevisionResult>;
   openHammerRecordingSession(
     workspaceId: string,
     workpieceId: string,
     input: OpenHammerRecordingSessionRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<OpenHammerRecordingSessionResult>;
   openHammerAuthority(
     workspaceId: string,
     workpieceId: string,
     input: OpenHammerAuthorityRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<OpenHammerAuthorityResult>;
   readHammerCanonicalTranscript(
     workspaceId: string,
     workpieceId: string,
     input: ReadHammerCanonicalTranscriptRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ReadHammerCanonicalTranscriptResult>;
   readOriginalRecordingDownload(
     workspaceId: string,
     workpieceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<OriginalRecordingDownloadResult>;
   readHammerPlayableMedia(
     workspaceId: string,
     workpieceId: string,
     input: ReadHammerPlayableMediaRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ReadHammerPlayableMediaResult>;
   advanceHammerPreparation(
     workspaceId: string,
     workpieceId: string,
     preparationAttemptId: string,
     input: AdvanceHammerPreparationRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HammerPreparationAttemptRecord>;
   resetHammerWorkpieceToRaw(
     workspaceId: string,
     workpieceId: string,
     input: ResetHammerWorkpieceToRawRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<ResetHammerWorkpieceToRawResult>;
   listHammerWorkpiecePresence(
     workspaceId: string,
     workpieceId: string,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<HammerWorkpiecePresenceRow[]>;
   upsertHammerWorkpiecePresence(
     workspaceId: string,
     workpieceId: string,
     input: UpsertHammerWorkpiecePresenceRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<HammerWorkpiecePresenceRow>;
   createWorkpieceJob(
     workspaceId: string,
     workpieceId: string,
     input: CreateWorkpieceJobRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceJobDTO>;
   listWorkpieceJobs(
     workspaceId: string,
@@ -3789,26 +3791,26 @@ export type TongsCommitApiService = {
     workspaceId: string,
     workpieceId: string,
     jobId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceJobDTO>;
   attachCalendarEventAssignment(
     workspaceId: string,
     calendarEventId: string,
     input: AttachCalendarEventAssignmentRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<CalendarEventAssignmentRow>;
   detachCalendarEventAssignment(
     workspaceId: string,
     calendarEventId: string,
     assignmentId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<{ detached: boolean }>;
   attachEpisodeToSession(
     sessionId: string,
-    input: AttachEpisodeToSessionRequest,
+    input: AttachEpisodeToSessionRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<RecordingSessionEpisodeRow>;
-  detachEpisodeFromSession(sessionId: string, episodeId: string): Promise<void>;
-  listSessionEpisodes(sessionId: string): Promise<SessionEpisodeListItem[]>;
+  detachEpisodeFromSession(sessionId: string, episodeId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<void>;
+  listSessionEpisodes(sessionId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<SessionEpisodeListItem[]>;
   listWorkspaceSparks(
     workspaceId: string,
     options?: ListWorkspaceSparksOptions,
@@ -3832,7 +3834,7 @@ export type TongsCommitApiService = {
   renameWorkpiece(
     workpieceId: string,
     input: RenameWorkpieceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkspaceEpisodeSummary>;
   listWorkspaceStorage(
     workspaceId: string,
@@ -3846,7 +3848,7 @@ export type TongsCommitApiService = {
   commitSourceDeskAsset(
     workpieceId: string,
     input: CommitSourceDeskAssetRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<CommitSourceDeskAssetResult>;
   listWorkspaceCanonicalRecordings(
     workspaceId: string,
@@ -3855,12 +3857,12 @@ export type TongsCommitApiService = {
   archiveWorkpiece(
     workpieceId: string,
     input: ArchiveWorkpieceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkspaceEpisodeSummary>;
   restoreWorkpiece(
     workpieceId: string,
     input: RestoreWorkpieceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkspaceEpisodeSummary>;
   listWorkspaceReadyScripts(
     workspaceId: string,
@@ -3869,16 +3871,16 @@ export type TongsCommitApiService = {
   updateWorkspaceReadyQueueState(
     workspaceId: string,
     input: UpdateWorkspaceReadyQueueStateRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<UpdateWorkspaceReadyQueueStateResult>;
   getWorkpieceImageMap(
     workpieceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceImageMapResponseData>;
   getCanonicalHearthResearchArtifact(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>>;
   commitCanonicalHearthResearchArtifact(
     workpieceId: string,
@@ -3890,12 +3892,12 @@ export type TongsCommitApiService = {
       contract_version: string;
       operation_id: string;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>>;
   getCurrentHearthEditorialPreflight(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>>;
   commitHearthEditorialPreflight(
     workpieceId: string,
@@ -3911,17 +3913,17 @@ export type TongsCommitApiService = {
       report_json: Json;
       operation_id: string;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>>;
   acknowledgeHearthPreflightFinding(
     workpieceId: string,
     input: { workspace_id: string; report_id: string; finding_key: string; action: string; note: string | null; operation_id: string },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>>;
   reviewHearthEditorialPreflight(
     workpieceId: string,
     input: { workspace_id: string; report_id: string; operation_id: string },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>>;
   commitCanonicalScriptApproval(
     workpieceId: string,
@@ -3933,11 +3935,11 @@ export type TongsCommitApiService = {
       creator_version_label: string;
       operation_id: string;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>>;
   getCanonicalScriptApproval(
     workpieceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>>;
   repairWorkpieceImageMap(
     workpieceId: string,
@@ -3950,12 +3952,12 @@ export type TongsCommitApiService = {
       expected_script_approval_id: string;
       expected_script_approval_revision: number;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceImageMapResponseData>;
   selectWorkpieceImageMapCandidate(
     workpieceId: string,
     input: SelectImageMapCandidateRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceImageMapResponseData>;
   resolveWorkpieceImageMapManualAnchor(
     workpieceId: string,
@@ -3965,65 +3967,65 @@ export type TongsCommitApiService = {
       entry_id: string;
       script_anchor: Record<string, unknown>;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceImageMapResponseData>;
   getWorkpieceVisualPackage(
     workpieceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceVisualPackageResponseData>;
   commitSourceRevision(
     input: CommitSourceRevisionRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   commitWorkpieceSourceLink(
     workpieceId: string,
     input: CommitWorkpieceSourceLinkRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   adoptLegacySource(
     workpieceId: string,
     input: AdoptLegacySourceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   readCurrentSource(
     workspaceId: string,
     sourceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json> | null>;
   readWorkpieceSources(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json> | null>;
   reconcileChatSources(
     workpieceId: string,
     input: ReconcileChatSourcesRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   commitReferenceClipPlan(
     workpieceId: string,
     input: CommitReferenceClipPlanRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   commitReferenceClipCandidate(
     workpieceId: string,
     input: CommitReferenceClipCandidateRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   selectReferenceClipCandidate(
     workpieceId: string,
     input: SelectReferenceClipCandidateRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   commitReferenceClipSelectionSet(
     workpieceId: string,
     input: CommitReferenceClipSelectionSetRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   fulfillReferenceClipOpportunity(
     workpieceId: string,
     input: FulfillReferenceClipOpportunityRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   generateUnifiedVisualPlan(
     workpieceId: string,
@@ -4047,7 +4049,7 @@ export type TongsCommitApiService = {
   readCurrentReferenceClipPlan(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json> | null>;
   beginReferenceReviewAttempt(
     workpieceId: string,
@@ -4064,7 +4066,7 @@ export type TongsCommitApiService = {
       parent_attempt_id: string | null;
       ai_authorization: string;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<unknown>;
   finishReferenceReviewAttempt(
     workpieceId: string,
@@ -4075,12 +4077,12 @@ export type TongsCommitApiService = {
       failure_message: string | null;
       canonical_receipt_json: Record<string, Json> | null;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<unknown>;
   readVisualOpportunityDispositions(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json> | null>;
   setVisualOpportunityDisposition(
     workpieceId: string,
@@ -4105,32 +4107,32 @@ export type TongsCommitApiService = {
       operation_id: string;
       operation_fingerprint: string;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   acquireReferenceClipCandidate(
     workpieceId: string,
     input: AcquireReferenceClipCandidateRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   renderReferenceVisual(
     workpieceId: string,
     input: RenderReferenceVisualRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   acquireReferenceVisual(
     workpieceId: string,
     input: AcquireReferenceVisualRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   commitReferenceVisualSourceSet(
     workpieceId: string,
     input: CommitReferenceVisualSourceSetRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   ingestReferenceVisualSource(
     workpieceId: string,
     input: IngestReferenceVisualSourceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<
     ReferenceSourceIngestion & {
       suggestedUse: string;
@@ -4147,7 +4149,7 @@ export type TongsCommitApiService = {
   extractReferenceVisualEvidence(
     workpieceId: string,
     input: ExtractReferenceVisualEvidenceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<{
     opportunityId: string;
     sources: ExtractedReferenceVisualEvidence[];
@@ -4155,112 +4157,112 @@ export type TongsCommitApiService = {
   appendReferenceVisualOpportunity(
     workpieceId: string,
     input: AppendReferenceVisualOpportunityRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   getQuenchCanonicalReleaseProjection(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<QuenchCanonicalReleaseProjection>;
   openQuenchAuthority(
     workpieceId: string,
     input: OpenQuenchAuthorityRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<QuenchOpenAuthority>;
   listPublicationDestinations(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>[]>;
   establishPublicationOperation(
     workpieceId: string,
     input: EstablishPublicationOperationInput,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
-  finalizeDestinationPackage(workpieceId: string, input: FinalizeDestinationPackageInput, options?: { userAccessToken?: string | null }): Promise<Record<string, Json>>;
-  enqueueYoutubePublication(workpieceId: string, workspaceId: string, operationId: string, attemptId: string, finalizedPackageId: string, options?: { userAccessToken?: string | null }): Promise<Record<string, Json>>;
-  readYoutubePublicationProgress(workpieceId: string, workspaceId: string, operationId: string, options?: { userAccessToken?: string | null }): Promise<Record<string, Json>>;
-  retryYoutubePublicationStage(workpieceId: string, workspaceId: string, operationId: string, options?: { userAccessToken?: string | null }): Promise<Record<string, Json>>;
+  finalizeDestinationPackage(workpieceId: string, input: FinalizeDestinationPackageInput, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<Record<string, Json>>;
+  enqueueYoutubePublication(workpieceId: string, workspaceId: string, operationId: string, attemptId: string, finalizedPackageId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<Record<string, Json>>;
+  readYoutubePublicationProgress(workpieceId: string, workspaceId: string, operationId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<Record<string, Json>>;
+  retryYoutubePublicationStage(workpieceId: string, workspaceId: string, operationId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<Record<string, Json>>;
   claimPublicationAttempt(
     workpieceId: string,
     workspaceId: string,
     operationId: string,
     retry: boolean,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   completePublicationStub(
     workpieceId: string,
     workspaceId: string,
     operationId: string,
     attemptId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   readPublicationOperation(
     workpieceId: string,
     workspaceId: string,
     operationId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   readPublicationOperationsForManifest(
     workpieceId: string,
     workspaceId: string,
     manifestSnapshotId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>[]>;
-  prepareManualHandoff(workpieceId: string, input: PrepareManualHandoffInput, options?: { userAccessToken?: string | null }): Promise<Record<string, Json>>;
-  confirmManualHandoff(workpieceId: string, workspaceId: string, snapshotId: string, resultUrl: string, supersedesReceiptId: string | null, options?: { userAccessToken?: string | null }): Promise<Record<string, Json>>;
-  readManualHandoffs(workpieceId: string, workspaceId: string, options?: { userAccessToken?: string | null }): Promise<Record<string, Json>[]>;
+  prepareManualHandoff(workpieceId: string, input: PrepareManualHandoffInput, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<Record<string, Json>>;
+  confirmManualHandoff(workpieceId: string, workspaceId: string, snapshotId: string, resultUrl: string, supersedesReceiptId: string | null, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<Record<string, Json>>;
+  readManualHandoffs(workpieceId: string, workspaceId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<Record<string, Json>[]>;
   commitQuenchSingleCandidate(
     workpieceId: string,
     input: CommitQuenchSingleCandidateRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   commitQuenchExperiment(
     workpieceId: string,
     input: CommitQuenchExperimentRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   cancelQuenchExperiment(
     workpieceId: string,
     input: Omit<CommitQuenchExperimentRequest, "assignments">,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   generateImageMapCandidates(
     workpieceId: string,
     input: GenerateImageMapCandidatesRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<GenerateImageMapCandidatesResponse>;
   interpretImageMapPrompt(
     workpieceId: string,
     input: InterpretImageMapPromptRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   editImageMapPrompt(
     workpieceId: string,
     input: EditImageMapPromptRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>>;
   readCurrentImageMapPrompt(
     workpieceId: string,
     workspaceId: string,
     imageMomentId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json> | null>;
   saveWorkpieceImageMap(
     workpieceId: string,
     input: SaveWorkpieceImageMapRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceImageMapResponseData>;
   getWorkpieceRecordingTruth(
-    workpieceId: string,
+    workpieceId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<WorkpieceRecordingTruth>;
   appendEvent(
     workpieceId: string,
-    input: AppendEventRequest,
+    input: AppendEventRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<WorkpieceEventRow>;
   authorizeWorkpieceRead(
     workpieceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<void>;
   readWorkpieceJson(
     workpieceId: string,
@@ -4268,7 +4270,7 @@ export type TongsCommitApiService = {
   ): Promise<ReadJsonFileResult>;
   readWorkspaceJson(
     workspaceId: string,
-    path: string,
+    path: string, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<ReadJsonFileResult>;
   readWorkpieceText(
     workpieceId: string,
@@ -4276,7 +4278,7 @@ export type TongsCommitApiService = {
   ): Promise<ReadTextFileResult>;
   readWorkspaceText(
     workspaceId: string,
-    path: string,
+    path: string, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<ReadTextFileResult>;
   readWorkpieceBinary(
     workpieceId: string,
@@ -4285,7 +4287,7 @@ export type TongsCommitApiService = {
   createWorkpieceMediaUrl(
     workpieceId: string,
     path: string,
-    downloadFilename?: string,
+    downloadFilename?: string, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<{
     url: string;
     content_type: string;
@@ -9948,6 +9950,44 @@ export class TongsCommitService {
     }
   }
 
+  
+  private async authorizeWorkpieceRole(workpieceId: string, role: WorkspaceRole, token?: string | null, trustedJobId?: string) {
+    if (trustedJobId) {
+      const job = await this.supabase.schema("tongs").from("workpiece_jobs").select("workspace_id,workpiece_id,requested_by,status").eq("id", trustedJobId).maybeSingle();
+      if (job.error || !job.data || job.data.workpiece_id !== workpieceId || job.data.status !== "running" || !job.data.requested_by) {
+        throw new HttpError(403, "job_authority_denied", "A running canonical job is required for trusted execution.");
+      }
+      await this.assertWorkpieceInWorkspace(workpieceId, job.data.workspace_id);
+      return this.assertWorkspaceRole(job.data.workspace_id, role, { userId: job.data.requested_by });
+    }
+    if (!token?.trim()) throw new HttpError(401, "missing_user_token_header", "A verified user access token is required.");
+    const result = await this.supabase.schema("tongs").from("episodes").select("workspace_id").eq("id", workpieceId).maybeSingle();
+    if (result.error) throw new HttpError(502, "db_read_failed", "Unable to resolve workpiece authority.");
+    if (!result.data) throw new HttpError(404, "workpiece_not_found", "Workpiece not found.");
+    return this.assertWorkspaceRoleFromAccessToken(result.data.workspace_id, role, token);
+  }
+
+  private async authorizeRecordingSession(sessionId: string, role: WorkspaceRole, token?: string | null) {
+    if (!token?.trim()) throw new HttpError(401, "missing_user_token_header", "A verified user access token is required.");
+    const result = await this.supabase.schema("tongs").from("recording_sessions").select("workspace_id").eq("id", sessionId).maybeSingle();
+    if (result.error) throw new HttpError(502, "db_read_failed", "Unable to resolve recording session authority.");
+    if (!result.data) throw new HttpError(404, "recording_session_not_found", "Recording session not found.");
+    return this.assertWorkspaceRoleFromAccessToken(result.data.workspace_id, role, token);
+  }
+
+  private async authorizeRecordingUpload(workpieceId: string, uploadId: string, token?: string | null) {
+    await this.authorizeWorkpieceRole(workpieceId, "editor", token);
+    const cradle = await this.getCradleOrThrow(workpieceId);
+    const state = await this.loadRecordingUploadSessionState(workpieceId, uploadId);
+    const authority = await (this.supabase.schema("tongs") as unknown as UntypedTongsSchemaClient)
+      .from("recording_capture_authorities").select("workspace_id,workpiece_id").eq("id", state.capture_authority_id).maybeSingle();
+    if (state.workspace_id !== cradle.workspace_id || authority.error || !authority.data ||
+      readStringField(authority.data, "workspace_id") !== cradle.workspace_id || readStringField(authority.data, "workpiece_id") !== workpieceId) {
+      throw new HttpError(409, "capture_authority_mismatch", "Upload capture authority does not match the canonical workpiece.");
+    }
+    return state;
+  }
+
   private async getCradleOrThrow(workpieceId: string): Promise<EpisodeRow> {
     const { data, error } = await this.supabase
       .schema("tongs")
@@ -10351,7 +10391,7 @@ export class TongsCommitService {
   async updateWorkspaceReadyQueueState(
     workspaceId: string,
     input: UpdateWorkspaceReadyQueueStateRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<UpdateWorkspaceReadyQueueStateResult> {
     await this.getWorkspaceOrThrow(workspaceId);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -10648,7 +10688,7 @@ export class TongsCommitService {
   private async assertWorkspaceRole(
     workspaceId: string,
     minRole: WorkspaceRole,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<{ userId: string; role: WorkspaceRole }> {
     const userId = options?.userId?.trim() || null;
     if (!userId) {
@@ -11403,7 +11443,7 @@ export class TongsCommitService {
   async listHearthWorkpiecePresence(
     workspaceId: string,
     workpieceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HearthWorkpiecePresenceRow[]> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -11439,7 +11479,7 @@ export class TongsCommitService {
 
   async listHearthAttachments(
     input: ListHearthAttachmentsInput,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HearthAttachmentRecord[]> {
     await this.getWorkspaceOrThrow(input.workspace_id);
     await this.assertWorkpieceInWorkspace(input.episode_id, input.workspace_id);
@@ -11529,7 +11569,7 @@ export class TongsCommitService {
 
   async updateHearthAttachmentExtractedText(
     input: UpdateHearthAttachmentExtractedTextInput,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HearthAttachmentRecord> {
     if (!input.attachment_id?.trim()) {
       throw new HttpError(
@@ -11550,7 +11590,7 @@ export class TongsCommitService {
     }
     await this.assertWorkspaceRoleFromAccessToken(
       input.workspace_id,
-      "viewer",
+      "editor",
       options?.userAccessToken,
     );
 
@@ -11647,7 +11687,7 @@ export class TongsCommitService {
 
   async createHearthAttachment(
     input: CreateHearthAttachmentInput,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HearthAttachmentRecord> {
     if (!Number.isFinite(input.size_bytes) || input.size_bytes <= 0) {
       throw new HttpError(
@@ -11975,7 +12015,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     input: UpsertHearthWorkpiecePresenceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HearthWorkpiecePresenceRow> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -12028,7 +12068,7 @@ export class TongsCommitService {
   async readHammerWorkpieceState(
     workspaceId: string,
     workpieceId: string,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<HammerPersistenceSnapshot> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -12127,7 +12167,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     input: ClearHammerTranscriptPointerRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<ClearHammerTranscriptPointerResult> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -12205,7 +12245,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     input: SaveHammerWorkpieceStateRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<HammerPersistenceSnapshot> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -12266,7 +12306,7 @@ export class TongsCommitService {
               ? normalizeHammerVisualPlacementsArtifactData(request.data)
               : request.data) as Json,
         user_access_token: options?.userAccessToken ?? null,
-      });
+      }, { trustedJobId: options?.trustedJobId });
       return path;
     };
 
@@ -12460,7 +12500,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     input: AdoptLatestKeptTakeForHammerRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<AdoptLatestKeptTakeForHammerResult> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -12540,7 +12580,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     input: EnsureHammerCanonicalRecordingRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<CanonicalRecordingRecord> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -12647,7 +12687,7 @@ export class TongsCommitService {
       const existing = existingResult.data as CanonicalRecordingRecord;
       // Reconcile on immutable media identity, not path alone: two captures can
       // legitimately reuse a filename while representing different recordings.
-      const truth = await this.getWorkpieceRecordingTruth(workpieceId);
+      const truth = await this.getWorkpieceRecordingTruth(workpieceId, options);
       const latestTake = truth.latest_kept_take;
       const latestPath = latestTake?.file_path?.trim() ?? "";
       const existingPath = existing.media_path?.trim() ?? "";
@@ -12740,7 +12780,7 @@ export class TongsCommitService {
       return existing;
     }
 
-    const truth = await this.getWorkpieceRecordingTruth(workpieceId);
+    const truth = await this.getWorkpieceRecordingTruth(workpieceId, options);
     if (!truth.latest_kept_take) {
       throw new HttpError(
         409,
@@ -12832,7 +12872,7 @@ export class TongsCommitService {
     workpieceId: string,
     canonicalRecordingId: string,
     input: SealHammerCanonicalBaselineRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<SealHammerCanonicalBaselineResult> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -12957,7 +12997,7 @@ export class TongsCommitService {
       } as Json,
       json: input.structured_transcript.data as Json,
       user_access_token: options?.userAccessToken ?? null,
-    });
+    }, { trustedJobId: options?.trustedJobId });
 
     await this.commitFile(workpieceId, {
       path: expectedSpeakerMapPath,
@@ -12976,7 +13016,7 @@ export class TongsCommitService {
       } as Json,
       json: input.speaker_map.data as Json,
       user_access_token: options?.userAccessToken ?? null,
-    });
+    }, { trustedJobId: options?.trustedJobId });
 
     if (input.timing_baseline) {
       await this.commitFile(workpieceId, {
@@ -12996,7 +13036,7 @@ export class TongsCommitService {
         } as Json,
         json: input.timing_baseline.data as Json,
         user_access_token: options?.userAccessToken ?? null,
-      });
+      }, { trustedJobId: options?.trustedJobId });
     }
 
     const sealedAt = new Date().toISOString();
@@ -13047,7 +13087,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     input: CreateHammerRecordingRevisionRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<RecordingRevisionRecord> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -13134,7 +13174,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     input: OpenHammerRecordingSessionRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<OpenHammerRecordingSessionResult> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -13196,7 +13236,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     input: OpenHammerAuthorityRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<OpenHammerAuthorityResult> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -13282,7 +13322,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     input: ReadHammerCanonicalTranscriptRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ReadHammerCanonicalTranscriptResult> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -13393,7 +13433,7 @@ export class TongsCommitService {
    */
   async readOriginalRecordingDownload(
     workspaceId: string, workpieceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<OriginalRecordingDownloadResult> {
     await this.assertWorkspaceRoleFromAccessToken(workspaceId, "viewer", options?.userAccessToken);
     await this.getWorkspaceOrThrow(workspaceId);
@@ -13428,7 +13468,7 @@ export class TongsCommitService {
       .replace(/\s+/g, " ").slice(0, 160).replace(/[. ]+$/g, "").trim() || "Recording";
     if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(title)) title = `Recording - ${title}`;
     const filename = `${title}${extension}`;
-    const signed = await this.createWorkpieceMediaUrl(workpieceId, path, filename);
+    const signed = await this.createWorkpieceMediaUrl(workpieceId, path, filename, options);
     return { ...signed, canonical_recording_id: recordingId, media_path: path,
       download_filename: filename, byte_size: bytes, source_sha256: sha,
       content_type: readStringField(recording.data, "media_content_type") ?? signed.content_type };
@@ -13438,7 +13478,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     input: ReadHammerPlayableMediaRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ReadHammerPlayableMediaResult> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -13692,7 +13732,7 @@ export class TongsCommitService {
     workpieceId: string,
     preparationAttemptId: string,
     input: AdvanceHammerPreparationRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HammerPreparationAttemptRecord> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -13741,7 +13781,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     revisionId: string,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<{
     canonical_recording: CanonicalRecordingRecord;
     revision: RecordingRevisionRecord;
@@ -13820,7 +13860,7 @@ export class TongsCommitService {
     workpieceId: string,
     revisionId: string,
     input: SaveHammerRecordingRevisionRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<RecordingRevisionRecord> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -13988,7 +14028,7 @@ export class TongsCommitService {
         } as Json,
         json: request.data as Json,
         user_access_token: options?.userAccessToken ?? null,
-      });
+      }, { trustedJobId: options?.trustedJobId });
       return expectedPath;
     };
 
@@ -14114,7 +14154,7 @@ export class TongsCommitService {
     workpieceId: string,
     revisionId: string,
     idempotencyKey: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HammerHistoryEpochReadbackResult> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -14167,7 +14207,7 @@ export class TongsCommitService {
     workpieceId: string,
     revisionId: string,
     input: StartHammerHistoryEpochRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HammerHistoryEpochCommitResult> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -14580,7 +14620,7 @@ export class TongsCommitService {
     workpieceId: string,
     revisionId: string,
     input: CommitHammerHistoryAtomicRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HammerHistoryAtomicResult> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -14875,7 +14915,7 @@ export class TongsCommitService {
     workpieceId: string,
     revisionId: string,
     input: AdvanceHammerHistoryEpochHeadRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HammerHistoryEpochHeadCommitResult> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -15348,7 +15388,7 @@ export class TongsCommitService {
     workpieceId: string,
     revisionId: string,
     input: AcknowledgeHammerEditorialAuthorityRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<{
     acknowledgement: Record<string, unknown>;
     revision: RecordingRevisionRecord;
@@ -15463,7 +15503,7 @@ export class TongsCommitService {
     revisionId: string,
     path: string,
     expectedUpdatedAt: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<void> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -15578,7 +15618,7 @@ export class TongsCommitService {
     workpieceId: string,
     revisionId: string,
     input: ResetHammerRecordingRevisionRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ResetHammerRecordingRevisionResult> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -15700,7 +15740,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     input: ResetHammerWorkpieceToRawRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<ResetHammerWorkpieceToRawResult> {
     await this.getWorkspaceOrThrow(workspaceId);
     const cradle = await this.getCradleOrThrow(workpieceId);
@@ -15874,7 +15914,7 @@ export class TongsCommitService {
   async listHammerWorkpiecePresence(
     workspaceId: string,
     workpieceId: string,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<HammerWorkpiecePresenceRow[]> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -15908,7 +15948,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     input: UpsertHammerWorkpiecePresenceRequest,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<HammerWorkpiecePresenceRow> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -15960,7 +16000,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     input: CreateWorkpieceJobRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceJobDTO> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -16368,7 +16408,7 @@ export class TongsCommitService {
     workspaceId: string,
     workpieceId: string,
     jobId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceJobDTO> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -16405,7 +16445,7 @@ export class TongsCommitService {
   async listCalendarEventAssignmentsForEvent(
     workspaceId: string,
     calendarEventId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<CalendarEventAssignmentRow[]> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertCalendarEventWorkspace(calendarEventId, workspaceId);
@@ -16442,7 +16482,7 @@ export class TongsCommitService {
     workspaceId: string,
     calendarEventId: string,
     input: AttachCalendarEventAssignmentRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<CalendarEventAssignmentRow> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertCalendarEventWorkspace(calendarEventId, workspaceId);
@@ -16500,7 +16540,7 @@ export class TongsCommitService {
     workspaceId: string,
     calendarEventId: string,
     assignmentId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<{ detached: boolean }> {
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertCalendarEventWorkspace(calendarEventId, workspaceId);
@@ -16723,12 +16763,15 @@ export class TongsCommitService {
 
   private async upsertWorkpieceFile(
     rows: Database["tongs"]["Tables"]["workpiece_files"]["Insert"][],
+    userAccessToken?: string | null,
   ): Promise<void> {
     // The Storage transaction registers manifests. A later app upsert could
     // overwrite a newer publication's registry hash.
     rows = rows.filter((row) => row.path !== MANIFEST_PATH);
     if (rows.length === 0) return;
-    const { error } = await this.supabase
+    if (userAccessToken && !this.userClientFactory) throw new HttpError(503, "user_authority_unavailable", "Caller-scoped registry authority is unavailable.");
+    const client = userAccessToken ? this.userClientFactory!(userAccessToken) : this.supabase;
+    const { error } = await client
       .schema("tongs")
       .from("workpiece_files")
       .upsert(rows, { onConflict: "workpiece_id,path" });
@@ -16756,13 +16799,16 @@ export class TongsCommitService {
   }
 
   private async insertEvent(input: {
+    userAccessToken?: string | null;
     workpieceId: string;
     eventName: string;
     payload: Json;
     writtenBy: WrittenBy;
     correlationId: string | null;
   }): Promise<WorkpieceEventRow> {
-    const { data, error } = await this.supabase
+    if (input.userAccessToken && !this.userClientFactory) throw new HttpError(503, "user_authority_unavailable", "Caller-scoped event authority is unavailable.");
+    const client = input.userAccessToken ? this.userClientFactory!(input.userAccessToken) : this.supabase;
+    const { data, error } = await client
       .schema("tongs")
       .from("workpiece_events")
       .insert({
@@ -16834,7 +16880,7 @@ export class TongsCommitService {
   }
 
   private async publishManifest(
-    desired: WorkpieceManifest, writtenBy: WrittenBy, nowIso: string,
+    desired: WorkpieceManifest, writtenBy: WrittenBy, nowIso: string, actorUserId?: string,
   ): Promise<Awaited<ReturnType<typeof finalizeManifestTwoPass>>> {
     const snapshot = manifestSnapshots.get(desired);
     const operationId = crypto.randomUUID();
@@ -16844,7 +16890,7 @@ export class TongsCommitService {
       try {
         await uploadStorageObject(this.supabase, this.bucket,
           buildStorageKey(desired.workpiece_id, MANIFEST_PATH), finalized.manifestBytes, "application/json",
-          { forge_manifest_publication: { protocol: "forge.manifest-cas.v1", operation_id: operationId,
+          { ...(actorUserId ? { forge_user_authority: { actor_user_id: actorUserId, workspace_id: desired.workspace_id } } : {}), forge_manifest_publication: { protocol: "forge.manifest-cas.v1", operation_id: operationId,
               expected_version: version, sha256: finalized.finalHash, written_by: writtenBy } });
         return finalized;
       } catch (error) {
@@ -16877,6 +16923,8 @@ export class TongsCommitService {
     eventPayload?: Json;
     correlationId?: string;
     commitMode: "replace" | "append_jsonl" | "chunked_finalize";
+    actorUserId: string;
+    userAccessToken?: string | null;
   }): Promise<CommitFileResponse> {
     const nowIso = new Date().toISOString();
     const workpieceId = args.cradle.id;
@@ -16904,6 +16952,7 @@ export class TongsCommitService {
       storageKey,
       args.bytes,
       args.contentType,
+      { forge_user_authority: { actor_user_id: args.actorUserId, workspace_id: args.cradle.workspace_id } },
     );
 
     let incompleteStage = "file_registry";
@@ -16923,7 +16972,7 @@ export class TongsCommitService {
           written_by_tool_version: args.writtenBy.tool_version,
           written_by_lane: args.writtenBy.lane,
         },
-      ]);
+      ], args.userAccessToken);
 
       incompleteStage = "manifest_read";
       const manifest = await this.loadManifestOrDefault(args.cradle);
@@ -16946,6 +16995,7 @@ export class TongsCommitService {
         manifest,
         args.writtenBy,
         nowIso,
+        args.actorUserId,
       );
 
       const eventName = args.eventName?.trim() || "workpiece.file.committed";
@@ -16964,7 +17014,8 @@ export class TongsCommitService {
       const event = await this.insertEvent({
         workpieceId,
         eventName,
-        payload: eventPayload,
+        payload: { ...(isRecord(eventPayload) ? eventPayload : { value: eventPayload }), actor_user_id: args.actorUserId } as Json,
+        userAccessToken: args.userAccessToken,
         writtenBy: args.writtenBy,
         correlationId: normalizeCorrelationId(args.correlationId),
       });
@@ -17063,8 +17114,11 @@ export class TongsCommitService {
   }
 
   async createCradle(
-    input: CreateCradleRequest,
+    input: CreateCradleRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<CreateCradleResponse> {
+    const initiatingUser = await this.assertWorkspaceRoleFromAccessToken(input.workspace_id, "editor", options?.userAccessToken);
+
+    input = { ...input, created_by: { user_id: initiatingUser.userId, display_name: null } };
     const nowIso = new Date().toISOString();
     const writtenBy = input.written_by ?? DEFAULT_WRITTEN_BY;
     const status = input.status?.trim() || "draft";
@@ -17273,7 +17327,10 @@ export class TongsCommitService {
   async commitFile(
     workpieceId: string,
     input: CommitFileRequest,
+    context?: { trustedJobId?: string },
   ): Promise<CommitFileResponse> {
+    const initiatingUser = await this.authorizeWorkpieceRole(workpieceId, "editor", input.user_access_token, context?.trustedJobId);
+
     const cradle = await this.getCradleOrThrow(workpieceId);
     const path = normalizeRelativePath(input.path);
     if (input.event_name === "anvil.recording.artifact.saved.v1") {
@@ -17432,6 +17489,8 @@ export class TongsCommitService {
       eventPayload: input.event_payload,
       correlationId: input.correlation_id,
       commitMode,
+      actorUserId: initiatingUser.userId,
+      userAccessToken: input.user_access_token,
     });
   }
 
@@ -17513,7 +17572,7 @@ export class TongsCommitService {
   async reconcileHearthApprovedScriptReady(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<HearthReadyTransitionResult> {
     const accessToken = normalizeNonEmptyString(
       options?.userAccessToken,
@@ -17586,7 +17645,7 @@ export class TongsCommitService {
 
   async getReadyProductionScript(
     workpieceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ReadyProductionScript> {
     const cradle = await this.getCradleOrThrow(workpieceId);
     await this.assertWorkspaceRole(cradle.workspace_id, "viewer", options);
@@ -18868,12 +18927,9 @@ export class TongsCommitService {
   async uploadRecordingChunk(
     workpieceId: string,
     uploadId: string,
-    input: UploadRecordingChunkRequest,
+    input: UploadRecordingChunkRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<UploadRecordingChunkResponse> {
-    const state = await this.loadRecordingUploadSessionState(
-      workpieceId,
-      uploadId,
-    );
+    const state = await this.authorizeRecordingUpload(workpieceId, uploadId, options?.userAccessToken);
     if (state.finalized_at) throw new HttpError(409, "upload_session_finalized", "Recording upload session is already finalized");
     if (input.total_chunks !== state.total_chunks) {
       throw new HttpError(
@@ -18962,12 +19018,9 @@ export class TongsCommitService {
 
   async finalizeRecordingUpload(
     workpieceId: string,
-    uploadId: string,
+    uploadId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<FinalizeRecordingUploadResponse> {
-    const state = await this.loadRecordingUploadSessionState(
-      workpieceId,
-      uploadId,
-    );
+    const state = await this.authorizeRecordingUpload(workpieceId, uploadId, options?.userAccessToken);
     try {
       console.info("[tongs][finalize] start", {
         workpiece_id: workpieceId,
@@ -19038,6 +19091,7 @@ export class TongsCommitService {
     }
 
     const cradle = await this.getCradleOrThrow(workpieceId);
+    const initiatingUser = await this.authorizeWorkpieceRole(workpieceId, "editor", options?.userAccessToken);
     const result = await this.commitFileBytes({
       cradle,
       path: state.path,
@@ -19050,6 +19104,8 @@ export class TongsCommitService {
       eventPayload: state.event_payload ?? undefined,
       correlationId: state.correlation_id ?? undefined,
       commitMode: "chunked_finalize",
+      actorUserId: initiatingUser.userId,
+      userAccessToken: options?.userAccessToken,
     });
 
     const finalizedAt = new Date().toISOString();
@@ -19071,6 +19127,8 @@ export class TongsCommitService {
     workspaceId: string,
     input: CommitFileRequest,
   ): Promise<CommitWorkspaceFileResponse> {
+    const initiatingUser = await this.assertWorkspaceRoleFromAccessToken(workspaceId, "editor", input.user_access_token);
+
     const workspace = await this.getWorkspaceOrThrow(workspaceId);
     const path = normalizeRelativePath(input.path);
     if (extensionOf(path) !== ".json") {
@@ -19107,6 +19165,7 @@ export class TongsCommitService {
       storageKey,
       bytes,
       contentType,
+      { forge_user_authority: { actor_user_id: initiatingUser.userId, workspace_id: workspaceId } },
     );
 
     return {
@@ -19342,7 +19401,7 @@ export class TongsCommitService {
   async stageThumbnailAsset(
     workpieceId: string,
     input: StageThumbnailAssetRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailAssetSummary> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -19401,6 +19460,7 @@ export class TongsCommitService {
 
     const path = `assets/thumbnails/${workpieceId}/${operationId}.${thumbnailExtension(mimeType)}`;
     const committed = await this.commitFile(workpieceId, {
+      user_access_token: options?.userAccessToken,
       path,
       content_type: mimeType,
       file_type: assetKind,
@@ -19413,7 +19473,7 @@ export class TongsCommitService {
         content_hash: contentHash,
       },
       correlation_id: operationId,
-    });
+    }, { trustedJobId: options?.trustedJobId });
     if (committed.hash.toLowerCase() !== contentHash) {
       throw new HttpError(
         502,
@@ -19490,7 +19550,7 @@ export class TongsCommitService {
   async commitThumbnailAssetReference(
     workpieceId: string,
     input: CommitThumbnailAssetReferenceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailAssetSummary> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -19530,6 +19590,7 @@ export class TongsCommitService {
       );
     }
     const committed = await this.commitFile(workpieceId, {
+      user_access_token: options?.userAccessToken,
       path: "metadata.json",
       content_type: "application/json",
       json: input.metadata_document,
@@ -19544,7 +19605,7 @@ export class TongsCommitService {
       ...(input.expected_metadata_updated_at
         ? { expected_previous_updated_at: input.expected_metadata_updated_at }
         : {}),
-    });
+    }, { trustedJobId: options?.trustedJobId });
     const referenceCommittedAt = committed.file_row.updated_at;
     const canonical = await this.readWorkpieceJson(
       workpieceId,
@@ -19602,7 +19663,7 @@ export class TongsCommitService {
   async transitionThumbnailAsset(
     workpieceId: string,
     input: TransitionThumbnailAssetRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailAssetSummary> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -19744,7 +19805,7 @@ export class TongsCommitService {
   async readThumbnailAsset(
     workpieceId: string,
     assetId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailAssetSummary> {
     const cradle = await this.getCradleOrThrow(workpieceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -19760,7 +19821,7 @@ export class TongsCommitService {
   async reconcileThumbnailAssets(
     workpieceId: string,
     input: ReconcileThumbnailAssetsRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ReconcileThumbnailAssetsResponse> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -20143,7 +20204,7 @@ export class TongsCommitService {
   async getThumbnailBrandStatus(
     workpieceId: string,
     input: ThumbnailBrandStatusRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailBrandStatus> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -20335,7 +20396,7 @@ export class TongsCommitService {
   async applyWorkspaceDefaultThumbnailBrand(
     workpieceId: string,
     input: ApplyWorkspaceDefaultThumbnailBrandRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -20401,7 +20462,7 @@ export class TongsCommitService {
   async commitThumbnailCandidateSet(
     workpieceId: string,
     input: CommitThumbnailCandidateSetRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -20484,7 +20545,7 @@ export class TongsCommitService {
   async recoverBrandedThumbnailCandidateSet(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -20643,7 +20704,7 @@ export class TongsCommitService {
   async getThumbnailCandidateSetProjection(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailCandidateSetProjection> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -20729,7 +20790,7 @@ export class TongsCommitService {
     workspaceId: string,
     rpcName: string,
     args: Record<string, unknown>,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
     role: "viewer" | "editor" = "editor",
   ): Promise<Record<string, Json> | null> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
@@ -20761,7 +20822,7 @@ export class TongsCommitService {
   async beginThumbnailBrandSetup(
     workpieceId: string,
     input: BeginThumbnailBrandSetupRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     return this.thumbnailBrandSetupRpc(
       workpieceId,
@@ -20788,7 +20849,7 @@ export class TongsCommitService {
   async uploadThumbnailBrandSetupAsset(
     workpieceId: string,
     input: UploadThumbnailBrandAssetRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -20894,7 +20955,7 @@ export class TongsCommitService {
   async markThumbnailBrandAssetReady(
     workpieceId: string,
     input: ThumbnailBrandAssetReadyRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const actor = await this.assertWorkspaceRoleFromAccessToken(
@@ -20978,7 +21039,7 @@ export class TongsCommitService {
     workpieceId: string,
     stage: "profile" | "binding" | "verify",
     input: ThumbnailBrandSetupStageRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     if (stage === "verify") {
       await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
@@ -21075,7 +21136,7 @@ export class TongsCommitService {
     workpieceId: string,
     workspaceId: string,
     operationId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     return this.thumbnailBrandSetupRpc(
       workpieceId,
@@ -21163,7 +21224,7 @@ export class TongsCommitService {
   async getQuenchCanonicalReleaseProjection(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<QuenchCanonicalReleaseProjection> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -21539,7 +21600,7 @@ export class TongsCommitService {
   async openQuenchAuthority(
     workpieceId: string,
     input: OpenQuenchAuthorityRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<QuenchOpenAuthority> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -21780,7 +21841,7 @@ export class TongsCommitService {
   async listPublicationDestinations(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>[]> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -21806,7 +21867,7 @@ export class TongsCommitService {
   async establishPublicationOperation(
     workpieceId: string,
     input: EstablishPublicationOperationInput,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -21841,7 +21902,7 @@ export class TongsCommitService {
     return result.data as Record<string, Json>;
   }
 
-  async finalizeDestinationPackage(workpieceId: string, input: FinalizeDestinationPackageInput, options?: { userAccessToken?: string | null }): Promise<Record<string, Json>> {
+  async finalizeDestinationPackage(workpieceId: string, input: FinalizeDestinationPackageInput, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(input.workspace_id, "editor", options?.userAccessToken);
     const result = await this.thumbnailAuthorityClient(options?.userAccessToken).rpc("finalize_quench_destination_package", {
@@ -21873,7 +21934,7 @@ export class TongsCommitService {
     if(result.error||!isRecord(result.data))throw new HttpError(502,"youtube_publication_retry_failed","The failed YouTube stage could not be queued for retry.",{reason:result.error?.message});return result.data as Record<string,Json>;
   }
 
-  async prepareManualHandoff(workpieceId: string, input: PrepareManualHandoffInput, options?: { userAccessToken?: string | null }): Promise<Record<string, Json>> {
+  async prepareManualHandoff(workpieceId: string, input: PrepareManualHandoffInput, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(input.workspace_id, "editor", options?.userAccessToken);
     const result = await this.thumbnailAuthorityClient(options?.userAccessToken).rpc("prepare_manual_handoff", {
@@ -21887,7 +21948,7 @@ export class TongsCommitService {
     return result.data as Record<string, Json>;
   }
 
-  async confirmManualHandoff(workpieceId: string, workspaceId: string, snapshotId: string, resultUrl: string, supersedesReceiptId: string | null, options?: { userAccessToken?: string | null }): Promise<Record<string, Json>> {
+  async confirmManualHandoff(workpieceId: string, workspaceId: string, snapshotId: string, resultUrl: string, supersedesReceiptId: string | null, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(workspaceId, "editor", options?.userAccessToken);
     const result = await this.thumbnailAuthorityClient(options?.userAccessToken).rpc("confirm_manual_handoff", { p_snapshot_id: snapshotId, p_result_url: resultUrl, p_supersedes_receipt_id: supersedesReceiptId, p_evidence_json: { confirmation_source: "creator_input" } });
@@ -21895,7 +21956,7 @@ export class TongsCommitService {
     return result.data as Record<string, Json>;
   }
 
-  async readManualHandoffs(workpieceId: string, workspaceId: string, options?: { userAccessToken?: string | null }): Promise<Record<string, Json>[]> {
+  async readManualHandoffs(workpieceId: string, workspaceId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<Record<string, Json>[]> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(workspaceId, "viewer", options?.userAccessToken);
     const result = await this.thumbnailAuthorityClient(options?.userAccessToken).rpc("read_manual_handoffs", { p_workspace_id: workspaceId, p_workpiece_id: workpieceId });
@@ -21908,7 +21969,7 @@ export class TongsCommitService {
     workspaceId: string,
     operationId: string,
     retry: boolean,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -21936,7 +21997,7 @@ export class TongsCommitService {
     workpieceId: string,
     workspaceId: string,
     operationId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -21963,7 +22024,7 @@ export class TongsCommitService {
     workpieceId: string,
     workspaceId: string,
     manifestSnapshotId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>[]> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -21993,7 +22054,7 @@ export class TongsCommitService {
     workspaceId: string,
     operationId: string,
     attemptId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     const current = await this.readPublicationOperation(
       workpieceId,
@@ -22068,7 +22129,7 @@ export class TongsCommitService {
   private async commitCanonicalQuenchDecision(
     workpieceId: string,
     input: CommitQuenchDecisionRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkspaceRoleFromAccessToken(
       input.workspace_id,
@@ -22212,7 +22273,7 @@ export class TongsCommitService {
   async commitQuenchSingleCandidate(
     workpieceId: string,
     input: CommitQuenchSingleCandidateRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     return this.commitCanonicalQuenchDecision(
       workpieceId,
@@ -22235,7 +22296,7 @@ export class TongsCommitService {
   async commitQuenchExperiment(
     workpieceId: string,
     input: CommitQuenchExperimentRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     return this.commitCanonicalQuenchDecision(
       workpieceId,
@@ -22250,7 +22311,7 @@ export class TongsCommitService {
   async cancelQuenchExperiment(
     workpieceId: string,
     input: Omit<CommitQuenchExperimentRequest, "assignments">,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     return this.commitCanonicalQuenchDecision(
       workpieceId,
@@ -22267,7 +22328,7 @@ export class TongsCommitService {
   async decideThumbnailCandidateBrand(
     workpieceId: string,
     input: DecideThumbnailCandidateBrandRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -22409,7 +22470,7 @@ export class TongsCommitService {
   async renderThumbnailComposite(
     workpieceId: string,
     input: RenderThumbnailCompositeRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ThumbnailAssetSummary> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -24038,10 +24099,12 @@ export class TongsCommitService {
   }
 
   async createRecordingSessionRecord(
-    input: CreateRecordingSessionRecordRequest,
+    input: CreateRecordingSessionRecordRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<RecordingSessionRow> {
+    const initiatingUser = await this.assertWorkspaceRoleFromAccessToken(input.workspace_id, "editor", options?.userAccessToken);
+
     const workspace = await this.getWorkspaceOrThrow(input.workspace_id);
-    const createdBy = await this.resolveRecordingSessionCreator(workspace);
+    const createdBy = initiatingUser.userId;
     const title = input.title?.trim() || "Recording Session";
     const calendarEventId =
       typeof input.calendar_event_id === "undefined"
@@ -24055,7 +24118,8 @@ export class TongsCommitService {
       );
     }
 
-    const rpcClient = this.supabase.schema("tongs") as unknown as {
+    if (!this.userClientFactory || !options?.userAccessToken) throw new HttpError(503, "user_authority_unavailable", "Caller-scoped Tongs authority is unavailable.");
+    const rpcClient = this.userClientFactory(options.userAccessToken).schema("tongs") as unknown as {
       rpc: (
         fn: string,
         params: {
@@ -24101,8 +24165,11 @@ export class TongsCommitService {
   }
 
   async listRecordingSessionsForPlanner(
-    options?: RecordingSessionListOptions,
+    options?: RecordingSessionListOptions, authority?: { userAccessToken?: string | null }
   ): Promise<RecordingSessionRow[]> {
+    if (!options?.workspace_id) throw new HttpError(400, "workspace_scope_required", "Select a workspace before listing recording sessions.");
+    await this.assertWorkspaceRoleFromAccessToken(options.workspace_id, "viewer", authority?.userAccessToken);
+
     if (options?.workspace_id) {
       await this.getWorkspaceOrThrow(options.workspace_id);
     }
@@ -24138,8 +24205,10 @@ export class TongsCommitService {
   }
 
   async getRecordingSessionRecord(
-    sessionId: string,
+    sessionId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<RecordingSessionRecord> {
+    await this.authorizeRecordingSession(sessionId, "viewer", options?.userAccessToken);
+
     const session = await this.getRecordingSessionOrThrow(sessionId);
     const items = await this.listRecordingSessionItems(sessionId);
     return toRecordingSessionDTO(session, items);
@@ -24147,11 +24216,14 @@ export class TongsCommitService {
 
   async replaceRecordingSessionItems(
     sessionId: string,
-    input: ReplaceRecordingSessionItemsRequest,
+    input: ReplaceRecordingSessionItemsRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<RecordingSessionItemDTO[]> {
+    await this.authorizeRecordingSession(sessionId, "editor", options?.userAccessToken);
+
     await this.getRecordingSessionOrThrow(sessionId);
 
-    const rpcClient = this.supabase.schema("tongs") as unknown as {
+    if (!this.userClientFactory || !options?.userAccessToken) throw new HttpError(503, "user_authority_unavailable", "Caller-scoped Tongs authority is unavailable.");
+    const rpcClient = this.userClientFactory(options.userAccessToken).schema("tongs") as unknown as {
       rpc: (
         fn: string,
         params: {
@@ -24201,10 +24273,12 @@ export class TongsCommitService {
 
   async createRecordingSession(
     workspaceId: string,
-    input: CreateRecordingSessionRequest,
+    input: CreateRecordingSessionRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<RecordingSessionRow> {
+    const initiatingUser = await this.assertWorkspaceRoleFromAccessToken(workspaceId, "editor", options?.userAccessToken);
+
     const workspace = await this.getWorkspaceOrThrow(workspaceId);
-    const createdBy = await this.resolveRecordingSessionCreator(workspace);
+    const createdBy = initiatingUser.userId;
     const endsAt = typeof input.ends_at === "undefined" ? null : input.ends_at;
     const calendarEventId =
       typeof input.calendar_event_id === "undefined"
@@ -24282,8 +24356,10 @@ export class TongsCommitService {
 
   async updateRecordingSession(
     sessionId: string,
-    patch: UpdateRecordingSessionRequest,
+    patch: UpdateRecordingSessionRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<RecordingSessionRow> {
+    await this.authorizeRecordingSession(sessionId, "editor", options?.userAccessToken);
+
     const current = await this.getRecordingSessionOrThrow(sessionId);
     const nextStartsAt = patch.starts_at ?? current.starts_at;
     const nextEndsAt = Object.prototype.hasOwnProperty.call(patch, "ends_at")
@@ -24354,7 +24430,9 @@ export class TongsCommitService {
     return data;
   }
 
-  async deleteRecordingSession(sessionId: string): Promise<void> {
+  async deleteRecordingSession(sessionId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }): Promise<void> {
+    await this.authorizeRecordingSession(sessionId, "admin", options?.userAccessToken);
+
     await this.getRecordingSessionOrThrow(sessionId);
 
     const { error } = await this.supabase
@@ -24377,8 +24455,10 @@ export class TongsCommitService {
 
   async listRecordingSessions(
     workspaceId: string,
-    range?: RecordingSessionListRange,
+    range?: RecordingSessionListRange, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<RecordingSessionRow[]> {
+    await this.assertWorkspaceRoleFromAccessToken(workspaceId, "viewer", options?.userAccessToken);
+
     await this.getWorkspaceOrThrow(workspaceId);
 
     let query = this.supabase
@@ -24411,8 +24491,10 @@ export class TongsCommitService {
 
   async attachEpisodeToSession(
     sessionId: string,
-    input: AttachEpisodeToSessionRequest,
+    input: AttachEpisodeToSessionRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<RecordingSessionEpisodeRow> {
+    await this.authorizeRecordingSession(sessionId, "editor", options?.userAccessToken);
+
     const session = await this.getRecordingSessionOrThrow(sessionId);
     const episode = await this.getCradleOrThrow(input.episode_id);
     if (episode.workspace_id !== session.workspace_id) {
@@ -24461,8 +24543,10 @@ export class TongsCommitService {
 
   async detachEpisodeFromSession(
     sessionId: string,
-    episodeId: string,
+    episodeId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<void> {
+    await this.authorizeRecordingSession(sessionId, "editor", options?.userAccessToken);
+
     await this.getRecordingSessionOrThrow(sessionId);
 
     const { error } = await this.supabase
@@ -24485,8 +24569,10 @@ export class TongsCommitService {
   }
 
   async listSessionEpisodes(
-    sessionId: string,
+    sessionId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<SessionEpisodeListItem[]> {
+    await this.authorizeRecordingSession(sessionId, "viewer", options?.userAccessToken);
+
     await this.getRecordingSessionOrThrow(sessionId);
 
     const { data: links, error: linksError } = await this.supabase
@@ -24723,8 +24809,10 @@ export class TongsCommitService {
 
   async readWorkspaceJson(
     workspaceId: string,
-    path: string,
+    path: string, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<ReadJsonFileResult> {
+    await this.assertWorkspaceRoleFromAccessToken(workspaceId, "viewer", options?.userAccessToken);
+
     const workspace = await this.getWorkspaceOrThrow(workspaceId);
     const bytes = await downloadStorageObjectFromCandidates(
       this.supabase,
@@ -24816,8 +24904,10 @@ export class TongsCommitService {
 
   async readWorkspaceText(
     workspaceId: string,
-    path: string,
+    path: string, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<ReadTextFileResult> {
+    await this.assertWorkspaceRoleFromAccessToken(workspaceId, "viewer", options?.userAccessToken);
+
     const workspace = await this.getWorkspaceOrThrow(workspaceId);
     const bytes = await downloadStorageObjectFromCandidates(
       this.supabase,
@@ -25362,7 +25452,7 @@ export class TongsCommitService {
   async renameWorkpiece(
     workpieceId: string,
     input: RenameWorkpieceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkspaceEpisodeSummary> {
     await this.getWorkspaceOrThrow(input.workspace_id);
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
@@ -25708,7 +25798,7 @@ export class TongsCommitService {
   async deleteWorkpiece(
     workpieceId: string,
     input: DeleteWorkpieceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<DeleteWorkpieceResult> {
     await this.getWorkspaceOrThrow(input.workspace_id);
     const cradle = await this.assertWorkpieceInWorkspace(
@@ -26158,7 +26248,7 @@ export class TongsCommitService {
   async archiveWorkpiece(
     workpieceId: string,
     input: ArchiveWorkpieceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkspaceEpisodeSummary> {
     await this.getWorkspaceOrThrow(input.workspace_id);
     const cradle = await this.assertWorkpieceInWorkspace(
@@ -26253,7 +26343,7 @@ export class TongsCommitService {
   async restoreWorkpiece(
     workpieceId: string,
     input: RestoreWorkpieceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkspaceEpisodeSummary> {
     await this.getWorkspaceOrThrow(input.workspace_id);
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
@@ -26365,7 +26455,7 @@ export class TongsCommitService {
   async resolveWorkpieceAssetVariant(
     workpieceId: string,
     input: ResolveWorkpieceAssetVariantRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<ReturnType<typeof resolveForgeAssetVariant>> {
     await this.getWorkspaceOrThrow(input.workspace_id);
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
@@ -26532,7 +26622,7 @@ export class TongsCommitService {
 
   async resolveCanonicalAssetAuthority(
     input: ResolveCanonicalAssetAuthorityRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<CanonicalAssetAuthority> {
     await this.getWorkspaceOrThrow(input.workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -26634,7 +26724,7 @@ export class TongsCommitService {
 
   async getWorkpieceImageMap(
     workpieceId: string,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceImageMapResponseData> {
     const cradle = await this.getCradleOrThrow(workpieceId);
     await this.assertWorkspaceRole(cradle.workspace_id, "viewer", options);
@@ -26688,7 +26778,7 @@ export class TongsCommitService {
   async getCanonicalHearthResearchArtifact(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -26722,7 +26812,7 @@ export class TongsCommitService {
       contract_version: string;
       operation_id: string;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -26754,7 +26844,7 @@ export class TongsCommitService {
   async getCurrentHearthEditorialPreflight(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -26792,7 +26882,7 @@ export class TongsCommitService {
       report_json: Json;
       operation_id: string;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -26875,7 +26965,7 @@ export class TongsCommitService {
       note: string | null;
       operation_id: string;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(input.workspace_id, "editor", options?.userAccessToken);
@@ -26898,7 +26988,7 @@ export class TongsCommitService {
   async reviewHearthEditorialPreflight(
     workpieceId: string,
     input: { workspace_id: string; report_id: string; operation_id: string },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(input.workspace_id, "editor", options?.userAccessToken);
@@ -26925,7 +27015,7 @@ export class TongsCommitService {
       creator_version_label: string;
       operation_id: string;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -27023,7 +27113,7 @@ export class TongsCommitService {
 
   async getCanonicalScriptApproval(
     workpieceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, unknown>> {
     const cradle = await this.getCradleOrThrow(workpieceId);
     await this.assertWorkspaceRole(cradle.workspace_id, "viewer", options);
@@ -27164,7 +27254,7 @@ export class TongsCommitService {
       expected_script_approval_id: string;
       expected_script_approval_revision: number;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceImageMapResponseData> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -27350,14 +27440,20 @@ export class TongsCommitService {
   async createWorkpieceMediaUrl(
     workpieceId: string,
     path: string,
-    downloadFilename?: string,
+    downloadFilename?: string, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<{
     url: string;
     content_type: string;
     expires_at: string;
   }> {
+    await this.authorizeWorkpieceRole(workpieceId, "viewer", options?.userAccessToken, options?.trustedJobId);
+
     await this.getCradleOrThrow(workpieceId);
     const storageKey = buildStorageKey(workpieceId, path);
+    const registered = await this.readWorkpieceFileMetadata(workpieceId, path);
+    if (!registered || registered.storage_bucket !== this.bucket || registered.storage_key !== storageKey) {
+      throw new HttpError(404, "media_object_not_registered", "The requested object is not a registered canonical workpiece file.");
+    }
     const expiresInSeconds = 3600;
     const { data, error } = await this.supabase.storage
       .from(this.bucket)
@@ -27382,7 +27478,7 @@ export class TongsCommitService {
   async selectWorkpieceImageMapCandidate(
     workpieceId: string,
     input: SelectImageMapCandidateRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceImageMapResponseData> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -27487,7 +27583,7 @@ export class TongsCommitService {
       entry_id: string;
       script_anchor: Record<string, unknown>;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceImageMapResponseData> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -27592,7 +27688,7 @@ export class TongsCommitService {
 
   async getWorkpieceVisualPackage(
     workpieceId: string,
-    options?: { userAccessToken?: string | null; userId?: string | null },
+    options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceVisualPackageResponseData> {
     const cradle = await this.getCradleOrThrow(workpieceId);
     await this.assertWorkspaceRole(cradle.workspace_id, "viewer", options);
@@ -28362,7 +28458,7 @@ export class TongsCommitService {
 
   async commitSourceRevision(
     input: CommitSourceRevisionRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     const auth = await this.assertWorkspaceRoleFromAccessToken(
       input.workspace_id,
@@ -28464,7 +28560,7 @@ export class TongsCommitService {
   async commitWorkpieceSourceLink(
     workpieceId: string,
     input: CommitWorkpieceSourceLinkRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -28513,7 +28609,7 @@ export class TongsCommitService {
   async adoptLegacySource(
     workpieceId: string,
     input: AdoptLegacySourceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -28524,7 +28620,7 @@ export class TongsCommitService {
     const sourcePath = `sources/${input.legacy_source_id}.json`;
     const linksPath = "script/script.sources.json";
     const [sourceRead, linksRead] = await Promise.all([
-      this.readWorkspaceJson(input.workspace_id, sourcePath),
+      this.readWorkspaceJson(input.workspace_id, sourcePath, options),
       this.readWorkpieceJson(workpieceId, linksPath),
     ]);
     if (!sourceRead.found || !isRecord(sourceRead.data))
@@ -28615,7 +28711,7 @@ export class TongsCommitService {
   async readCurrentSource(
     workspaceId: string,
     sourceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json> | null> {
     await this.assertWorkspaceRoleFromAccessToken(
       workspaceId,
@@ -28641,7 +28737,7 @@ export class TongsCommitService {
   async readWorkpieceSources(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json> | null> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -28668,7 +28764,7 @@ export class TongsCommitService {
   async reconcileChatSources(
     workpieceId: string,
     input: ReconcileChatSourcesRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -28869,7 +28965,7 @@ export class TongsCommitService {
   async appendReferenceVisualOpportunity(
     workpieceId: string,
     input: AppendReferenceVisualOpportunityRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -28974,7 +29070,7 @@ export class TongsCommitService {
   async renderReferenceVisual(
     workpieceId: string,
     input: RenderReferenceVisualRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -29336,7 +29432,7 @@ export class TongsCommitService {
   async acquireReferenceVisual(
     workpieceId: string,
     input: AcquireReferenceVisualRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -29671,7 +29767,7 @@ export class TongsCommitService {
     role: "viewer" | "editor",
     name: string,
     args: Record<string, unknown>,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json> | null> {
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -29696,7 +29792,7 @@ export class TongsCommitService {
   async commitReferenceClipPlan(
     workpieceId: string,
     input: CommitReferenceClipPlanRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     return (await this.referenceClipRpc(
       workpieceId,
@@ -29720,7 +29816,7 @@ export class TongsCommitService {
   async commitReferenceClipCandidate(
     workpieceId: string,
     input: CommitReferenceClipCandidateRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     return (await this.referenceClipRpc(
       workpieceId,
@@ -29745,7 +29841,7 @@ export class TongsCommitService {
   async selectReferenceClipCandidate(
     workpieceId: string,
     input: SelectReferenceClipCandidateRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     return (await this.referenceClipRpc(
       workpieceId,
@@ -29769,7 +29865,7 @@ export class TongsCommitService {
   async commitReferenceClipSelectionSet(
     workpieceId: string,
     input: CommitReferenceClipSelectionSetRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     return (await this.referenceClipRpc(
       workpieceId,
@@ -29794,7 +29890,7 @@ export class TongsCommitService {
   async fulfillReferenceClipOpportunity(
     workpieceId: string,
     input: FulfillReferenceClipOpportunityRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     return (await this.referenceClipRpc(
       workpieceId,
@@ -29820,7 +29916,7 @@ export class TongsCommitService {
   async readCurrentReferenceClipPlan(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     return this.referenceClipRpc(
       workpieceId,
@@ -29846,7 +29942,7 @@ export class TongsCommitService {
       parent_attempt_id: string | null;
       ai_authorization: string;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -29888,7 +29984,7 @@ export class TongsCommitService {
       failure_message: string | null;
       canonical_receipt_json: Record<string, Json> | null;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     const authority = this.sourceAuthorityClient(options?.userAccessToken);
     const read = await authority
@@ -29985,7 +30081,7 @@ export class TongsCommitService {
   async commitReferenceVisualSourceSet(
     workpieceId: string,
     input: CommitReferenceVisualSourceSetRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -30025,7 +30121,7 @@ export class TongsCommitService {
   async ingestReferenceVisualSource(
     workpieceId: string,
     input: IngestReferenceVisualSourceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -30134,7 +30230,7 @@ export class TongsCommitService {
   async extractReferenceVisualEvidence(
     workpieceId: string,
     input: ExtractReferenceVisualEvidenceRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -30319,7 +30415,7 @@ export class TongsCommitService {
   async readVisualOpportunityDispositions(
     workpieceId: string,
     workspaceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     return this.referenceClipRpc(
       workpieceId,
@@ -30353,7 +30449,7 @@ export class TongsCommitService {
       operation_id: string;
       operation_fingerprint: string;
     },
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -31971,7 +32067,7 @@ export class TongsCommitService {
   async acquireReferenceClipCandidate(
     workpieceId: string,
     input: AcquireReferenceClipCandidateRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -32288,7 +32384,7 @@ export class TongsCommitService {
   async commitYouTubeReferenceClip(
     workpieceId: string,
     input: CommitYouTubeReferenceClipRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -32392,7 +32488,7 @@ export class TongsCommitService {
   async acquireBrollCandidate(
     workpieceId: string,
     input: AcquireBrollCandidateRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -33855,7 +33951,7 @@ export class TongsCommitService {
     workpieceId: string,
     workspaceId: string,
     beatId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     const token = options?.userAccessToken ?? null;
     await this.assertWorkspaceRoleFromAccessToken(workspaceId, "viewer", token);
@@ -33881,7 +33977,7 @@ export class TongsCommitService {
     workpieceId: string,
     workspaceId: string,
     operationId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     const token = options?.userAccessToken ?? null;
     await this.assertWorkspaceRoleFromAccessToken(workspaceId, "viewer", token);
@@ -33906,7 +34002,7 @@ export class TongsCommitService {
   async reconcileBrollRunwayOperation(
     workpieceId: string,
     input: ReconcileBrollRunwayRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     const token = options?.userAccessToken ?? null;
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -33998,7 +34094,7 @@ export class TongsCommitService {
   async interpretBrollMotionPrompt(
     workpieceId: string,
     input: InterpretBrollMotionPromptRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     const token = input.user_access_token ?? options?.userAccessToken ?? null;
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -34435,7 +34531,7 @@ export class TongsCommitService {
   async editBrollMotionPrompt(
     workpieceId: string,
     input: EditBrollMotionPromptRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     const token = input.user_access_token ?? options?.userAccessToken ?? null;
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -34499,7 +34595,7 @@ export class TongsCommitService {
     beatId: string,
     expectedRevisionId: string,
     expectedRevision: number,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     const token = options?.userAccessToken ?? null;
     await this.assertWorkspaceRoleFromAccessToken(workspaceId, "editor", token);
@@ -34562,7 +34658,7 @@ export class TongsCommitService {
   async interpretImageMapPrompt(
     workpieceId: string,
     input: InterpretImageMapPromptRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     const token = input.user_access_token ?? options?.userAccessToken ?? null;
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -34980,7 +35076,7 @@ export class TongsCommitService {
   async editImageMapPrompt(
     workpieceId: string,
     input: EditImageMapPromptRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     const token = input.user_access_token ?? options?.userAccessToken ?? null;
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -35042,7 +35138,7 @@ export class TongsCommitService {
     workpieceId: string,
     workspaceId: string,
     imageMomentId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json> | null> {
     const token = options?.userAccessToken ?? null;
     await this.assertWorkspaceRoleFromAccessToken(workspaceId, "viewer", token);
@@ -35066,7 +35162,7 @@ export class TongsCommitService {
   async generateImageMapCandidates(
     workpieceId: string,
     input: GenerateImageMapCandidatesRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<GenerateImageMapCandidatesResponse> {
     if (!this.imageProvider && !this.ownerImageExecutionExecutor) {
       throw new HttpError(
@@ -35692,6 +35788,7 @@ export class TongsCommitService {
         const bytes = parseBase64ByteLength(output.image.bytesBase64);
 
         const assetCommit = await this.commitFile(workpieceId, {
+      user_access_token: options?.userAccessToken,
           path: assetPath,
           content_type: output.image.mimeType,
           file_type: IMAGE_MAP_CANDIDATE_ASSET_KIND,
@@ -35707,7 +35804,7 @@ export class TongsCommitService {
             visual_mode: output.visualMode,
           } as Json,
           correlation_id: requestId,
-        });
+        }, { trustedJobId: options?.trustedJobId });
 
         const assetRow = await this.insertAssetRow(
           {
@@ -36039,6 +36136,7 @@ export class TongsCommitService {
                 workpieceId, entryId: entry.id, assetId, variantLabel, mimeType: image.mimeType,
               });
               const committed = await this.commitFile(workpieceId, {
+      user_access_token: args.userAccessToken,
                 path: assetPath,
                 content_type: image.mimeType,
                 file_type: IMAGE_MAP_CANDIDATE_ASSET_KIND,
@@ -36211,6 +36309,7 @@ export class TongsCommitService {
         const requestId = `${operationId}:output:${ordinal}`;
         const assetPath = buildImageMapCandidateAssetPath({ workpieceId, entryId: entry.id, assetId, variantLabel, mimeType: image.mimeType });
         const committed = await this.commitFile(workpieceId, {
+      user_access_token: args.userAccessToken,
           path: assetPath, content_type: image.mimeType, file_type: IMAGE_MAP_CANDIDATE_ASSET_KIND,
           bytes_base64: image.bytesBase64, written_by: writtenBy,
           event_name: "hearth.timeline_image.output.staged.v1",
@@ -36339,7 +36438,7 @@ export class TongsCommitService {
   async saveWorkpieceImageMap(
     workpieceId: string,
     input: SaveWorkpieceImageMapRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<WorkpieceImageMapResponseData> {
     await this.getWorkspaceOrThrow(input.workspace_id);
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
@@ -36635,6 +36734,7 @@ export class TongsCommitService {
     let metadataCommit: CommitFileResponse;
     try {
       metadataCommit = await this.commitFile(workpieceId, {
+      user_access_token: options?.userAccessToken,
         path: "metadata.json",
         content_type: "application/json",
         json: nextMetadata,
@@ -36648,7 +36748,7 @@ export class TongsCommitService {
         input.expected_metadata_updated_at !== null
           ? { expected_previous_updated_at: input.expected_metadata_updated_at }
           : {}),
-      });
+      }, { trustedJobId: options?.trustedJobId });
     } catch (error) {
       if (error instanceof HttpError && error.code === "file_conflict") {
         const details =
@@ -36678,6 +36778,7 @@ export class TongsCommitService {
       ? `assets/image-map/revisions/${canonicalAfterSave.authority.revisionId}.json`
       : IMAGE_MAP_ASSET_PATH;
     const assetCommit = await this.commitFile(workpieceId, {
+      user_access_token: options?.userAccessToken,
       path: evidencePath,
       content_type: "application/json",
       file_type: "json",
@@ -36693,7 +36794,7 @@ export class TongsCommitService {
         supersedes_asset_id: currentReadyAsset?.id ?? null,
       } as Json,
       correlation_id: randomUuid(),
-    });
+    }, { trustedJobId: options?.trustedJobId });
 
     const assetMetadata = {
       schema: IMAGE_MAP_ASSET_SCHEMA,
@@ -36884,7 +36985,7 @@ export class TongsCommitService {
   async commitSourceDeskAsset(
     workpieceId: string,
     input: CommitSourceDeskAssetRequest,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<CommitSourceDeskAssetResult> {
     const cradle = await this.getCradleOrThrow(workpieceId);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
@@ -36947,7 +37048,7 @@ export class TongsCommitService {
       bytes_base64: input.bytes_base64,
       written_by: input.written_by,
       user_access_token: options?.userAccessToken,
-    });
+    }, { trustedJobId: options?.trustedJobId });
     const operationId = "ownerCostOperationId" in inspected
       && typeof inspected.ownerCostOperationId === "string"
       && inspected.ownerCostOperationId
@@ -36989,7 +37090,7 @@ export class TongsCommitService {
 
   async authorizeWorkpieceRead(
     workpieceId: string,
-    options?: { userAccessToken?: string | null },
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<void> {
     const cradle = await this.getCradleOrThrow(workpieceId);
     await this.assertWorkspaceRoleFromAccessToken(
@@ -37064,8 +37165,10 @@ export class TongsCommitService {
   }
 
   async getWorkpieceRecordingTruth(
-    workpieceId: string,
+    workpieceId: string, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<WorkpieceRecordingTruth> {
+    await this.authorizeWorkpieceRole(workpieceId, "viewer", options?.userAccessToken, options?.trustedJobId);
+
     await this.getCradleOrThrow(workpieceId);
     const [keptTakeByWorkpiece, canonicalByWorkpiece] = await Promise.all([
       this.listLatestKeptTakeByWorkpieceIds([workpieceId]),
@@ -37467,8 +37570,10 @@ export class TongsCommitService {
 
   async appendEvent(
     workpieceId: string,
-    input: AppendEventRequest,
+    input: AppendEventRequest, options?: { userAccessToken?: string | null; trustedJobId?: string }
   ): Promise<WorkpieceEventRow> {
+    const initiatingUser = await this.authorizeWorkpieceRole(workpieceId, "editor", options?.userAccessToken);
+
     if (RESERVED_RECORDING_AUTHORITY_EVENTS.has(input.event_name.trim())) {
       throw new HttpError(
         400,
@@ -37478,10 +37583,10 @@ export class TongsCommitService {
     }
     await this.getCradleOrThrow(workpieceId);
     return this.insertEvent({
+      userAccessToken: options?.userAccessToken,
       workpieceId,
       eventName: normalizeNonEmptyString(input.event_name, "event_name"),
-      payload:
-        typeof input.payload === "undefined" ? ({} as Json) : input.payload,
+      payload: { ...(isRecord(input.payload) ? input.payload : { value: input.payload ?? null }), actor_user_id: initiatingUser.userId } as Json,
       writtenBy: normalizeWrittenBy(input.written_by),
       correlationId: normalizeCorrelationId(input.correlation_id),
     });
@@ -37508,18 +37613,7 @@ function checkApiToken(request: Request, token: string | undefined): void {
 }
 
 function readUserAccessTokenHeader(request: Request): string | null {
-  const explicit = request.headers.get("x-forge-user-token");
-  if (explicit && explicit.trim()) return explicit.trim();
-
-  const authHeader = request.headers.get("x-forge-user-authorization");
-  if (!authHeader) return null;
-  const trimmed = authHeader.trim();
-  if (!trimmed) return null;
-  if (trimmed.toLowerCase().startsWith("bearer ")) {
-    const token = trimmed.slice(7).trim();
-    return token || null;
-  }
-  return trimmed;
+  return readTongsUserAccessToken(request);
 }
 
 function requireUserAccessTokenHeader(request: Request): string {
@@ -38137,6 +38231,7 @@ export function createTongsCommitApiHandlerWithService(
 
     try {
       checkApiToken(request, normalizedApiToken);
+      requireUserAccessTokenHeader(request);
 
       const url = new URL(request.url);
       const parts = url.pathname.replace(/\/+$/, "").split("/").filter(Boolean);
@@ -38187,7 +38282,7 @@ export function createTongsCommitApiHandlerWithService(
         requireMethod(request, "POST");
         const body = await parseJsonBody(request);
         const payload = normalizeCreateCradleRequest(body);
-        const result = await service.createCradle(payload);
+        const result = await service.createCradle(payload, { userAccessToken: requireUserAccessTokenHeader(request) });
         return jsonResponse(201, { ok: true, data: result });
       }
 
@@ -41257,7 +41352,7 @@ export function createTongsCommitApiHandlerWithService(
         const result = await service.uploadRecordingChunk(
           workpieceId,
           uploadId,
-          payload,
+          payload, { userAccessToken: requireUserAccessTokenHeader(request) }
         );
         return jsonResponse(200, { ok: true, data: result });
       }
@@ -41281,7 +41376,7 @@ export function createTongsCommitApiHandlerWithService(
         try {
           const result = await service.finalizeRecordingUpload(
             workpieceId,
-            uploadId,
+            uploadId, { userAccessToken: requireUserAccessTokenHeader(request) }
           );
           return jsonResponse(200, { ok: true, data: result });
         } catch (error) {
@@ -44110,14 +44205,14 @@ export function createTongsCommitApiHandlerWithService(
           const options = normalizeRecordingSessionListOptions(
             url.searchParams,
           );
-          const result = await service.listRecordingSessionsForPlanner(options);
+          const result = await service.listRecordingSessionsForPlanner(options, { userAccessToken: requireUserAccessTokenHeader(request) });
           return jsonResponse(200, { ok: true, data: { sessions: result } });
         }
 
         if (request.method === "POST") {
           const body = await parseJsonBody(request);
           const payload = normalizeCreateRecordingSessionRecordRequest(body);
-          const result = await service.createRecordingSessionRecord(payload);
+          const result = await service.createRecordingSessionRecord(payload, { userAccessToken: requireUserAccessTokenHeader(request) });
           return jsonResponse(201, { ok: true, data: result });
         }
 
@@ -44142,7 +44237,7 @@ export function createTongsCommitApiHandlerWithService(
           const range = normalizeRecordingSessionListRange(url.searchParams);
           const result = await service.listRecordingSessions(
             workspaceId,
-            range,
+            range, { userAccessToken: requireUserAccessTokenHeader(request) }
           );
           return jsonResponse(200, { ok: true, data: { sessions: result } });
         }
@@ -44152,7 +44247,7 @@ export function createTongsCommitApiHandlerWithService(
           const payload = normalizeCreateRecordingSessionRequest(body);
           const result = await service.createRecordingSession(
             workspaceId,
-            payload,
+            payload, { userAccessToken: requireUserAccessTokenHeader(request) }
           );
           return jsonResponse(201, { ok: true, data: result });
         }
@@ -44174,7 +44269,7 @@ export function createTongsCommitApiHandlerWithService(
           "session_id",
         );
         if (request.method === "GET") {
-          const result = await service.getRecordingSessionRecord(sessionId);
+          const result = await service.getRecordingSessionRecord(sessionId, { userAccessToken: requireUserAccessTokenHeader(request) });
           return jsonResponse(200, { ok: true, data: result });
         }
 
@@ -44183,13 +44278,13 @@ export function createTongsCommitApiHandlerWithService(
           const payload = normalizeUpdateRecordingSessionRequest(body);
           const result = await service.updateRecordingSession(
             sessionId,
-            payload,
+            payload, { userAccessToken: requireUserAccessTokenHeader(request) }
           );
           return jsonResponse(200, { ok: true, data: result });
         }
 
         if (request.method === "DELETE") {
-          await service.deleteRecordingSession(sessionId);
+          await service.deleteRecordingSession(sessionId, { userAccessToken: requireUserAccessTokenHeader(request) });
           return jsonResponse(200, {
             ok: true,
             data: {
@@ -44221,7 +44316,7 @@ export function createTongsCommitApiHandlerWithService(
         const payload = normalizeReplaceRecordingSessionItemsRequest(body);
         const result = await service.replaceRecordingSessionItems(
           sessionId,
-          payload,
+          payload, { userAccessToken: requireUserAccessTokenHeader(request) }
         );
         return jsonResponse(200, { ok: true, data: { items: result } });
       }
@@ -44237,7 +44332,7 @@ export function createTongsCommitApiHandlerWithService(
           "session_id",
         );
         if (request.method === "GET") {
-          const result = await service.listSessionEpisodes(sessionId);
+          const result = await service.listSessionEpisodes(sessionId, { userAccessToken: requireUserAccessTokenHeader(request) });
           return jsonResponse(200, { ok: true, data: { episodes: result } });
         }
 
@@ -44246,7 +44341,7 @@ export function createTongsCommitApiHandlerWithService(
           const payload = normalizeAttachEpisodeToSessionRequest(body);
           const result = await service.attachEpisodeToSession(
             sessionId,
-            payload,
+            payload, { userAccessToken: requireUserAccessTokenHeader(request) }
           );
           return jsonResponse(201, { ok: true, data: result });
         }
@@ -44273,7 +44368,7 @@ export function createTongsCommitApiHandlerWithService(
           decodeURIComponent(parts[4]),
           "episode_id",
         );
-        await service.detachEpisodeFromSession(sessionId, episodeId);
+        await service.detachEpisodeFromSession(sessionId, episodeId, { userAccessToken: requireUserAccessTokenHeader(request) });
         return jsonResponse(200, { ok: true, data: { detached: true } });
       }
 
@@ -44411,7 +44506,7 @@ export function createTongsCommitApiHandlerWithService(
         );
         const url = new URL(request.url);
         const path = normalizeRelativePath(url.searchParams.get("path"));
-        const result = await service.createWorkpieceMediaUrl(workpieceId, path);
+        const result = await service.createWorkpieceMediaUrl(workpieceId, path, undefined, { userAccessToken: requireUserAccessTokenHeader(request) });
         return jsonResponse(200, { ok: true, data: result });
       }
 
@@ -44429,7 +44524,7 @@ export function createTongsCommitApiHandlerWithService(
         const url = new URL(request.url);
         const path = normalizeRelativePath(url.searchParams.get("path"));
         if (extensionOf(path) === ".json") {
-          const result = await service.readWorkspaceJson(workspaceId, path);
+          const result = await service.readWorkspaceJson(workspaceId, path, { userAccessToken: requireUserAccessTokenHeader(request) });
           if (!result.found) {
             if (isBootstrapWorkspacePath(path)) {
               return jsonResponse(200, { ok: true, data: null, exists: false });
@@ -44450,7 +44545,7 @@ export function createTongsCommitApiHandlerWithService(
           );
         }
 
-        const result = await service.readWorkspaceText(workspaceId, path);
+        const result = await service.readWorkspaceText(workspaceId, path, { userAccessToken: requireUserAccessTokenHeader(request) });
         if (!result.found) {
           return jsonResponse(404, {
             ok: true,
@@ -44473,7 +44568,7 @@ export function createTongsCommitApiHandlerWithService(
         );
         const body = await parseJsonBody(request);
         const payload = normalizeAppendEventRequest(body);
-        const result = await service.appendEvent(workpieceId, payload);
+        const result = await service.appendEvent(workpieceId, payload, { userAccessToken: requireUserAccessTokenHeader(request) });
         return jsonResponse(201, { ok: true, data: result });
       }
 
@@ -44488,7 +44583,7 @@ export function createTongsCommitApiHandlerWithService(
           decodeURIComponent(parts[2]),
           "workpiece_id",
         );
-        const result = await service.getWorkpieceRecordingTruth(workpieceId);
+        const result = await service.getWorkpieceRecordingTruth(workpieceId, { userAccessToken: requireUserAccessTokenHeader(request) });
         return jsonResponse(200, { ok: true, data: { truth: result } });
       }
 

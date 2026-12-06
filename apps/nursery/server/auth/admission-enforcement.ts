@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { readTongsUserAccessToken } from "../../../../packages/tongs/src/user-authorization.ts";
 
 export const ADMISSION_ENFORCEMENT_FLAG = "FORGE_ADMISSION_ENFORCEMENT_ENABLED";
 
@@ -42,9 +43,10 @@ function bearer(value: string | null): string | null {
 }
 
 export function readAdmissionUserToken(request: Request): string | null {
-  return bearer(request.headers.get("x-forge-user-authorization"))
-    ?? request.headers.get("x-forge-user-token")?.trim()
-    ?? bearer(request.headers.get("authorization"));
+  if (request.headers.has("x-forge-user-authorization") || request.headers.has("x-forge-user-token")) {
+    return readTongsUserAccessToken(request);
+  }
+  return bearer(request.headers.get("authorization"));
 }
 
 export function readAdmissionGuardRuntime(

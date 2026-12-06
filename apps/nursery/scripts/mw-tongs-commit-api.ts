@@ -1,3 +1,5 @@
+import { withAdmissionEnforcement } from "../server/auth/admission-enforcement";
+import { readTongsUserAccessToken } from "../../../packages/tongs/src/user-authorization.ts";
 import { Buffer } from "node:buffer";
 import { storageReleasePauseResponse } from "../../../supabase/functions/_shared/storage-release-pause.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -390,23 +392,25 @@ export async function createNurseryTongsMiddleware(opts?: {
         body: requestBody,
       });
 
-      let response: Response;
+      const response = await withAdmissionEnforcement(request, "new_customer_operation", async () => {
+      let result: Response;
       if (pathname.startsWith(`${routePrefix}/hammer/shorts`)) {
-        const rawAuthorization = String(req.headers["x-forge-user-authorization"] ?? req.headers.authorization ?? "");
-        const accessToken = rawAuthorization.replace(/^Bearer\s+/i, "").trim();
+        const accessToken = readTongsUserAccessToken(request);
         if (!accessToken) {
-          response = new Response(JSON.stringify({ ok: false, error: { code: "hammer_shorts_auth_required" } }), { status: 401, headers: { "content-type": "application/json" } });
+          result = new Response(JSON.stringify({ ok: false, error: { code: "hammer_shorts_auth_required" } }), { status: 401, headers: { "content-type": "application/json" } });
         } else {
           const userClient = createClient<Database>(config.options.supabaseUrl, config.options.supabaseServiceRoleKey, {
             auth: { persistSession: false, autoRefreshToken: false },
             global: { headers: { Authorization: `Bearer ${accessToken}` } },
           });
-          response = await handleHammerShortsAuthorityRequest(request, userClient, shortsServiceClient ?? undefined)
+          result = await handleHammerShortsAuthorityRequest(request, userClient, shortsServiceClient ?? undefined)
             ?? new Response(JSON.stringify({ ok: false, error: { code: "hammer_shorts_route_not_found" } }), { status: 404 });
         }
       } else {
-        response = await handler(request);
+        result = await handler(request);
       }
+      return result;
+      });
       await writeFetchResponse(res, response);
     } catch (error) {
       // Browser navigation, HMR, or cancellation can close a request while a

@@ -902,7 +902,7 @@ async function writeIngestDiagnostics(service: TongsCommitService, job: Workpiec
     } as Json,
     json: diagnostic as unknown as Json,
     user_access_token: null,
-  });
+  }, { trustedJobId: job.id });
 }
 
 async function updateJobProgressPercent(
@@ -946,7 +946,7 @@ async function runTranscriptJob(deps: RunnerDeps, job: WorkpieceJobRow): Promise
     job.workspace_id,
     job.workpiece_id,
     revisionId,
-    { userId: job.requested_by },
+    { userId: job.requested_by, trustedJobId: job.id },
   );
 
   const sourcePath = canonicalWorkpiecePath ?? canonical.media_path ?? null;
@@ -1220,7 +1220,7 @@ async function runTranscriptJob(deps: RunnerDeps, job: WorkpieceJobRow): Promise
           structured_transcript: { data: prepared.structuredTranscript },
           speaker_map: { data: prepared.speakerMap },
         },
-        { userId: job.requested_by },
+        { userId: job.requested_by, trustedJobId: job.id },
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -1234,7 +1234,7 @@ async function runTranscriptJob(deps: RunnerDeps, job: WorkpieceJobRow): Promise
   let placementsData: HammerPersistedVisualPlacements | null = null;
   if (refreshPlacements) {
     try {
-      const visualPackage = await deps.service.getWorkpieceVisualPackage(job.workpiece_id, { userId: job.requested_by });
+      const visualPackage = await deps.service.getWorkpieceVisualPackage(job.workpiece_id, { userId: job.requested_by, trustedJobId: job.id });
       placementsData = deriveHammerVisualPlacements({
         transcriptSourceId: prepared.transcriptId,
         transcriptSegments: prepared.turns,
@@ -1269,7 +1269,7 @@ async function runTranscriptJob(deps: RunnerDeps, job: WorkpieceJobRow): Promise
       revision_transcript: { data: prepared.structuredTranscript },
       ...(placementsData ? { visual_placements: { data: placementsData } } : {}),
     },
-    { userId: job.requested_by },
+    { userId: job.requested_by, trustedJobId: job.id },
   );
   await updateJobProgressPercent(deps.service, job.id, 93);
 
@@ -1278,7 +1278,7 @@ async function runTranscriptJob(deps: RunnerDeps, job: WorkpieceJobRow): Promise
     job.workspace_id,
     job.workpiece_id,
     persistenceRequest,
-    { userId: job.requested_by },
+    { userId: job.requested_by, trustedJobId: job.id },
   );
   await updateJobProgressPercent(deps.service, job.id, 97);
 

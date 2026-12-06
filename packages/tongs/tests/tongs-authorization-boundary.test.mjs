@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { TongsCommitService, createTongsCommitApiHandlerWithService } from '../dist/workpiece-commit-api.js';
+
+const workspace = '11111111-1111-4111-8111-111111111111';
+const workpiece = '22222222-2222-4222-8222-222222222222';
+const session = '33333333-3333-4333-8333-333333333333';
+const written_by = { tool: 'anvil', tool_version: 'test', lane: 'forge-managed' };
+
+function fixture(role = 'editor') {
+  const effects = [];
+  const client = {
+    auth: { getUser: async token => token === 'valid'
+      ? { data: { user: { id: role === 'owner' ? 'owner' : 'caller' } }, error: null }
+      : { data: { user: null }, error: { message: 'invalid token' } } },
+    schema: () => ({ from(table) {
+      let single = false;
+      const rows = () => table === 'workspaces' ? { id: workspace, created_by: 'owner' }
+        : table === 'workspace_members' ? (['viewer', 'editor', 'admin'].includes(role) ? { role } : null)
+        : table === 'workpiece_files' ? { storage_bucket: 'forge-workpieces', storage_key: `workpieces/${workpiece}/recordings/test.wav`, content_type: 'audio/wav' }
+        : { id: session, workspace_id: workspace, starts_at: '2026-01-01T00:00:00Z' };
+      let query;
+      query = new Proxy({}, { get(_, key) {
+        if (key === 'then') return (resolve, reject) => Promise.resolve({ data: single ? rows() : [rows()], error: null }).then(resolve, reject);
+        return () => {
+          if (key === 'single' || key === 'maybeSingle') single = true;
+          if (['insert', 'update', 'delete', 'upsert'].includes(key)) effects.push(`db:${key}`);
+          return query;
+        };
+      } });
+      return query;
+    } }),
+    storage: { from: () => ({
+      upload: async () => { effects.push('upload'); return { data: {}, error: null }; },
+      download: async () => { effects.push('download'); return { data: new Blob(['{}']), error: null }; },
+      createSignedUrl: async () => { effects.push('sign'); return { data: { signedUrl: 'https://synthetic.invalid' }, error: null }; },
+    }) },
+  };
+  const service = new TongsCommitService(client, 'forge-workpieces', null, null);
+  service.getCradleOrThrow = async () => ({ id: workpiece, workspace_id: workspace });
+  service.getRecordingSessionOrThrow = async () => ({ id: session, workspace_id: workspace, starts_at: '2026-01-01T00:00:00Z' });
+  service.commitFileBytes = async () => { effects.push('publish'); return {}; };
+  service.insertEvent = async () => { effects.push('event'); return {}; };
+  return { service, effects };
+}
+
+const mutations = [
+  ['generic file', s => s.commitFile(workpiece, { path: 'metadata.json', json: {}, written_by })],
+  ['workspace file', s => s.commitWorkspaceFile(workspace, { path: 'settings/workspace.json', json: {}, written_by })],
+  ['event', s => s.appendEvent(workpiece, { event_name: 'test.event', payload: {}, written_by })],
+  ['session update', s => s.updateRecordingSession(session, { title: 'changed' })],
+  ['session delete', s => s.deleteRecordingSession(session)],
+  ['signing', s => s.createWorkpieceMediaUrl(workpiece, 'recordings/test.wav')],
+  ['workspace read', s => s.readWorkspaceJson(workspace, 'settings/workspace.json')],
+];
+for (const [name, invoke] of mutations) test(`${name}: missing identity is denied before protected effects`, async () => {
+  const f = fixture();
+  await assert.rejects(invoke(f.service), error => error.status === 401);
+  assert.deepEqual(f.effects, []);
+});
+
+for (const role of ['nonmember', 'revoked', 'viewer', 'editor', 'admin', 'owner']) {
+  test(`generic file: canonical ${role} authority`, async () => {
+    const f = fixture(role);
+    const operation = f.service.commitFile(workpiece, { path: 'metadata.json', json: {}, written_by, user_access_token: 'valid' });
+    if (['editor', 'admin', 'owner'].includes(role)) { await operation; assert.deepEqual(f.effects, ['publish']); }
+    else { await assert.rejects(operation, error => error.status === 403); assert.deepEqual(f.effects, []); }
+  });
+}
+
+test('public dispatcher never accepts a deployment token without end-user identity', async () => {
+  let dispatched = false;
+  const handler = createTongsCommitApiHandlerWithService({ listRecordingSessionsForPlanner: async () => { dispatched = true; return []; } }, 'deployment');
+  const response = await handler(new Request('https://synthetic.invalid/tongs/recording-sessions', { headers: { authorization: 'Bearer deployment' } }));
+  assert.equal(response.status, 401);
+  assert.equal(dispatched, false);
+});

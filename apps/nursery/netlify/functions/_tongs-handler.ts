@@ -1,4 +1,5 @@
 import { createTongsCommitApiHandler } from "../../../../packages/tongs/src/workpiece-commit-api.ts";
+import { readTongsUserAccessToken } from "../../../../packages/tongs/src/user-authorization.ts";
 import { resolveNurseryTongsProviderBoundary } from "../../scripts/mw-tongs-commit-api";
 import { runWithOwnerRuntimeEnvironment } from "../../server/accounting/owner-runtime-environment";
 import { withAdmissionEnforcement } from "../../server/auth/admission-enforcement";
@@ -9,18 +10,12 @@ const config = resolveTongsRuntimeConfig();
 const providerBoundary = config.missing.length ? null : resolveNurseryTongsProviderBoundary(config);
 const handler = providerBoundary ? createTongsCommitApiHandler(providerBoundary.options) : null;
 
-const USER_AUTH_HEADERS = ["x-forge-user-authorization", "x-forge-user-token"] as const;
-
 export function authorizeFirstPartyUserRequest(
   request: Request,
   apiToken: string | undefined,
 ): Request {
   if (!apiToken || request.headers.has("authorization")) return request;
-  const hasUserAuthorization = USER_AUTH_HEADERS.some((name) => {
-    const value = request.headers.get(name)?.trim();
-    return Boolean(value && /^Bearer\s+\S+$/i.test(value));
-  });
-  if (!hasUserAuthorization) return request;
+  if (!readTongsUserAccessToken(request)) return request;
 
   const headers = new Headers(request.headers);
   headers.set("authorization", `Bearer ${apiToken}`);
