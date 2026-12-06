@@ -56,8 +56,18 @@ try {
   const newMap = new Map(after.map((row: any) => [key(row), JSON.stringify(row)]));
   const changed = [...new Set([...oldMap.keys(), ...newMap.keys()])].filter(k => oldMap.get(k) !== newMap.get(k));
   const allowed = /tongs_boundary_|create_recording_session\(|replace_recording_session_items\(|enforce_browser_record_attribution_v1|enforce_browser_session_attribution_v1|enforce_browser_event_attribution_v1|assert_verified_storage_actor_v1|enforce_storage_actor_publication_v1|tongs_storage_actor_publication_v1|lock_browser_artifact_authority_v1|lock_browser_file_authority_v1|lock_browser_event_authority_v1/;
+  // pg_depend is represented by one aggregate catalog row. Pin its exact
+  // reviewed additions rather than allowing arbitrary changes to that row.
+  const dependencies = (rows: any[]) => new Set<string>(JSON.parse(rows.find(row => row.category === 'dependency_set' && row.identity === 'public+tongs').canonical)
+    .map((row: any) => JSON.stringify([row.object, row.referenced_object, row.type])));
+  const oldDependencies = dependencies(before), newDependencies = dependencies(after);
+  assert.deepEqual([...oldDependencies].filter(row => !newDependencies.has(row)), [], 'Existing dependencies must remain intact');
+  const addedDependencies = [...newDependencies].filter(row => !oldDependencies.has(row)).sort();
+  assert.equal(addedDependencies.length, 152);
+  assert.equal(createHash('sha256').update(addedDependencies.join('\n')).digest('hex'),
+    '61772c389a4be985322eb49a52e59c0dc54254c792ce0530849ee57e09ef5ea9', 'Unapproved dependency additions');
   assert.ok(changed.length > 0);
-  assert.deepEqual(changed.filter(k => !allowed.test(String(k))), [], 'Unapproved catalog differences');
+  assert.deepEqual(changed.filter(k => k !== 'dependency_set|public+tongs' && !allowed.test(String(k))), [], 'Unapproved catalog differences');
   pass('full catalog delta constrained to the reviewed authorization objects', changed);
 
   for (const name of names) {
