@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Anvil local recording acceptance</title><link rel="stylesheet" href="/acceptance.css"></head>
+<body><main>
+<header><span class="eyebrow">PODCASTER'S FORGE / ANVIL</span><h1>Local recording acceptance</h1><p>Synthetic project • local files only • cloud ingestion and publishing held</p></header>
+<section><h2>1. Record two local takes</h2><p>Choose a parent folder. This session creates a new acceptance subfolder and never replaces an existing recording.</p>
+<div class="row"><button id="pickDirectory">Choose recording folder</button><span id="directoryStatus">No folder selected</span></div>
+<div class="row"><label>Engine <select id="engine"><option value="core">Core Recorder</option><option value="obs">OBS</option></select></label><label>Microphone <select id="micDevice"><option value="">Default microphone</option></select></label><label>Camera <select id="camDevice"><option value="">Default camera</option></select></label></div>
+<div class="row"><button id="armRecordingBtn" data-action="recording-arm-toggle">Arm Recording</button><button id="startRecBtn" data-action="record-start">Start recording</button><button id="stopRecBtn" data-action="record-stop">Stop recording</button></div>
+<p id="recordingArmStatus" role="status"></p><p data-recording-readiness role="status"></p><p id="recordingDestinationWarning" data-recording-destination-warning role="alert" hidden></p><p id="localStatus" role="status">Record, Stop, then play the saved take. Repeat for a second take.</p>
+<div id="camWrap" class="preview"><video id="camVideo" autoplay muted playsinline></video></div><button id="startCam" hidden>Start camera</button><button id="stopCam" hidden>Stop camera</button><span id="camRtcChip" hidden></span><input id="scriptTitle" value="Local acceptance" hidden>
+</section>
+<section><h2>2. Check OBS</h2><p>Start OBS yourself, with its authenticated WebSocket server on <strong>127.0.0.1:4455</strong>. Select OBS above; connecting and arming do not start recording.</p>
+<div class="row"><label>OBS password <input id="obsPassword" type="password" autocomplete="off" placeholder="Kept in memory for this tab only"></label><button id="connectObs">Connect OBS</button><strong id="obsConnStatus" data-obs-status>OBS: Disabled</strong></div>
+<p>Use the same Arm, Start and Stop buttons. Stop must report the finalized output path below.</p><p data-obs-recording-feedback role="status" hidden></p><p id="obsOutput" role="status">No OBS output confirmed yet</p>
+<label class="file-button">Open the exact OBS output file <input id="openObsOutput" type="file" accept="video/*,audio/*,.mkv,.mp4,.webm,.mov"></label><p id="obsFileStatus" role="status">After Stop, select that saved file to check playback. File bytes remain in your browser.</p>
+</section>
+<section><h2>Saved takes</h2><div id="takes"><p id="emptyTakes">Your local takes will appear here.</p></div></section>
+<p id="notice" role="alert"></p><footer>Local success does not establish canonical Tongs completion, Keep/Discard, hosted Storage acceptance or release readiness. Mapping and OBS credentials are not saved across reloads. <span id="buildIdentity"></span></footer>
+</main><script type="module" src="/acceptance.js"></script></body></html>
