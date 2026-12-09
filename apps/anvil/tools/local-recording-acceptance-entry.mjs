@@ -117,11 +117,19 @@ byId('engine').addEventListener('change', run(async () => {
   appStore.set('obsEnabled', engine === 'obs');
   await destination.refresh();
 }));
-byId('micDevice').addEventListener('change', run(async () => {
+byId('micDeviceSel').addEventListener('change', run(async () => {
   if (isRecordingBusy()) throw new Error('Stop before changing the microphone.');
   await window.__tpRecordingArm.disarm();
-  localStorage.setItem('tp_mic_device_v1', byId('micDevice').value);
+  localStorage.setItem('tp_mic_device_v1', byId('micDeviceSel').value);
 }));
+// Use the visible selections when the owner arms, including stale cached IDs
+// from a previous local session. This changes only fixture-origin UI settings.
+byId('armRecordingBtn').addEventListener('click', () => {
+  if (byId('engine').value === 'core' && !isRecordingBusy()) {
+    localStorage.setItem('tp_mic_device_v1', byId('micDeviceSel').value);
+    localStorage.setItem('tp_camera_device_v1', byId('camDevice').value);
+  }
+}, { capture: true });
 byId('connectObs').addEventListener('click', run(async () => {
   if (byId('engine').value !== 'obs') throw new Error('Select the OBS engine first.');
   if (isRecordingBusy()) throw new Error('Stop the current take before reconnecting OBS.');
