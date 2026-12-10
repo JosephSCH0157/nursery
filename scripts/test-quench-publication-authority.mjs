@@ -1,7 +1,7 @@
 // Narrow synthetic PostgreSQL regression. No installation, historical replay,
 // snapshot, hosted access, provider calls, or financial activation.
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 
@@ -30,7 +30,7 @@ create table tongs.account_admissions(user_id uuid primary key,effective_state t
 create table tongs.publication_operations(id uuid primary key,workspace_id uuid,workpiece_id uuid,manifest_snapshot_id uuid,manifest_content_hash text,release_decision_id uuid,release_decision_scope_id uuid,release_decision_revision int,release_decision_content_hash text,executable_destination_id uuid,destination_capability_revision_id uuid,destination_capability_revision int,destination_capability_content_hash text,established_by uuid);
 create table tongs.publication_attempts(id uuid primary key,publication_operation_id uuid references tongs.publication_operations(id),state text,unique(id,publication_operation_id));
 create table tongs.quench_destination_package_revisions(id uuid primary key,workspace_id uuid,workpiece_id uuid,executable_destination_id uuid,state text,manifest_snapshot_id uuid,manifest_content_hash text,destination_capability_revision_id uuid,destination_capability_content_hash text,resolved_package jsonb default '{}',unique(id,workspace_id,workpiece_id));
-create table tongs.publishing_provider_connections(id uuid primary key,owner_user_id uuid,credential_authority_id uuid,state text);
+create table tongs.publishing_provider_connections(id uuid primary key,owner_user_id uuid,credential_authority_id uuid,state text,authorization_revision integer default 1);
 create table tongs.publishing_provider_accounts(id uuid primary key,connection_id uuid,state text);
 create table tongs.publishing_provider_credential_authorities(id uuid primary key,connection_id uuid,current_generation_id uuid,state text);
 create table tongs.publishing_provider_credential_generations(id uuid primary key,credential_authority_id uuid);
@@ -50,7 +50,7 @@ insert into tongs.publication_operations values(${q('operation')},${q('workspace
 insert into tongs.publication_operations select ${q('otherOperation')},workspace_id,workpiece_id,manifest_snapshot_id,manifest_content_hash,release_decision_id,release_decision_scope_id,release_decision_revision,release_decision_content_hash,executable_destination_id,destination_capability_revision_id,destination_capability_revision,destination_capability_content_hash,established_by from tongs.publication_operations;
 insert into tongs.publication_attempts values(${q('attempt')},${q('operation')},'reserved'),(${q('otherAttempt')},${q('otherOperation')},'reserved');
 insert into tongs.quench_destination_package_revisions values(${q('package')},${q('workspace')},${q('episode')},${q('destination')},'finalized',${q('manifest')},${hash},${q('capability')},${hash},'{}');
-insert into tongs.publishing_provider_connections values(${q('connection')},${q('owner')},${q('authority')},'active');
+insert into tongs.publishing_provider_connections values(${q('connection')},${q('owner')},${q('authority')},'active',1);
 insert into tongs.publishing_provider_accounts values(${q('account')},${q('connection')},'active');
 insert into tongs.publishing_provider_credential_authorities values(${q('authority')},${q('connection')},${q('generation')},'available');
 insert into tongs.publishing_provider_credential_generations values(${q('generation')},${q('authority')});
@@ -95,6 +95,20 @@ do $$ begin
   raise exception 'composite constraint failed open';
 exception when foreign_key_violation then null; end $$;
 select set_config('request.jwt.claims','${serviceClaims}',false);
+select pg_temp.check_true((select pinned_connection_authorization_revision=1 and pinned_destination_grant_revision_id=${q('grant')} from tongs.youtube_publication_jobs),'enqueue pins canonical authority');
+savepoint restored_connection;
+update tongs.publishing_provider_connections set state='revoked',authorization_revision=2;
+update tongs.publishing_provider_connections set state='active',authorization_revision=3;
+select pg_temp.check_true(tongs.claim_youtube_publication_job('synthetic-worker',600)->>'disposition'='blocked','reconnect cannot revive queued job');
+rollback to savepoint restored_connection;
+savepoint restored_grant;
+insert into tongs.publishing_workspace_destination_grant_revisions values('${uuid(30)}',${q('workspace')},${q('destination')},'active');
+update tongs.publishing_workspace_destination_grant_heads set current_grant_revision_id='${uuid(30)}';
+select pg_temp.check_true(tongs.claim_youtube_publication_job('synthetic-worker',600)->>'disposition'='blocked','regrant cannot revive queued job');
+rollback to savepoint restored_grant;
+do $$ begin update tongs.youtube_publication_jobs set pinned_connection_authorization_revision=3; raise exception 'job pin mutation allowed'; exception when sqlstate '55000' then null; end $$;
+select pg_temp.check_true(not has_function_privilege('service_role','tongs.claim_youtube_publication_job_before_revision_pins(text,integer)','execute'),'old claim bypass private');
+select pg_temp.check_true(not has_function_privilege('service_role','tongs.authorize_youtube_job_dispatch_before_revision_pins(uuid,text,uuid,uuid)','execute'),'old dispatch bypass private');
 set role service_role;
 select pg_temp.check_true(tongs.claim_youtube_publication_job('synthetic-worker',600)->>'disposition'='claimed','authorized claim');
 reset role;
@@ -119,9 +133,33 @@ try {
   let ready = false;
   for(let i=0;i<30;i++) { if(spawnSync('docker',['exec',name,'pg_isready','-U','postgres'],{windowsHide:true,timeout:5000}).status===0){ready=true;break;} await new Promise(resolve=>setTimeout(resolve,300)); }
   assert.ok(ready,'synthetic PostgreSQL readiness');
-  const result=docker(['exec','-i',name,'psql','-X','-q','-t','-A','-v','ON_ERROR_STOP=1','-U','postgres'],setup+'\n'+readFileSync('supabase/migrations/20261210060536_quench_publication_execution_authority.sql','utf8')+'\n'+tests);
+  const first=readFileSync('supabase/migrations/20261210060536_quench_publication_execution_authority.sql','utf8');
+  const pins=readFileSync('supabase/migrations/20261210065349_quench_publication_authorization_revision_pins.sql','utf8');
+  const result=docker(['exec','-i',name,'psql','-X','-q','-t','-A','-v','ON_ERROR_STOP=1','-U','postgres'],setup+'\n'+first+'\n'+pins+'\n'+tests);
   assert.match(result,/QUENCH_NATIVE_AUTHORITY_PASS/);
-  console.log(JSON.stringify({nativeAuthorityControls:changes.length,positiveEnqueueClaimDispatch:true,mismatchedAttemptDenied:true,compositeForeignKey:true,revocationAfterClaimDenied:true,privilegesFailClosed:true,syntheticOnly:true}));
+  const psqlArgs=['exec','-i',name,'psql','-X','-q','-t','-A','-v','ON_ERROR_STOP=1','-U','postgres'];
+  docker(psqlArgs,`select set_config('request.jwt.claims','${actorClaims}',false);select tongs.enqueue_youtube_publication_job(${q('operation')},${q('attempt')},${q('package')});select set_config('request.jwt.claims','${serviceClaims}',false);select tongs.claim_youtube_publication_job('race-worker',600);`);
+  const startPsql=(sql,end=true)=>{
+    const child=spawn('docker',psqlArgs,{windowsHide:true,stdio:'pipe'});let output='',errors='';
+    child.stdout.on('data',chunk=>output+=chunk);child.stderr.on('data',chunk=>errors+=chunk);
+    const finished=new Promise((resolve,reject)=>{child.on('error',reject);child.on('close',code=>code===0?resolve(output):reject(new Error(errors||'native concurrency process failed')));});
+    child.stdin.write(sql);if(end)child.stdin.end();return{child,finished,output:()=>output};
+  };
+  const holder=startPsql("begin;select id from tongs.youtube_publication_jobs for update;select 'ROW_LOCKED';\n",false);
+  let blockedDispatch;
+  try {
+    for(let i=0;!holder.output().includes('ROW_LOCKED')&&i<200;i++)await new Promise(resolve=>setTimeout(resolve,20));
+    assert.match(holder.output(),/ROW_LOCKED/);
+    blockedDispatch=startPsql(`set application_name='daybreak_pin_dispatch';select set_config('request.jwt.claims','${serviceClaims}',false);select tongs.authorize_youtube_publication_job_dispatch((select id from tongs.youtube_publication_jobs),'race-worker',${q('connection')},${q('generation')});`);
+    let waiting=false;for(let i=0;i<40;i++){waiting=docker(psqlArgs,"select count(*) from pg_stat_activity where application_name='daybreak_pin_dispatch' and wait_event_type='Lock';").trim()==='1';if(waiting)break;await new Promise(resolve=>setTimeout(resolve,20));}assert.ok(waiting,'dispatch must wait for held job row');
+    docker(psqlArgs,`update tongs.publishing_provider_connections set state='revoked',authorization_revision=2;update tongs.publishing_provider_connections set state='active',authorization_revision=3;insert into tongs.publishing_workspace_destination_grant_revisions values('${uuid(31)}',${q('workspace')},${q('destination')},'active');update tongs.publishing_workspace_destination_grant_heads set current_grant_revision_id='${uuid(31)}';`);
+  } finally { holder.child.stdin.end('commit;\n'); await holder.finished; }
+  const raced=await blockedDispatch.finished;assert.match(raced,/"authorized": false/);
+  docker(['exec',name,'createdb','-U','postgres','legacy_unit']);
+  const legacy=setup.replace('create role anon; create role authenticated; create role service_role;','')+'\n'+first+`\ninsert into tongs.youtube_publication_jobs(publication_operation_id,publication_attempt_id,finalized_package_id,workspace_id,workpiece_id,state,current_stage) values(${q('operation')},${q('attempt')},${q('package')},${q('workspace')},${q('episode')},'queued','queued');\n`+pins+`\nselect set_config('request.jwt.claims','${serviceClaims}',false);select tongs.claim_youtube_publication_job('legacy-worker',600);select count(*) from tongs.youtube_publication_jobs where state='blocked' and pinned_connection_authorization_revision is null and pinned_destination_grant_revision_id is null;`;
+  const legacyResult=docker(['exec','-i',name,'psql','-X','-q','-t','-A','-v','ON_ERROR_STOP=1','-U','postgres','-d','legacy_unit'],legacy);
+  assert.match(legacyResult,/publication_reauthorization_required/);assert.equal(legacyResult.trim().split('\n').at(-1),'1');
+  console.log(JSON.stringify({nativeAuthorityControls:changes.length,positiveEnqueueClaimDispatch:true,mismatchedAttemptDenied:true,compositeForeignKey:true,revocationAfterClaimDenied:true,reconnectAndRegrantCannotRevive:true,concurrentRevocationWhileDispatchWaitsDenied:true,pinsImmutable:true,oldRpcBypassesPrivate:true,legacyMissingPinsNotBackfilled:true,privilegesFailClosed:true,syntheticOnly:true}));
 } finally {
   if(created) {
     const metadata=JSON.parse(docker(['inspect',name]))[0];
