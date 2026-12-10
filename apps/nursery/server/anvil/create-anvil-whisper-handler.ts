@@ -40,6 +40,7 @@ import {
   normalizeOpenAiOwnerCostUsage,
   readOwnerCostFinancialEnvironment,
   recordOpenAiOwnerCostValuation,
+  readPcmWavDurationMs,
   resolveOwnerCostRuntimeEnvironment,
   sha256Hex,
   type OpenAiOwnerCostAttribution,
@@ -783,7 +784,26 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
           source_sha256: sourceSha256,
           language: language ?? null,
         }));
+        let boundedAudio: Blob;
         try {
+          const allowance = await ownerCostGate.rpc("read_anvil_operating_allowance", {
+            p_user_id: userId,
+            p_financial_environment: financialEnvironment,
+            p_runtime_environment: runtimeEnvironment,
+            p_model: requestSttModel,
+          });
+          const terms = allowance.data as { platform_budget_id?: unknown; account_budget_id?: unknown } | null;
+          const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+          if (allowance.error || typeof terms?.platform_budget_id !== "string" || !uuid.test(terms.platform_budget_id)
+            || typeof terms.account_budget_id !== "string" || !uuid.test(terms.account_budget_id) || !userId || !ffmpegClient) {
+            throw new Error("Approved Anvil operating allowances and verified audio are required.");
+          }
+          const normalized = await transcodeToWavWithForgeFfmpeg({
+            client: ffmpegClient, sourceBytes: Buffer.from(sourceBytes), sourceFilename: uploadFileName, contentType: mimeType,
+          });
+          if (normalized.audioBytes.length > MAX_AUDIO_BYTES) throw new Error("Normalized audio exceeds the request limit.");
+          const durationMs = readPcmWavDurationMs(normalized.audioBytes);
+          boundedAudio = new Blob([new Uint8Array(normalized.audioBytes)], { type: "audio/wav" });
           await establishOpenAiOwnerCostOperation({
             gate: ownerCostGate,
             identity,
@@ -792,6 +812,7 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
             model: requestSttModel,
             sourceAssetRevision,
             attribution,
+            operatingAllowance: { platformBudgetId: terms.platform_budget_id, accountBudgetId: terms.account_budget_id, userId, durationMs, promptBytes: Buffer.byteLength(prompt ?? "", "utf8") },
           });
           const ownsSubmission = await authorizeOpenAiOwnerCostAttempt({
             gate: ownerCostGate,
@@ -841,7 +862,7 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
           upstream = await fetch("https://api.openai.com/v1/audio/transcriptions", {
             method: "POST",
             headers: upstreamHeaders,
-            body: buildUpstreamForm(requestSttModel, audioFile, uploadFileName, Boolean(language)),
+            body: buildUpstreamForm(requestSttModel, boundedAudio, "chunk.wav", Boolean(language)),
             signal: request.signal,
           });
         } catch (error) {
@@ -1252,6 +1273,11 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
       }
 
       if (requestProvider === "openai") return await executeForgeFundedOpenAi();
+      // These experimental transports use Forge's supplier credential even when
+      // a caller requests BYO. They cannot run without included-service admission.
+      if (["huggingface", "auto"].includes(requestProvider)) {
+        return jsonResponse(403, { ok: false, text: "", error: "Canonical funding admission is required for this transcription provider.", code: "funding_context_required" });
+      }
 
       const providedActionId = readOptionalString(formData.get("action_id"));
       const actionId = providedActionId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(providedActionId)

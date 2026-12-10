@@ -73,8 +73,8 @@ export function effectiveOpenAiMode(databaseMode: string, environmentMode: OpenA
 }
 
 /**
- * Marks every legacy OpenAI text transport boundary. Inactive is intentionally pass-through.
- * Enforce fails closed until the caller supplies a fully accepted coordinator operation.
+ * Rollout modes never authorize supplier spending. Every Forge transport needs
+ * a server-owned coordinator or adapter, including inactive and shadow callers.
  */
 export async function executeOpenAiTextTransport<T>(input: {
   routeCode: OpenAiTextRouteCode;
@@ -83,7 +83,6 @@ export async function executeOpenAiTextTransport<T>(input: {
   mode?: OpenAiTextRolloutMode;
 }): Promise<T> {
   const mode = effectiveOpenAiMode(input.mode ?? configuredOpenAiTextMode(), configuredOpenAiTextMode());
-  if (mode === "inactive") return input.executeLegacy();
   if (mode === "halt_new") throw new OpenAiTextBoundaryError("funding_context_required");
   if (input.coordinatedExecution) return input.coordinatedExecution();
   if (installedAdapter) {

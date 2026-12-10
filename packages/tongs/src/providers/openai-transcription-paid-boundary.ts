@@ -40,8 +40,8 @@ export function configuredOpenAiTranscriptionMode(): OpenAiTranscriptionRolloutM
 
 /**
  * A separate rollout switch prevents the active Hearth text canary from
- * implicitly activating audio transcription. Inactive and shadow preserve the
- * current transport; enforce requires the route's coordinated callback.
+ * implicitly activating audio transcription. Every mode requires the route's
+ * coordinated funding callback; an inactive switch cannot authorize spending.
  */
 export async function executeOpenAiTranscriptionTransport<T>(input: {
   executeLegacy: () => Promise<T>;
@@ -49,7 +49,6 @@ export async function executeOpenAiTranscriptionTransport<T>(input: {
   mode?: OpenAiTranscriptionRolloutMode;
 }): Promise<T> {
   const mode = input.mode ?? configuredOpenAiTranscriptionMode();
-  if (mode === "inactive" || mode === "shadow") return input.executeLegacy();
   if (mode === "halt_new") {
     throw new OpenAiTranscriptionBoundaryError("funding_context_required");
   }

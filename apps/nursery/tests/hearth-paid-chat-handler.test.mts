@@ -466,9 +466,9 @@ test("research with an inactive customer price is unavailable before retrieval",
     }),
   }));
   const researchPayload = await researchResponse.json() as Record<string, any>;
-  assert.equal(researchResponse.status, 503, JSON.stringify(researchPayload));
-  assert.equal(researchPayload.code, "customer_research_unavailable");
-  assert.match(researchPayload.error, /pricing is not active/i);
+  assert.equal(researchResponse.status, 403, JSON.stringify(researchPayload));
+  assert.equal(researchPayload.code, "funding_context_required");
+  assert.match(researchPayload.error, /Canonical funding admission/i);
   assert.deepEqual(routeReads, []);
   assert.equal(gateCalls.includes("quote_owner_hearth_research_operation"), false);
   assert.equal(gateCalls.includes("authorize_owner_hearth_research_openai_attempt"), false);

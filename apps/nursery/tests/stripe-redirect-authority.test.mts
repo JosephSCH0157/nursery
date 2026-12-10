@@ -13,13 +13,13 @@ import { storageReleasePauseResponse } from '../../../supabase/functions/_shared
 const baseline = '8d81ce60349363873c77002d72e8cc0051a47ae6';
 const userId = '11111111-1111-4111-8111-111111111111';
 const functions = ['create-checkout-session','create-one-time-checkout-session','create-billing-portal-session'];
-async function dispatch(fn: string, options: { old?: boolean; origin?: string; environment?: 'test'|'live'; authenticated?: boolean; paused?: boolean; requestFields?: Record<string, unknown> } = {}) {
+async function dispatch(fn: string, options: { old?: boolean; financialBaseline?: boolean; creditPack?: boolean; purchaseEnabled?: boolean; availabilityEnvironment?: "test"|"live"; historicalPrice?: boolean; origin?: string; environment?: 'test'|'live'; authenticated?: boolean; paused?: boolean; requestFields?: Record<string, unknown> } = {}) {
   const path = `supabase/functions/${fn}/index.ts`;
-  const source = options.old ? execFileSync('git',['show',`${baseline}:${path}`],{encoding:'utf8',windowsHide:true}) : readFileSync(new URL(`../../../${path}`,import.meta.url),'utf8');
+  const source = (options.old || options.financialBaseline) ? execFileSync('git',['show',`${options.financialBaseline ? "c7b40ac8" : baseline}:${path}`],{encoding:'utf8',windowsHide:true}) : readFileSync(new URL(`../../../${path}`,import.meta.url),'utf8');
   const executable = ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace(/^import[\s\S]*?from ["'][^"']+["'];\s*/gm,'');
   const environment = options.environment ?? 'test';
-  const entry = fn === 'create-one-time-checkout-session' ? catalog.STRIPE_CATALOG.packs.ai_credits.ai_small : catalog.STRIPE_CATALOG.plans.creator.monthly;
-  const priceId = environment === 'test' ? entry.testPriceId : entry.livePriceId;
+  const entry = (fn === 'create-one-time-checkout-session' || options.creditPack) ? catalog.STRIPE_CATALOG.packs.ai_credits.ai_small : catalog.STRIPE_CATALOG.plans.creator.monthly;
+  const priceId = options.historicalPrice ? (environment === 'test' ? entry.legacyTestPriceIds?.[0] : entry.legacyLivePriceIds?.[0])! : environment === 'test' ? entry.testPriceId : entry.livePriceId;
   const productId = environment === 'test' ? entry.testProductId : entry.liveProductId;
   const calls: string[] = []; const rpcCalls: string[] = []; let params: Record<string, any> | null = null;
   let handler!: (request: Request) => Promise<Response>;
@@ -31,7 +31,8 @@ async function dispatch(fn: string, options: { old?: boolean; origin?: string; e
   const rpc = async (name: string) => {
     rpcCalls.push(name);
     if(name==='read_financial_runtime_environment')return{data:{financial_environment:environment},error:null};
-    if(name==='read_credit_pack_purchase_availability')return{data:{purchase_enabled:true},error:null};
+    if(name==='read_credit_pack_purchase_availability')return{data:{purchase_enabled:options.purchaseEnabled !== false,financial_environment:options.availabilityEnvironment ?? environment},error:null};
+    if(name==='claim_hammer_scoped_live_checkout')return{data:{financial_environment:'live',price_id:priceId},error:null};
     if(name==='read_stripe_customer_environment_identifier')return{data:{stripe_customer_id:'cus_synthetic'},error:null};
     return{data:{},error:null};
   };
@@ -42,7 +43,7 @@ async function dispatch(fn: string, options: { old?: boolean; origin?: string; e
     serve:(callback:typeof handler)=>{handler=callback;},
     createClient:()=>({auth:{getUser:async()=>({data:{user:options.authenticated===false?null:{id:userId,email:'synthetic@example.invalid',user_metadata:{}}},error:null})},schema:()=>({rpc,from:query}),from:query}),
     Stripe:class{
-      prices={retrieve:async()=>{calls.push('price');return{id:priceId,product:productId,livemode:environment==='live',recurring:fn==='create-one-time-checkout-session'?null:{interval:'month',interval_count:1},metadata:{}};}};
+      prices={retrieve:async()=>{calls.push('price');return{id:priceId,product:productId,livemode:environment==='live',recurring:(fn==='create-one-time-checkout-session'||options.creditPack)?null:{interval:'month',interval_count:1},metadata:{}};}};
       customers={create:async()=>{calls.push('customer-create');return{id:'cus_synthetic'};},update:async()=>{calls.push('customer-update');return{id:'cus_synthetic'};},retrieve:async(id:string)=>{calls.push('customer-read');return{id,livemode:environment==='live',metadata:{forge_product:'podcasters_forge',forge_user_id:userId,supabase_user_id:userId}};}};
       checkout={sessions:{create:async(input:Record<string,any>)=>{calls.push('checkout');params=input;return{id:'cs_synthetic',url:'https://checkout.stripe.invalid/synthetic',livemode:environment==='live'};}}};
       billingPortal={sessions:{create:async(input:Record<string,any>)=>{calls.push('portal');params=input;return{url:'https://billing.stripe.invalid/synthetic'};}}};
@@ -88,3 +89,38 @@ test('authorized scoped Hammer funding identifiers survive without accepting a c
   assert.equal(back.pathname,'/app/hammer/editor');assert.equal(back.searchParams.get('workpiece_id'),context.workpieceId);
   assert.throws(()=>destinations.withAuthorizedHammerFunding(url.href,{...context,workspaceId:'untrusted'}));
 });
+
+for(const fn of ['create-checkout-session','create-one-time-checkout-session']) {
+  for(const environment of ['test','live'] as const) {
+    test(`${fn} ${environment}: disabled credit purchase makes no Stripe call`,async()=>{
+      const r=await dispatch(fn,{environment,creditPack:true,purchaseEnabled:false});
+      assert.ok(r.response.status>=400);assert.deepEqual(r.calls,[]);
+    });
+    test(`${fn} ${environment}: historical price cannot create a new purchase`,async()=>{
+      const r=await dispatch(fn,{environment,creditPack:true,historicalPrice:true});
+      assert.ok(r.response.status>=400);assert.deepEqual(r.calls,[]);
+    });
+    test(`${fn} ${environment}: enabled current-price credit purchase remains functional`,async()=>{
+      const r=await dispatch(fn,{environment,creditPack:true});
+      assert.equal(r.response.status,200,await r.response.text());assert.equal(r.calls.filter(c=>c==='checkout').length,1);
+    });
+  }
+}
+test('scoped Live checkout cannot bypass canonical purchase availability',async()=>{
+  const r=await dispatch('create-one-time-checkout-session',{environment:'live',purchaseEnabled:false,requestFields:{hammer_live_funding:{claim_id:'44444444-4444-4444-8444-444444444444',workspace_id:'22222222-2222-4222-8222-222222222222',workpiece_id:'33333333-3333-4333-8333-333333333333',route_code:'hammer.transcript_prep'}}});
+  assert.ok(r.response.status>=400);assert.deepEqual(r.calls,[]);
+});
+
+test('a Test purchase approval cannot authorize scoped Live checkout',async()=>{
+  const r=await dispatch('create-one-time-checkout-session',{environment:'live',availabilityEnvironment:'test',requestFields:{hammer_live_funding:{claim_id:'44444444-4444-4444-8444-444444444444',workspace_id:'22222222-2222-4222-8222-222222222222',workpiece_id:'33333333-3333-4333-8333-333333333333',route_code:'hammer.transcript_prep'}}});
+  assert.ok(r.response.status>=400);assert.deepEqual(r.calls,[]);assert.equal(r.rpcCalls.includes('claim_hammer_scoped_live_checkout'),false);
+});
+
+for(const environment of ['test','live'] as const) {
+  test(`general checkout ${environment}: original disabled and historical purchase bypass reproduced`,async()=>{
+    for(const historicalPrice of [false,true]){
+      const r=await dispatch('create-checkout-session',{financialBaseline:true,environment,creditPack:true,purchaseEnabled:false,historicalPrice});
+      assert.equal(r.response.status,200,await r.response.text());assert.equal(r.calls.includes('checkout'),true);
+    }
+  });
+}

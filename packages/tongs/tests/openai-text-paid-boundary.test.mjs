@@ -7,8 +7,20 @@ import {
   OPENAI_TEXT_ROUTE_CODES,
 } from "../dist/providers/openai-text-paid-boundary.js";
 import { listOpenAiTextRouteContracts } from "../dist/providers/openai-text-route-contracts.js";
+import { executeOpenAiTranscriptionTransport } from "../dist/providers/openai-transcription-paid-boundary.js";
 
 process.env.NODE_ENV = "test";
+
+test("audio modes never permit an unfunded legacy callback", async () => {
+  let spent = 0;
+  for (const mode of ["inactive", "shadow", "enforce", "halt_new"]) {
+    await assert.rejects(executeOpenAiTranscriptionTransport({ mode, executeLegacy: async () => { spent++; } }), /funding_context_required/);
+    if (mode !== "halt_new") {
+      assert.equal(await executeOpenAiTranscriptionTransport({ mode, executeLegacy: async () => { spent++; }, coordinatedExecution: async () => "funded" }), "funded");
+    }
+  }
+  assert.equal(spent, 0);
+});
 
 test("every inventoried caller route has an exact immutable cost-policy identity", () => {
   const contracts = listOpenAiTextRouteContracts();
@@ -17,16 +29,14 @@ test("every inventoried caller route has an exact immutable cost-policy identity
   assert.ok(contracts.every((contract) => contract.activationReady === false));
 });
 
-test("inactive mode is the only legacy pass-through", async () => {
+test("every rollout mode denies unfunded legacy transport", async () => {
   clearOpenAiTextExecutionAdapterForTests();
-  let legacyCalls = 0;
-  const value = await executeOpenAiTextTransport({
-    routeCode: "hearth.chat_completion",
-    mode: "inactive",
-    executeLegacy: async () => { legacyCalls += 1; return "legacy"; },
-  });
-  assert.equal(value, "legacy");
-  assert.equal(legacyCalls, 1);
+  let calls = 0;
+  for (const mode of ["inactive", "shadow", "enforce", "halt_new"]) {
+    await assert.rejects(executeOpenAiTextTransport({routeCode: "hearth.chat_completion", mode,
+      executeLegacy: async () => { calls++; return "unfunded"; }}), /funding_context_required/);
+  }
+  assert.equal(calls, 0);
 });
 
 test("enforced mode routes all paid transports through the installed server adapter", async () => {

@@ -394,7 +394,9 @@ export async function resolveOrdinaryOpenAiTextFunding(args: {
   if (mode === "halt_new") {
     throw new OpenAiTextFundingPreparationError(423, "paid_execution_halted", "This operation is unavailable for new Forge-funded execution; existing operations can still reconcile.");
   }
-  if (mode === "inactive" || mode === "shadow") return null;
+  if (mode === "inactive" || mode === "shadow") {
+    throw new OpenAiTextFundingPreparationError(403, "funding_context_required", "Canonical funding admission is required before provider execution.");
+  }
 
   const transcriptionRoute = args.routeCode === "hearth.speech_transcription"
     || args.routeCode === "anvil.realtime_transcription"

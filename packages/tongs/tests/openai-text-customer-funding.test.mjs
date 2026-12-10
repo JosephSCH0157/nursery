@@ -122,10 +122,9 @@ function input(serviceGate, userGate, acceptance = null, model = "gpt-5.6-terra"
   };
 }
 
-test("inactive routes preserve the legacy path without creating a quote", async () => {
+test("inactive routes refuse unfunded execution without creating a quote", async () => {
   const service = makeGate("inactive");
-  const result = await resolveOrdinaryOpenAiTextFunding(input(service, makeGate()));
-  assert.equal(result, null);
+  await assert.rejects(resolveOrdinaryOpenAiTextFunding(input(service, makeGate())), /Canonical funding admission/);
   assert.deepEqual(service.calls.map((call) => call.name), ["read_openai_execution_requirement", "read_existing_openai_text_funding_handle"]);
 });
 

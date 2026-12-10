@@ -468,30 +468,6 @@ async function recordBillingEventRecord(
   });
 }
 
-async function grantAiCredits(
-  supabase: SupabaseAdminClient,
-  params: {
-    userId: string;
-    itemId: string;
-    offerId: string;
-    tokens: number;
-    eventId: string;
-    sessionId: string;
-    amountTotal: number | null;
-    currency: string | null;
-  },
-): Promise<void> {
-  await runTongsRpc(supabase, "grant_ai_credits", {
-    p_user_id: params.userId,
-    p_pack_id: params.itemId,
-    p_tokens: params.tokens,
-    p_event_id: params.eventId,
-    p_session_id: params.sessionId,
-    p_amount_total: params.amountTotal,
-    p_currency: params.currency,
-  });
-}
-
 async function recordCustomerDepositAccounting(
   supabase: SupabaseAdminClient,
   params: {
@@ -500,6 +476,7 @@ async function recordCustomerDepositAccounting(
     sessionId: string;
     paymentIntentId: string | null;
     itemId: string;
+    offerId: string;
     amountTotal: number;
     currency: string;
     creditUnits: number;
@@ -822,29 +799,17 @@ async function fulfillAiCreditsCheckout(
       expectedCurrency: currency,
     });
   } catch (error) {
-    if (event.livemode) throw error;
-    console.warn("[stripe-webhook] Test deposit processor fee remains pending", {
+    console.warn("[stripe-webhook] Deposit processor fee remains pending", {
       eventId: event.id,
       sessionId: context.sessionId,
       depositId: deposit.depositId,
       error: error instanceof Error ? error.message : String(error),
     });
+    throw error;
   }
 
-  // Keep the pre-foundation execution balance working only for live receipts.
-  // Test-mode value remains isolated in the new accounting journal. This
-  // compatibility grant is removed when the shared spending gate is activated.
-  if (event.livemode === true) {
-    await grantAiCredits(supabase, {
-      userId: context.supabaseUserId,
-      itemId: context.itemId,
-      tokens: credits,
-      eventId: context.eventId,
-      sessionId: context.sessionId,
-      amountTotal: context.amountTotal,
-      currency: context.currency,
-    });
-  }
+  // Canonical deposits and their reversal records are the spend authority in
+  // both Test and Live. Never mint a second, non-reversible execution balance.
 
 }
 

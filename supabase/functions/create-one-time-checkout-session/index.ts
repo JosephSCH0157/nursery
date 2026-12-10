@@ -9,6 +9,8 @@ import {
 import { buildForgeCheckoutMetadata } from "../_shared/forge-billing-metadata.ts";
 import {
   assertStripeModeMatchesEnvironment,
+  assertCreditPackPurchaseAuthority,
+  CreditPackPurchaseAuthorityError,
   readTrustedFinancialEnvironment,
 } from "../_shared/financial-environment.ts";
 
@@ -136,6 +138,7 @@ serve(async (req) => {
     const scopedClaimId = normalizeString(hammerLiveFunding?.claim_id);
     let financialEnvironment: "test" | "live";
     if (hammerLiveFunding != null) {
+      await assertCreditPackPurchaseAuthority(tongsRpc, "live", priceId, catalogPrice);
       const workspaceId = normalizeString(hammerLiveFunding.workspace_id);
       const workpieceId = normalizeString(hammerLiveFunding.workpiece_id);
       const routeCode = normalizeString(hammerLiveFunding.route_code);
@@ -167,32 +170,9 @@ serve(async (req) => {
       cancelUrl = withAuthorizedHammerFunding(cancelUrl, { workspaceId, workpieceId });
     } else {
       financialEnvironment = await readTrustedFinancialEnvironment(tongsRpc);
-      const { data: availabilityData, error: availabilityError } = await tongsRpc.rpc(
-        "read_credit_pack_purchase_availability",
-      );
-      if (availabilityError) {
-        throw new Error(
-          availabilityError.message ?? "Failed to read Forge Credit purchase availability.",
-        );
-      }
-      const availability = availabilityData && typeof availabilityData === "object"
-        ? availabilityData as Record<string, unknown>
-        : {};
-      if (availability.purchase_enabled !== true) {
-        return json(403, {
-          error: "FORGE_CREDIT_PURCHASES_UNAVAILABLE",
-          reason_code: normalizeString(availability.reason_code) || "financial_environment_inactive",
-        });
-      }
     }
-    const currentPriceId = financialEnvironment === "live"
-      ? catalogPrice.livePriceId
-      : catalogPrice.testPriceId;
-    if (priceId !== currentPriceId) {
-      return json(400, {
-        error: "Historical Forge Credit prices cannot be used for new purchases.",
-      });
-    }
+    // Scoped approval is additional authority, never an availability bypass.
+    await assertCreditPackPurchaseAuthority(tongsRpc, financialEnvironment, priceId, catalogPrice);
     const { data: identifierData, error: identifierError } = await tongsRpc.rpc(
       "read_stripe_customer_environment_identifier",
       { p_user_id: user.id, p_financial_environment: financialEnvironment },
@@ -351,6 +331,6 @@ serve(async (req) => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return json(500, { error: message });
+    return json(error instanceof CreditPackPurchaseAuthorityError ? error.status : 500, { error: message });
   }
 });

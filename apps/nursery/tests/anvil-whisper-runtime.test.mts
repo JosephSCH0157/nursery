@@ -14,9 +14,16 @@ import type { OwnerCostRpcGate } from "../server/anvil/forge-owner-cost-transcri
 import { mwAnvilWhisperApi, nodeHeadersToFetch } from "../scripts/mw-anvil-whisper-api";
 import { AI_USAGE_LANE } from "../../../packages/tongs/src/ai-usage-taxonomy";
 
+function syntheticWav(): Buffer {
+  const b=Buffer.alloc(44+96000);b.write("RIFF");b.writeUInt32LE(b.length-8,4);b.write("WAVEfmt ",8);
+  b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(48000,24);b.writeUInt32LE(96000,28);
+  b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write("data",36);b.writeUInt32LE(96000,40);return b;
+}
+
 function createOwnerCostGate(): OwnerCostRpcGate {
   return {
     async rpc(name) {
+      if(name === "read_anvil_operating_allowance")return{data:{platform_budget_id:"20000000-0000-4000-8000-000000000001",account_budget_id:"20000000-0000-4000-8000-000000000002"},error:null};
       if (name === "read_financial_runtime_environment") {
         return { data: { financial_environment: "test" }, error: null };
       }
@@ -33,6 +40,7 @@ function createOwnerCostGate(): OwnerCostRpcGate {
 
 function buildConfig(overrides: Partial<AnvilWhisperRuntimeConfig> = {}): AnvilWhisperRuntimeConfig {
   return {
+    ffmpegClient: {baseUrl:"https://ffmpeg.invalid",callerId:"netlify",serviceToken:"synthetic",timeoutMs:1000,maxAttempts:1,retryDelayMs:0},
     apiKey: null,
     sttModel: "gpt-4o-mini-transcribe",
     financialEnvironment: "test",
@@ -181,6 +189,7 @@ test("createAnvilWhisperHandler rejects oversized local incoming headers before 
 
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
         status: 200,
@@ -241,7 +250,7 @@ test("Netlify whisper function matches direct handler output", async () => {
 
 test("createAnvilWhisperHandler does not hide a second paid OpenAI submission behind FFmpeg fallback", async () => {
   const ffmpegServer = await startForgeFfmpegStub({
-    responseBody: Buffer.from("RIFFfakewave", "utf8"),
+    responseBody: syntheticWav(),
   });
   const originalFetch = globalThis.fetch;
   let openAiCalls = 0;
@@ -251,6 +260,7 @@ test("createAnvilWhisperHandler does not hide a second paid OpenAI submission be
 
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
         status: 200,
@@ -328,9 +338,9 @@ test("createAnvilWhisperHandler does not hide a second paid OpenAI submission be
     assert.equal(payload.code, "openai_provider_rejected");
     assert.equal(payload.ffmpeg_fallback_attempted, undefined);
     assert.equal(openAiCalls, 1);
-    assert.equal(ffmpegCalls, 0);
+    assert.equal(ffmpegCalls, 1);
     assert.equal(applyDeltaCalls, 0);
-    assert.deepEqual(seenOpenAiFileTypes, ["audio/webm"]);
+    assert.deepEqual(seenOpenAiFileTypes, ["audio/wav"]);
   } finally {
     globalThis.fetch = originalFetch;
     await ffmpegServer.close();
@@ -342,6 +352,7 @@ test("createAnvilWhisperHandler classifies OpenAI 431 as whisper_upstream_header
 
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
         status: 200,
@@ -392,6 +403,7 @@ test("createAnvilWhisperHandler forces Forge credentials and ignores BYO configu
 
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
         status: 200,
@@ -449,6 +461,7 @@ test("createAnvilWhisperHandler does not read or enforce customer credits for Op
 
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
         status: 200,
@@ -498,6 +511,7 @@ test("createAnvilWhisperHandler routes ASR2 lane to configured provider model", 
 
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
         status: 200,
@@ -553,6 +567,7 @@ test("createAnvilWhisperHandler does not fallback models for ASR2 when model is 
 
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
         status: 200,
@@ -617,6 +632,7 @@ test("createAnvilWhisperHandler returns ASR2 provider-model unavailable message 
 
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
         status: 200,
@@ -667,14 +683,17 @@ test("createAnvilWhisperHandler returns ASR2 provider-model unavailable message 
   }
 });
 
-test("createAnvilWhisperHandler routes ASR2 lane through Hugging Face when configured", async () => {
+test("createAnvilWhisperHandler routes ASR2 lane through Hugging Face when configured requires canonical funding", async () => {
   const originalFetch = globalThis.fetch;
+  let forbiddenSupplierCalls=0;
   const seenUrls: string[] = [];
   const seenAuth: string[] = [];
   const seenContentTypes: string[] = [];
 
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url.includes("huggingface.co") || url.includes("api.openai.com"))forbiddenSupplierCalls++;
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     seenUrls.push(url);
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
@@ -754,29 +773,22 @@ test("createAnvilWhisperHandler routes ASR2 lane through Hugging Face when confi
       headers: { authorization: "Bearer test-access-token" },
       body: form,
     }));
-    assert.equal(response.status, 200);
-    const payload = await response.json();
-    assert.equal(payload.ok, true);
-    assert.equal(payload.text, "hf ok");
-    assert.equal(payload.model, "openai/whisper-large-v3-turbo");
-    assert.equal(payload.input_audio_content_type, "audio/webm");
-    assert.equal(payload.hf_request_content_type, "audio/webm");
-    assert.ok(typeof payload.input_audio_size_bytes === "number" && payload.input_audio_size_bytes > 0);
-    assert.ok(!String(payload.model || "").includes(":fastest"));
-    assert.ok(seenUrls.some((url) => url.includes("huggingface.co/api/models/openai/whisper-large-v3-turbo") && url.includes("inferenceProviderMapping")));
-    assert.ok(!seenUrls.some((url) => url.includes(":fastest")));
-    assert.ok(seenAuth.some((value) => value === "Bearer hf_test_token"));
-    assert.ok(seenContentTypes.some((value) => value.startsWith("audio/webm")));
+    assert.equal(response.status,403);
+    assert.equal((await response.json()).code,"funding_context_required");
+    assert.equal(forbiddenSupplierCalls,0);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("createAnvilWhisperHandler returns ASR2 local content-type error before Hugging Face call", async () => {
+test("createAnvilWhisperHandler returns ASR2 local content-type error before Hugging Face call requires canonical funding", async () => {
   const originalFetch = globalThis.fetch;
+  let forbiddenSupplierCalls=0;
   const seenUrls: string[] = [];
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url.includes("huggingface.co") || url.includes("api.openai.com"))forbiddenSupplierCalls++;
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     seenUrls.push(url);
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
@@ -812,24 +824,22 @@ test("createAnvilWhisperHandler returns ASR2 local content-type error before Hug
       headers: { authorization: "Bearer test-access-token" },
       body: form,
     }));
-    assert.equal(response.status, 400);
-    const payload = await response.json();
-    assert.equal(payload.code, "hf_audio_content_type_missing");
-    assert.equal(payload.error, "ASR2 Hugging Face audio content type missing");
-    assert.equal(payload.model_id, "openai/whisper-large-v3-turbo");
-    assert.equal(payload.input_audio_content_type, null);
-    assert.equal(payload.hf_request_content_type, null);
-    assert.ok(!seenUrls.some((url) => url.includes("huggingface.co")));
+    assert.equal(response.status,403);
+    assert.equal((await response.json()).code,"funding_context_required");
+    assert.equal(forbiddenSupplierCalls,0);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("createAnvilWhisperHandler returns detailed Hugging Face diagnostics on upstream 404", async () => {
+test("createAnvilWhisperHandler returns detailed Hugging Face diagnostics on upstream 404 requires canonical funding", async () => {
   const originalFetch = globalThis.fetch;
+  let forbiddenSupplierCalls=0;
 
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url.includes("huggingface.co") || url.includes("api.openai.com"))forbiddenSupplierCalls++;
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
         status: 200,
@@ -887,29 +897,21 @@ test("createAnvilWhisperHandler returns detailed Hugging Face diagnostics on ups
       headers: { authorization: "Bearer test-access-token" },
       body: form,
     }));
-    assert.ok(response.status === 404 || response.status === 502);
-    const payload = await response.json();
-    assert.equal(payload.ok, false);
-    assert.ok(payload.code === "hf_upstream_404" || payload.code === "hf_upstream_error");
-    assert.equal(payload.provider, "auto");
-    assert.equal(payload.model_id, "openai/whisper-large-v3-turbo");
-    assert.ok(!String(payload.model_id || "").includes(":fastest"));
-    assert.equal(payload.asr_lane, "ASR2_WHISPER_LARGE_V3_EXPERIMENTAL");
-    assert.ok(typeof payload.upstream_status === "number");
-    assert.ok(String(payload.upstream_message || "").length > 0);
-    assert.ok(!String(payload.upstream_message || "").includes("reading 'accessToken'"));
-    assert.ok(String(payload.upstream_url || "").includes("huggingface.co"));
-    assert.equal(payload.model_url, "https://huggingface.co/openai/whisper-large-v3-turbo");
-    assert.ok(!String(payload.upstream_url || "").includes(":fastest"));
+    assert.equal(response.status,403);
+    assert.equal((await response.json()).code,"funding_context_required");
+    assert.equal(forbiddenSupplierCalls,0);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("createAnvilWhisperHandler distinguishes missing Hugging Face token", async () => {
+test("createAnvilWhisperHandler distinguishes missing Hugging Face token requires canonical funding", async () => {
   const originalFetch = globalThis.fetch;
+  let forbiddenSupplierCalls=0;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url.includes("huggingface.co") || url.includes("api.openai.com"))forbiddenSupplierCalls++;
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
         status: 200,
@@ -937,19 +939,21 @@ test("createAnvilWhisperHandler distinguishes missing Hugging Face token", async
       headers: { authorization: "Bearer test-access-token" },
       body: form,
     }));
-    assert.equal(response.status, 500);
-    const payload = await response.json();
-    assert.equal(payload.code, "hf_missing_token");
-    assert.equal(payload.provider, "auto");
+    assert.equal(response.status,403);
+    assert.equal((await response.json()).code,"funding_context_required");
+    assert.equal(forbiddenSupplierCalls,0);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("createAnvilWhisperHandler distinguishes Hugging Face malformed upstream response", async () => {
+test("createAnvilWhisperHandler distinguishes Hugging Face malformed upstream response requires canonical funding", async () => {
   const originalFetch = globalThis.fetch;
+  let forbiddenSupplierCalls=0;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url.includes("huggingface.co") || url.includes("api.openai.com"))forbiddenSupplierCalls++;
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
         status: 200,
@@ -1008,21 +1012,23 @@ test("createAnvilWhisperHandler distinguishes Hugging Face malformed upstream re
       headers: { authorization: "Bearer test-access-token" },
       body: form,
     }));
-    assert.equal(response.status, 502);
-    const payload = await response.json();
-    assert.equal(payload.code, "hf_malformed_upstream_response");
-    assert.equal(payload.provider, "auto");
+    assert.equal(response.status,403);
+    assert.equal((await response.json()).code,"funding_context_required");
+    assert.equal(forbiddenSupplierCalls,0);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("createAnvilWhisperHandler provider auto resolves via HF mapping (no app hardcoded auto URL)", async () => {
+test("createAnvilWhisperHandler provider auto resolves via HF mapping (no app hardcoded auto URL) requires canonical funding", async () => {
   const originalFetch = globalThis.fetch;
+  let forbiddenSupplierCalls=0;
   const seenUrls: string[] = [];
 
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url.includes("huggingface.co") || url.includes("api.openai.com"))forbiddenSupplierCalls++;
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     seenUrls.push(url);
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
@@ -1083,22 +1089,21 @@ test("createAnvilWhisperHandler provider auto resolves via HF mapping (no app ha
       headers: { authorization: "Bearer test-access-token" },
       body: form,
     }));
-    assert.equal(response.status, 200);
-    assert.ok(
-      seenUrls.some((url) => url.includes("inferenceProviderMapping"))
-      || seenUrls.some((url) => url.includes("/hf-inference/models/")),
-    );
-    assert.ok(!seenUrls.some((url) => url.includes(":fastest")));
-    assert.ok(!seenUrls.some((url) => url.includes("/models/openai%2Fwhisper-large-v3-turbo%3Afastest/automatic-speech-recognition?provider=auto")));
+    assert.equal(response.status,403);
+    assert.equal((await response.json()).code,"funding_context_required");
+    assert.equal(forbiddenSupplierCalls,0);
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("createAnvilWhisperHandler ASR2 deduction failure is deferred without blocking transcription", async () => {
+test("createAnvilWhisperHandler ASR2 deduction failure is deferred without blocking transcription requires canonical funding", async () => {
   const originalFetch = globalThis.fetch;
+  let forbiddenSupplierCalls=0;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url.includes("huggingface.co") || url.includes("api.openai.com"))forbiddenSupplierCalls++;
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
         status: 200,
@@ -1151,16 +1156,9 @@ test("createAnvilWhisperHandler ASR2 deduction failure is deferred without block
       headers: { authorization: "Bearer test-access-token" },
       body: form,
     }));
-    assert.equal(response.status, 200);
-    const payload = await response.json();
-    assert.equal(payload.ok, true);
-    assert.equal(payload.text, "hf ok deferred");
-    assert.equal(payload.billing_mode, "forge");
-    assert.equal(payload.billing_status, "deduction_deferred");
-    assert.equal(payload.billing_error_code, "forge_deduction_failed");
-    assert.equal(payload.asr_lane, "ASR2_WHISPER_LARGE_V3_EXPERIMENTAL");
-    assert.equal(payload.provider, "auto");
-    assert.equal(payload.model_id, "openai/whisper-large-v3-turbo");
+    assert.equal(response.status,403);
+    assert.equal((await response.json()).code,"funding_context_required");
+    assert.equal(forbiddenSupplierCalls,0);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -1171,6 +1169,7 @@ test("createAnvilWhisperHandler ASR1 does not call customer credit deduction", a
   let applyDeltaCalls = 0;
   globalThis.fetch = async (input, init) => {
     const url = String(input);
+    if(url === "https://ffmpeg.invalid/transcode/wav")return new Response(syntheticWav());
     if (url.includes("/auth/v1/user")) {
       return new Response(JSON.stringify({ id: TEST_USER_ID }), {
         status: 200,

@@ -11,6 +11,37 @@ export type OwnerCostRpcGate = {
   }>;
 };
 
+/** Duration comes from the server's PCM transcode, never request metadata. */
+export function readPcmWavDurationMs(bytes: Uint8Array): number {
+  const data = Buffer.from(bytes);
+  if (data.length < 44 || data.toString("ascii", 0, 4) !== "RIFF" || data.toString("ascii", 8, 12) !== "WAVE") {
+    throw new Error("Verified PCM audio required for Anvil allowance admission.");
+  }
+  let byteRate = 0; let audioBytes = 0; let formatSeen = false;
+  for (let offset = 12; offset + 8 <= data.length;) {
+    const kind = data.toString("ascii", offset, offset + 4);
+    const size = data.readUInt32LE(offset + 4);
+    const start = offset + 8;
+    if (start + size > data.length) throw new Error("Incomplete PCM audio.");
+    if (kind === "fmt ") {
+      if (formatSeen || size < 16 || data.readUInt16LE(start) !== 1) throw new Error("PCM format required.");
+      const channels = data.readUInt16LE(start + 2);
+      const sampleRate = data.readUInt32LE(start + 4);
+      const alignment = data.readUInt16LE(start + 12);
+      const bits = data.readUInt16LE(start + 14);
+      byteRate = data.readUInt32LE(start + 8);
+      if (channels < 1 || sampleRate < 1 || bits !== 16 || alignment !== channels * 2 || byteRate !== sampleRate * alignment) {
+        throw new Error("Invalid PCM rate.");
+      }
+      formatSeen = true;
+    }
+    if (kind === "data") audioBytes += size;
+    offset = start + size + (size % 2);
+  }
+  if (!formatSeen || audioBytes <= 0 || byteRate <= 0) throw new Error("PCM duration unavailable.");
+  return Math.ceil(audioBytes * 1000 / byteRate);
+}
+
 export type OpenAiOwnerCostAttribution = {
   workspaceId: string | null;
   workpieceId: string | null;
@@ -233,6 +264,7 @@ export async function establishOpenAiOwnerCostOperation(args: {
   model: string;
   sourceAssetRevision: string;
   attribution: OpenAiOwnerCostAttribution;
+  operatingAllowance: { platformBudgetId: string; accountBudgetId: string; userId: string; durationMs: number; promptBytes: number };
 }): Promise<void> {
   await rpc(args.gate, "establish_owner_cost_operation", {
     p_operation_id: args.identity.operationId,
@@ -247,7 +279,7 @@ export async function establishOpenAiOwnerCostOperation(args: {
     p_recording_session_id: args.attribution.recordingSessionId,
     p_recording_capture_authority_id: args.attribution.recordingCaptureAuthorityId,
     p_anvil_capture_execution_id: args.attribution.anvilCaptureExecutionId,
-    p_owner_operating_budget_id: null,
+    p_owner_operating_budget_id: args.operatingAllowance.platformBudgetId,
     p_creation_evidence: {
       schema: "forge.anvil.owner-cost-operation.v1",
       provider: "openai",
@@ -256,6 +288,10 @@ export async function establishOpenAiOwnerCostOperation(args: {
       source_asset_revision: args.sourceAssetRevision,
       source_sha256: args.identity.sourceSha256,
       customer_finance_involved: false,
+      operating_user_id: args.operatingAllowance.userId,
+      account_operating_budget_id: args.operatingAllowance.accountBudgetId,
+      verified_duration_ms: args.operatingAllowance.durationMs,
+      verified_prompt_bytes: args.operatingAllowance.promptBytes,
     },
     p_created_at: args.identity.createdAt,
   });

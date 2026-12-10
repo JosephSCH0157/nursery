@@ -10,6 +10,8 @@ import { buildForgeCheckoutMetadata } from "../_shared/forge-billing-metadata.ts
 import { storageReleasePauseResponse } from "../_shared/storage-release-pause.ts";
 import {
   assertStripeModeMatchesEnvironment,
+  assertCreditPackPurchaseAuthority,
+  CreditPackPurchaseAuthorityError,
   readTrustedFinancialEnvironment,
 } from "../_shared/financial-environment.ts";
 
@@ -252,6 +254,9 @@ serve(async (req) => {
   let financialEnvironment: "test" | "live";
   try {
     financialEnvironment = await readTrustedFinancialEnvironment(tongsRpc);
+    if (catalogPrice.kind === "pack" && catalogPrice.packType === "ai_credits") {
+      await assertCreditPackPurchaseAuthority(tongsRpc, financialEnvironment, priceId, catalogPrice);
+    }
     const { data: identifierData, error: identifierError } = await tongsRpc.rpc(
       "read_stripe_customer_environment_identifier",
       { p_user_id: user.id, p_financial_environment: financialEnvironment },
@@ -264,6 +269,9 @@ serve(async (req) => {
     );
     if (stripeCustomerId) existingCustomerSource = "environment_identifier";
   } catch (error) {
+    if (error instanceof CreditPackPurchaseAuthorityError) {
+      return errorResponse(error.status, { code: "CREDIT_PURCHASE_AUTHORITY_DENIED", stage: "credit_purchase_authority", message: error.message });
+    }
     return errorResponse(500, {
       code: "FINANCIAL_ENVIRONMENT_LOOKUP_FAILED",
       stage: "financial_environment_lookup",

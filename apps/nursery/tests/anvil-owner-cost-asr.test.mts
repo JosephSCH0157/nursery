@@ -12,7 +12,7 @@ const OPERATION_CREATED_AT = "2026-09-28T12:00:00.000Z";
 
 type RpcCall = { name: string; args: Record<string, unknown> };
 
-function createRecordingGate(options: { failTerminal?: boolean } = {}): {
+function createRecordingGate(options: { failTerminal?: boolean; denyAllowance?: boolean; denyDispatch?: boolean } = {}): {
   gate: OwnerCostRpcGate;
   calls: RpcCall[];
 } {
@@ -24,6 +24,9 @@ function createRecordingGate(options: { failTerminal?: boolean } = {}): {
     gate: {
       async rpc(name, args = {}) {
         calls.push({ name, args });
+        if (name === "read_anvil_operating_allowance") {
+          return options.denyAllowance ? {data:null,error:{message:"approved allowance required"}} : {data:{platform_budget_id:"20000000-0000-4000-8000-000000000001",account_budget_id:"20000000-0000-4000-8000-000000000002"},error:null};
+        }
         if (name === "read_financial_runtime_environment") {
           return { data: { financial_environment: "test" }, error: null };
         }
@@ -40,6 +43,7 @@ function createRecordingGate(options: { failTerminal?: boolean } = {}): {
         if (name === "append_owner_cost_attempt_event") {
           const state = String(args.p_lifecycle_state ?? "");
           if (state === "submitted") {
+            if(options.denyDispatch)return{data:null,error:{message:"allowance revoked or exhausted"}};
             const eventId = String(args.p_attempt_event_id);
             if (submitted.has(eventId)) {
               return { data: { replay: true, provider_submission_created: false }, error: null };
@@ -88,6 +92,7 @@ function buildRequest(): Request {
 
 function createHandler(gate: OwnerCostRpcGate) {
   return createAnvilWhisperHandler({
+    ffmpegClient: {baseUrl:"https://ffmpeg.invalid",callerId:"netlify",serviceToken:"synthetic-local-token",timeoutMs:1000,maxAttempts:1,retryDelayMs:0},
     apiKey: "forge-openai-key",
     sttModel: "gpt-4o-mini-transcribe",
     supabaseUrl: "https://runtime-test.supabase.co",
@@ -109,6 +114,14 @@ function mockAuthAndOpenAi(
         status: 200,
         headers: { "content-type": "application/json" },
       });
+    }
+    if (url === "https://ffmpeg.invalid/transcode/wav") {
+      const wav = Buffer.alloc(44 + 96000);
+      wav.write("RIFF"); wav.writeUInt32LE(wav.length - 8,4); wav.write("WAVEfmt ",8);
+      wav.writeUInt32LE(16,16); wav.writeUInt16LE(1,20); wav.writeUInt16LE(1,22);
+      wav.writeUInt32LE(48000,24); wav.writeUInt32LE(96000,28); wav.writeUInt16LE(2,32); wav.writeUInt16LE(16,34);
+      wav.write("data",36); wav.writeUInt32LE(96000,40);
+      return new Response(wav);
     }
     if (url === "https://api.openai.com/v1/audio/transcriptions") return openAi(input, init);
     throw new Error(`Unexpected external call: ${url}`);
@@ -159,6 +172,7 @@ test("OpenAI ASR establishes owner cost before submission and journals calculate
 
     const names = calls.map((call) => call.name);
     assert.deepEqual(names, [
+      "read_anvil_operating_allowance",
       "establish_owner_cost_operation",
       "authorize_owner_cost_provider_attempt",
       "append_owner_cost_attempt_event",
@@ -170,7 +184,7 @@ test("OpenAI ASR establishes owner cost before submission and journals calculate
       .filter((call) => call.name === "append_owner_cost_attempt_event")
       .map((call) => call.args.p_lifecycle_state);
     assert.deepEqual(states, ["submitted", "response_captured", "succeeded"]);
-    const operation = calls[0]!.args;
+    const operation = calls.find(call => call.name === "establish_owner_cost_operation")!.args;
     assert.equal(operation.p_originating_tool, "anvil");
     assert.equal(operation.p_financial_environment, "test");
     assert.equal(operation.p_workspace_id, "10000000-0000-4000-8000-000000000001");
@@ -310,3 +324,13 @@ test("recognized expense survives a user-visible post-provider failure", async (
     restore();
   }
 });
+
+for (const condition of ["denyAllowance", "denyDispatch"] as const) {
+  test(`Anvil ${condition} makes no paid provider call`, async () => {
+    const {gate,calls} = createRecordingGate({[condition]:true}); let spent=0;
+    const restore=mockAuthAndOpenAi(async()=>{spent++;throw new Error("must not execute");});
+    try { const response=await createHandler(gate)(buildRequest()); assert.equal(response.status,503); assert.equal(spent,0);
+      assert.equal(calls.some(c=>c.name==="record_owner_cost_valuation"),false);
+    } finally {restore();}
+  });
+}

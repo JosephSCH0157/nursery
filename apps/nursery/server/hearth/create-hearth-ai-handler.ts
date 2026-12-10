@@ -20,7 +20,6 @@ import {
 } from "../../../../packages/tongs/src/ai-usage-taxonomy";
 import { routeForgeAiRequest } from "../../../../packages/tongs/src/ai-router";
 import {
-  executeOpenAiTextTransport,
   configuredOpenAiTextMode,
   OpenAiTextBoundaryError,
   type OpenAiTextRouteCode,
@@ -2892,12 +2891,10 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
           ...args.request.init,
           signal: args.request.signal,
         });
-      const response = args.textRouteCode
-        ? await executeOpenAiTextTransport({
-            routeCode: args.textRouteCode,
-            executeLegacy,
-          })
-        : await executeLegacy();
+      if (args.effectiveAiKeySource !== "user_byo") {
+        throw new OpenAiTextBoundaryError("funding_context_required");
+      }
+      const response = await executeLegacy();
 
       if (!response.ok) {
         let isRecoverable = false;
@@ -3577,13 +3574,6 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
           });
         }
 
-        if (lane === AI_USAGE_LANE.FORGE && tokenBalance != null && tokenBalance <= 0) {
-          return jsonResponse(402, {
-            ok: false,
-            error: "No AI credits remaining.",
-            ...buildBillingSnapshot(lane),
-          });
-        }
 
         const userId = await resolveUserId(bearerToken);
         let policyDecision: AiPolicyResolveResult | null = null;
@@ -3877,7 +3867,7 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
             ...buildBillingSnapshot(lane),
           });
         }
-        if (transcriptionMode === "enforce" || transcriptionMode === "halt_new") {
+        if (resolvedCredentials.keySource !== "user_byo" || transcriptionMode === "enforce" || transcriptionMode === "halt_new") {
           if (!openAiTextGate) {
             return jsonResponse(401, {
               ok: false,
@@ -4770,16 +4760,6 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
           ok: false,
           error: "Authentication required.",
           ...buildBillingSnapshot(lane),
-        });
-      }
-      if (effectiveLane === AI_USAGE_LANE.FORGE && !ownerHearthRequirement && !ownerResearchRequirement
-        && !paidExecutionHandle && productionAction !== "seo" && productionAction !== "tags" && productionAction !== "release_prep_pack"
-        && tokenBalance != null && tokenBalance <= 0) {
-        return jsonResponse(402, {
-          ok: false,
-          error: "No AI credits remaining.",
-          ...buildBillingSnapshot(lane),
-          ...resolutionSnapshot,
         });
       }
       if (disableCdcGeneration && CDC_REQUEST_RE.test(requestText)) {
@@ -7504,6 +7484,9 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
           }
         }
 
+        if (resolvedCredentials.keySource !== "user_byo") {
+          return admissionFailureResponse({ status: 403, error: "Canonical funding admission is required before provider execution.", code: "funding_context_required" });
+        }
         let upstream: Response;
         let usedTemperatureOverride = modelAllowsTemperatureOverride;
         try {
