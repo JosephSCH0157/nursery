@@ -28,7 +28,7 @@ function fixture() {
   const version=versions.get(prefix+'manifest.json');return {data:{exists:!!version,version:version??null},error:null};
  },from:table=>{
   assert.equal(table,'workpiece_files');let path;
-  const q={select:()=>q,eq:(key,value)=>{if(key==='path')path=value;return q;},single:async()=>({data:rows.get(path),error:null})};return q;
+  const q={select:()=>q,eq:(key,value)=>{if(key==='path')path=value;return q;},single:async()=>({data:rows.get(path),error:null}),maybeSingle:async()=>({data:rows.get(path)??null,error:null})};return q;
  }})};
  const service=new TongsCommitService(client);
  service.upsertWorkpieceFile=async entries=>{for(const e of entries){if(e.path!=='manifest.json')rows.set(e.path,e);}};
