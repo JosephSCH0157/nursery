@@ -226,22 +226,13 @@ export async function upsertWorkspaceMembership(
   }
 
   const tongsClient = supabase.schema("tongs") as unknown as {
-    from: (table: "workspace_members") => {
-      upsert: (values: Record<string, unknown>, options: { onConflict: string }) => Promise<{ error: unknown }>;
-    };
+    rpc: (fn: "set_org_workspace_membership", args: Record<string, unknown>) => Promise<{ error: unknown }>;
   };
 
-  const { error } = await tongsClient
-    .from("workspace_members")
-    .upsert(
-      {
-        workspace_id: input.workspaceId,
-        user_id: input.userId,
-        role: input.role,
-        created_by: normalizedActingUserId,
-      },
-      { onConflict: "workspace_id,user_id" },
-    );
+  const { error } = await tongsClient.rpc("set_org_workspace_membership", {
+    p_org_id: orgId.trim(), p_workspace_id: input.workspaceId.trim(),
+    p_user_id: input.userId.trim(), p_role: input.role,
+  });
 
   if (error) {
     throw new Error(toErrorMessage(error, "Failed saving workspace access."));
@@ -252,20 +243,12 @@ export async function revokeWorkspaceMembership(orgId: string, workspaceId: stri
   await assertWorkspaceAccessTarget(orgId, userId, workspaceId);
 
   const tongsClient = supabase.schema("tongs") as unknown as {
-    from: (table: "workspace_members") => {
-      delete: () => {
-        eq: (column: string, value: string) => {
-          eq: (column: string, value: string) => Promise<{ error: unknown }>;
-        };
-      };
-    };
+    rpc: (fn: "set_org_workspace_membership", args: Record<string, unknown>) => Promise<{ error: unknown }>;
   };
 
-  const { error } = await tongsClient
-    .from("workspace_members")
-    .delete()
-    .eq("workspace_id", workspaceId.trim())
-    .eq("user_id", userId.trim());
+  const { error } = await tongsClient.rpc("set_org_workspace_membership", {
+    p_org_id: orgId.trim(), p_workspace_id: workspaceId.trim(), p_user_id: userId.trim(), p_role: null,
+  });
 
   if (error) {
     throw new Error(toErrorMessage(error, "Failed revoking workspace access."));

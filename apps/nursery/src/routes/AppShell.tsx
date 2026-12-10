@@ -904,19 +904,8 @@ export default function AppShell() {
           return;
         }
 
-        const { error: memberInsertError } = await supabase
-          .schema("tongs")
-          .from("workspace_members")
-          .insert({
-            workspace_id: workspaceId,
-            user_id: session.user.id,
-            role: "owner",
-            created_by: session.user.id,
-          });
-        if (memberInsertError) {
-          setCreateError(getErrorMessage(memberInsertError, "Failed to create workspace membership."));
-          return;
-        }
+        // The canonical workspace insert trigger establishes creator membership
+        // in the same transaction. Browser membership writes are not authority.
       }
 
       if (!workspaceId) {
