@@ -645,7 +645,6 @@ async function ensureUserProfile(user: User): Promise<ForgeProfile> {
     .insert({
       user_id: user.id,
       display_name: defaultDisplay,
-      tier: "free",
     })
     .select("user_id, display_name, tier, stripe_customer_id, subscription_status, current_period_end")
     .single();

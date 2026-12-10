@@ -1,25 +1,8 @@
+import { readTrustedFinancialEnvironment, assertStripeModeMatchesEnvironment } from "../_shared/financial-environment.ts";
 import { canonicalBillingDestinations } from "../_shared/canonical-billing-destinations.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@14.25.0?target=deno";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-type TongsBillingCustomersTableClient = {
-  from: (
-    relation: "billing_customers",
-  ) => {
-    select: (columns: string) => {
-      eq: (
-        column: "user_id",
-        value: string,
-      ) => {
-        maybeSingle: () => Promise<{
-          data: { stripe_customer_id: string | null } | null;
-          error: { message?: string } | null;
-        }>;
-      };
-    };
-  };
-};
 
 type TongsRpcClient = {
   rpc: (
@@ -104,114 +87,31 @@ serve(async (req) => {
   const user = authData.user;
 
   try {
-    const billingCustomers = supabaseAdmin.schema("tongs") as unknown as TongsBillingCustomersTableClient;
     const tongsRpc = supabaseAdmin.schema("tongs") as unknown as TongsRpcClient;
-    let stripeCustomerId = "";
+    const environment = await readTrustedFinancialEnvironment(tongsRpc);
+    const { data, error } = await tongsRpc.rpc("read_stripe_customer_environment_identifier", {
+      p_user_id: user.id, p_financial_environment: environment,
+    });
+    if (error) throw new Error("Canonical billing customer unavailable");
+    const stripeCustomerId = normalizeString(data && typeof data === "object"
+      ? (data as Record<string, unknown>).stripe_customer_id : null);
+    if (!stripeCustomerId) return json(409, { error: "billing_customer_not_registered" });
 
-    const { data: billingCustomerRow, error: billingCustomerError } = await billingCustomers
-      .from("billing_customers")
-      .select("stripe_customer_id")
-      .eq("user_id", user.id)
-      .maybeSingle();
-
-    if (billingCustomerError) {
-      throw new Error(
-        `Failed to read tongs.billing_customers: ${billingCustomerError.message}`,
-      );
+    // Read-only verification: never repair ownership by overwriting metadata or
+    // reassigning a customer. A mismatch requires separate reconciliation.
+    const customer = await stripe.customers.retrieve(stripeCustomerId);
+    if (customer.deleted) return json(403, { error: "billing_customer_authority_mismatch" });
+    try { assertStripeModeMatchesEnvironment(environment, customer.livemode); }
+    catch { return json(403, { error: "billing_customer_authority_mismatch" }); }
+    if (customer.id !== stripeCustomerId || customer.metadata.forge_product !== "podcasters_forge"
+      || customer.metadata.forge_user_id !== user.id || customer.metadata.supabase_user_id !== user.id) {
+      return json(403, { error: "billing_customer_authority_mismatch" });
     }
-
-    stripeCustomerId = normalizeString(billingCustomerRow?.stripe_customer_id);
-
-    if (!stripeCustomerId) {
-      try {
-        const { data: profileRow, error: profileError } = await supabaseAdmin
-          .from("profiles")
-          .select("stripe_customer_id")
-          .eq("user_id", user.id)
-          .maybeSingle();
-
-        if (profileError) {
-          console.warn(
-            "[create-billing-portal-session]",
-            `legacy_profile_lookup_failed user_id=${user.id} error=${profileError.message}`,
-          );
-        } else {
-          stripeCustomerId = normalizeString(profileRow?.stripe_customer_id);
-        }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.warn(
-          "[create-billing-portal-session]",
-          `legacy_profile_lookup_exception user_id=${user.id} error=${message}`,
-        );
-      }
-    }
-
-    const customerName = normalizeString(user.user_metadata?.full_name);
-    const forgeCustomerMetadata: Record<string, string> = {
-      supabase_user_id: user.id,
-      forge_user_id: user.id,
-      forge_product: "podcasters_forge",
-    };
-
-    if (!stripeCustomerId) {
-      const customer = await stripe.customers.create({
-        email: user.email ?? undefined,
-        name: customerName || undefined,
-        metadata: forgeCustomerMetadata,
-      });
-      stripeCustomerId = customer.id;
-    } else {
-      await stripe.customers.update(stripeCustomerId, {
-        email: user.email ?? undefined,
-        name: customerName || undefined,
-        metadata: forgeCustomerMetadata,
-      });
-    }
-
-    try {
-      const { error: profileUpdateError } = await supabaseAdmin
-        .from("profiles")
-        .update({ stripe_customer_id: stripeCustomerId })
-        .eq("user_id", user.id);
-
-      if (profileUpdateError) {
-        console.warn(
-          "[create-billing-portal-session]",
-          `legacy_profile_write_failed user_id=${user.id} error=${profileUpdateError.message}`,
-        );
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      console.warn(
-        "[create-billing-portal-session]",
-        `legacy_profile_write_exception user_id=${user.id} error=${message}`,
-      );
-    }
-
-    const { error: billingCustomerUpsertError } = await tongsRpc.rpc(
-      "upsert_billing_customer",
-      {
-        p_user_id: user.id,
-        p_stripe_customer_id: stripeCustomerId,
-        p_email: user.email ?? null,
-        p_customer_name: customerName || null,
-        p_metadata: forgeCustomerMetadata,
-      },
-    );
-
-    if (billingCustomerUpsertError) {
-      throw new Error(
-        `upsert_billing_customer failed: ${billingCustomerUpsertError.message}`,
-      );
-    }
-
     const portalSession = await stripe.billingPortal.sessions.create({
       customer: stripeCustomerId,
       return_url: returnUrl,
       ...(portalConfigurationId ? { configuration: portalConfigurationId } : {}),
     });
-
     return json(200, { url: portalSession.url });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

@@ -43,7 +43,7 @@ async function dispatch(fn: string, options: { old?: boolean; origin?: string; e
     createClient:()=>({auth:{getUser:async()=>({data:{user:options.authenticated===false?null:{id:userId,email:'synthetic@example.invalid',user_metadata:{}}},error:null})},schema:()=>({rpc,from:query}),from:query}),
     Stripe:class{
       prices={retrieve:async()=>{calls.push('price');return{id:priceId,product:productId,livemode:environment==='live',recurring:fn==='create-one-time-checkout-session'?null:{interval:'month',interval_count:1},metadata:{}};}};
-      customers={create:async()=>{calls.push('customer-create');return{id:'cus_synthetic'};},update:async()=>{calls.push('customer-update');return{id:'cus_synthetic'};}};
+      customers={create:async()=>{calls.push('customer-create');return{id:'cus_synthetic'};},update:async()=>{calls.push('customer-update');return{id:'cus_synthetic'};},retrieve:async(id:string)=>{calls.push('customer-read');return{id,livemode:environment==='live',metadata:{forge_product:'podcasters_forge',forge_user_id:userId,supabase_user_id:userId}};}};
       checkout={sessions:{create:async(input:Record<string,any>)=>{calls.push('checkout');params=input;return{id:'cs_synthetic',url:'https://checkout.stripe.invalid/synthetic',livemode:environment==='live'};}}};
       billingPortal={sessions:{create:async(input:Record<string,any>)=>{calls.push('portal');params=input;return{url:'https://billing.stripe.invalid/synthetic'};}}};
     },
