@@ -401,6 +401,7 @@
               };
             }
             window.addEventListener('message', (ev) => {
+              if (!window.opener || location.origin === 'null' || ev.origin !== location.origin || ev.source !== window.opener) return;
               try {
                 const payload = ev?.data || {};
                 if (payload?.type === 'speaker-colors' && payload.colors) {
@@ -892,11 +893,11 @@
                   pc.ontrack = (e) => {
                     if (camVid && e.streams && e.streams[0]) { camVid.srcObject = e.streams[0]; try { camVid.play().catch(()=>{}); } catch{} }
                   };
-                  pc.onicecandidate = (e) => { if (e.candidate) { try { window.opener && window.opener.postMessage({ type:'cam-ice', candidate:e.candidate }, '*'); } catch {} } };
+                  pc.onicecandidate = (e) => { if (e.candidate) { try { window.opener && window.opener.postMessage({ type:'cam-ice', candidate:e.candidate }, location.origin); } catch {} } };
                   pc.setRemoteDescription({ type:'offer', sdp: d.sdp }).then(async ()=>{
                     const ans = await pc.createAnswer();
                     await pc.setLocalDescription(ans);
-                    window.opener && window.opener.postMessage({ type:'cam-answer', sdp: ans.sdp }, '*');
+                    window.opener && window.opener.postMessage({ type:'cam-answer', sdp: ans.sdp }, location.origin);
                   });
                 } catch (err) { console.warn('Display cam-offer handling failed', err); }
                 return; // stop further processing of this message
@@ -952,6 +953,7 @@
             window.__tpDisplayHandleRemote = handleDisplayMessage;
             try { applyTrialDisplay(!!(window.opener && window.opener.__TP_TRIAL)); } catch {}
             window.addEventListener('message', (ev) => {
+              if (!window.opener || location.origin === 'null' || ev.origin !== location.origin || ev.source !== window.opener) return;
               try {
                 handleDisplayMessage(ev?.data);
               } catch {}
@@ -1003,6 +1005,7 @@
               // Initial state (if main already set flag before spawn)
               try { applyRehearsalDisplay(window.opener && window.opener.__TP_REHEARSAL); } catch {}
               window.addEventListener('message', (ev)=>{
+                if (!window.opener || location.origin === 'null' || ev.origin !== location.origin || ev.source !== window.opener) return;
                 try {
                   if (ev && ev.data === 'tp:rehearsal:start') applyRehearsalDisplay(true);
                   else if (ev && ev.data === 'tp:rehearsal:stop') applyRehearsalDisplay(false);

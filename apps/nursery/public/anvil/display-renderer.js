@@ -73,7 +73,7 @@ function escapeHtml(s) {
 function safeColor(c) {
   const s = String(c ?? "").trim();
   if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(s)) return s;
-  if (/^rgba?\(/i.test(s)) return s;
+  if (/^rgba?\([\d\s.,%/+\-]+\)$/i.test(s)) return s;
   if (/^[a-z]{3,20}$/i.test(s)) return s;
   return "";
 }

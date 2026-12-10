@@ -27,7 +27,9 @@ function escapeHtml(s: unknown): string {
 function safeColor(c: unknown): string {
   const s = String(c ?? '').trim();
   if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(s)) return s;
-  if (/^rgba?\(/i.test(s)) return s;
+  // The value is interpolated into a quoted attribute. Match the complete
+  // numeric color grammar; a prefix match permits attribute/event breakout.
+  if (/^rgba?\([\d\s.,%/+\-]+\)$/i.test(s)) return s;
   if (/^[a-z]{3,20}$/i.test(s)) return s; // simple keyword
   return '';
 }

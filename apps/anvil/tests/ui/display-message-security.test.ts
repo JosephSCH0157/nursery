@@ -1,5 +1,9 @@
 import { isDisplayWindowSender, replaceDisplayMarkup } from '../../src/features/display-message-boundary';
 import { formatInlineMarkup } from '../../src/format-inline';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import * as ts from 'typescript';
 
 describe('display message security', () => {
   const origin = 'https://forge.invalid';
@@ -46,5 +50,36 @@ describe('display message security', () => {
     expect(target.innerHTML).not.toContain('url(');
     expect(target.innerHTML).not.toContain('fixed');
     expect(target.querySelector('span')?.style.color).toBe('red');
+  });
+  test('canonical formatter rejects complete color/background attribute breakouts', () => {
+    for (const tag of ['color', 'bg']) {
+      const html = formatInlineMarkup(`[${tag}=rgb(0,0,0)" onanimationstart="alert(1)]Safe[/${tag}]`);
+      const target = document.createElement('div'); target.innerHTML = html;
+      expect(target.querySelector('[onanimationstart]')).toBeNull();
+      expect(target.textContent).toBe('Safe');
+    }
+    expect(formatInlineMarkup('[color=rgb(10,20,30)]Safe[/color]')).toContain('color:rgb(10,20,30)');
+  });
+  test('every standalone display Window listener denies foreign origins and unexpected senders', () => {
+    const html = readFileSync(resolve(__dirname, '../../display.html'), 'utf8');
+    const handlers: string[] = [];
+    for (const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+      const source = ts.createSourceFile('display.js', script[1], ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+      const visit = (node: ts.Node) => {
+        if (ts.isCallExpression(node) && node.expression.getText(source) === 'window.addEventListener'
+          && node.arguments[0]?.getText(source).replace(/["']/g, '') === 'message') handlers.push(node.arguments[1].getText(source));
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+    }
+    expect(handlers.length).toBe(3);
+    for (const source of handlers) {
+      const opener = {}; const received: unknown[] = [];
+      const callback = runInNewContext(`(${source})`, { window: { opener }, location: { origin }, handleDisplayMessage: (data: unknown) => received.push(data) });
+      expect(() => callback({ origin: 'https://evil.invalid', source: opener, data: { type: 'tp:script', rawText: 'Attack' } })).not.toThrow();
+      expect(() => callback({ origin, source: {}, data: { type: 'tp:script', rawText: 'Attack' } })).not.toThrow();
+      expect(received).toEqual([]);
+      if (source.includes('handleDisplayMessage')) { callback({ origin, source: opener, data: { type: 'tp:script', rawText: 'Legitimate' } }); expect(received).toHaveLength(1); }
+    }
   });
 });
