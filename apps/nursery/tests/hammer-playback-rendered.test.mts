@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
@@ -104,7 +105,7 @@ test("rendered Hammer Play transport advances real VP9/Opus media and its playhe
   const cacheRoot = await mkdtemp(join(tmpdir(), "forge-canonical-playback-"));
   const server = await createServer({
     cacheDir: join(cacheRoot, "app"),
-    root: new URL("../../..", import.meta.url).pathname,
+    root: fileURLToPath(new URL("../../..", import.meta.url)),
     logLevel: "error",
     server: { host: "127.0.0.1", port: 0 },
   });
@@ -243,7 +244,7 @@ test("normal canonical open plays real WebM whose container duration is unknown"
   const cacheRoot = await mkdtemp(join(tmpdir(), "forge-canonical-playback-"));
   const server = await createServer({
     cacheDir: join(cacheRoot, "app"),
-    root: new URL("../../..", import.meta.url).pathname,
+    root: fileURLToPath(new URL("../../..", import.meta.url)),
     logLevel: "error",
     plugins: [signedMediaPlugin],
     server: { host: "127.0.0.1", port: 0 },
@@ -254,7 +255,7 @@ test("normal canonical open plays real WebM whose container duration is unknown"
   origin = `http://127.0.0.1:${address.port}`;
   const mediaServer = await createServer({
     cacheDir: join(cacheRoot, "media"),
-    root: new URL("../../..", import.meta.url).pathname,
+    root: fileURLToPath(new URL("../../..", import.meta.url)),
     configFile: false,
     logLevel: "error",
     plugins: [signedMediaPlugin],

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile, mkdtemp, rm, writeFile, unlink } from "node:fs/promises";
@@ -34,7 +35,7 @@ test("production playback source effects verify local bytes, reject stale identi
     });
   } };
   const cacheRoot = await mkdtemp(join(tmpdir(), "forge-local-playback-"));
-  const server = await createServer({ cacheDir: cacheRoot, optimizeDeps: { exclude: ["@noble/hashes"] }, root: new URL("../../..", import.meta.url).pathname, configFile: false, logLevel: "error", plugins: [plugin], server: { host: "127.0.0.1", port: 0 } });
+  const server = await createServer({ cacheDir: cacheRoot, optimizeDeps: { exclude: ["@noble/hashes"] }, root: fileURLToPath(new URL("../../..", import.meta.url)), configFile: false, logLevel: "error", plugins: [plugin], server: { host: "127.0.0.1", port: 0 } });
   await server.listen(); const address = server.httpServer!.address(); assert.ok(address && typeof address !== "string"); origin = `http://127.0.0.1:${address.port}`;
   const browser = await chromium.launch({ headless: true }); const page = await browser.newPage({ serviceWorkers: "block" });
   const cdp = await page.context().newCDPSession(page); await cdp.send("Network.enable"); await cdp.send("Network.setBlockedURLs", { urls: ["https://*"] });

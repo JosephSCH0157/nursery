@@ -138,7 +138,7 @@ test('Auth compatibility runs only at the pinned predecessor; later tails get re
   assert.match(setup, /-le \$authCompatibilityHead[\s\S]*Assert-DisposableAuthUsers -AllowCompatibilityRepair/);
   assert.equal((setup.match(/Assert-DisposableAuthUsers -AllowCompatibilityRepair/g) || []).length, 1);
   assert.match(setup, /if \(-not \$AllowCompatibilityRepair -or/);
-  assert.match(setup, /-Stage successor[\s\S]*Assert-DisposableAuthUsers\n/);
+  assert.match(setup, /-Stage successor[\s\S]*Assert-DisposableAuthUsers\r?\n/);
   const file = 'supabase/tests/fixtures/disposable_ci_luna_auth_compatibility.sql';
   assert.equal(createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex'), 'ae76cbdf5c993809ba5deae7013e23e204b856e9390e81401677d1cc75b489b9');
 });

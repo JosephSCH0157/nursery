@@ -58,6 +58,16 @@ different production deployment path.
 
 ## Single-checkout workflow (Canonical)
 
+- `main` is the sole authoritative integration branch. Keep at most one active
+  development branch, complete and integrate it before starting another, and
+  preserve superseded candidates under recovery refs rather than ordinary
+  development branches. Recovery refs are evidence, not competing development
+  baselines.
+- Source integration does not authorize production release. Keep automatic
+  production builds stopped while the owner's release holds remain in effect;
+  reactivation requires separate release authorization and the canonical
+  Git-backed production workflow above.
+
 - Use only `D:\nursery\nursery` for Forge source work. Do not create additional
   clones, worktrees, runnable source snapshots, or full-source backup archives.
 - Preserve unfinished work in named Git branches within this repository before

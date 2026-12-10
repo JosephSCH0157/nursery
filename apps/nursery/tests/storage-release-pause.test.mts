@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import ts from 'typescript';
 import {storageReleasePauseResponse} from '../../../supabase/functions/_shared/storage-release-pause.ts';
+import {readTongsUserAccessToken} from '../../../packages/tongs/src/user-authorization.ts';
 
 test('actual Netlify Tongs boundary blocks old clients and direct function URLs before service work',async()=>{
   const source=readFileSync(new URL('../netlify/functions/_tongs-handler.ts',import.meta.url),'utf8');
@@ -11,7 +12,7 @@ test('actual Netlify Tongs boundary blocks old clients and direct function URLs 
     .replace(/^import[\s\S]*?from ["'][^"']+["'];\s*/gm,'').replace(/^export /gm,'');
   const env={FORGE_STORAGE_RELEASE_MODE:'paused'};
   let serviceCalls=0,admissionCalls=0;
-  const context:any={Request,Response,Headers,URL,process:{env},storageReleasePauseResponse,
+  const context:any={Request,Response,Headers,URL,process:{env},storageReleasePauseResponse,readTongsUserAccessToken,
     resolveTongsRuntimeConfig:()=>({missing:[],options:{apiToken:'synthetic'}}),
     resolveNurseryTongsProviderBoundary:()=>({options:{}}),
     createTongsCommitApiHandler:()=>async()=>{serviceCalls++;return new Response(null,{status:204});},

@@ -19886,7 +19886,7 @@ export class TongsCommitService {
       "viewer",
       options?.userAccessToken,
     );
-    const cradle = await this.getCradleOrThrow(workpieceId);
+    await this.getCradleOrThrow(workpieceId);
     return thumbnailAssetSummary(
       await this.getThumbnailAssetRow(workpieceId, assetId),
     );
