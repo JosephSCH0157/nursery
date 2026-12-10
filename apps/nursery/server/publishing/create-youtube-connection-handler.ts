@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { readYoutubeBrowserState, youtubeBrowserCookie } from './youtube-oauth-browser-binding';
 import {
   completeYoutubeConnection,
   disconnectYoutubeConnection,
@@ -39,10 +40,13 @@ export function createYoutubeConnectionHandler(config: YoutubeConnectionRuntimeC
         if (request.method !== "GET") return json(405, { ok: false, code: "method_not_allowed" });
         const url = new URL(request.url), code = url.searchParams.get("code"), state = url.searchParams.get("state"), providerError = url.searchParams.get("error");
         if (!state || url.searchParams.has("workspace_id") || url.searchParams.has("destination_id")) return json(400, { ok: false, code: "oauth_callback_invalid" });
-        if (providerError) { await rejectYoutubeConnectionCallback({ rpc: rpcClient, state, providerError, config }); return json(400, { ok: false, code: providerError === "access_denied" ? "oauth_access_denied" : "oauth_provider_error" }); }
+        const browserState = readYoutubeBrowserState(request, state);
+        if (providerError) { await rejectYoutubeConnectionCallback({ rpc: rpcClient, state, browserState, providerError, config }); const response = json(400, { ok: false, code: providerError === "access_denied" ? "oauth_access_denied" : "oauth_provider_error" }); response.headers.set('set-cookie', youtubeBrowserCookie(state, true)); return response; }
         if (!code) return json(400, { ok: false, code: "oauth_callback_invalid" });
-        const result = await completeYoutubeConnection({ rpc: rpcClient, code, state, config });
-        return json(200, { ok: true, connection_id: result.connectionId, discovered_destination_ids: result.destinationIds, destination_selected: false });
+        const result = await completeYoutubeConnection({ rpc: rpcClient, code, state, browserState, config });
+        const response = json(200, { ok: true, connection_id: result.connectionId, discovered_destination_ids: result.destinationIds, destination_selected: false });
+        response.headers.set('set-cookie', youtubeBrowserCookie(state, true));
+        return response;
       }
       const actor = await user(request);
       if (!actor) return json(401, { ok: false, code: "authentication_required" });
@@ -51,7 +55,9 @@ export function createYoutubeConnectionHandler(config: YoutubeConnectionRuntimeC
         const input = await body(request);
         if (input.workspace_id != null || input.destination_id != null) return json(400, { ok: false, code: "connection_cannot_select_destination" });
         const result = await initiateYoutubeConnection({ rpc: rpcClient, ownerUserId: actor.id, config, reconnectConnectionId: text(input.reconnect_connection_id) });
-        return json(200, { ok: true, authorization_url: result.authorizationUrl, connection_id: result.connectionId, expires_at: result.expiresAt });
+        const response = json(200, { ok: true, authorization_url: result.authorizationUrl, connection_id: result.connectionId, expires_at: result.expiresAt });
+        response.headers.set('set-cookie', youtubeBrowserCookie(new URL(result.authorizationUrl).searchParams.get('state')!));
+        return response;
       }
       if (pathname.endsWith("/publishing-youtube-refresh")) {
         if (request.method !== "POST") return json(405, { ok: false, code: "method_not_allowed" });
@@ -80,7 +86,7 @@ export function createYoutubeConnectionHandler(config: YoutubeConnectionRuntimeC
       return json(404, { ok: false, code: "not_found" });
     } catch (error) {
       const code = error instanceof YoutubeConnectionError ? error.code : "youtube_connection_failed";
-      return json(code.includes("owner") ? 403 : code.includes("state") ? 409 : 502, { ok: false, code });
+      return json(code.includes("owner") || code.includes("browser_binding") ? 403 : code.includes("state") ? 409 : 502, { ok: false, code });
     }
   };
 }

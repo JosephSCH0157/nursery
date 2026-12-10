@@ -1295,6 +1295,7 @@ export function verifyFrozenEvidence({
       ["tongs-authorization-boundary", "20261206100519", "supabase/migrations/20261206100519_tongs_authorization_boundary.sql", "52b1e18d19f544174c06ac9d940f997f665b5ed9213bccf6950c749c20f9ce46"],
       ["tongs-atomic-script-publication", "20261210003101", TONGS_ATOMIC_SCRIPT_PUBLICATION_PATH, TONGS_ATOMIC_SCRIPT_PUBLICATION_SHA256],
       ["tongs-episode-split-atomic-publication", "20261210003434", TONGS_EPISODE_SPLIT_ATOMIC_PUBLICATION_PATH, TONGS_EPISODE_SPLIT_ATOMIC_PUBLICATION_SHA256],
+      ["quench-publication-execution-authority", "20261210060536", "supabase/migrations/20261210060536_quench_publication_execution_authority.sql", "9f230c4596584df0223bf588a3653b17782cdfcdabdcc3a5c1b9bd57556e9902"],
     ].map(([gate, version, path, sha256]) => ({ gate, contract: { sharedTailAddition: { version, path, sha256 } } })),
   ];
   return verifyAnchoredFileSet({ root, head, anchor, trustSuccessor, successors, scope, requireExactWorktreeBytes });

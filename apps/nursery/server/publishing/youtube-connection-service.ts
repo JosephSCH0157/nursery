@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { hasYoutubeBrowserBinding } from './youtube-oauth-browser-binding';
 import {
   decryptPublishingCredential,
   encryptPublishingCredential,
@@ -157,7 +158,8 @@ async function discoverAndPersist(args: { rpc: PublishingRpc; fetchImpl: typeof 
   return { destinationIds };
 }
 
-export async function completeYoutubeConnection(args: { rpc: PublishingRpc; code: string; state: string; config: YoutubeConnectionConfig }): Promise<{ connectionId: string; destinationIds: string[] }> {
+export async function completeYoutubeConnection(args: { rpc: PublishingRpc; code: string; state: string; browserState?: string | null; config: YoutubeConnectionConfig }): Promise<{ connectionId: string; destinationIds: string[] }> {
+  if (!hasYoutubeBrowserBinding(args.state, args.browserState)) throw new YoutubeConnectionError('oauth_browser_binding_required');
   const fetchImpl = args.config.fetchImpl ?? fetch;
   const consumed = await rpc(args.rpc, "consume_publishing_oauth_connection_attempt", { p_provider: "google", p_state_hash: hash(args.state), p_expected_redirect_uri: args.config.redirectUri });
   const attemptId = string(consumed.oauth_attempt_id);
@@ -181,7 +183,8 @@ export async function completeYoutubeConnection(args: { rpc: PublishingRpc; code
   }
 }
 
-export async function rejectYoutubeConnectionCallback(args: { rpc: PublishingRpc; state: string; providerError: string; config: YoutubeConnectionConfig }): Promise<void> {
+export async function rejectYoutubeConnectionCallback(args: { rpc: PublishingRpc; state: string; browserState?: string | null; providerError: string; config: YoutubeConnectionConfig }): Promise<void> {
+  if (!hasYoutubeBrowserBinding(args.state, args.browserState)) throw new YoutubeConnectionError('oauth_browser_binding_required');
   const consumed = await rpc(args.rpc, "consume_publishing_oauth_connection_attempt", { p_provider: "google", p_state_hash: hash(args.state), p_expected_redirect_uri: args.config.redirectUri });
   const attemptId = string(consumed.oauth_attempt_id), connectionId = string(consumed.connection_id), ownerUserId = string(consumed.owner_user_id);
   const code = args.providerError === "access_denied" ? "oauth_access_denied" : "oauth_provider_error";

@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { completeYoutubeConnection, disconnectYoutubeConnection, initiateYoutubeConnection, refreshYoutubeConnection, type PublishingRpc } from "../server/publishing/youtube-connection-service";
 import { decryptPublishingCredential, encryptPublishingCredential } from "../../../packages/tongs/src/server/publishing-credential-crypto";
+import { createYoutubeConnectionHandler } from '../server/publishing/create-youtube-connection-handler';
+import { youtubeBrowserCookie } from '../server/publishing/youtube-oauth-browser-binding';
 
 process.env.FORGE_PUBLISHING_CREDENTIAL_ENCRYPTION_SECRET = "test-only-publishing-secret-not-for-production";
 process.env.FORGE_PUBLISHING_CREDENTIAL_KEY_VERSION = "test-k1";
@@ -58,11 +60,47 @@ test("OAuth creates a connection and PKCE attempt without selecting workspace or
   assert.equal("destination_id" in attempt.params, false);
 });
 
+test('callback without the initiating browser binding makes no authority or provider calls', async () => {
+  const authority = fakeAuthority();
+  const opened = await initiateYoutubeConnection({ rpc: authority.rpc, ownerUserId: 'user-1', config });
+  const state = new URL(opened.authorizationUrl).searchParams.get('state')!;
+  const before = authority.calls.length;
+  for (const browserState of [null, 'A'.repeat(43)]) {
+    await assert.rejects(completeYoutubeConnection({ rpc: authority.rpc, code: 'synthetic-code', state, browserState, config: { ...config, fetchImpl: async () => { throw new Error('Provider must not be called'); } } }), /oauth_browser_binding_required/);
+    assert.equal(authority.calls.length, before);
+  }
+});
+
+test('HTTP OAuth flow binds callback to HttpOnly host cookie and rejects foreign browsers before RPC', async t => {
+  const authority = fakeAuthority();
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/auth/v1/user') return Response.json({ id: 'user-1' });
+    const result = await authority.rpc.rpc(url.pathname.split('/').at(-1)!, JSON.parse(String(init?.body ?? '{}')));
+    return Response.json(result.data);
+  });
+  const handler = createYoutubeConnectionHandler({ ...config, supabaseUrl: 'https://db.invalid', serviceRoleKey: 'synthetic-service-key', rpcKey: 'synthetic-anon-key' });
+  const opened = await handler(new Request('https://forge.example/.netlify/functions/publishing-youtube-connect', { method: 'POST', headers: { authorization: 'Bearer synthetic-user', 'content-type': 'application/json' }, body: '{}' }));
+  assert.equal(opened.status, 200);
+  const state = new URL((await opened.json()).authorization_url).searchParams.get('state')!;
+  assert.equal(opened.headers.get('set-cookie'), youtubeBrowserCookie(state));
+  assert.match(opened.headers.get('set-cookie')!, /; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=600/);
+  const before = authority.calls.length;
+  const callbackUrl = `https://forge.example/.netlify/functions/publishing-youtube-callback?code=synthetic-code&state=${state}`;
+  for (const cookie of ['', youtubeBrowserCookie('B'.repeat(43)).split(';')[0], `${youtubeBrowserCookie(state).split(';')[0]}; ${youtubeBrowserCookie(state).split(';')[0]}`]) {
+    assert.equal((await handler(new Request(callbackUrl, { headers: { cookie } }))).status, 403);
+    assert.equal(authority.calls.length, before);
+  }
+  const accepted = await handler(new Request(callbackUrl, { headers: { cookie: youtubeBrowserCookie(state).split(';')[0] } }));
+  assert.equal(accepted.status, 200);
+  assert.equal(accepted.headers.get('set-cookie'), youtubeBrowserCookie(state, true));
+});
+
 test("callback persists two stable destinations and capabilities but never grants one", async () => {
   const authority = fakeAuthority();
   const opened = await initiateYoutubeConnection({ rpc: authority.rpc, ownerUserId: "user-1", config });
   const state = new URL(opened.authorizationUrl).searchParams.get("state")!;
-  const result = await completeYoutubeConnection({ rpc: authority.rpc, code: "one-time-code", state, config });
+  const result = await completeYoutubeConnection({ rpc: authority.rpc, code: "one-time-code", state, browserState: state, config });
   assert.deepEqual(result.destinationIds, ["destination-1", "destination-2"]);
   assert.equal(authority.generation(), 1);
   assert.equal(authority.calls.filter((call) => call.fn === "commit_publishing_destination_capability_revision").length, 2);
@@ -78,7 +116,7 @@ test("callback rejects a token missing the required publishing scope without per
   const authority = fakeAuthority();
   const opened = await initiateYoutubeConnection({ rpc: authority.rpc, ownerUserId: "user-1", config });
   await assert.rejects(() => completeYoutubeConnection({ rpc: authority.rpc, code: "one-time-code",
-    state: new URL(opened.authorizationUrl).searchParams.get("state")!,
+    state: new URL(opened.authorizationUrl).searchParams.get("state")!, browserState: new URL(opened.authorizationUrl).searchParams.get("state")!,
     config: { ...config, fetchImpl: googleFetch(false) } }), /youtube_scope_insufficient/);
   assert.equal(authority.generation(), 0);
   assert.equal(authority.calls.some((call) => call.fn === "commit_publishing_credential_generation"), false);
@@ -87,7 +125,7 @@ test("callback rejects a token missing the required publishing scope without per
 test("provider revocation preserves the prior credential generation and disables the connection", async () => {
   const authority = fakeAuthority();
   const opened = await initiateYoutubeConnection({ rpc: authority.rpc, ownerUserId: "user-1", config });
-  await completeYoutubeConnection({ rpc: authority.rpc, code: "one-time-code", state: new URL(opened.authorizationUrl).searchParams.get("state")!, config });
+  await completeYoutubeConnection({ rpc: authority.rpc, code: "one-time-code", state: new URL(opened.authorizationUrl).searchParams.get("state")!, browserState: new URL(opened.authorizationUrl).searchParams.get("state")!, config });
   const priorGeneration = authority.generation();
   const revokedFetch = (async (input: string | URL | Request) => String(input).includes("oauth2.googleapis.com/token")
     ? Response.json({ error: "invalid_grant" }, { status: 400 })
@@ -102,7 +140,7 @@ test("provider revocation preserves the prior credential generation and disables
 test("disconnect revokes server-side credentials and returns only safe confirmation", async () => {
   const authority = fakeAuthority();
   const opened = await initiateYoutubeConnection({ rpc: authority.rpc, ownerUserId: "user-1", config });
-  await completeYoutubeConnection({ rpc: authority.rpc, code: "one-time-code", state: new URL(opened.authorizationUrl).searchParams.get("state")!, config });
+  await completeYoutubeConnection({ rpc: authority.rpc, code: "one-time-code", state: new URL(opened.authorizationUrl).searchParams.get("state")!, browserState: new URL(opened.authorizationUrl).searchParams.get("state")!, config });
   let revokeBody = "";
   const result = await disconnectYoutubeConnection({ rpc: authority.rpc, ownerUserId: "user-1", connectionId: "connection-1", config: { ...config, fetchImpl: (async (_input, init) => { revokeBody = String(init?.body); return new Response(null, { status: 200 }); }) as typeof fetch } });
   assert.equal(result.providerRevocationConfirmed, true);
