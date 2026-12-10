@@ -1139,8 +1139,7 @@ type UseChatWorkspaceSttArgs = {
   uploadHearthSttAudio: (args: { workpieceId: string; blob: Blob }) => Promise<HearthSttUploadResult>;
   requestHearthSttTranscript: (args: {
     workpieceId: string;
-    storageKey: string;
-    mimeType: string;
+    uploadId: string;
     signal: AbortSignal;
   }) => Promise<HearthSttResult>;
   sendChatMessage: (args: { requestContent: string; source?: "voice" | "typed" | "shortcut" }) => Promise<void>;
@@ -1264,8 +1263,7 @@ export function useChatWorkspaceStt(args: UseChatWorkspaceSttArgs): {
     try {
       transcriptResult = await args.requestHearthSttTranscript({
         workpieceId: episodeId,
-        storageKey: uploaded.storageKey,
-        mimeType: uploaded.mimeType || blobArgs.mimeType,
+        uploadId: uploaded.uploadId,
         signal: controller.signal,
       });
     } finally {

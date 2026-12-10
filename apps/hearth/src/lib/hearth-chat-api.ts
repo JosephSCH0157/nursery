@@ -153,7 +153,7 @@ export type HearthSttUploadResult =
   | {
       ok: true;
       status: number;
-      storageKey: string;
+      uploadId: string;
       mimeType: string;
       fileSize: number;
     }
@@ -222,6 +222,51 @@ function readStringField(payload: unknown, key: string): string | null {
 function isUuid(value: string | null | undefined): value is string {
   if (!value) return false;
   return UUID_RE.test(value.trim());
+}
+
+type HearthSttUploadAuthorityPayload = {
+  uploadId: string;
+  workpieceId: string;
+  storageBucket: string;
+  storageKey: string;
+  mimeType: string;
+  byteSize: number;
+  state: "prepared" | "ready";
+};
+
+function readHearthSttUploadAuthorityPayload(
+  payload: unknown,
+  expectedState: HearthSttUploadAuthorityPayload["state"],
+): HearthSttUploadAuthorityPayload | null {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const row = payload as Record<string, unknown>;
+  const uploadId = readStringField(row, "upload_id")?.trim() ?? null;
+  const workpieceId = readStringField(row, "workpiece_id")?.trim() ?? null;
+  const storageBucket = readStringField(row, "storage_bucket")?.trim() ?? null;
+  const storageKey = readStringField(row, "storage_key")?.trim() ?? null;
+  const mimeType = readStringField(row, "mime_type")?.trim() ?? null;
+  const byteSize = typeof row.byte_size === "number" ? row.byte_size : null;
+  const state = readStringField(row, "state")?.trim() ?? null;
+  if (!isUuid(uploadId) || !isUuid(workpieceId) || storageBucket !== HEARTH_STT_BUCKET
+    || !storageKey || !mimeType || byteSize === null
+    || !Number.isSafeInteger(byteSize) || byteSize <= 0
+    || state !== expectedState) {
+    return null;
+  }
+  const expectedPrefix = `workpieces/${workpieceId}/stt/${uploadId}.`;
+  const extension = storageKey.startsWith(expectedPrefix)
+    ? storageKey.slice(expectedPrefix.length)
+    : "";
+  if (!["webm", "mp3", "wav", "ogg", "m4a"].includes(extension)) return null;
+  return {
+    uploadId,
+    workpieceId,
+    storageBucket,
+    storageKey,
+    mimeType,
+    byteSize,
+    state: expectedState,
+  };
 }
 
 function sanitizeEventPayload(payload?: Record<string, unknown>): Record<string, unknown> {
@@ -886,17 +931,6 @@ function createClientRequestId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function extensionFromMimeType(mimeType: string): string {
-  const normalized = mimeType.trim().toLowerCase();
-  if (!normalized) return "webm";
-  if (normalized.includes("webm")) return "webm";
-  if (normalized.includes("mpeg") || normalized.includes("mp3")) return "mp3";
-  if (normalized.includes("wav")) return "wav";
-  if (normalized.includes("ogg")) return "ogg";
-  if (normalized.includes("mp4") || normalized.includes("m4a")) return "m4a";
-  return "webm";
-}
-
 function resolveBlobMimeType(blob: Blob): string {
   const trimmed = blob.type?.trim();
   if (trimmed) return trimmed;
@@ -1149,10 +1183,44 @@ export async function uploadHearthSttAudio(args: {
   }
 
   const mimeType = resolveBlobMimeType(args.blob);
-  const extension = extensionFromMimeType(mimeType);
-  const fileName = `${createClientRequestId()}.${extension}`;
-  const storageKey = `workpieces/${workpieceId}/stt/${fileName}`;
-  const storagePath = createStorageObjectPath([HEARTH_STT_BUCKET, ...storageKey.split("/")]);
+  let prepareResponse: Response;
+  try {
+    prepareResponse = await fetch(`${config.url}/rest/v1/rpc/prepare_hearth_stt_upload`, {
+      method: "POST",
+      headers: buildSupabaseRpcHeaders(config, accessToken),
+      body: JSON.stringify({
+        p_workpiece_id: workpieceId,
+        p_mime_type: mimeType,
+        p_byte_size: args.blob.size,
+      }),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Upload preparation failed.";
+    return { ok: false, status: 0, error: message };
+  }
+  const preparePayload = await prepareResponse.json().catch(() => null);
+  if (!prepareResponse.ok) {
+    return {
+      ok: false,
+      status: prepareResponse.status,
+      error: readErrorText(preparePayload, `Upload preparation failed (${prepareResponse.status})`),
+    };
+  }
+  const prepared = readHearthSttUploadAuthorityPayload(preparePayload, "prepared");
+  if (!prepared
+    || prepared.workpieceId.toLowerCase() !== workpieceId.toLowerCase()
+    || prepared.byteSize !== args.blob.size) {
+    return {
+      ok: false,
+      status: 502,
+      error: "Upload preparation returned invalid authority.",
+    };
+  }
+
+  const storagePath = createStorageObjectPath([
+    prepared.storageBucket,
+    ...prepared.storageKey.split("/"),
+  ]);
   const uploadUrl = `${config.url}/storage/v1/object/${storagePath}`;
 
   let response: Response;
@@ -1162,7 +1230,7 @@ export async function uploadHearthSttAudio(args: {
       headers: {
         apikey: config.anonKey,
         authorization: `Bearer ${accessToken}`,
-        "content-type": mimeType,
+        "content-type": prepared.mimeType,
         "x-upsert": "false",
       },
       body: args.blob,
@@ -1190,33 +1258,64 @@ export async function uploadHearthSttAudio(args: {
     };
   }
 
+  let finalizeResponse: Response;
+  try {
+    finalizeResponse = await fetch(`${config.url}/rest/v1/rpc/finalize_hearth_stt_upload`, {
+      method: "POST",
+      headers: buildSupabaseRpcHeaders(config, accessToken),
+      body: JSON.stringify({ p_upload_id: prepared.uploadId }),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Upload finalization failed.";
+    return { ok: false, status: 0, error: message };
+  }
+  const finalizePayload = await finalizeResponse.json().catch(() => null);
+  if (!finalizeResponse.ok) {
+    return {
+      ok: false,
+      status: finalizeResponse.status,
+      error: readErrorText(finalizePayload, `Upload finalization failed (${finalizeResponse.status})`),
+    };
+  }
+  const finalized = readHearthSttUploadAuthorityPayload(finalizePayload, "ready");
+  if (!finalized
+    || finalized.uploadId !== prepared.uploadId
+    || finalized.workpieceId !== prepared.workpieceId
+    || finalized.storageBucket !== prepared.storageBucket
+    || finalized.storageKey !== prepared.storageKey
+    || finalized.byteSize !== prepared.byteSize) {
+    return {
+      ok: false,
+      status: 502,
+      error: "Upload finalization returned invalid authority.",
+    };
+  }
+
   return {
     ok: true,
-    status: response.status,
-    storageKey,
-    mimeType,
+    status: finalizeResponse.status,
+    uploadId: finalized.uploadId,
+    mimeType: finalized.mimeType,
     fileSize: args.blob.size,
   };
 }
 
 export async function requestHearthSttTranscript(args: {
   workpieceId: string;
-  storageKey: string;
-  mimeType?: string;
+  uploadId: string;
   workspaceId?: string | null;
   signal?: AbortSignal;
 }): Promise<HearthSttResult> {
   const settings = resolveAiSettingsFromStorage();
   const lane = settings.lane;
   const workpieceId = args.workpieceId.trim();
-  const storageKey = args.storageKey.trim();
-  const mimeType = args.mimeType?.trim();
+  const uploadId = args.uploadId.trim();
 
-  if (!workpieceId || !storageKey) {
+  if (!workpieceId || !isUuid(uploadId)) {
     return {
       ok: false,
       status: 400,
-      error: "workpieceId and storageKey are required.",
+      error: "workpieceId and a valid uploadId are required.",
       runtime: { tokenBalance: null, billingMode: lane },
     };
   }
@@ -1260,10 +1359,7 @@ export async function requestHearthSttTranscript(args: {
       body: JSON.stringify({
         lane,
         action_id: actionId,
-        workspace_id: args.workspaceId ?? null,
-        workpiece_id: workpieceId,
-        storage_key: storageKey,
-        ...(mimeType ? { mime_type: mimeType } : {}),
+        upload_id: uploadId,
         ...(spendingAcceptance ? { spending_acceptance: spendingAcceptance } : {}),
       }),
       signal: args.signal,

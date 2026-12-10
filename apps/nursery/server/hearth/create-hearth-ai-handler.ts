@@ -337,14 +337,22 @@ type AttachmentContextRequest = {
 };
 
 type SttReqBody = {
-  workpiece_id?: unknown;
-  storage_key?: unknown;
-  mime_type?: unknown;
+  upload_id?: unknown;
   lane?: unknown;
   action_id?: unknown;
-  workspace_id?: unknown;
   paid_execution?: unknown;
   spending_acceptance?: unknown;
+};
+
+type HearthSttUploadAuthority = {
+  uploadId: string;
+  workspaceId: string;
+  workpieceId: string;
+  storageBucket: string;
+  storageKey: string;
+  mimeType: string;
+  byteSize: number;
+  state: "ready" | "consumed";
 };
 
 type AiKeysConnectReqBody = {
@@ -575,6 +583,44 @@ function isOpenAiModelAccessError(detail: string): boolean {
 
 function isUuid(value: string | null): value is string {
   return !!value && UUID_RE.test(value);
+}
+
+function normalizeHearthSttUploadAuthority(
+  payload: unknown,
+  expectedBucket: string,
+  expectedState: HearthSttUploadAuthority["state"],
+): HearthSttUploadAuthority | null {
+  if (!isRecord(payload)) return null;
+  const uploadId = readOptionalString(payload.upload_id);
+  const workspaceId = readOptionalString(payload.workspace_id);
+  const workpieceId = readOptionalString(payload.workpiece_id);
+  const storageBucket = readOptionalString(payload.storage_bucket);
+  const storageKey = readOptionalString(payload.storage_key);
+  const mimeType = readOptionalString(payload.mime_type);
+  const byteSize = readOptionalNumber(payload.byte_size);
+  const state = readOptionalString(payload.state);
+  if (!isUuid(uploadId) || !isUuid(workspaceId) || !isUuid(workpieceId)
+    || storageBucket !== expectedBucket || !storageKey || !mimeType
+    || byteSize === null || !Number.isSafeInteger(byteSize)
+    || byteSize <= 0 || byteSize > STT_MAX_BYTES
+    || state !== expectedState) {
+    return null;
+  }
+  const expectedKeyPrefix = `workpieces/${workpieceId}/stt/${uploadId}.`;
+  const extension = storageKey.startsWith(expectedKeyPrefix)
+    ? storageKey.slice(expectedKeyPrefix.length)
+    : "";
+  if (!["webm", "mp3", "wav", "ogg", "m4a"].includes(extension)) return null;
+  return {
+    uploadId,
+    workspaceId,
+    workpieceId,
+    storageBucket,
+    storageKey,
+    mimeType,
+    byteSize,
+    state: expectedState,
+  };
 }
 
 function normalizeCreatorProfile(payload: unknown): CreatorProfile {
@@ -3737,29 +3783,63 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
           });
         }
 
-        const workpieceId = readOptionalString(bodyRaw.workpiece_id);
-        const storageKey = readOptionalString(bodyRaw.storage_key);
-        const mimeType = readOptionalString(bodyRaw.mime_type);
-
-        if (!workpieceId || !storageKey) {
+        const uploadId = readOptionalString(bodyRaw.upload_id);
+        if (!isUuid(uploadId) || !bearerToken) {
           return jsonResponse(400, {
             ok: false,
-            error: "workpiece_id and storage_key are required",
+            error: "A valid upload_id is required",
             ...buildBillingSnapshot(lane),
           });
         }
 
-        const expectedPrefix = `workpieces/${workpieceId}/stt/`;
-        if (!storageKey.startsWith(expectedPrefix)) {
-          return jsonResponse(400, {
+        const resolvedUpload = await callUserScopedTongsRpc({
+          accessToken: bearerToken,
+          fn: "resolve_hearth_stt_upload",
+          payload: { p_upload_id: uploadId },
+        });
+        if (!resolvedUpload.ok) {
+          return jsonResponse(403, {
             ok: false,
-            error: "storage_key must be inside workpiece STT path",
+            error: "The transcription upload is not available to this user.",
+            code: "stt_upload_not_authorized",
             ...buildBillingSnapshot(lane),
           });
         }
 
-        const { data: audioBlob, error: downloadError } = await supabaseService.storage
-          .from(sttBucket)
+        const uploadAuthority = normalizeHearthSttUploadAuthority(
+          resolvedUpload.data,
+          sttBucket,
+          "ready",
+        );
+        if (!uploadAuthority || uploadAuthority.uploadId !== uploadId.toLowerCase()) {
+          return jsonResponse(502, {
+            ok: false,
+            error: "The transcription upload authority is invalid.",
+            code: "stt_upload_authority_invalid",
+            ...buildBillingSnapshot(lane),
+          });
+        }
+        const {
+          workspaceId,
+          workpieceId,
+          storageBucket,
+          storageKey,
+          mimeType,
+          byteSize,
+        } = uploadAuthority;
+        if (!supabaseUrl || !supabaseRpcKey) {
+          return jsonResponse(500, {
+            ok: false,
+            error: "Supabase user storage is not configured.",
+            ...buildBillingSnapshot(lane),
+          });
+        }
+        const supabaseUser = createClient<Database>(supabaseUrl, supabaseRpcKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: { headers: { authorization: `Bearer ${bearerToken}` } },
+        });
+        const { data: audioBlob, error: downloadError } = await supabaseUser.storage
+          .from(storageBucket)
           .download(storageKey);
 
         if (downloadError || !audioBlob) {
@@ -3770,10 +3850,11 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
           });
         }
 
-        if (audioBlob.size <= 0) {
-          return jsonResponse(400, {
+        if (audioBlob.size !== byteSize) {
+          return jsonResponse(409, {
             ok: false,
-            error: "Audio file is empty.",
+            error: "Audio file no longer matches its authorized upload.",
+            code: "stt_upload_size_mismatch",
             ...buildBillingSnapshot(lane),
           });
         }
@@ -3796,8 +3877,7 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
           });
         }
         if (transcriptionMode === "enforce" || transcriptionMode === "halt_new") {
-          const workspaceId = readOptionalString(bodyRaw.workspace_id);
-          if (!workspaceId || !isUuid(workspaceId) || !openAiTextGate || !bearerToken) {
+          if (!openAiTextGate) {
             return jsonResponse(401, {
               ok: false,
               error: "Authenticated workspace funding is required for transcription.",
@@ -3919,7 +3999,23 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
                 ...buildBillingSnapshot(lane),
               });
             }
-            await supabaseService.storage.from(sttBucket).remove([storageKey]).catch(() => undefined);
+            const consumedUpload = await callUserScopedTongsRpc({
+              accessToken: bearerToken,
+              fn: "consume_hearth_stt_upload",
+              payload: { p_upload_id: uploadId },
+            });
+            const consumedAuthority = consumedUpload.ok
+              ? normalizeHearthSttUploadAuthority(consumedUpload.data, sttBucket, "consumed")
+              : null;
+            if (consumedAuthority
+              && consumedAuthority.uploadId === uploadAuthority.uploadId
+              && consumedAuthority.storageBucket === uploadAuthority.storageBucket
+              && consumedAuthority.storageKey === uploadAuthority.storageKey) {
+              await supabaseService.storage
+                .from(consumedAuthority.storageBucket)
+                .remove([consumedAuthority.storageKey])
+                .catch(() => undefined);
+            }
             return jsonResponse(200, {
               ok: true,
               text: typeof coordinated.result.text === "string" ? coordinated.result.text : "",
@@ -3986,7 +4082,7 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
             upstream = await runAIRequest({
               lane: resolvedCredentials.billingLane,
               userId,
-              workspaceId: null,
+              workspaceId,
               workpieceId,
               sessionId: null,
               feature: AI_USAGE_FEATURE.SPEECH_TRANSCRIPTION,
@@ -4038,7 +4134,7 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
               userId,
               lane: effectiveLane,
               provider: "openai",
-              workspaceId: null,
+              workspaceId,
               workpieceId,
               sessionId: null,
               feature: AI_USAGE_FEATURE.SPEECH_TRANSCRIPTION,
@@ -4083,7 +4179,7 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
             userId,
             lane: effectiveLane,
             provider: "openai",
-            workspaceId: null,
+            workspaceId,
             workpieceId,
             sessionId: null,
             feature: AI_USAGE_FEATURE.SPEECH_TRANSCRIPTION,
