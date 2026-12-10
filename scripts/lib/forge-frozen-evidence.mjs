@@ -72,6 +72,8 @@ export const STORAGE_CAPACITY_AUTHORITY_SHA256 = "835312f662e5e2583f478a7b1c4eef
 // Exact forward-byte registration only; this does not certify historical upgrade equivalence.
 export const TONGS_ATOMIC_SCRIPT_PUBLICATION_PATH = "supabase/migrations/20261210003101_tongs_atomic_script_publication_forward.sql";
 export const TONGS_ATOMIC_SCRIPT_PUBLICATION_SHA256 = "96a030a3ec2dbdbca94a58596fa3b03ad1b84b3a5770d5fd15eb85eb44d90025";
+export const TONGS_EPISODE_SPLIT_ATOMIC_PUBLICATION_PATH = "supabase/migrations/20261210003434_tongs_episode_split_atomic_publication_forward.sql";
+export const TONGS_EPISODE_SPLIT_ATOMIC_PUBLICATION_SHA256 = "1b877534479687054953befc5e353e13dcc297dcc1303ef610a2dfb0292bb3dc";
 export const HISTORICAL_MANIFEST_PATH = "docs/database/baseline/v1-gate1/historical-migrations.sha256.json";
 export const HISTORICAL_MANIFEST_SHA256 = "66a094037af456e95b34ec0ca3fb18bcc791d296fa6c2619af9639a87f7d7f40";
 
@@ -1292,6 +1294,7 @@ export function verifyFrozenEvidence({
       ["hearth-stt-upload-object-authority", "20261206050000", "supabase/migrations/20261206050000_hearth_stt_upload_object_authority.sql", "9f1f2b55e12062f02aaca8366e72e1c6a13091100bbbe7be6d02a14d13a203af"],
       ["tongs-authorization-boundary", "20261206100519", "supabase/migrations/20261206100519_tongs_authorization_boundary.sql", "52b1e18d19f544174c06ac9d940f997f665b5ed9213bccf6950c749c20f9ce46"],
       ["tongs-atomic-script-publication", "20261210003101", TONGS_ATOMIC_SCRIPT_PUBLICATION_PATH, TONGS_ATOMIC_SCRIPT_PUBLICATION_SHA256],
+      ["tongs-episode-split-atomic-publication", "20261210003434", TONGS_EPISODE_SPLIT_ATOMIC_PUBLICATION_PATH, TONGS_EPISODE_SPLIT_ATOMIC_PUBLICATION_SHA256],
     ].map(([gate, version, path, sha256]) => ({ gate, contract: { sharedTailAddition: { version, path, sha256 } } })),
   ];
   return verifyAnchoredFileSet({ root, head, anchor, trustSuccessor, successors, scope, requireExactWorktreeBytes });

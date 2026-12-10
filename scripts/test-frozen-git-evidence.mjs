@@ -148,6 +148,7 @@ try {
     "supabase/migrations/20261206050000_hearth_stt_upload_object_authority.sql",
     "supabase/migrations/20261206100519_tongs_authorization_boundary.sql",
     "supabase/migrations/20261210003101_tongs_atomic_script_publication_forward.sql",
+    "supabase/migrations/20261210003434_tongs_episode_split_atomic_publication_forward.sql",
   ];
   assert.equal(published.successorFileCount, expectedSuccessorPaths.length);
   assert.deepEqual(

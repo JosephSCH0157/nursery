@@ -49,6 +49,15 @@ const approvals=await one("script_approval_revisions",q=>q.select("id,script_tex
 const byId=new Map(approvals.map((row)=>[row.id,row]));
 must(byId.get(IDS.sourceApproval)?.script_content_hash===EXPECTED.sourceHash,"Original approval changed.");
 must(byId.get(IDS.destinationSourceApproval)?.script_content_hash===EXPECTED.destinationHash,"Destination source approval changed.");
+// A reviewed basis is mandatory; never silently rebase a recovery on a fresh read.
+const option=name=>process.argv.find(arg=>arg.startsWith(`${name}=`))?.slice(name.length+1);
+const expectedScriptRevision=Number(option('--expected-script-revision'));
+const expectedScriptHash=option('--expected-script-hash');
+must(Number.isSafeInteger(expectedScriptRevision)&&expectedScriptRevision>0&&/^[a-f0-9]{64}$/.test(expectedScriptHash||''),'Provide the reviewed --expected-script-revision and --expected-script-hash.');
+const scriptRow=await one('workpiece_files',q=>q.select('revision,hash_value').eq('workpiece_id',IDS.sourceWorkpiece).eq('path','script/script.md').single());
+must(scriptRow.revision===expectedScriptRevision&&scriptRow.hash_value===expectedScriptHash,'Canonical script changed since recovery basis was reviewed.');
+const operationId=label=>{const h=hash(Buffer.from(`${IDS.operationKey}:${label}`));return `${h.slice(0,8)}-${h.slice(8,12)}-8${h.slice(13,16)}-a${h.slice(17,20)}-${h.slice(20,32)}`;};
+const sourceOperation=operationId('source'),destinationOperation=operationId('destination');
 const chatRow=await one("workpiece_files",q=>q.select("*").eq("workpiece_id",IDS.sourceWorkpiece).eq("path","hearth/chat.v1.json").single());
 must(chatRow.revision===EXPECTED.chatRevision&&chatRow.hash_value===EXPECTED.chatHash,"Chat authority changed.");
 const downloaded=await admin.storage.from(chatRow.storage_bucket).download(chatRow.storage_key);if(downloaded.error)throw downloaded.error;
@@ -58,12 +67,12 @@ must(hash(sourceScriptBytes)===EXPECTED.sourceHash&&hash(destinationScriptBytes)
 const emptyChatBytes=Buffer.from(JSON.stringify({schema:"hearth.chat.v1",updatedAt:0,chats:{}}),"utf8");
 const prefix=`recovery/${IDS.operationKey.replaceAll(":","-")}`;
 const staged={
-  source_script:{storage_bucket:bucket,storage_key:`${prefix}/source/script.md`,bytes:sourceScriptBytes.length,hash_value:hash(sourceScriptBytes)},
+  source_script:{storage_bucket:bucket,storage_key:`workpieces/${IDS.sourceWorkpiece}/script/publications/${sourceOperation}/script.md`,bytes:sourceScriptBytes.length,hash_value:hash(sourceScriptBytes)},
   source_chat:{storage_bucket:bucket,storage_key:`${prefix}/source/chat.v1.json`,bytes:emptyChatBytes.length,hash_value:hash(emptyChatBytes)},
-  destination_script:{storage_bucket:bucket,storage_key:`${prefix}/destination/script.md`,bytes:destinationScriptBytes.length,hash_value:hash(destinationScriptBytes)},
+  destination_script:{storage_bucket:bucket,storage_key:`workpieces/${IDS.destinationWorkpiece}/script/publications/${destinationOperation}/script.md`,bytes:destinationScriptBytes.length,hash_value:hash(destinationScriptBytes)},
   destination_chat:{storage_bucket:bucket,storage_key:`${prefix}/destination/chat.v1.json`,bytes:chatBytes.length,hash_value:hash(chatBytes)},
 };
-const manifest={workspace_id:IDS.workspace,project_id:IDS.project,source_workpiece_id:IDS.sourceWorkpiece,destination_workpiece_id:IDS.destinationWorkpiece,destination_label:"in the forge 8/26/26",destination_link_id:IDS.destinationLink,destination_approval_id:IDS.destinationApproval,source_restore_approval_id:IDS.sourceApproval,destination_source_approval_id:IDS.destinationSourceApproval,source_restore_script_hash:EXPECTED.sourceHash,destination_script_hash:EXPECTED.destinationHash,expected_source_approval_revision:2,expected_chat_revision:EXPECTED.chatRevision,expected_chat_hash:EXPECTED.chatHash,expected_image_revision_id:EXPECTED.currentImage,expected_broll_revision_id:EXPECTED.currentBroll,expected_reference_clip_revision_id:EXPECTED.currentReferenceClip,expected_reference_visual_revision_id:EXPECTED.currentReferenceVisual,restore_image_revision_id:EXPECTED.restoreImage[0],restore_image_revision:EXPECTED.restoreImage[1],restore_broll_revision_id:EXPECTED.restoreBroll[0],restore_broll_revision:EXPECTED.restoreBroll[1],restore_reference_clip_revision_id:EXPECTED.restoreReferenceClip[0],restore_reference_clip_revision:EXPECTED.restoreReferenceClip[1],restore_reference_visual_revision_id:EXPECTED.restoreReferenceVisual[0],restore_reference_visual_revision:EXPECTED.restoreReferenceVisual[1],source_spark_id:IDS.sourceSpark,destination_spark_id:IDS.destinationSpark,staged_files:staged};
+const manifest={expected_source_script_revision:expectedScriptRevision,expected_source_script_hash:expectedScriptHash,source_publication_operation_id:sourceOperation,destination_publication_operation_id:destinationOperation,workspace_id:IDS.workspace,project_id:IDS.project,source_workpiece_id:IDS.sourceWorkpiece,destination_workpiece_id:IDS.destinationWorkpiece,destination_label:"in the forge 8/26/26",destination_link_id:IDS.destinationLink,destination_approval_id:IDS.destinationApproval,source_restore_approval_id:IDS.sourceApproval,destination_source_approval_id:IDS.destinationSourceApproval,source_restore_script_hash:EXPECTED.sourceHash,destination_script_hash:EXPECTED.destinationHash,expected_source_approval_revision:2,expected_chat_revision:EXPECTED.chatRevision,expected_chat_hash:EXPECTED.chatHash,expected_image_revision_id:EXPECTED.currentImage,expected_broll_revision_id:EXPECTED.currentBroll,expected_reference_clip_revision_id:EXPECTED.currentReferenceClip,expected_reference_visual_revision_id:EXPECTED.currentReferenceVisual,restore_image_revision_id:EXPECTED.restoreImage[0],restore_image_revision:EXPECTED.restoreImage[1],restore_broll_revision_id:EXPECTED.restoreBroll[0],restore_broll_revision:EXPECTED.restoreBroll[1],restore_reference_clip_revision_id:EXPECTED.restoreReferenceClip[0],restore_reference_clip_revision:EXPECTED.restoreReferenceClip[1],restore_reference_visual_revision_id:EXPECTED.restoreReferenceVisual[0],restore_reference_visual_revision:EXPECTED.restoreReferenceVisual[1],source_spark_id:IDS.sourceSpark,destination_spark_id:IDS.destinationSpark,staged_files:staged};
 const serverHash=await db.rpc("episode_split_recovery_manifest_hash",{p_manifest:manifest});
 if(serverHash.error&&APPLY)throw serverHash.error;
 const manifestHash=serverHash.error?hashJson(manifest):serverHash.data;
@@ -71,8 +80,12 @@ console.log(JSON.stringify({mode:APPLY?"apply":"dry-run",manifest_hash:manifestH
 if(!APPLY)process.exit(0);
 for(const [name,bytes] of [["source_script",sourceScriptBytes],["source_chat",emptyChatBytes],["destination_script",destinationScriptBytes],["destination_chat",chatBytes]]){
   const item=staged[name], existing=await admin.storage.from(item.storage_bucket).download(item.storage_key);
-  if(!existing.error){must(hash(Buffer.from(await existing.data.arrayBuffer()))===item.hash_value,`Staged ${name} conflicts with existing bytes.`);continue;}
+  if(!existing.error){const priorBytes=Buffer.from(await existing.data.arrayBuffer());must(priorBytes.length===item.bytes&&hash(priorBytes)===item.hash_value,`Staged ${name} conflicts with existing bytes.`);continue;}
+  must(String(existing.error.statusCode??existing.error.status)==='404','Staging read failed without confirmed absence.');
   const uploaded=await admin.storage.from(item.storage_bucket).upload(item.storage_key,bytes,{upsert:false,contentType:name.includes("script")?"text/markdown; charset=utf-8":"application/json"});if(uploaded.error)throw uploaded.error;
+  const verified=await admin.storage.from(item.storage_bucket).download(item.storage_key);if(verified.error)throw verified.error;
+  const verifiedBytes=Buffer.from(await verified.data.arrayBuffer());
+  must(verifiedBytes.length===item.bytes&&hash(verifiedBytes)===item.hash_value,`Staged ${name} readback verification failed.`);
 }
 const applied=await db.rpc("apply_episode_split_recovery",{p_manifest:manifest,p_manifest_hash:manifestHash,p_operation_key:IDS.operationKey,p_actor_id:assignment.created_by});if(applied.error)throw applied.error;
 must(applied.data?.outcome==="applied","Recovery did not return an applied receipt.");

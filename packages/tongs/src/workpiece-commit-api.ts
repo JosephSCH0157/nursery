@@ -17346,8 +17346,7 @@ export class TongsCommitService {
     if (published.state === "committed") {
       const cradle = await this.getCradleOrThrow(workpieceId);
       const manifest = await this.loadManifestOrDefault(cradle);
-      const finalized = await finalizeManifestTwoPass(manifest, DEFAULT_WRITTEN_BY, new Date().toISOString());
-      await uploadStorageObject(this.supabase, this.bucket, buildStorageKey(workpieceId, MANIFEST_PATH), finalized.manifestBytes, "application/json");
+      const finalized = await this.publishManifest(manifest, DEFAULT_WRITTEN_BY, new Date().toISOString(), userId);
       await this.upsertWorkpieceFile([{ workpiece_id: workpieceId, path: MANIFEST_PATH, file_type: "manifest", content_type: "application/json", bytes: finalized.finalBytes,
         hash_algo: SHA256_ALGO, hash_value: finalized.finalHash, storage_bucket: this.bucket, storage_key: buildStorageKey(workpieceId, MANIFEST_PATH),
         written_by_tool: "tongs", written_by_tool_version: "atomic-script-v1", written_by_lane: "forge-managed" }]);
