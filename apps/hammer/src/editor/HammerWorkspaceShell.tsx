@@ -100,7 +100,7 @@ import {
   useHammerSourceDeskUploadRefs,
   useHammerWorkspaceShellSourceDeskController,
 } from "./useHammerWorkspaceShellSourceDeskController";
-import { useHammerWorkspaceShellPreviewRuntime } from "./useHammerWorkspaceShellPreviewRuntime";
+import { HammerLocalPlaybackControl } from "./HammerLocalPlaybackControl"; import { useHammerWorkspaceShellPreviewRuntime } from "./useHammerWorkspaceShellPreviewRuntime";
 import {
   deriveHammerAutoPlacementDiagnostics,
   useHammerAutomaticPlacementEvidenceHandler,
@@ -2074,12 +2074,11 @@ function HammerWorkspaceShellWithContext(
 
   const historyController = historyAuthority.getController();
   const historyHeadEntryId = historyController?.document.headEntryId ?? null;
-
   const audioFinishingRackDerived = useHammerAudioFinishingRackDerivedState(editableStudioRack);
   const voicePolish = audioFinishingRackDerived.voicePolish;
   const studioRackHasAudibleProcessing = audioFinishingRackDerived.hasAudibleProcessing;
   const {
-    studioRackComparePreviewStatusLabel, studioRackExactPreviewActive,
+    localPlayback, studioRackComparePreviewStatusLabel, studioRackExactPreviewActive,
     eyeContactUseBackgroundCanvasAsSource,
     visualBackgroundBlurRuntimeStatus,
     setVisualBackgroundBlurRuntimeStatus,
@@ -3884,6 +3883,7 @@ const readinessStatusLabel = readinessVerdict.status === "ready"
             <HammerWorkspaceShellSourceBay vm={{ ...sourceBayVM, historyEpochArchivedNotice }} />
           </section>
           <section className="hammer-preview-bay">
+            <HammerLocalPlaybackControl playback={localPlayback} />
             <HammerWorkspaceShellPreviewBay vm={previewBayVM} analysisAuthority={placementFrameAnalysisAuthority} />
           </section>
           <section className="hammer-tool-bay">

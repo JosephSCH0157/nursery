@@ -30,6 +30,7 @@
     "test:persistence": "tsx tests/hammerPersistence.test.ts",
     "test:visual-placements": "tsx tests/hammerVisualPlacements.test.ts",
     "test:edit-plan-signature": "tsx tests/editPlanSignature.test.ts",
+    "test:local-playback": "tsx --test tests/hammerLocalMedia.test.ts",
     "test:media-truth": "tsx tests/mediaTruth.test.ts",
     "test:preview": "tsx tests/transcriptPreview.test.ts",
     "test:preview-performance": "tsx tests/hammerPreviewPerformance.test.ts && tsx tests/hammerPreviewPerformanceReceipt.test.ts && tsx tests/hammerPreviewRuntime.test.ts",
@@ -83,6 +84,7 @@
     "@forge/tongs": "workspace:*",
     "@mediapipe/selfie_segmentation": "^0.1.1675465747",
     "@mediapipe/tasks-vision": "^0.10.34",
+    "@noble/hashes": "2.4.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.13.1"

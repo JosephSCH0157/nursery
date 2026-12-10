@@ -111,3 +111,13 @@ test("generic previews preserve hydrated-media and transcript fallback behavior"
     rawPlaybackSource: buffered,
   }).durationSec, 40);
 });
+
+test("verified local sources use the same canonical duration and identity checks", () => {
+  for (const mismatch of [false, true]) {
+    const local = { ...signedSource(mismatch ? { recordingRevisionId: "other" } : {}), kind: "verified_local" as const, url: "blob:verified-file", expiresAt: null };
+    const result = resolveHammerTransportDurationAuthority({ mediaRef: mediaRef(), transcriptDurationSec: 601.406,
+      canonicalRecordingId: identity.canonicalRecordingId, recordingRevisionId: identity.recordingRevisionId, rawPlaybackSource: local });
+    assert.equal(result.playbackSourceAccepted, !mismatch);
+    if (!mismatch) assert.deepEqual(result.verifiedDurationAuthority, { source: "blob:verified-file", durationSec: 603.848 });
+  }
+});

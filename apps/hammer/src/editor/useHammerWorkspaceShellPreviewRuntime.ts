@@ -1,3 +1,4 @@
+import { useHammerLocalPlayback, type HammerLocalPlayback } from "./useHammerLocalPlayback";
 import type { Dispatch, SetStateAction } from "react";
 import type { MediaRef } from "../../../../packages/contracts/hammer/media-resolver.contract";
 import type { HammerTranscriptSegment } from "../../../../packages/contracts/hammer/transcript.contract";
@@ -60,6 +61,7 @@ export type UseHammerWorkspaceShellPreviewRuntimeArgs = {
 };
 
 export type UseHammerWorkspaceShellPreviewRuntimeResult = {
+  localPlayback: HammerLocalPlayback;
   studioRackComparePreviewStatusLabel: string | null;
   studioRackExactPreviewActive: boolean;
   eyeContactUseBackgroundCanvasAsSource: boolean;
@@ -83,8 +85,10 @@ export function useHammerWorkspaceShellPreviewRuntime(
   } = useHammerVisualPreviewRuntimeState();
 
   const audioPreviewRefs = useHammerAudioFinishingPreviewRefs();
+  const localPlayback = useHammerLocalPlayback({ workspaceId: args.launchContext.workspace_id, workpieceId: args.launchContext.workpiece_id, canonicalRecordingId: args.canonicalRecordingId, recordingRevisionId: args.recordingRevisionId, mediaRef: args.mediaRef });
 
   useHammerAudioFinishingPreviewEffects({
+    localPlayback,
     activeTool: args.activeTool,
     currentPass: args.currentPass,
     compareMode: args.audioFinalizationCompareMode,
@@ -122,6 +126,7 @@ export function useHammerWorkspaceShellPreviewRuntime(
   const studioRackExactPreviewActive = Boolean(studioRackPreviewSrc && args.playbackMediaSrc === studioRackPreviewSrc);
 
   return {
+    localPlayback,
     studioRackComparePreviewStatusLabel,
     studioRackExactPreviewActive,
     eyeContactUseBackgroundCanvasAsSource,

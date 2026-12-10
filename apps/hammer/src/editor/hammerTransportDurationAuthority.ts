@@ -53,7 +53,7 @@ function fallbackDuration(args: {
 
 /**
  * Promotes a duration into transport authority only when it is carried by the
- * signed source selected for the same canonical recording, active revision,
+ * signed or verified local source selected for the same canonical recording, active revision,
  * and immutable media hash. Transcript timing remains an overlay and cannot
  * shorten canonical media.
  */
@@ -65,7 +65,7 @@ export function resolveHammerTransportDurationAuthority(args: {
   rawPlaybackSource: HammerRawPlaybackSource | null;
 }): HammerTransportDurationResolution {
   const source = args.rawPlaybackSource;
-  if (source?.kind !== "canonical_signed") {
+  if (source?.kind !== "canonical_signed" && source?.kind !== "verified_local") {
     return fallbackDuration(args);
   }
 
@@ -89,7 +89,7 @@ export function resolveHammerTransportDurationAuthority(args: {
       ...args,
       diagnostic: Object.freeze({
         code: "hammer_transport_canonical_authority_missing",
-        message: "The signed canonical playback source did not include source authority.",
+        message: "The canonical playback source did not include source authority.",
       }),
       playbackSourceAccepted: false,
     });
@@ -103,7 +103,7 @@ export function resolveHammerTransportDurationAuthority(args: {
       ...args,
       diagnostic: Object.freeze({
         code: "hammer_transport_canonical_authority_mismatch",
-        message: "The signed playback authority does not match the hydrated canonical recording, revision, and source SHA-256.",
+        message: "The playback authority does not match the hydrated canonical recording, revision, and source SHA-256.",
       }),
       playbackSourceAccepted: false,
     });
@@ -130,7 +130,7 @@ export function resolveHammerTransportDurationAuthority(args: {
       ...args,
       diagnostic: Object.freeze({
         code: "hammer_transport_canonical_duration_mismatch",
-        message: "The signed playback duration contradicts the hydrated canonical recording duration.",
+        message: "The playback duration contradicts the hydrated canonical recording duration.",
       }),
       playbackSourceAccepted: false,
     });

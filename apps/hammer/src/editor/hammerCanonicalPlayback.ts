@@ -3,7 +3,7 @@ import { loadHammerCanonicalPlayableMedia, loadWorkpieceMediaPreviewUrl, type To
 
 export type HammerRawPlaybackSource = Readonly<{
   url: string;
-  kind: "canonical_signed" | "buffered_preview";
+  kind: "canonical_signed" | "verified_local" | "buffered_preview";
   expiresAt: string | null;
   authority: Readonly<{
     canonicalRecordingId: string;
