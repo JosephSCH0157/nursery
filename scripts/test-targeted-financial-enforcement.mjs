@@ -50,7 +50,10 @@ const attempt=(n)=>`select tongs.authorize_owner_cost_provider_attempt('${id(n+1
 const submit=(n)=>`select tongs.append_owner_cost_attempt_event('${id(n+2000)}','${id(n+1000)}',2,'submitted',null,'{}','{}',now());`;
 const controls=`${budget(platform)}${budget(account)}${budget(otherAccount)}
 ${denied(operation(10))}
+${denied(`select tongs.read_anvil_operating_allowance('${user}','test','development','gpt-4o-mini-transcribe');`)}
 ${approve(platform,null)}${approve(account,user)}${approve(otherAccount,other)}
+select public.ok((tongs.read_anvil_operating_allowance('${user}','test','development','gpt-4o-mini-transcribe')->>'platform_budget_id')='${platform}', 'service admission resolves approved platform scope');
+select public.ok((tongs.read_anvil_operating_allowance('${user}','test','development','gpt-4o-mini-transcribe')->>'account_budget_id')='${account}', 'service admission resolves approved member scope');
 ${denied(operation(11,{u:other}))}${denied(operation(12,{duration:2001}))}${denied(operation(13,{env:'live'}))}${denied(operation(14,{model:'unapproved-model'}))}${denied(operation(15,{pb:null}))}
 ${operation(16)}${attempt(16)}${submit(16)}
 select public.ok((select anvil_request_ceiling_micros=100 from tongs.owner_cost_operations where operation_id='${id(16)}'),'approved ordinary member funded without customer credits');
