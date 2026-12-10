@@ -114028,6 +114028,20 @@ var init_dom = __esm({
 });
 
 // src/pairing/pairing-api.ts
+function isTrustedPairingEndpoint(value, projectUrl, localOrigin) {
+  try {
+    const url = new URL(value), project = new URL(projectUrl);
+    if (url.username || url.password || url.search || url.hash) return false;
+    if (localOrigin && url.origin === localOrigin && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+      return url.pathname === "/pair-qr" || url.pathname === "/functions/v1/pair-qr";
+    }
+    if (url.protocol !== "https:") return false;
+    if (url.origin === project.origin) return url.pathname === "/functions/v1/pair-qr";
+    return project.hostname.endsWith(".supabase.co") && url.hostname === project.hostname.replace(/\.supabase\.co$/, ".functions.supabase.co") && url.port === "" && url.pathname === "/pair-qr";
+  } catch {
+    return false;
+  }
+}
 function readString13(value) {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
@@ -114046,6 +114060,15 @@ async function requestPairQr(opts) {
   if (!PAIR_QR_URL) {
     throw new Error("Pairing endpoint unavailable (configure __TP_PAIR_QR_URL or VITE_PAIR_QR_URL).");
   }
+  const projectUrl = readString13(w2.__forgeSupabaseUrl) || readString13(metaEnv2.VITE_SUPABASE_URL) || "https://wtvdjndyxegudufrompx.supabase.co";
+  if (!isTrustedPairingEndpoint(PAIR_QR_URL, projectUrl, typeof window !== "undefined" ? window.location.origin : void 0)) {
+    throw new Error("Pairing endpoint must belong to the configured Forge identity provider.");
+  }
+  const { data, error } = await supabase.auth.getSession();
+  const accessToken = data.session?.access_token;
+  if (error || !accessToken || data.session?.user?.is_anonymous === true) {
+    throw new Error("Sign in to Forge before pairing a display.");
+  }
   const pairPath = (opts.pairPath || DEFAULT_PAIR_PATH).trim() || DEFAULT_PAIR_PATH;
   const ttlMinutes = Number.isFinite(opts.ttlMinutes ?? DEFAULT_TTL_MINUTES) && (opts.ttlMinutes ?? DEFAULT_TTL_MINUTES) > 0 ? opts.ttlMinutes ?? DEFAULT_TTL_MINUTES : DEFAULT_TTL_MINUTES;
   const payload = {
@@ -114058,9 +114081,9 @@ async function requestPairQr(opts) {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
       ...SUPABASE_ANON_KEY2 ? {
-        apikey: String(SUPABASE_ANON_KEY2),
-        Authorization: `Bearer ${String(SUPABASE_ANON_KEY2)}`
+        apikey: String(SUPABASE_ANON_KEY2)
       } : {}
     },
     body: JSON.stringify(payload)
@@ -114100,6 +114123,7 @@ var w2, metaEnv2, DEFAULT_PAIR_QR_URL, PAIR_QR_URL, SUPABASE_ANON_KEY2, PAIR_BAS
 var init_pairing_api = __esm({
   "src/pairing/pairing-api.ts"() {
     "use strict";
+    init_supabaseClient();
     w2 = typeof window !== "undefined" ? window : {};
     metaEnv2 = typeof import.meta !== "undefined" ? import.meta.env || {} : {};
     DEFAULT_PAIR_QR_URL = "https://wtvdjndyxegudufrompx.functions.supabase.co/pair-qr";

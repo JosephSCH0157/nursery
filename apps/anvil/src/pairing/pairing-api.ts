@@ -1,3 +1,5 @@
+import { supabase } from '../forge/supabaseClient';
+
 type PairQrPayload = {
   token: string;
   expiresAt: string;
@@ -15,6 +17,20 @@ type PairQrOpts = {
 const w = typeof window !== 'undefined' ? (window as any) : {};
 const metaEnv = typeof import.meta !== 'undefined' ? (import.meta as any).env || {} : {};
 const DEFAULT_PAIR_QR_URL = 'https://wtvdjndyxegudufrompx.functions.supabase.co/pair-qr';
+
+export function isTrustedPairingEndpoint(value: string, projectUrl: string, localOrigin?: string): boolean {
+  try {
+    const url = new URL(value), project = new URL(projectUrl);
+    if (url.username || url.password || url.search || url.hash) return false;
+    if (localOrigin && url.origin === localOrigin && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+      return url.pathname === '/pair-qr' || url.pathname === '/functions/v1/pair-qr';
+    }
+    if (url.protocol !== 'https:') return false;
+    if (url.origin === project.origin) return url.pathname === '/functions/v1/pair-qr';
+    return project.hostname.endsWith('.supabase.co') && url.hostname === project.hostname.replace(/\.supabase\.co$/, '.functions.supabase.co')
+      && url.port === '' && url.pathname === '/pair-qr';
+  } catch { return false; }
+}
 
 function readString(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -56,6 +72,16 @@ export async function requestPairQr(opts: PairQrOpts): Promise<PairQrPayload> {
   if (!PAIR_QR_URL) {
     throw new Error('Pairing endpoint unavailable (configure __TP_PAIR_QR_URL or VITE_PAIR_QR_URL).');
   }
+  const projectUrl = readString(w.__forgeSupabaseUrl) || readString(metaEnv.VITE_SUPABASE_URL)
+    || 'https://wtvdjndyxegudufrompx.supabase.co';
+  if (!isTrustedPairingEndpoint(PAIR_QR_URL, projectUrl, typeof window !== 'undefined' ? window.location.origin : undefined)) {
+    throw new Error('Pairing endpoint must belong to the configured Forge identity provider.');
+  }
+  const { data, error } = await supabase.auth.getSession();
+  const accessToken = data.session?.access_token;
+  if (error || !accessToken || data.session?.user?.is_anonymous === true) {
+    throw new Error('Sign in to Forge before pairing a display.');
+  }
 
   const pairPath = (opts.pairPath || DEFAULT_PAIR_PATH).trim() || DEFAULT_PAIR_PATH;
   const ttlMinutes =
@@ -74,10 +100,10 @@ export async function requestPairQr(opts: PairQrOpts): Promise<PairQrPayload> {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
       ...(SUPABASE_ANON_KEY
         ? {
             apikey: String(SUPABASE_ANON_KEY),
-            Authorization: `Bearer ${String(SUPABASE_ANON_KEY)}`,
           }
         : {}),
     },
