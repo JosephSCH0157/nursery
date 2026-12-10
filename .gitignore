@@ -36,6 +36,7 @@ supabase/.temp/
 .netlify
 
 # codex scratch
+.codex-attachments/
 apps/hammer/src/editor/_tmp_*.txt
 
 # local ASR diagnostics dumps
