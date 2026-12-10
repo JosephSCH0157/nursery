@@ -11,7 +11,7 @@ import {
   classifyResearchSourceAuthority,
   createHearthResearchRuntime,
   dedupeHearthResearchSources,
-} from "../server/hearth/hearth-research-runtime";
+} from "./helpers/research-runtime-fixture";
 import type { EpisodeContext } from "../../hearth/src/lib/hearth-ai-ops";
 import type { HearthResearchArtifact, HearthResearchBrief, HearthResearchResult, HearthResearchSource } from "../../hearth/src/lib/hearth-research-contract";
 

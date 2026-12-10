@@ -239,6 +239,7 @@ import {
   type AiUsageTrigger,
 } from "../ai-usage-accounting";
 import type { HearthRuntimeConfig } from "./hearth-runtime-config";
+import { authorizeHearthEpisode } from "./hearth-episode-authority";
 import {
   connectUserAiKey,
   disconnectUserAiKey,
@@ -4504,6 +4505,19 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
         });
       };
       const userId = await resolveUserId(bearerToken);
+      if (!userId || !bearerToken) {
+        return admissionFailureResponse({ status: 401, error: "Authentication required.", code: "authentication_required" });
+      }
+      if ((!supabaseUrl || !supabaseRpcKey) && !config.authorizeEpisodeForAccessToken) {
+        return admissionFailureResponse({ status: 403, error: "Episode access denied.", code: "episode_access_denied" });
+      }
+      const episodeCaller = await (config.authorizeEpisodeForAccessToken ?? authorizeHearthEpisode)({
+        supabaseUrl: supabaseUrl ?? '', apiKey: supabaseRpcKey ?? '', accessToken: bearerToken,
+        workspaceId: episodeContext.workspaceId ?? '', episodeId: episodeContext.episodeId,
+      });
+      if (!episodeCaller) {
+        return admissionFailureResponse({ status: 403, error: "Episode access denied.", code: "episode_access_denied" });
+      }
       const chatFeature = classifyChatFeature(requestText);
       const requestedReasoningEffort = isRecord(bodyRaw.behavior)
         ? readOptionalString((bodyRaw.behavior as Record<string, unknown>).reasoning_effort)
@@ -5417,19 +5431,7 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
 
       let attachmentContextSnippet: string | null = null;
       if (attachmentContext.includeEpisodeAttachments && episodeContext.workspaceId) {
-        if (!supabaseService) {
-          return new Response(
-            JSON.stringify({
-              error: "Server storage not configured.",
-              code: "storage_unavailable",
-            }),
-            {
-              status: 503,
-              headers: { "content-type": "application/json; charset=utf-8" },
-            },
-          );
-        }
-        const tongsUntyped = supabaseService.schema("tongs") as unknown as {
+        const tongsUntyped = episodeCaller.schema("tongs") as unknown as {
           from: (table: string) => {
             select: (columns: string) => {
               eq: (column: string, value: unknown) => {

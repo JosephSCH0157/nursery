@@ -107,6 +107,8 @@ export type HearthRuntimeConfig = {
     approved: ApprovedTitleScript,
   ) => Promise<PaidThumbnailDirectionInput | null>;
   resolveUserIdForAccessToken?: (accessToken: string) => Promise<string | null>;
+  /** Server-only dependency seam for isolated scope-boundary tests. */
+  authorizeEpisodeForAccessToken?: typeof import('./hearth-episode-authority').authorizeHearthEpisode;
   /** Supplied-source-only runtime seam for isolated route certification. */
   researchRuntime?: HearthResearchRuntime;
   /** Blocks external extraction while retaining the real Hearth call path. */

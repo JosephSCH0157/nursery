@@ -1,7 +1,8 @@
+import { createHearthAiHandler } from "./helpers/authenticated-hearth-handler";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { encryptUserAiKey } from "../../../packages/tongs/src/server/ai-key-crypto";
-import { createHearthAiHandler } from "../server/hearth/create-hearth-ai-handler";
+
 import { fingerprintPaidHearthChatRequest } from "../server/hearth/hearth-paid-chat-execution";
 import type { HearthRuntimeConfig } from "../server/hearth/hearth-runtime-config";
 import { HEARTH_AI_ROUTES } from "../../hearth/src/lib/hearth-ai-runtime-contract";

@@ -1,6 +1,7 @@
+import { createHearthAiHandler } from "./helpers/authenticated-hearth-handler";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createHearthAiHandler } from "../server/hearth/create-hearth-ai-handler";
+
 import type { HearthRuntimeConfig } from "../server/hearth/hearth-runtime-config";
 import type { HearthDeterministicAction } from "../../hearth/src/lib/hearth-deterministic-cleanup";
 
@@ -56,7 +57,7 @@ test("stale or direct deterministic requests stop before provider and all accoun
     for (const lane of ["forge", "byo"] as const) {
       const response = await handler(new Request("http://localhost/api/hearth/chat", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
         body: JSON.stringify({
           lane,
           messages: [{ role: "user", content: action }],
@@ -118,7 +119,7 @@ test("a substantive rewrite without a structured deterministic marker remains ou
   });
   const response = await handler(new Request("http://localhost/api/hearth/chat", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
     body: JSON.stringify({
       lane: "forge",
       messages: [{ role: "user", content: "Rewrite this and make it warmer." }],

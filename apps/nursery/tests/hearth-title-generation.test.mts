@@ -1,6 +1,7 @@
+import { createHearthAiHandler } from "./helpers/authenticated-hearth-handler";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createHearthAiHandler } from "../server/hearth/create-hearth-ai-handler";
+
 import {
   HEARTH_TITLE_CONTRACT,
   HEARTH_TITLE_CONTRACT_V1,

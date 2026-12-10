@@ -1,3 +1,4 @@
+import { publicResearchFetch } from "./public-research-fetch";
 import { Buffer } from "node:buffer";
 import {
   ForgeOwnerExecutionCoordinator,
@@ -102,13 +103,13 @@ export function createOwnerHearthResearchCostSession(input: Input): OwnerHearthR
     logicalRequest: input.plan,
   });
   const credentialIdentityHash = forgeOwnerCredentialIdentityHash(input.braveCredential);
-  const providerFetch = input.providerFetch ?? fetch;
+  const providerFetch = input.providerFetch ?? publicResearchFetch;
   const now = input.now ?? Date.now;
   let attempts = 0;
 
   const accountedFetch: typeof fetch = async (rawInput, init) => {
     const url = new URL(typeof rawInput === "string" || rawInput instanceof URL ? rawInput.toString() : rawInput.url);
-    if (url.hostname !== BRAVE_HOST) return providerFetch(rawInput, init);
+    if (url.origin !== `https://${BRAVE_HOST}` || url.pathname !== '/res/v1/web/search') return providerFetch(rawInput, init);
     attempts += 1;
     const attemptNumber = attempts;
     const query = url.searchParams.get("q") ?? "";
@@ -144,7 +145,7 @@ export function createOwnerHearthResearchCostSession(input: Input): OwnerHearthR
           const headers = new Headers(init?.headers);
           headers.set("accept", "application/json");
           headers.set("x-subscription-token", input.braveCredential);
-          response = await providerFetch(rawInput, { ...init, headers });
+          response = await providerFetch(rawInput, { ...init, headers, redirect: 'error' });
         } catch (error) {
           throw new ForgeOwnerProviderBoundaryError({
             message: "Brave submission outcome is unknown",

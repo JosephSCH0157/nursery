@@ -1,3 +1,4 @@
+import { createHearthAiHandler } from "./helpers/authenticated-hearth-handler";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -21,7 +22,7 @@ import {
   PaidJsonOpenAiRouteError,
 } from "../server/billing/paid-json-openai-route";
 import { fingerprintOpenAiTextPaidRequest } from "../../../packages/tongs/src/providers/paid-openai-text-route-execution";
-import { createHearthAiHandler } from "../server/hearth/create-hearth-ai-handler";
+
 import type { HearthRuntimeConfig } from "../server/hearth/hearth-runtime-config";
 import { buildProductionPrompt } from "../../hearth/src/lib/hearth-production-actions";
 import { hashApprovedTitleScript } from "../server/hearth/hearth-paid-title-generation";

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { createPublicResearchFetch } from "./public-research-fetch";
 import type { OpenAiTextGateClient } from "../../../../packages/tongs/src/providers/paid-openai-text-execution-coordinator";
 import {
   boundedProviderRequestEvidence,
@@ -601,7 +602,13 @@ function createBoundedHearthResearchFetch(args: {
     }
     let response: Response;
     try {
-      response = await (args.fetchImpl ?? fetch)(input, init);
+      let dispatches = 0;
+      const transport = args.fetchImpl ?? createPublicResearchFetch({ onDispatch: () => {
+        if (++dispatches > 1 && ++attemptOrdinal > args.plan.maximum_http_attempts)
+          throw new Error("owner_research_http_attempt_limit");
+        if (Date.now() >= args.deadlineAt) throw new Error("owner_research_deadline_exhausted");
+      } });
+      response = await transport(input, init);
     } catch (error) {
       await rpc(args.gate, args.rpcNames.unknown, {
         p_reservation_id: args.handle.reservationId,

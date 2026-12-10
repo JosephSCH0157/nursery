@@ -1,5 +1,6 @@
+import { createHearthAiHandler } from "./helpers/authenticated-hearth-handler";
 import assert from "node:assert/strict";
-import { createHearthAiHandler } from "../server/hearth/create-hearth-ai-handler";
+
 import type { HearthRuntimeConfig } from "../server/hearth/hearth-runtime-config";
 import {
   ANVIL_WHISPER_ROUTE,
@@ -517,7 +518,7 @@ async function runTest4MissingAuthBlocked(): Promise<void> {
       const handler = createHearthAiHandler(buildHearthConfig());
       const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json"},
         body: JSON.stringify({
           lane: "forge",
           messages: [{ role: "user", content: "Draft this" }],
@@ -540,7 +541,7 @@ async function runTest4MissingAuthBlocked(): Promise<void> {
       const handler = createHearthAiHandler(buildHearthConfig());
       const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.stt}`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json"},
         body: JSON.stringify({
           lane: "forge",
           upload_id: STT_UPLOAD_ID,

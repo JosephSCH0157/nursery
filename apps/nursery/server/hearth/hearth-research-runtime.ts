@@ -1,3 +1,4 @@
+import { publicResearchFetch } from "./public-research-fetch";
 import {
   buildEmptyHearthResearchResult,
   type HearthAttributedQuote,
@@ -1100,7 +1101,7 @@ export async function extractUrlToResearchSource(
     publishedAt: null,
   };
 
-  const outcome = await fetchReadableSource({ candidate, signal: args.signal, fetchImpl: args.fetchImpl ?? fetch });
+  const outcome = await fetchReadableSource({ candidate, signal: args.signal, fetchImpl: args.fetchImpl ?? publicResearchFetch });
   const bestUrl = outcome.canonicalUrl || outcome.resolvedUrl || candidate.url;
   const domain = parseDomain(bestUrl) || candidate.domain;
 
@@ -1397,7 +1398,7 @@ export function createHearthResearchRuntime(config: HearthResearchRuntimeConfig 
             apiKey: braveApiKey,
             request: { ...args.request, query, maxSources: args.request.maxSources },
             signal: args.signal,
-            fetchImpl: args.fetchImpl ?? fetch,
+            fetchImpl: args.fetchImpl ?? publicResearchFetch,
           });
           candidates.push(...searchOutcome.results);
           if (searchOutcome.aggregateCaptureBudgetExhausted) {
@@ -1474,7 +1475,7 @@ export function createHearthResearchRuntime(config: HearthResearchRuntimeConfig 
           brief: args.brief,
           sourceOrigin: args.sourceOrigin ?? "search",
           signal: args.signal,
-          fetchImpl: args.fetchImpl ?? fetch,
+          fetchImpl: args.fetchImpl ?? publicResearchFetch,
         }));
       }
 
@@ -1503,7 +1504,7 @@ export function createHearthResearchRuntime(config: HearthResearchRuntimeConfig 
 
       for (let index = 0; index < refinementQueries.length; index += 1) {
         if (args.signal?.aborted) break;
-        const searchBudget = readCustomerHearthResearchCaptureBudgetState(args.fetchImpl ?? fetch);
+        const searchBudget = readCustomerHearthResearchCaptureBudgetState(args.fetchImpl ?? publicResearchFetch);
         if (searchBudget && !searchBudget.canAdmitMaximumCapture) {
           aggregateCaptureBudgetExhausted = true;
           refinementSkippedForCaptureBudget = true;
@@ -1516,7 +1517,7 @@ export function createHearthResearchRuntime(config: HearthResearchRuntimeConfig 
             apiKey: braveApiKey,
             request: { ...args.request, query: refinementQuery, maxSources: Math.min(args.request.maxSources, 3) },
             signal: args.signal,
-            fetchImpl: args.fetchImpl ?? fetch,
+            fetchImpl: args.fetchImpl ?? publicResearchFetch,
           });
           if (refinementOutcome.aggregateCaptureBudgetExhausted) {
             aggregateCaptureBudgetExhausted = true;
@@ -1526,7 +1527,7 @@ export function createHearthResearchRuntime(config: HearthResearchRuntimeConfig 
           const candidate = refinementOutcome.results.find((item) => !knownUrls.has(canonicalizeResearchUrl(item.url)));
           if (!candidate) continue;
           knownUrls.add(canonicalizeResearchUrl(candidate.url));
-          const retrievalBudget = readCustomerHearthResearchCaptureBudgetState(args.fetchImpl ?? fetch);
+          const retrievalBudget = readCustomerHearthResearchCaptureBudgetState(args.fetchImpl ?? publicResearchFetch);
           if (retrievalBudget && !retrievalBudget.canAdmitMaximumCapture) {
             aggregateCaptureBudgetExhausted = true;
             refinementSkippedForCaptureBudget = true;
@@ -1538,7 +1539,7 @@ export function createHearthResearchRuntime(config: HearthResearchRuntimeConfig 
             brief: args.brief,
             sourceOrigin: args.sourceOrigin ?? "search",
             signal: args.signal,
-            fetchImpl: args.fetchImpl ?? fetch,
+            fetchImpl: args.fetchImpl ?? publicResearchFetch,
           }));
         } catch (error) {
           rethrowFinancialBoundary(error);

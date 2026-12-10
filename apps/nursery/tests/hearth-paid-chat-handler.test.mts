@@ -1,7 +1,8 @@
+import { createHearthAiHandler } from "./helpers/authenticated-hearth-handler";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  createHearthAiHandler,
+
   hasSufficientCustomerResearchEvidence,
 } from "../server/hearth/create-hearth-ai-handler";
 import { fingerprintPaidHearthChatRequest } from "../server/hearth/hearth-paid-chat-execution";

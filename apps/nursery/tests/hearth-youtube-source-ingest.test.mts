@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { extractUrlToResearchSource } from "../server/hearth/hearth-research-runtime";
+import { extractUrlToResearchSource } from "./helpers/research-runtime-fixture";
 
 const WATCH_URL = "https://www.youtube.com/watch?v=qMHpj85KnYY";
 const BRIEF = { schema: "forge.hearth.research-brief.v1" as const, workspaceId: "workspace", workpieceId: "workpiece", briefFingerprint: "youtube-test", creatorRequest: "Inspect this video", episodeTitle: "", goals: ["Inspect this video"], queries: ["Inspect this video"], sourcePriorities: [] };

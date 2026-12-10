@@ -1,3 +1,4 @@
+import { createHearthAiHandler } from "./helpers/authenticated-hearth-handler";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -11,13 +12,13 @@ import { validateScriptTags } from "@forge/shared/script-tags";
 import hearthChatStatusFunction from "../netlify/functions/hearth-chat-status";
 import {
   composeGroundedResearchAnswer,
-  createHearthAiHandler,
+
   sanitizeHearthUserFacingOutput,
   shouldUseWorkspaceContext,
 } from "../server/hearth/create-hearth-ai-handler";
 import type { HearthRuntimeConfig } from "../server/hearth/hearth-runtime-config";
 import { resolveHearthRuntimeConfig } from "../server/hearth/hearth-runtime-config";
-import { createHearthResearchRuntime } from "../server/hearth/hearth-research-runtime";
+import { createHearthResearchRuntime } from "./helpers/research-runtime-fixture";
 import type { OwnerAuthorityReader, OwnerTransitionAuthority } from "../server/accounting/forge-owner-execution-coordinator";
 import { mwHearthChatApi } from "../scripts/mw-hearth-chat-api";
 import "./hearth-youtube-source-ingest.test.mts";
@@ -361,7 +362,7 @@ test("createHearthAiHandler keeps chat error semantics when text api key is miss
   const handler = createHearthAiHandler(buildConfig({ textApiKey: null, apiKey: null }));
   const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
     body: JSON.stringify({
       messages: [{ role: "user", content: "Draft this" }],
       episode_context: buildEpisodeContext(),
@@ -381,7 +382,7 @@ test("createHearthAiHandler keeps stt error semantics when text api key is missi
   const handler = createHearthAiHandler(buildConfig({ textApiKey: null, apiKey: null }));
   const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.stt}`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
     body: JSON.stringify({
       upload_id: "11111111-1111-4111-8111-111111111111",
       lane: "forge",
@@ -514,7 +515,7 @@ test("createHearthAiHandler sends collaborator-style system prompt to upstream m
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "I've got too many directions and none of them are landing." }],
         episode_context: buildEpisodeContext(),
@@ -586,7 +587,7 @@ test("Generate Titles cannot use BYO or the legacy unpriced production path", as
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Generate Titles for Script Version 1." }],
         episode_context: buildEpisodeContext(),
@@ -647,7 +648,7 @@ test("createHearthAiHandler rejects legacy BYO thumbnail production before provi
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Use the approved script as the only source and generate five thumbnail concepts." }],
         episode_context: buildEpisodeContext(),
@@ -704,7 +705,7 @@ test("legacy BYO thumbnail production is rejected without research or provider e
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Use the approved script as the only source and generate five thumbnail concepts." }],
         episode_context: buildEpisodeContext(),
@@ -741,7 +742,7 @@ test("Generate Tags cannot use the legacy BYO production path", async () => {
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [
           { role: "user", content: `Old production prompt ${"duplicate script ".repeat(500)}` },
@@ -779,7 +780,7 @@ test("legacy title arrays cannot bypass the paid title product", async () => {
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Generate Titles for approved Script Version 4." }],
         episode_context: buildEpisodeContext(),
@@ -813,7 +814,7 @@ test("Generate Titles does not make an unpriced repair attempt on BYO", async ()
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Generate Titles for approved Script Version 4." }],
         episode_context: buildEpisodeContext(),
@@ -860,7 +861,7 @@ test("createHearthAiHandler shapes returned script blobs into Anvil output contr
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Fix this script for recording." }],
         episode_context: buildEpisodeContext(),
@@ -924,7 +925,7 @@ test("createHearthAiHandler asks fewer clarify gates for directional requests", 
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "I have a rough idea on creator burnout and where to take it next." }],
         episode_context: buildEpisodeContext(),
@@ -956,7 +957,7 @@ test("createHearthAiHandler keeps clarify gate for very short ambiguous asks", a
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "episode about burnout?" }],
         episode_context: buildEpisodeContext(),
@@ -1007,7 +1008,7 @@ test("createHearthAiHandler keeps opinion interpretation conversational without 
     assert.equal(shouldUseWorkspaceContext("My interpretation is that courts are moving toward the idea that any use of race in districting is racist."), false);
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{
           role: "user",
@@ -1063,7 +1064,7 @@ test("createHearthAiHandler pressure-tests episode framing without workspace loo
     assert.equal(shouldUseWorkspaceContext("Does this framing work for the episode? The argument is that the vote is often the ceremony, not the decision."), false);
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{
           role: "user",
@@ -1118,7 +1119,7 @@ test("createHearthAiHandler keeps title-tightening discussion conversational", a
     assert.equal(shouldUseWorkspaceContext("Use the current episode draft and help me tighten the title."), true);
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Use the current episode draft and help me tighten the title." }],
         episode_context: buildEpisodeContext({
@@ -1188,7 +1189,7 @@ test("createHearthAiHandler does not send ordinary-chat framing pack requests up
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [
           {
@@ -1263,7 +1264,7 @@ test("createHearthAiHandler bypasses clarify gate for short research asks and en
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find breach-related reporting examples." }],
         episode_context: buildEpisodeContext(),
@@ -1328,7 +1329,7 @@ test("createHearthAiHandler repairs the exact Church Street phantom outline resp
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "show me a first draft of bullet points only" }],
         user_authored_text: "show me a first draft of bullet points only",
@@ -1375,7 +1376,7 @@ test("createHearthAiHandler rejects repeated Church Street phantom outline outpu
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "show me a first draft of bullet points only" }],
         user_authored_text: "show me a first draft of bullet points only",
@@ -1410,7 +1411,7 @@ test("createHearthAiHandler distinguishes an outline provider failure from inval
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Let's keep this loose with a bullet outline." }],
         user_authored_text: "Let's keep this loose with a bullet outline.",
@@ -1451,7 +1452,7 @@ test("createHearthAiHandler routes the Church Street factual canary through vali
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "When was Church Street's heyday, what caused its decline, and what is Orlando spending on the current redevelopment?" }],
         episode_context: buildEpisodeContext({
@@ -1518,7 +1519,7 @@ test("createHearthAiHandler exposes Church Street refinement attempts and segreg
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [
           { role: "user", content: question },
@@ -1627,7 +1628,7 @@ test("createHearthAiHandler returns retrieval-backed canonical research results 
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find breach-related reporting examples." }],
         episode_context: buildEpisodeContext(),
@@ -1722,7 +1723,7 @@ test("createHearthAiHandler accepts BRAVE_API_KEY as a research provider alias",
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find one live source." }],
         episode_context: buildEpisodeContext(),
@@ -1803,7 +1804,7 @@ test("createHearthAiHandler strips Hearth tone instructions from live research q
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{
           role: "user",
@@ -1891,7 +1892,7 @@ test("createHearthAiHandler expands generic episode source requests with episode
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find strong sources I should cite for this Episode." }],
         episode_context: buildEpisodeContext({
@@ -1988,7 +1989,7 @@ test("createHearthAiHandler treats retry live research phrasing as research inte
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "please try live research one more time" }],
         episode_context: buildEpisodeContext(),
@@ -2095,7 +2096,7 @@ test("creator-pasted Church Street research degrades per citation instead of fai
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: pastedResearch }],
         user_authored_text: pastedResearch,
@@ -2200,7 +2201,7 @@ test("creator-pasted business leads survive an emoji URL boundary and inaccessib
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: pastedResearch }],
         user_authored_text: pastedResearch,
@@ -2311,7 +2312,7 @@ test("collapsed creator business records survive ingestion, evidence reconciliat
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: pastedResearch }],
         user_authored_text: pastedResearch,
@@ -2461,7 +2462,7 @@ test("evidence-empty research can still return failed", async () => {
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Research the Church Street project budget." }],
         user_authored_text: "Research the Church Street project budget.",
@@ -2546,7 +2547,7 @@ test("createHearthAiHandler marks partial retrieval honestly when some sources f
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find breach reports with examples." }],
         episode_context: buildEpisodeContext(),
@@ -2619,7 +2620,7 @@ test("createHearthAiHandler returns no_results when provider returns no candidat
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find breach reporting from an obscure local incident." }],
         episode_context: buildEpisodeContext(),
@@ -2680,7 +2681,7 @@ test("createHearthAiHandler labels retrieval errors as knowledge-first fallback 
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find recent breach reporting examples." }],
         episode_context: buildEpisodeContext(),
@@ -2743,7 +2744,7 @@ test("createHearthAiHandler strips internal prompt markers from research fallbac
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find breach-related reporting examples." }],
         episode_context: buildEpisodeContext(),
@@ -2787,7 +2788,7 @@ test("createHearthAiHandler classifies creator text separately and activates lis
     assert.equal(shouldUseWorkspaceContext(augmented), true);
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: augmented }],
         user_authored_text: raw,
@@ -2826,7 +2827,7 @@ test("createHearthAiHandler keeps discussion about possible script changes conve
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [
           { role: "user", content: firstTurn },
@@ -2889,7 +2890,7 @@ test("createHearthAiHandler acceptance prompts route to drafting flow instead of
     for (const content of acceptancePrompts) {
       const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
         body: JSON.stringify({
           messages: [{ role: "user", content }],
           episode_context: buildEpisodeContext(),
@@ -2948,7 +2949,7 @@ test("createHearthAiHandler round2 acceptance prompts route to feedback flow wit
     for (const content of round2Prompts) {
       const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
         body: JSON.stringify({
           messages: [{ role: "user", content }],
           episode_context: buildEpisodeContext(),
@@ -2999,7 +3000,7 @@ test("createHearthAiHandler rejects ordinary-chat release prep asks at the dedic
   try {
     const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
       body: JSON.stringify({
         messages: [{ role: "user", content: "Run a release prep pack with titles, a shorts hook, and monetization angle." }],
         episode_context: buildEpisodeContext(),
