@@ -1,3 +1,4 @@
+import { canonicalBillingDestinations, withAuthorizedHammerFunding } from "../_shared/canonical-billing-destinations.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@14.25.0?target=deno";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -14,8 +15,6 @@ import {
 type CreateCheckoutSessionBody = {
   priceId?: string;
   price_id?: string;
-  successUrl?: string;
-  cancelUrl?: string;
   hammer_live_funding?: {
     claim_id?: string;
     workspace_id?: string;
@@ -59,8 +58,7 @@ function normalizeString(value: unknown): string {
 const stripeSecretKey = Deno.env.get("STRIPE_SECRET_KEY");
 const supabaseUrl = Deno.env.get("SUPABASE_URL");
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-const defaultSuccessUrl = Deno.env.get("STRIPE_SUCCESS_URL") ?? "";
-const defaultCancelUrl = Deno.env.get("STRIPE_CANCEL_URL") ?? "";
+const billingDestinationOrigin = Deno.env.get("FORGE_APP_ORIGIN");
 
 const stripe = stripeSecretKey
   ? new Stripe(stripeSecretKey, { apiVersion: "2024-06-20" })
@@ -90,18 +88,12 @@ serve(async (req) => {
   const body = await req.json().catch(() => ({} as CreateCheckoutSessionBody));
   const rawPriceId = body?.priceId ?? body?.price_id;
   const priceId = typeof rawPriceId === "string" ? rawPriceId.trim() : "";
-  const successUrl = body.successUrl?.trim() || defaultSuccessUrl;
-  const cancelUrl = body.cancelUrl?.trim() || defaultCancelUrl;
+  let successUrl: string, cancelUrl: string;
+  try { ({ successUrl, cancelUrl } = canonicalBillingDestinations(billingDestinationOrigin)); }
+  catch { return json(503, { error: "billing_destination_configuration_invalid" }); }
 
   if (!priceId) {
     return json(400, { error: "Missing priceId" });
-  }
-
-  if (!successUrl || !cancelUrl) {
-    return json(400, {
-      error:
-        "Missing checkout params. Provide successUrl/cancelUrl or set STRIPE_SUCCESS_URL/STRIPE_CANCEL_URL.",
-    });
   }
 
   const catalogPrice = findStripeCatalogPriceById(priceId);
@@ -171,6 +163,8 @@ serve(async (req) => {
         throw new Error("Scoped Hammer Live funding authority returned an invalid environment or price.");
       }
       financialEnvironment = "live";
+      successUrl = withAuthorizedHammerFunding(successUrl, { workspaceId, workpieceId });
+      cancelUrl = withAuthorizedHammerFunding(cancelUrl, { workspaceId, workpieceId });
     } else {
       financialEnvironment = await readTrustedFinancialEnvironment(tongsRpc);
       const { data: availabilityData, error: availabilityError } = await tongsRpc.rpc(

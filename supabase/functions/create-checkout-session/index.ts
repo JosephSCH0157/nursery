@@ -1,3 +1,4 @@
+import { canonicalBillingDestinations } from "../_shared/canonical-billing-destinations.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@14.25.0?target=deno";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -15,8 +16,6 @@ import {
 type CreateCheckoutSessionBody = {
   priceId?: string;
   price_id?: string;
-  successUrl?: string;
-  cancelUrl?: string;
 };
 
 type StripeMetadata = Record<string, string>;
@@ -131,8 +130,7 @@ function errorResponse(status: number, args: ErrorResponseArgs): Response {
 const stripeSecretKey = Deno.env.get("STRIPE_SECRET_KEY");
 const supabaseUrl = Deno.env.get("SUPABASE_URL");
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-const defaultSuccessUrl = Deno.env.get("STRIPE_SUCCESS_URL") ?? "";
-const defaultCancelUrl = Deno.env.get("STRIPE_CANCEL_URL") ?? "";
+const billingDestinationOrigin = Deno.env.get("FORGE_APP_ORIGIN");
 
 const stripe = stripeSecretKey
   ? new Stripe(stripeSecretKey, { apiVersion: "2024-06-20" })
@@ -164,8 +162,9 @@ serve(async (req) => {
   const body = await req.json().catch(() => ({} as CreateCheckoutSessionBody));
   const rawPriceId = body?.priceId ?? body?.price_id;
   const priceId = typeof rawPriceId === "string" ? rawPriceId.trim() : "";
-  const successUrl = body.successUrl?.trim() || defaultSuccessUrl;
-  const cancelUrl = body.cancelUrl?.trim() || defaultCancelUrl;
+  let successUrl: string, cancelUrl: string;
+  try { ({ successUrl, cancelUrl } = canonicalBillingDestinations(billingDestinationOrigin)); }
+  catch { return json(503, { error: "billing_destination_configuration_invalid" }); }
 
   logStage("request_received", {
     priceId: priceId || null,
@@ -210,16 +209,6 @@ serve(async (req) => {
     forgeItemId: chosenItemId,
     storageLevel,
   });
-
-  if (!successUrl || !cancelUrl) {
-    return errorResponse(400, {
-      code: "CHECKOUT_URLS_MISSING",
-      stage: "request_validate",
-      message:
-        "Missing checkout params. Provide successUrl/cancelUrl or set STRIPE_SUCCESS_URL/STRIPE_CANCEL_URL.",
-      details: { priceId, catalogKind: catalogPrice.kind, storageLevel },
-    });
-  }
 
   const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false },

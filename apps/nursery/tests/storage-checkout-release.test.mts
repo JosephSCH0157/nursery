@@ -7,6 +7,7 @@ import * as catalog from '../../../supabase/functions/_shared/stripe-catalog.ts'
 import * as metadata from '../../../supabase/functions/_shared/forge-billing-metadata.ts';
 import * as financial from '../../../supabase/functions/_shared/financial-environment.ts';
 import {storageReleasePauseResponse} from '../../../supabase/functions/_shared/storage-release-pause.ts';
+import {canonicalBillingDestinations} from '../../../supabase/functions/_shared/canonical-billing-destinations.ts';
 
 // Execute the actual Deno entrypoint with inert adapters; never genuine payment
 // or hosted evidence. All financial authority helpers remain the real imports.
@@ -34,7 +35,7 @@ function fixture(options:{live?:boolean;level?:'50gb_v2'|'150gb'|'500gb';existin
     writes.push(name);return{data:null,error:null};
   };
   runInNewContext(executable,{
-    ...catalog,...metadata,...financial,storageReleasePauseResponse,Response,
+    ...catalog,...metadata,...financial,storageReleasePauseResponse,canonicalBillingDestinations,Response,
     console:{log(){},warn(){},error(){}},
     Deno:{env:{get:(name:string)=>name==='FORGE_STORAGE_RELEASE_MODE'?pause:({
       STRIPE_SECRET_KEY:'sk_test_synthetic_no_network',SUPABASE_URL:'http://localhost:54321',SUPABASE_SERVICE_ROLE_KEY:'synthetic',
