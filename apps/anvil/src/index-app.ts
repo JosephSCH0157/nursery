@@ -1,3 +1,4 @@
+import { isDisplayWindowSender, replaceDisplayMarkup } from './features/display-message-boundary';
 // DEV: sanity marker so we know TS entry is live.
 ;(window as any).__tpBootPath = 'ts:index';
 const TS_BOOT_OWNER = 'ts:index';
@@ -1647,7 +1648,7 @@ try {
     const applyHtml = (html: string, opts?: { fontSize?: any; lineHeight?: any; resetScroll?: boolean }) => {
       const script = getScriptEl();
       if (!script) return;
-      script.innerHTML = html || '';
+      replaceDisplayMarkup(script, html || '');
       applyTypography(opts?.fontSize, opts?.lineHeight);
       applyPadding();
       try { (getWrap() || script).scrollTop = 0; } catch {}
@@ -1662,8 +1663,7 @@ try {
       try { (getWrap() || script).scrollTop = 0; } catch {}
     };
 
-    const handleDisplayMessage = (ev: MessageEvent<any>) => {
-      const m = ev?.data;
+    const applyDisplayPayload = (m: any) => {
       // Ignore non-objects / noise early
       if (!m || typeof m !== 'object') return;
 
@@ -1700,12 +1700,19 @@ try {
       }
     };
 
+    const handleDisplayMessage = (ev: MessageEvent) => {
+      if (!isDisplayWindowSender(ev, location.origin, window.opener)) return;
+      applyDisplayPayload(ev.data);
+    };
+
     try {
       const w = window as any;
       if (!w.__tpDisplayMsgBound) {
         w.__tpDisplayMsgBound = true;
         window.addEventListener('message', handleDisplayMessage);
-        __docCh?.addEventListener('message', (e) => handleDisplayMessage({ data: e.data } as any));
+        // BroadcastChannel is origin-scoped by the browser; do not fabricate a
+        // Window message to bypass the separate origin/window check above.
+        __docCh?.addEventListener('message', (e) => applyDisplayPayload(e.data));
       }
     } catch {}
 
