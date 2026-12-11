@@ -14,14 +14,14 @@ test("inspection migration preserves null semantics and requires inspected new b
 });
 
 test("authenticated inspector uses stored bytes and finalizes one revision without derivatives",async()=>{
-  const source=await readFile(new URL("../../../supabase/functions/inspect-brand-media/index.ts",import.meta.url),"utf8");
-  assert.match(source,/storage\.from\(revision\.storage_bucket\)\.download\(revision\.storage_key\)/);assert.match(source,/p_has_audio: hasAudio/);assert.match(source,/p_revision_id: revision\.id/);
+  const source=await readFile(new URL("../../../supabase/functions/inspect-brand-media/handler.ts",import.meta.url),"utf8");
+  assert.match(source,/storage\.from\(revision\.storage_bucket\)\.download\(revision\.storage_key\)/);assert.match(source,/p_has_audio:\s*hasAudio/);assert.match(source,/p_revision_id:\s*revisionId/);
   assert.doesNotMatch(source,/audio_intro|audio_outro|extract|transcode/);
 });
 
 test("inspection lookup requires editor authority before storage or probe work",async()=>{
   const sql=await readFile(new URL("../../../supabase/migrations/20260720123000_tongs_brand_asset_media_inspection.sql",import.meta.url),"utf8");
-  const source=await readFile(new URL("../../../supabase/functions/inspect-brand-media/index.ts",import.meta.url),"utf8");
+  const source=await readFile(new URL("../../../supabase/functions/inspect-brand-media/handler.ts",import.meta.url),"utf8");
   assert.match(sql,/get_brand_asset_revision_for_inspection/);assert.match(sql,/assert_workspace_role\(v_row\.workspace_id,'editor'\)/);
   assert.match(source,/rpc\("get_brand_asset_revision_for_inspection"/);assert.doesNotMatch(source,/error: \{ message: finalized\.error\.message \}/);
 });

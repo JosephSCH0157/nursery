@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {createBrandMediaInspector} from "../../../supabase/functions/inspect-brand-media/handler";
+const revision={id:"revision",workspace_id:"workspace",operation_id:"operation",role:"video_intro",state:"pending",storage_bucket:"bucket",storage_key:"key/video.mp4",inspection_object_id:"object",inspection_object_version:"version",inspection_verified_at:null};
+function fixture(options:{auth?:boolean;scope?:boolean;admission?:boolean;revoked?:boolean;changed?:boolean;ready?:boolean;legacy?:boolean;probeBad?:boolean;finalDenied?:boolean;configured?:boolean}={}) {
+ const events:string[]=[];let beginCount=0;let finalArgs:Record<string,unknown>|null=null;let probeBody:Uint8Array|null=null;
+ const handler=createBrandMediaInspector({readEnv:name=>({SUPABASE_URL:"https://db.invalid",SUPABASE_ANON_KEY:"anon",SUPABASE_SERVICE_ROLE_KEY:options.configured===false?"":"service",FORGE_FFMPEG_BASE_URL:"https://probe.invalid",FORGE_FFMPEG_SUPABASE_SERVICE_TOKEN_CURRENT:"x".repeat(64)})[name],
+  createClient(_url,key,config){events.push(`client:${key}`);
+   if(key==="anon") assert.equal(config.global?.headers.Authorization,"Bearer caller");
+   else assert.equal(config.global,undefined);
+   return {auth:{async getUser(token){events.push("auth");assert.equal(token,"caller");return {data:{user:options.auth===false?null:{id:"verified-actor"}},error:null};}},
+    schema(schema){assert.equal(schema,"tongs");return {async rpc(name,args){events.push(name);
+     if(name==="get_brand_asset_revision_for_inspection"){assert.equal(key,"anon");return {data:revision,error:options.scope===false?{}:null};}
+     assert.equal(key,"service");assert.equal(args.p_actor_id,"verified-actor");assert.equal(args.p_revision_id,"revision");
+     if(name==="begin_brand_video_inspection"){beginCount++;return {data:{...revision,...(options.ready?{state:"ready",inspection_verified_at:options.legacy?null:"date"}:{}),...(options.changed&&beginCount>1?{inspection_object_version:"changed"}:{})},error:options.admission===false||(options.revoked&&beginCount>1)?{}:null};}
+     assert.equal(name,"finalize_inspected_brand_video");finalArgs=args;return {data:{...revision,state:"ready"},error:options.finalDenied?{}:null};
+    }};},storage:{from(bucket){assert.equal(bucket,"bucket");assert.equal(key,"anon");return {async download(path){assert.equal(path,"key/video.mp4");events.push("download");return {data:new Blob([new Uint8Array([1,2,3,4])]),error:null};}};}}};
+  },async fetchImpl(input,init){assert.equal(String(input),"https://probe.invalid/probe/media");events.push("probe");probeBody=new Uint8Array(init?.body as ArrayBuffer);
+   return Response.json({ok:true,inspection:{width:options.probeBad?"1920":1920,height:1080,duration_ms:5000,has_audio:true}});
+  }});
+ const request=(authorization="Bearer caller")=>handler(new Request("https://edge.invalid",{method:"POST",headers:{authorization,"content-type":"application/json"},body:JSON.stringify({revision_id:"revision",p_actor_id:"forged",p_content_hash:"forged",p_width:1})}));
+ return {request,events,get finalArgs(){return finalArgs;},get probeBody(){return probeBody;}};
+}
+test("server attestation binds verified actor, pinned object and exact probed bytes",async()=>{
+ const f=fixture();assert.equal((await f.request()).status,200);
+ assert.deepEqual(f.events,["client:anon","auth","get_brand_asset_revision_for_inspection","client:service","begin_brand_video_inspection","download","begin_brand_video_inspection","probe","finalize_inspected_brand_video"]);
+ assert.deepEqual(f.probeBody,new Uint8Array([1,2,3,4]));
+ assert.equal(f.finalArgs?.p_object_id,"object");assert.equal(f.finalArgs?.p_object_version,"version");assert.equal(f.finalArgs?.p_bytes,4);assert.equal(f.finalArgs?.p_width,1920);
+ const expected=await crypto.subtle.digest("SHA-256",new Uint8Array([1,2,3,4]));
+ assert.equal(f.finalArgs?.p_content_hash,[...new Uint8Array(expected)].map(x=>x.toString(16).padStart(2,"0")).join(""));
+});
+for(const [name,options,status] of [["invalid actor",{auth:false},401],["foreign workspace",{scope:false},404],["stale revision",{admission:false},409],["revoked actor",{revoked:true},409],["changed object",{changed:true},409],["missing service authority",{configured:false},503]] as const){
+ test(`${name} causes no probe or finalization`,async()=>{const f=fixture(options);assert.equal((await f.request()).status,status);assert.ok(!f.events.includes("probe"));assert.equal(f.finalArgs,null);if(options.auth===false||options.scope===false)assert.ok(!f.events.includes("client:service"));});
+}
+test("malformed probe metadata cannot become an attestation",async()=>{const f=fixture({probeBad:true});assert.equal((await f.request()).status,502);assert.equal(f.finalArgs,null);});
+test("final authority rejection is retained after probe",async()=>{const f=fixture({finalDenied:true});assert.equal((await f.request()).status,409);});
+test("verified ready replay performs no download or probe",async()=>{const f=fixture({ready:true});assert.equal((await f.request()).status,200);assert.ok(!f.events.includes("download"));assert.ok(!f.events.includes("probe"));});
+test("invalid bearer never constructs a client",async()=>{const f=fixture();assert.equal((await f.request("Bearer caller, forged")).status,401);assert.deepEqual(f.events,[]);});
+
+test("unattested legacy ready state is reinspected before becoming trusted",async()=>{const f=fixture({ready:true,legacy:true});assert.equal((await f.request()).status,200);assert.ok(f.events.includes("probe"));assert.ok(f.finalArgs);});

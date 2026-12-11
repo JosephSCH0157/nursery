@@ -112,7 +112,7 @@ function latestAssetFor(
   const attached = draft.asset_revision_ids[role];
   if (attached)
     return (
-      library?.asset_revisions.find((entry) => entry.id === attached) ?? null
+      library?.asset_revisions.find((entry) => entry.id === attached && entry.role === role) ?? null
     );
   const profileAssetIds = new Set(
     library?.assets
@@ -133,8 +133,11 @@ function capabilityReadiness(
   library: BrandLibraryProjection | null,
   profileId: string,
 ): Capability[] {
-  const ready = (role: BrandAssetRole) =>
-    latestAssetFor(role, rules, library, profileId)?.state === "ready";
+  const ready = (role: BrandAssetRole) => {
+    const revision = latestAssetFor(role, rules, library, profileId);
+    return revision?.state === "ready" &&
+      (role !== "video_intro" && role !== "video_outro" || Boolean(revision.inspection_verified_at));
+  };
   const identity = Boolean(rules.public_identity.program_name.trim());
   const style = Boolean(
     rules.palette.primary && rules.typography.heading_family,
@@ -238,7 +241,7 @@ function AssetCard({
         ? "Inspecting video…"
         : "Verifying"
       : revision.state === "ready"
-        ? "Ready"
+        ? isVideo && !revision.inspection_verified_at ? "Inspection needed" : "Ready"
         : "Needs attention";
   return (
     <article className="brand-asset-card">
@@ -311,9 +314,9 @@ function AssetCard({
           <small>{slot.hint}</small>
         </button>
       )}
-      {revision?.state === "pending" && isVideo ? (
+      {revision && isVideo && (revision.state === "pending" || revision.state === "ready" && !revision.inspection_verified_at) ? (
         <div className="brand-inspection-retry">
-          <span>Video inspection could not be completed.</span>
+          <span>{revision.state === "ready" ? "This video needs verification." : "Video inspection could not be completed."}</span>
           <button type="button" disabled={disabled} onClick={onRetry}>
             Retry inspection
           </button>

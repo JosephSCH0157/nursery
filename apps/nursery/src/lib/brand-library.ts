@@ -58,7 +58,9 @@ export async function uploadBrandAssetRevision(args:{workspaceId:string;profileI
     const actual=new Uint8Array(await readback.data.arrayBuffer()); const actualDigest=await crypto.subtle.digest("SHA-256",actual); const actualHash=[...new Uint8Array(actualDigest)].map((byte)=>byte.toString(16).padStart(2,"0")).join(""); if(actualHash!==hash||actual.length!==bytes.length)throw new Error("Canonical brand asset readback did not match uploaded bytes.");
     if(args.role==="video_intro"||args.role==="video_outro")return inspectBrandVideoRevision(reserved.id);
     return rpc("finalize_brand_asset_revision",{p_workspace_id:args.workspaceId,p_revision_id:reserved.id,p_operation_id:operationId,p_content_hash:hash,p_bytes:bytes.length,p_width:null,p_height:null,p_duration_ms:null,p_has_audio:null});
-  } return reserved;
+  }
+  if(args.role==="video_intro"||args.role==="video_outro")return inspectBrandVideoRevision(reserved.id);
+  return reserved;
 }
 
 export async function inspectBrandVideoRevision(revisionId:string):Promise<BrandAssetRevision>{

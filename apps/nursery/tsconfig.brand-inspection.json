@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.node.json",
+  "compilerOptions": { "tsBuildInfoFile": "../../node_modules/.cache/typescript/brand-inspection.tsbuildinfo" },
+  "include": ["tests/brand-inspection-client-contract.ts", "../../supabase/functions/inspect-brand-media/handler.ts"]
+}
