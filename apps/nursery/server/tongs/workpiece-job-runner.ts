@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import { resolveHammerRenderPayload } from "../../../../packages/tongs/src/server/hammer-render-authority";
+import { compileHammerRenderPlan } from "../../../hammer/src/composition/hammerRenderPlanV1";
 import path from "node:path";
 import fsPromises from "node:fs/promises";
 import os from "node:os";
@@ -75,7 +77,11 @@ const NEAR_SILENT_RMS_DBFS_THRESHOLD = -52;
 const MIN_USABLE_AUDIO_DURATION_SEC = 0.35;
 
 async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): Promise<Record<string, unknown>> {
-  const payload = readJsonObject(job.payload_json);
+  const payload = await resolveHammerRenderPayload(deps.service.supabase, "forge-workpieces", job.workspace_id, job.workpiece_id, job.requested_by, job.payload_json,
+    (composition, fingerprint) => {
+      const plan = compileHammerRenderPlan(composition as Parameters<typeof compileHammerRenderPlan>[0]);
+      if (plan.fingerprint !== fingerprint) throw new Error("Final render plan does not match its committed composition.");
+    });
   if (!payload) throw new Error("Final video render payload is missing.");
   const required = (key: string): string => {
     const value = readTrimmed(payload[key]);
@@ -99,6 +105,7 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
   const rpc = deps.service.supabase.schema("tongs") as unknown as { rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: { message?: string } | null }> };
   const begun = await rpc.rpc("begin_hammer_video_render", { p_operation_id: operationId, p_operation_fingerprint: operationFingerprint, p_workspace_id: job.workspace_id, p_workpiece_id: job.workpiece_id, p_recording_revision_id: recordingRevisionId, p_composition_revision: compositionRevision, p_composition_fingerprint: compositionFingerprint, p_render_plan_fingerprint: renderPlanFingerprint, p_background_effect_fingerprint: backgroundEffectFingerprint, p_audio_master_asset_id: audioMasterAssetId, p_replacement_asset_id: replacementAssetId, p_renderer_version: rendererVersion, p_output_profile_id: outputProfileId, p_segmentation_authority: segmentationAuthority, p_actor_id: job.requested_by });
   if (begun.error) throw new Error(begun.error.message ?? "Final video render reservation failed.");
+  if (readJsonObject(begun.data)?.disposition !== "started" && readJsonObject(begun.data)?.disposition !== "replay") throw new Error("Final video render authority was rejected.");
   const reserved = await rpc.rpc("reserve_hammer_video_render_attempt", { p_operation_id: operationId, p_operation_fingerprint: operationFingerprint, p_lease_owner: job.runner_id ?? "workpiece-job-runner", p_lease_seconds: 1800 });
   if (reserved.error) throw new Error(reserved.error.message ?? "Final video render attempt reservation failed.");
   const reservedRow = readJsonObject(reserved.data); const attempt = readJsonObject(reservedRow?.attempt); const attemptId = readTrimmed(attempt?.attempt_id);

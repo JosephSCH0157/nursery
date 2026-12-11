@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -46,7 +47,7 @@ def refine(mask: np.ndarray, settings: dict, previous: np.ndarray | None) -> np.
 
 def background(frame: np.ndarray, effect: str, settings: dict, replacement: np.ndarray | None) -> np.ndarray:
     if effect == "blur":
-        radius = max(1, int(settings.get("blur_px", 8)))
+        radius = max(1, min(64, int(settings.get("blur_px", 8))))
         size = radius * 2 + 1
         return cv2.GaussianBlur(frame, (size, size), max(0.1, radius / 3))
     if effect == "wash":
@@ -70,7 +71,13 @@ def background(frame: np.ndarray, effect: str, settings: dict, replacement: np.n
 def render(args: argparse.Namespace) -> dict:
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
     authority = plan["export_authority"]
-    model = Path(authority.get("model_path") or os.environ["FORGE_SEGMENTATION_MODEL_PATH"])
+    # Filesystem/model authority belongs exclusively to server configuration.
+    if "model_path" in authority:
+        raise ValueError("background_effect_model_path_forbidden")
+    model = Path(os.environ["FORGE_SEGMENTATION_MODEL_PATH"])
+    model_stat = model.stat()
+    if not stat.S_ISREG(model_stat.st_mode) or not 0 < model_stat.st_size <= 32 * 1024 * 1024:
+        raise ValueError("background_effect_model_file_invalid")
     expected_sha = authority["model_sha256"].lower()
     actual_sha = sha256(model)
     if actual_sha != expected_sha or actual_sha != os.environ.get("FORGE_SEGMENTATION_MODEL_SHA256", actual_sha).lower():

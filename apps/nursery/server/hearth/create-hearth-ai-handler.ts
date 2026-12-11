@@ -3349,33 +3349,15 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
         if (!userId) {
           return jsonResponse(401, { ok: false, error: "Authentication required." });
         }
-        const readinessBrief: HearthResearchBrief = {
-          schema: "forge.hearth.research-brief.v1",
-          workspaceId: null,
-          workpieceId: "production-readiness",
-          briefFingerprint: crypto.createHash("sha256").update("hearth-production-research-readiness").digest("hex"),
-          creatorRequest: "Verify that the production research provider can retrieve one official OpenAI documentation source.",
-          episodeTitle: "Production research readiness",
-          goals: ["Retrieve one official OpenAI documentation source."],
-          queries: ["OpenAI official documentation"],
-          sourcePriorities: ["Official OpenAI documentation"],
-        };
-        const readinessResult = await researchRuntime.run({
-          request: buildHearthResearchRequest({
-            query: "OpenAI official documentation",
-            maxSources: 1,
-            requireDates: false,
-            requireFullExtraction: false,
-          }),
-          brief: readinessBrief,
-          signal: request.signal,
-        });
-        const providerStatus = readinessResult.providerStatus ?? "configured_but_provider_failing";
-        return jsonResponse(providerStatus === "configured_and_operational" ? 200 : 503, {
-          ok: providerStatus === "configured_and_operational",
-          provider_status: providerStatus,
-          runtime_status: readinessResult.runtimeStatus,
-          source_count: readinessResult.sources.length,
+        // A readiness GET must never incur provider cost. Actual retrieval uses
+        // the normal workspace-bound research pricing/execution admission path.
+        const configured = Boolean(researchApiKey?.trim());
+        return jsonResponse(configured ? 200 : 503, {
+          ok: configured,
+          readiness_mode: "configuration_only",
+          provider_status: configured ? "configured_not_probed" : "not_configured",
+          runtime_status: "unverified",
+          source_count: 0,
         });
       }
 

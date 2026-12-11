@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EXPORT_AUTHORITY, validateHammerEffectPlan, resolveHammerRenderPayload } from '../dist/server/hammer-render-authority.js';
+
+const plan = () => ({effect_kind:'blur',settings_v1:{edge_feather_px:0,subject_expansion_px:0,temporal_smoothing:0,quality_mode:'medium',fallback_mode:'disable',blur_px:8},export_authority:structuredClone(EXPORT_AUTHORITY)});
+test('native effect authority rejects filesystem overrides, alternate authority and resource amplification', () => {
+  assert.deepEqual(validateHammerEffectPlan(plan()), plan());
+  for (const mutate of [p=>p.export_authority.model_path='/dev/zero',p=>p.export_authority.model_sha256='a'.repeat(64),
+    p=>p.export_authority.frame_policy.fps=10000,p=>p.settings_v1.blur_px=1e9,p=>p.settings_v1.blur_px='8',
+    p=>p.settings_v1.temporal_smoothing=NaN,p=>p.effect_kind='shell',p=>p.temporal_reset_frame_indices=[-1],p=>p.settings_v1.extra='unsafe']) {
+    const p=plan();mutate(p);assert.throws(()=>validateHammerEffectPlan(p));
+  }
+});
+function fixture() {
+  const composition={workspace_id:'ws',workpiece_id:'ep',recording_revision_id:'rev',revision:1,fingerprint:'composition',editorial_authority:{operations:[{lifecycle:'active',instruction:{type:'apply_background_effect',...plan()}}]}};
+  const job={job_id:'render',workspace_id:'ws',workpiece_id:'ep',recording_revision_id:'rev',composition_revision:1,composition_fingerprint:'composition',render_plan_fingerprint:'plan',renderer_version:'renderer',output_profile:{profile_id:'output'},status:'queued',segmentation_authority:EXPORT_AUTHORITY};
+  const rows={workspace_members:{role:'editor'},workspaces:{created_by:'owner'},recording_revisions:{composition_v2_path:'composition.json',render_jobs_path:'jobs.json',composition_revision:1,composition_fingerprint:'composition'},assets:{metadata_json:{recording_revision_id:'rev',composition_fingerprint:'audio-sha256'}}};
+  let reads=0;
+  const db={from(table){const q={select(){return q},eq(){return q},maybeSingle:async()=>({data:rows[table],error:null})};return q}};
+  const supabase={schema:()=>db,storage:{from:()=>({download:async path=>{reads++;return {data:new Blob([JSON.stringify(path.endsWith('composition.json')?{composition}:[job])]),error:null}}})}};
+  const payload={operation_id:'attacker-id',operation_fingerprint:'untrusted',recording_revision_id:'rev',composition_revision:1,composition_fingerprint:'composition',render_job_id:'render',render_plan_fingerprint:'plan',renderer_version:'renderer',output_profile_id:'output',background_effect_plan:plan(),segmentation_authority:EXPORT_AUTHORITY,audio_master_asset_id:'audio'};
+  return {composition,job,rows,supabase,payload,reads:()=>reads};
+}
+test('canonical payload derives stable operation identity and preserves the separate audio identity', async () => {
+  const f=fixture();const resolve=()=>resolveHammerRenderPayload(f.supabase,'forge-workpieces','ws','ep','editor',f.payload);
+  const first=await resolve();f.payload.operation_id='another-attacker-id';f.payload.operation_fingerprint='another';
+  assert.deepEqual(await resolve(),first);assert.match(first.operation_id,/^hammer-video:[0-9a-f]{64}$/);
+});
+test('stale/revoked/fabricated plan authority fails before native execution', async () => {
+  for (const mutate of [f=>f.rows.workspace_members.role='viewer',f=>f.payload.composition_revision=2,
+    f=>f.job.render_plan_fingerprint='forged',f=>f.payload.background_effect_plan.settings_v1.blur_px=12,
+    f=>f.rows.assets.metadata_json.recording_revision_id='foreign',f=>f.composition.editorial_authority.operations=[]]) {
+    const f=fixture();mutate(f);
+    await assert.rejects(resolveHammerRenderPayload(f.supabase,'forge-workpieces','ws','ep','editor',f.payload));
+  }
+  const f=fixture();let compiled=0;
+  await assert.rejects(resolveHammerRenderPayload(f.supabase,'forge-workpieces','ws','ep','editor',f.payload,()=>{compiled++;throw Error('compiled plan mismatch')}),/compiled plan mismatch/);
+  assert.equal(compiled,1);
+});

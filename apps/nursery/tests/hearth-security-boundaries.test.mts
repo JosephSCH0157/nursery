@@ -13,6 +13,28 @@ import { HEARTH_AI_ROUTES } from '../../hearth/src/lib/hearth-ai-runtime-contrac
 
 const workspaceId = '11111111-1111-4111-8111-111111111111';
 const episodeId = '22222222-2222-4222-8222-222222222222';
+
+test('readiness is authenticated configuration only and never spends Brave quota', async () => {
+  let runs = 0;
+  const config: HearthRuntimeConfig = {
+    model: 'gpt-5.3', sttModel: 'gpt-4o-mini-transcribe', configuredBillingMode: 'byo', initialTokenBalance: null,
+    supabaseUrl: 'https://db.invalid', supabaseServiceRoleKey: null, supabaseRpcKey: 'synthetic-key', sttBucket: 'forge-workpieces',
+    disableForgeLaneAi: false, disableUserKeys: false, disableExpensiveAiActions: false, disableCdcGeneration: false,
+    resolveUserIdForAccessToken: async token => token === 'caller-token' ? workspaceId : null,
+    researchApiKey: 'synthetic-brave-key',
+    researchRuntime: { run: async () => { runs++; throw new Error('Unadmitted provider call'); } },
+  };
+  const handler = createHearthAiHandler(config);
+  const req = (token: string, method = 'GET') => new Request(`https://forge.invalid${HEARTH_AI_ROUTES.researchReadiness}`, { method, headers: { authorization: `Bearer ${token}` } });
+  assert.equal((await handler(req('invalid'))).status, 401);
+  assert.equal((await handler(req('caller-token','POST'))).status, 405);
+  for (let i = 0; i < 5; i++) {
+    const response = await handler(req('caller-token'));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, readiness_mode: 'configuration_only', provider_status: 'configured_not_probed', runtime_status: 'unverified', source_count: 0 });
+  }
+  assert.equal(runs, 0);
+});
 test('caller scope requires membership and matching episode, with caller JWT on each read', async t => {
   let member = true; let matching = true; const calls: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -94,7 +116,7 @@ test('native Node socket transport pins lookup and preserves response URL', asyn
   } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
-test('real chat handler denies unauthenticated and foreign-episode requests before attachment/model dispatch', async t => {
+test('real chat handler authorizes attachment scope and still requires funding before model dispatch', async t => {
   const observed: string[] = [];
   let matching = false; let modelPrompt = '';
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -131,8 +153,12 @@ test('real chat handler denies unauthenticated and foreign-episode requests befo
   assert.deepEqual(observed, ['/rest/v1/rpc/can_access_workspace', '/rest/v1/episodes']);
   matching = true;
   const legitimate = await handler(request('caller-token'));
-  assert.equal(legitimate.status, 200, await legitimate.text());
-  assert.match(modelPrompt, /Authorized synthetic attachment body/);
+  // This fixture supplies a platform key with no funding handle. Membership
+  // permits scoped reads; it does not authorize a platform-funded model call.
+  assert.equal(legitimate.status, 403);
+  assert.equal((await legitimate.json()).code, 'funding_context_required');
+  assert.ok(observed.includes('/rest/v1/hearth_attachments'));
+  assert.equal(modelPrompt, '');
 });
 
 test('public-to-private redirects and mismatched connected peers cause no follow-up call', async () => {

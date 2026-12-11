@@ -1,4 +1,5 @@
 import {withMediaAdmission,type MediaAdmissionClient,type NativeMediaContext} from "./server/media-admission.js";
+import { resolveHammerRenderPayload } from "./server/hammer-render-authority.js";
 import {mediaRequestSignal} from "./server/native-process.js";
 import { readTongsUserAccessToken } from "./user-authorization.js";
 import { publishCanonicalScript, type ScriptPublicationInput, type PublicationOperation } from "./script-publication.js";
@@ -15878,6 +15879,17 @@ export class TongsCommitService {
           "Final-video rendering requires an immutable authority payload.",
           { missing },
         );
+      try {
+        payloadJson = await resolveHammerRenderPayload(this.supabase, this.bucket, workspaceId, workpieceId, auth.userId, payloadJson);
+      } catch (error) {
+        throw new HttpError(409, "hammer_final_video_authority_rejected", describeUnknownError(error));
+      }
+      const existing = await this.supabase.schema("tongs").from("workpiece_jobs")
+        .select("*").eq("workspace_id", workspaceId).eq("workpiece_id", workpieceId)
+        .eq("job_type", "hammer_final_video_render").contains("payload_json", { operation_id: payloadJson.operation_id as string })
+        .in("status", ["queued", "running", "completed"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (existing.error) throw new HttpError(503, "hammer_final_video_admission_unavailable", "Unable to read final render admission.");
+      if (existing.data) return toWorkpieceJobDTO(existing.data as WorkpieceJobRow);
     }
 
     if (
