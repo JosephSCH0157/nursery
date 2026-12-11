@@ -2973,6 +2973,14 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
     }
   }
 
+  function createUserAiKeyClient(accessToken: string | null): SupabaseClient<Database> | null {
+    if (!accessToken || !supabaseUrl || !supabaseRpcKey) return null;
+    return createClient<Database>(supabaseUrl, supabaseRpcKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { authorization: `Bearer ${accessToken}` } },
+    });
+  }
+
   async function resolveUserId(accessToken: string | null): Promise<string | null> {
     if (accessToken && config.resolveUserIdForAccessToken) {
       return config.resolveUserIdForAccessToken(accessToken);
@@ -3476,8 +3484,12 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
           return jsonResponse(401, { ok: false, error: "Authentication required." });
         }
         const provider = url.searchParams.get("provider");
+        const supabaseCaller = createUserAiKeyClient(bearerToken);
+        if (!supabaseCaller) {
+          return jsonResponse(500, { ok: false, error: "AI key management is not configured." });
+        }
         const result = await getUserAiKeyStatus({
-          supabaseService,
+          supabaseService: supabaseCaller,
           provider,
         });
         if (!result.ok) {
@@ -3503,8 +3515,12 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
         }
 
         const bodyRaw = (await readJsonBody(request)) as AiKeysConnectReqBody;
+        const supabaseCaller = createUserAiKeyClient(bearerToken);
+        if (!supabaseCaller) {
+          return jsonResponse(500, { ok: false, error: "AI key management is not configured." });
+        }
         const result = await connectUserAiKey({
-          supabaseService,
+          supabaseService: supabaseCaller,
           provider: bodyRaw.provider,
           rawKey: bodyRaw.api_key,
           keyLabel: bodyRaw.key_label,
@@ -3533,8 +3549,12 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
           return jsonResponse(401, { ok: false, error: "Authentication required." });
         }
         const bodyRaw = (await readJsonBody(request)) as AiKeysDisconnectReqBody;
+        const supabaseCaller = createUserAiKeyClient(bearerToken);
+        if (!supabaseCaller) {
+          return jsonResponse(500, { ok: false, error: "AI key management is not configured." });
+        }
         const result = await disconnectUserAiKey({
-          supabaseService,
+          supabaseService: supabaseCaller,
           provider: bodyRaw.provider,
           providerAccountId: bodyRaw.provider_account_id,
         });
