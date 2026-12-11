@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.node.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../../node_modules/.cache/typescript/publication-worker.tsbuildinfo",
+    "erasableSyntaxOnly": false
+  },
+  "include": [
+    "netlify/functions/youtube-publication-background.ts",
+    "netlify/functions/youtube-publication-recovery.ts"
+  ]
+}
