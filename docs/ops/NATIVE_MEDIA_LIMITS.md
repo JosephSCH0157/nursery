@@ -16,7 +16,9 @@ Default Tongs and Nursery-injected runtimes require a service-only database
 lease before fetch/probe/poster work. The shared forward migration
 `20261211152045_native_media_inspection_admission.sql` derives the organization
 from the authorized workspace, admits at most two pipelines globally and one
-per organization, and releases only the exact worker UUID. Current workspace
+per organization, and releases only the exact worker UUID. Brand-video
+inspection shares these same slots and organization limit; its revision claim
+is linked to the canonical native lease. Current workspace
 ownership/editor membership is required. Leases expire after five minutes;
 work has a 60-second abort signal and each native probe has the shorter budget.
 A failed release retains capacity until expiry. Missing migration, authority,

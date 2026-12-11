@@ -406,7 +406,10 @@ async function handleTranscodeWav(req, res) {
 
 async function handleProbeMedia(req, res) {
   try {
-    const inputBuffer = await readRequestBuffer(req, MAX_PROBE_INPUT_BYTES);
+    const brandInspection = req.headers["x-forge-brand-inspection"] === "1";
+    const cap = brandInspection ? Math.min(MAX_PROBE_INPUT_BYTES, 32 * 1024 * 1024) : MAX_PROBE_INPUT_BYTES;
+    if (Number(req.headers["content-length"]) > cap) throw Object.assign(new Error("Probe input exceeds byte limit."), { statusCode: 413 });
+    const inputBuffer = await readRequestBuffer(req, cap);
     if (inputBuffer.byteLength === 0) {
       sendJson(res, 400, { ok: false, error: { message: "POST /probe/media requires a non-empty binary body." } });
       return;

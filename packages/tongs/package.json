@@ -134,6 +134,7 @@
     }
   },
   "scripts": {
+    "test:daybreak-resource-authority": "tsc -p tsconfig.json && node --test tests/hammer-render-authority.test.mjs tests/reference-resource-bounds.test.mjs",
     "test:response-reader-memory": "node --expose-gc --test tests/response-reader-memory.test.mjs",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",

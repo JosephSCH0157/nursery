@@ -138,5 +138,6 @@ try {
   const update=spawnSync('docker',psql,{input:`${as()}set statement_timeout='5s';update storage.objects set version='overwrite' where id='${id(41)}';`,encoding:'utf8',windowsHide:true,timeout:10000});
   assert.notEqual(update.status,0);assert.match(update.stderr,/Inspected brand object is immutable/);await finished;
  }
+ if(process.argv.includes('--admission')) { const {verifyBrandAdmission}=await import('./lib/test-brand-inspection-admission.mjs');await verifyBrandAdmission({docker,psql,as,id,editor,workspace}); }
  console.log(JSON.stringify({baselineReproduced:true,secured:!process.argv.includes('--baseline-only'),syntheticOnly:true}));
 }finally{if(created){assert.equal(JSON.parse(docker(['inspect',name]))[0].Config.Labels['forge.brand-attestation'],'test');docker(['rm','-f',name]);}}

@@ -15,7 +15,7 @@ test("inspection migration preserves null semantics and requires inspected new b
 
 test("authenticated inspector uses stored bytes and finalizes one revision without derivatives",async()=>{
   const source=await readFile(new URL("../../../supabase/functions/inspect-brand-media/handler.ts",import.meta.url),"utf8");
-  assert.match(source,/storage\.from\(revision\.storage_bucket\)\.download\(revision\.storage_key\)/);assert.match(source,/p_has_audio:\s*hasAudio/);assert.match(source,/p_revision_id:\s*revisionId/);
+  assert.match(source,/storage\.from\(revision\.storage_bucket\)\.createSignedUrl\(revision\.storage_key/);assert.match(source,/p_has_audio:\s*hasAudio/);assert.match(source,/p_revision_id:\s*revisionId/);
   assert.doesNotMatch(source,/audio_intro|audio_outro|extract|transcode/);
 });
 
