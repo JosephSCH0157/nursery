@@ -1307,6 +1307,7 @@ export function verifyFrozenEvidence({
       ["ai-key-metadata-private-access", "20261211042629", "supabase/migrations/20261211042629_ai_key_metadata_private_access.sql", "ff783960ebdc4d78dff37f517a94bcca18a8b02675a0aa8e8042b14d5bbbb557"],
       ["brand-video-attestation-authority", "20261211044957", "supabase/migrations/20261211044957_brand_video_attestation_authority.sql", "425066daed64c1219682af0920db924644844fa775cac21a0d886005dc502cb7"],
       ["native-media-inspection-admission", "20261211152045", "supabase/migrations/20261211152045_native_media_inspection_admission.sql", "8fb3eee84d47f502750e4f341efcbe1ee517ca6a18a3ae846abfbf502ca4975e"],
+      ["daybreak-high-authority", "20261211181514", "supabase/migrations/20261211181514_daybreak_high_authority.sql", "bfb1db0f40e73c29c6a395753a26e1468149180491915c9e9cf79d64fbb53ae5"],
     ].map(([gate, version, path, sha256]) => ({ gate, contract: { sharedTailAddition: { version, path, sha256 } } })),
   ];
   return verifyAnchoredFileSet({ root, head, anchor, trustSuccessor, successors, scope, requireExactWorktreeBytes });
