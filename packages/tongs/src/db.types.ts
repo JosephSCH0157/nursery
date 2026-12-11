@@ -39089,7 +39089,7 @@ export type Database = {
         }[]
       }
       create_workspace_with_owner: {
-        Args: { _name?: string }
+        Args: { _name?: string; _org_id?: string | null }
         Returns: {
           created_at: string
           created_by: string

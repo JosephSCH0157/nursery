@@ -3,6 +3,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { Session as SupabaseSession } from "@supabase/supabase-js";
 import type { Workspace } from "@barstock/lib/tongs-api";
 import { supabase } from "../lib/supabase";
+import { createWorkspace } from "../lib/workspaces/createWorkspace";
 import { ForgeNav } from "../nav/ForgeNav";
 import { FORGE_NAV_ACTION_AI_CONTROLS, forgeNavTree, type ForgeNavSection } from "../nav/forgeNavTree";
 import {
@@ -92,32 +93,6 @@ function getErrorMessage(error: unknown, fallback: string): string {
     if (typeof message === "string" && message.trim()) return message;
   }
   return fallback;
-}
-
-function isMissingOrgServicesError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const row = error as {
-    code?: unknown;
-    message?: unknown;
-    details?: unknown;
-    hint?: unknown;
-    status?: unknown;
-  };
-
-  const code = typeof row.code === "string" ? row.code.trim().toUpperCase() : "";
-  if (code === "PGRST202" || code === "404") return true;
-
-  if (typeof row.status === "number" && row.status === 404) return true;
-
-  const text = [
-    typeof row.message === "string" ? row.message : "",
-    typeof row.details === "string" ? row.details : "",
-    typeof row.hint === "string" ? row.hint : "",
-  ].join(" ").toLowerCase();
-  return text.includes("get_or_create_my_personal_org_id")
-    || text.includes("could not find the function")
-    || text.includes("function")
-      && text.includes("not found");
 }
 
 function isWorkspacePolicyRecursionError(error: unknown): boolean {
@@ -839,83 +814,13 @@ export default function AppShell() {
     setCreating(true);
     setCreateError(null);
     try {
-      // Prefer a single atomic RPC so row creation + owner membership are guaranteed together.
-      let workspaceId: string | null = null;
-      const tongsRpcClient = supabase.schema("tongs") as unknown as {
-        rpc: (
-          fn: string,
-          args?: Record<string, unknown>,
-        ) => {
-          single: () => Promise<{ data: unknown; error: unknown }>;
-        };
-      };
-      const { data: createdViaRpc, error: rpcError } = await tongsRpcClient
-        .rpc("create_workspace_with_owner", { _name: "Workspace" })
-        .single();
-
-      if (!rpcError && createdViaRpc && typeof createdViaRpc === "object") {
-        const id = (createdViaRpc as { id?: unknown }).id;
-        workspaceId = typeof id === "string" && id.trim() ? id : null;
-      }
-
-      if (!workspaceId) {
-        if (rpcError) {
-          console.warn("[workspace] rpc create failed; falling back to direct insert", rpcError);
-        }
-
-        const { data: orgData, error: orgError } = await tongsRpcClient
-          .rpc("get_or_create_my_personal_org_id")
-          .single();
-        if (orgError) {
-          setCreateError(
-            isMissingOrgServicesError(orgError)
-              ? "Org services are not available yet - deploy the DB migration, then retry."
-              : getErrorMessage(orgError, "Failed to resolve organization for workspace."),
-          );
-          return;
-        }
-        const resolvedOrgId = (orgData as { org_id?: unknown } | null)?.org_id;
-        const orgId = typeof resolvedOrgId === "string" && resolvedOrgId.trim()
-          ? resolvedOrgId
-          : null;
-        if (!orgId) {
-          setCreateError("Org services are not available yet - deploy the DB migration, then retry.");
-          return;
-        }
-
-        const { data: workspace, error: insertError } = await supabase
-          .schema("tongs")
-          .from("workspaces")
-          .insert({
-            name: "Workspace",
-            created_by: session.user.id,
-            org_id: orgId,
-          })
-          .select("id,name")
-          .single();
-
-        if (insertError) {
-          setCreateError(getErrorMessage(insertError, "Failed to create workspace."));
-          return;
-        }
-        workspaceId = typeof workspace?.id === "string" && workspace.id.trim() ? workspace.id : null;
-        if (!workspaceId) {
-          setCreateError("Failed to create workspace.");
-          return;
-        }
-
-        // The canonical workspace insert trigger establishes creator membership
-        // in the same transaction. Browser membership writes are not authority.
-      }
-
-      if (!workspaceId) {
-        setCreateError("Failed to create workspace.");
-        return;
-      }
+      const workspaceId = await createWorkspace("Workspace");
 
       await refreshWorkspaces({ force: true, preferId: workspaceId });
       selectWorkspace(workspaceId);
       setCreateOpen(false);
+    } catch (err: unknown) {
+      setCreateError(getErrorMessage(err, "Failed to create workspace."));
     } finally {
       setCreating(false);
     }
