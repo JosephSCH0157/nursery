@@ -8,10 +8,7 @@ import { evaluateReferenceVisualReadiness } from "@forge/shared/reference-visual
 import { coordinateCleanupReview, CleanupReviewError } from "./hammer-cleanup-review-coordinator.js";
 import type { CleanupGenerator } from "./hammer-cleanup-review-contract.js";
 import type { Database, Json } from "./db.types.js";
-import {
-  unzlibSync as fflateUnzlibSync,
-  inflateSync as fflateInflateRawSync,
-} from "fflate";
+import { extractPdfText } from "./server/pdf-extraction.js";
 import type {
   ThumbnailCompositeEncoding,
   ThumbnailCompositeRecipe,
@@ -9592,258 +9589,21 @@ function isSupportedAttachmentType(
   );
 }
 
-function decodePdfLiteralString(raw: string): string {
-  return raw
-    .replace(/\\\(/g, "(")
-    .replace(/\\\)/g, ")")
-    .replace(/\\n/g, "\n")
-    .replace(/\\r/g, "\n")
-    .replace(/\\t/g, "\t")
-    .replace(/\\\\/g, "\\")
-    .replace(/\\\d{3}/g, (token) => {
-      const value = Number.parseInt(token.slice(1), 8);
-      return Number.isFinite(value) ? String.fromCharCode(value) : "";
-    });
+// All PDF entry points share the bounded worker, including direct parser callers.
+export function extractPdfTextParserA(fileBytes: Uint8Array): Promise<string> {
+  return extractPdfText(fileBytes, "a");
 }
-
-// Parser A: uncompressed literal-string PDF text extraction.
-// Returns empty string when FlateDecode is detected (falls through to B).
-export function extractPdfTextParserA(fileBytes: Uint8Array): string {
-  const pdfText = textDecoder.decode(fileBytes);
-  if (!pdfText.includes("%PDF")) return "";
-
-  // If FlateDecode is present, skip — let parser B handle it.
-  if (/\/Filter\s*\/FlateDecode/i.test(pdfText)) return "";
-
-  const lines: string[] = [];
-  const literalMatches = pdfText.match(/\((?:\\.|[^\\)])*\)\s*Tj/g) ?? [];
-  for (const token of literalMatches) {
-    const literal = token.replace(/\s*Tj$/, "").trim();
-    const inner = literal.slice(1, -1);
-    const decoded = decodePdfLiteralString(inner).trim();
-    if (decoded) lines.push(decoded);
-  }
-  // Also handle TJ arrays (used in many uncompressed PDFs)
-  const tjArrayMatches = pdfText.match(/\[[^\]]*\]\s*TJ/g) ?? [];
-  for (const token of tjArrayMatches) {
-    const parts = extractStringsFromPdfArray(
-      token.replace(/\s*TJ$/, "").slice(1, -1),
-    );
-    const joined = parts.join("").trim();
-    if (joined) lines.push(joined);
-  }
-  return lines.join("\n").slice(0, 120000);
+export function extractPdfTextParserB(fileBytes: Uint8Array): Promise<string> {
+  return extractPdfText(fileBytes, "b");
 }
-
-// Parser B: FlateDecode-aware PDF text extraction using Node's built-in zlib.
-// Finds compressed content streams, decompresses, then extracts BT/ET text blocks.
-export function extractPdfTextParserB(fileBytes: Uint8Array): string {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const B = (globalThis as any).Buffer as {
-    isBuffer(v: unknown): v is Uint8Array & {
-      indexOf(val: Uint8Array, offset?: number): number;
-      slice(
-        s?: number,
-        e?: number,
-      ): Uint8Array & {
-        toString(enc: string): string;
-        indexOf(val: Uint8Array, offset?: number): number;
-      };
-      toString(enc: string): string;
-    };
-    from(
-      data: ArrayBufferLike,
-      byteOffset?: number,
-      length?: number,
-    ): Uint8Array & {
-      indexOf(val: Uint8Array, offset?: number): number;
-      slice(
-        s?: number,
-        e?: number,
-      ): Uint8Array & {
-        toString(enc: string): string;
-        indexOf(val: Uint8Array, offset?: number): number;
-      };
-      toString(enc: string): string;
-    };
-    from(
-      str: string,
-    ): Uint8Array & { indexOf(val: Uint8Array, offset?: number): number };
-  };
-  const buf = B.isBuffer(fileBytes)
-    ? fileBytes
-    : B.from(fileBytes.buffer, fileBytes.byteOffset, fileBytes.byteLength);
-
-  if (buf.indexOf(B.from("%PDF")) < 0) return "";
-
-  const streamMarker = B.from("stream");
-  const endStreamMarker = B.from("endstream");
-  const lines: string[] = [];
-  let pos = 0;
-
-  while (pos < buf.length) {
-    const streamIdx = buf.indexOf(streamMarker, pos);
-    if (streamIdx < 0) break;
-
-    // Must be followed by \r\n or \n
-    let dataStart = streamIdx + 6;
-    if (dataStart < buf.length && buf[dataStart] === 0x0d) dataStart++;
-    if (dataStart < buf.length && buf[dataStart] === 0x0a) dataStart++;
-    else {
-      pos = streamIdx + 1;
-      continue;
-    }
-
-    const endIdx = buf.indexOf(endStreamMarker, dataStart);
-    if (endIdx < 0) break;
-
-    // Look back to see if the containing dict uses FlateDecode
-    const lookbackBuffer = buf.slice(
-      Math.max(0, streamIdx - 2000),
-      streamIdx,
-    ) as Uint8Array & { toString(enc: string): string };
-    const lookback = lookbackBuffer.toString("binary");
-    if (!lookback.includes("FlateDecode")) {
-      pos = endIdx + 9;
-      continue;
-    }
-
-    // Trim trailing \r\n before endstream marker
-    let dataEnd = endIdx;
-    if (dataEnd > 0 && buf[dataEnd - 1] === 0x0a) dataEnd--;
-    if (dataEnd > 0 && buf[dataEnd - 1] === 0x0d) dataEnd--;
-    const streamData = buf.slice(dataStart, dataEnd);
-    if (streamData.length === 0) {
-      pos = endIdx + 9;
-      continue;
-    }
-
-    let decompressed: Uint8Array;
-    try {
-      decompressed = fflateUnzlibSync(streamData);
-    } catch {
-      try {
-        decompressed = fflateInflateRawSync(streamData);
-      } catch {
-        pos = endIdx + 9;
-        continue;
-      }
-    }
-
-    const streamText = new TextDecoder("latin1").decode(decompressed);
-    const extracted = extractTextFromPdfContentStream(streamText);
-    if (extracted.trim()) lines.push(extracted);
-    pos = endIdx + 9;
+export async function extractPdfTextFallbackChain(fileBytes: Uint8Array): Promise<string> {
+  try { return await extractPdfText(fileBytes); }
+  catch (error) {
+    const reason = error instanceof Error ? error.message : "pdf_parse_failed";
+    throw new HttpError(422, "pdf_needs_text_extraction",
+      "PDF text could not be extracted automatically. Paste the text manually to use this file.",
+      { parse_error: reason === "pdf_no_text" ? "pdf_both_parsers_failed" : reason });
   }
-
-  return lines.join("\n").slice(0, 120000);
-}
-
-function extractTextFromPdfContentStream(content: string): string {
-  const tokens: { pos: number; text: string }[] = [];
-  const btPattern = /BT([\s\S]*?)ET/g;
-  let btMatch: RegExpExecArray | null;
-  while ((btMatch = btPattern.exec(content)) !== null) {
-    const block = btMatch[1];
-    // Tj — show literal string
-    const tjLit = /\((?:\\.|[^\\()])*\)\s*Tj\b/g;
-    let m: RegExpExecArray | null;
-    while ((m = tjLit.exec(block)) !== null) {
-      const raw = m[0].replace(/\s*Tj$/, "").slice(1, -1);
-      const decoded = decodePdfLiteralString(raw).trim();
-      if (decoded) tokens.push({ pos: btMatch.index + m.index, text: decoded });
-    }
-    // TJ — array of strings and kerns
-    const tjArr = /\[([\s\S]*?)\]\s*TJ\b/g;
-    while ((m = tjArr.exec(block)) !== null) {
-      const pieces = extractStringsFromPdfArray(m[1]);
-      const joined = pieces.join("");
-      if (joined.trim())
-        tokens.push({ pos: btMatch.index + m.index, text: joined });
-    }
-    // ' — newline + show literal
-    const quote = /\((?:\\.|[^\\()])*\)\s*'/g;
-    while ((m = quote.exec(block)) !== null) {
-      const raw = m[0].replace(/\s*'$/, "").slice(1, -1);
-      const decoded = decodePdfLiteralString(raw).trim();
-      if (decoded)
-        tokens.push({ pos: btMatch.index + m.index, text: "\n" + decoded });
-    }
-  }
-  tokens.sort((a, b) => a.pos - b.pos);
-  return tokens
-    .map((t) => t.text)
-    .join(" ")
-    .replace(/[ \t]+/g, " ")
-    .trim();
-}
-
-function extractStringsFromPdfArray(arrayContent: string): string[] {
-  const results: string[] = [];
-  // Literal strings
-  const litPat = /\((?:\\.|[^\\()])*\)/g;
-  let m: RegExpExecArray | null;
-  while ((m = litPat.exec(arrayContent)) !== null) {
-    const decoded = decodePdfLiteralString(m[0].slice(1, -1));
-    if (decoded) results.push(decoded);
-  }
-  // Hex strings
-  const hexPat = /<([0-9a-fA-F\s]*)>/g;
-  while ((m = hexPat.exec(arrayContent)) !== null) {
-    const decoded = decodePdfHexString(m[1]);
-    if (decoded.trim()) results.push(decoded);
-  }
-  return results;
-}
-
-function decodePdfHexString(hex: string): string {
-  const cleaned = hex.replace(/\s/g, "");
-  if (!cleaned) return "";
-  // UTF-16BE BOM (FEFF)
-  if (/^[Ff][Ee][Ff][Ff]/.test(cleaned)) {
-    const chars: string[] = [];
-    for (let i = 4; i + 3 < cleaned.length; i += 4) {
-      const cp = parseInt(cleaned.slice(i, i + 4), 16);
-      if (!Number.isNaN(cp) && cp > 0x1f) chars.push(String.fromCodePoint(cp));
-    }
-    return chars.join("");
-  }
-  // Latin-1
-  const chars: string[] = [];
-  for (let i = 0; i + 1 < cleaned.length; i += 2) {
-    const b = parseInt(cleaned.slice(i, i + 2), 16);
-    if (!Number.isNaN(b) && b > 0x1f && b < 0xff)
-      chars.push(String.fromCharCode(b));
-  }
-  return chars.join("");
-}
-
-// Fallback chain: try parser A first (uncompressed), then parser B (FlateDecode).
-// If both fail to produce text, throw with code that maps to needs_text_extraction status.
-export function extractPdfTextFallbackChain(fileBytes: Uint8Array): string {
-  let textA = "";
-  try {
-    textA = extractPdfTextParserA(fileBytes);
-  } catch {
-    /* skip */
-  }
-  if (textA.trim()) return textA;
-
-  let textB = "";
-  try {
-    textB = extractPdfTextParserB(fileBytes);
-  } catch {
-    /* skip */
-  }
-  if (textB.trim()) return textB;
-
-  // Both parsers produced no text — signal that manual extraction is needed.
-  throw new HttpError(
-    422,
-    "pdf_needs_text_extraction",
-    "PDF text could not be extracted automatically. Paste the text manually to use this file.",
-    { parse_error: "pdf_both_parsers_failed" },
-  );
 }
 
 export class TongsCommitService {
@@ -11818,7 +11578,7 @@ export class TongsCommitService {
     let parseError: string | null = null;
     let textSource: "parser_a" | "parser_b" | "manual" | null = null;
     try {
-      const result = this.extractTextFromHearthAttachment(
+      const result = await this.extractTextFromHearthAttachment(
         finalName,
         mimeType,
         input.file_bytes,
@@ -11835,7 +11595,7 @@ export class TongsCommitService {
         error.code === "pdf_needs_text_extraction"
       ) {
         parseStatus = "needs_text_extraction";
-        parseError = "pdf_both_parsers_failed";
+        parseError = isRecord(error.details) && typeof error.details.parse_error === "string" ? error.details.parse_error : "pdf_both_parsers_failed";
       } else {
         parseStatus = "failed";
         if (
@@ -11942,11 +11702,11 @@ export class TongsCommitService {
     };
   }
 
-  private extractTextFromHearthAttachment(
+  private async extractTextFromHearthAttachment(
     filename: string,
     mimeType: string,
     fileBytes: Uint8Array,
-  ): { text: string; source: "parser_a" | "parser_b" | "manual" | null } {
+  ): Promise<{ text: string; source: "parser_a" | "parser_b" | "manual" | null }> {
     const extension = extensionOfAttachmentFile(filename);
     if (
       extension === ".txt" ||
@@ -11963,7 +11723,7 @@ export class TongsCommitService {
 
     if (extension === ".pdf" || mimeType === "application/pdf") {
       // extractPdfTextFallbackChain throws HttpError(422, "pdf_needs_text_extraction") if both parsers produce no text.
-      const text = extractPdfTextFallbackChain(fileBytes);
+      const text = await extractPdfTextFallbackChain(fileBytes);
       return { text, source: "parser_a" };
     }
 

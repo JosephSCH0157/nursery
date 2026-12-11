@@ -4763,7 +4763,7 @@ test("POST /tongs/hearth/attachments returns 413 when file exceeds size limit", 
 // ─── PDF V1.5 Fallback Chain – Acceptance Criteria Tests ────────────────────
 
 // AC1: Parser A extracts text from uncompressed PDFs with literal Tj strings.
-test("AC1: extractPdfTextParserA extracts text from uncompressed PDF with literal Tj strings", () => {
+test("AC1: extractPdfTextParserA extracts text from uncompressed PDF with literal Tj strings", async () => {
   const pdfContent = [
     "%PDF-1.4",
     "1 0 obj << /Type /Catalog >> endobj",
@@ -4773,21 +4773,21 @@ test("AC1: extractPdfTextParserA extracts text from uncompressed PDF with litera
     "ET",
   ].join("\n");
   const bytes = new TextEncoder().encode(pdfContent);
-  const text = extractPdfTextParserA(bytes);
+  const text = await extractPdfTextParserA(bytes);
   assert.ok(text.includes("Section 14"), "should extract first literal Tj string");
   assert.ok(text.includes("Committee shall allocate"), "should extract second literal Tj string");
 });
 
 // AC2: Parser A returns empty for FlateDecode PDFs (doesn't crash, just yields nothing).
-test("AC2: extractPdfTextParserA returns empty string when PDF uses FlateDecode", () => {
+test("AC2: extractPdfTextParserA returns empty string when PDF uses FlateDecode", async () => {
   const pdfContent = "%PDF-1.6\n/Filter /FlateDecode\nstream\nskip-compressed\nendstream";
   const bytes = new TextEncoder().encode(pdfContent);
-  const text = extractPdfTextParserA(bytes);
+  const text = await extractPdfTextParserA(bytes);
   assert.equal(text, "", "parser A should return empty for FlateDecode PDF");
 });
 
 // AC3: Parser B decompresses FlateDecode streams and extracts text.
-test("AC3: extractPdfTextParserB extracts text from FlateDecode-compressed content stream", () => {
+test("AC3: extractPdfTextParserB extracts text from FlateDecode-compressed content stream", async () => {
   // Build a minimal PDF with a real FlateDecode content stream.
   const contentStream = "BT (Annual Budget Report 2025) Tj (Total: $4.2 billion) Tj ET";
   const compressedStream = deflateSync(Buffer.from(contentStream, "latin1"));
@@ -4809,20 +4809,20 @@ test("AC3: extractPdfTextParserB extracts text from FlateDecode-compressed conte
     offset += part.length;
   }
 
-  const text = extractPdfTextParserB(fileBytes);
+  const text = await extractPdfTextParserB(fileBytes);
   assert.ok(text.includes("Annual Budget Report"), "should extract text from decompressed stream");
   assert.ok(text.includes("4.2 billion"), "should extract second text token");
 });
 
 // AC4: Both parsers fail → fallback chain throws pdf_needs_text_extraction.
-test("AC4: extractPdfTextFallbackChain throws pdf_needs_text_extraction when both parsers yield no text", () => {
+test("AC4: extractPdfTextFallbackChain throws pdf_needs_text_extraction when both parsers yield no text", async () => {
   // A PDF that claims to be FlateDecode but has corrupted/unrecoverable content.
   const fakePdf = "%PDF-1.5\n<< /Filter /FlateDecode >>\nstream\n\xDE\xAD\xBE\xEF\nendstream";
   const bytes = new TextEncoder().encode(fakePdf);
   let threw = false;
   let code = null;
   try {
-    extractPdfTextFallbackChain(bytes);
+    await extractPdfTextFallbackChain(bytes);
   } catch (err) {
     threw = true;
     code = err?.code ?? null;
