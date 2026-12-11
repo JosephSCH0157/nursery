@@ -89,3 +89,23 @@ test("client-aborted Tongs requests do not become Vite application errors", () =
   assert.equal(isClientAbortError(new Error("unrelated failure")), false);
   assert.equal(isClientAbortError(new Error("unrelated failure"), { aborted: true, destroyed: true }), true);
 });
+
+
+test("Nursery native and external media paths require canonical admission before work", async () => {
+  const calls: string[] = [];
+  const client = { schema: () => ({ rpc: (name: string, args: Record<string, unknown>) => ({ async abortSignal() {
+    calls.push(name);
+    assert.equal(args.p_workspace_id, "canonical-workspace");
+    assert.equal(args.p_actor_id, "verified-actor");
+    return { data: { acquired: false }, error: null };
+  } }) }) };
+  const { acquisitionRuntime: runtime } = resolveNurseryTongsProviderBoundary({ options: { supabaseUrl: "https://example.supabase.co", supabaseServiceRoleKey: "test-only" }, missing: [], allowUnsafeNoToken: false }, undefined, client);
+  const context = { workspaceId: "canonical-workspace", actorId: "verified-actor" };
+  await assert.rejects(runtime.inspectMedia(new Uint8Array(), "video", context), /admission/);
+  await assert.rejects(runtime.fetchExternalMedia("https://example.com/media.mp4", context), /admission/);
+  await assert.rejects(runtime.derivePoster({} as never, context), /admission/);
+  await assert.rejects(runtime.inspectSourceDeskMedia!(new Uint8Array(), "audio", { ...context, workpieceId: "workpiece", path: "intro", sourceAssetId: null, contentType: "audio/wav" }), /admission/);
+  assert.equal(calls.length, 4);
+  await assert.rejects(runtime.inspectMedia(new Uint8Array(), "video"), /authority/);
+  assert.equal(calls.length, 4);
+});

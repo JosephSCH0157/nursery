@@ -244,6 +244,7 @@ export async function transcodeToWavWithForgeFfmpeg(args: {
 export async function probeMediaWithForgeFfmpeg(args: {
   client: ForgeFfmpegClientConfig;
   sourceBytes: Uint8Array;
+  signal?: AbortSignal;
   sourceFilename?: string | null;
   contentType?: string | null;
 }): Promise<ForgeFfmpegMediaInspection> {
@@ -257,7 +258,7 @@ export async function probeMediaWithForgeFfmpeg(args: {
         ...(readTrimmed(args.sourceFilename) ? { "x-file-name": readTrimmed(args.sourceFilename)! } : {}),
       }),
       body: new Uint8Array(args.sourceBytes),
-      signal: timeout.controller.signal,
+      signal: args.signal ? AbortSignal.any([args.signal, timeout.controller.signal]) : timeout.controller.signal,
     });
     const requestId = readTrimmed(response.headers.get("x-forge-request-id"));
     const responseText = await response.text();
@@ -337,6 +338,7 @@ export async function probeMediaWithForgeFfmpeg(args: {
 export async function derivePosterWithForgeFfmpeg(args: {
   client: ForgeFfmpegClientConfig;
   sourceBytes: Uint8Array;
+  signal?: AbortSignal;
   sourceFilename?: string | null;
   contentType?: string | null;
 }): Promise<ForgeFfmpegPosterResult> {
@@ -349,7 +351,7 @@ export async function derivePosterWithForgeFfmpeg(args: {
         ...(readTrimmed(args.sourceFilename) ? { "x-file-name": readTrimmed(args.sourceFilename)! } : {}),
       }),
       body: new Uint8Array(args.sourceBytes),
-      signal: timeout.controller.signal,
+      signal: args.signal ? AbortSignal.any([args.signal, timeout.controller.signal]) : timeout.controller.signal,
     });
     if (!response.ok) throw new Error(`Forge FFmpeg poster extraction failed: ${await readForgeFfmpegErrorMessage(response)}`);
     const posterBytes = Buffer.from(await response.arrayBuffer());

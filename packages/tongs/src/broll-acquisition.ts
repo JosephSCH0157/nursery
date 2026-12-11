@@ -1,14 +1,13 @@
 import {readBoundedResponse,discardResponse} from "./server/bounded-response.js";
 import {publicMediaFetch,validatePublicNetworkUrl,resolvePublicNetworkDestination} from "./server/public-network.js";
-import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {nativeBudget,runBoundedNative,mediaRequestSignal,type NativeBudget} from "./server/native-process.js";
+import { mkdtemp, readFile, rm, writeFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join,dirname,basename } from "node:path";
 import sharp from "sharp";
 
 const MAX_BROLL_BYTES = 250 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 30_000;
-const MAX_FFPROBE_DIAGNOSTIC_BYTES = 64 * 1024;
 const MAX_FFPROBE_LINE_BYTES = 8 * 1024;
 
 export type FetchedExternalMedia = {
@@ -51,109 +50,31 @@ function detectMime(bytes: Uint8Array): string | null {
   return null;
 }
 
-async function run(command: string, args: string[]): Promise<string> {
-  return await new Promise<string>((resolve, reject) => {
-    const child = spawn(command, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-    const stdout: Buffer[] = []; const stderr: Buffer[] = [];
-    child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
-    let stderrBytes = 0;
-    child.stderr.on("data", (chunk: Buffer) => {
-      if (stderrBytes >= MAX_FFPROBE_DIAGNOSTIC_BYTES) return;
-      const remaining = MAX_FFPROBE_DIAGNOSTIC_BYTES - stderrBytes;
-      const bounded = chunk.subarray(0, remaining);
-      stderr.push(bounded);
-      stderrBytes += bounded.length;
-    });
-    child.once("error", reject);
-    child.once("close", (code) => {
-      const errorText = Buffer.concat(stderr).toString("utf8").trim();
-      if (code === 0 && !errorText) resolve(Buffer.concat(stdout).toString("utf8"));
-      else reject(new Error(errorText || `${command} failed`));
-    });
-  });
+async function derivePacketDurationMs(path:string,budget:NativeBudget):Promise<number>{
+ let carry="",packetCount=0,maxEndSeconds=0;
+ const inspectLine=(raw:string)=>{const line=raw.trim();if(!line)return;if(Buffer.byteLength(line)>MAX_FFPROBE_LINE_BYTES)throw new Error("ffprobe_packet_line_too_large");if(++packetCount>250_000)throw new Error("ffprobe_packet_count_limit");
+  const fields=new Map(line.split("|").map(field=>{const at=field.indexOf("=");return[field.slice(0,at),field.slice(at+1)];}));
+  const pts=Number(fields.get("pts_time")),dts=Number(fields.get("dts_time")),duration=Number(fields.get("duration_time"));const start=Number.isFinite(pts)?pts:dts;
+  if(!Number.isFinite(start)||start<0)return;const end=start+(Number.isFinite(duration)&&duration>=0?duration:0);if(Number.isFinite(end))maxEndSeconds=Math.max(maxEndSeconds,end);
+ };
+ await runBoundedNative("ffprobe",["-v","error","-max_alloc","67108864","-probesize","10485760","-analyzeduration","10000000","-protocol_whitelist","file,pipe","-show_entries","packet=pts_time,dts_time,duration_time","-of","compact=p=0:nk=0",path],budget,{stdoutBytes:16*1024*1024,onStdout:chunk=>{carry+=chunk.toString("utf8");const lines=carry.split(/\r?\n/);carry=lines.pop()??"";if(Buffer.byteLength(carry)>MAX_FFPROBE_LINE_BYTES)throw new Error("ffprobe_packet_line_too_large");for(const line of lines)inspectLine(line);}});
+ if(carry)inspectLine(carry);if(!packetCount||maxEndSeconds<=0)throw new Error("ffprobe_packet_duration_invalid");return Math.round(maxEndSeconds*1000);
 }
 
-async function derivePacketDurationMs(path: string): Promise<number> {
-  return await new Promise<number>((resolve, reject) => {
-    const child = spawn("ffprobe", [
-      "-v", "error",
-      "-show_entries", "packet=pts_time,dts_time,duration_time",
-      "-of", "compact=p=0:nk=0",
-      path,
-    ], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
-    let carry = "";
-    let packetCount = 0;
-    let maxEndSeconds = 0;
-    let stderrText = "";
-    let streamError: Error | null = null;
-
-    const inspectLine = (rawLine: string): void => {
-      const line = rawLine.trim();
-      if (!line) return;
-      if (Buffer.byteLength(line, "utf8") > MAX_FFPROBE_LINE_BYTES) {
-        streamError = new Error("ffprobe_packet_line_too_large");
-        child.kill();
-        return;
-      }
-      const fields = new Map<string, string>();
-      for (const field of line.split("|")) {
-        const separator = field.indexOf("=");
-        if (separator <= 0) continue;
-        fields.set(field.slice(0, separator), field.slice(separator + 1));
-      }
-      const pts = Number(fields.get("pts_time"));
-      const dts = Number(fields.get("dts_time"));
-      const duration = Number(fields.get("duration_time"));
-      const start = Number.isFinite(pts) ? pts : dts;
-      if (!Number.isFinite(start) || start < 0) return;
-      const packetDuration = Number.isFinite(duration) && duration >= 0 ? duration : 0;
-      const end = start + packetDuration;
-      if (!Number.isFinite(end) || end < 0) return;
-      packetCount += 1;
-      maxEndSeconds = Math.max(maxEndSeconds, end);
-    };
-
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      carry += chunk;
-      if (Buffer.byteLength(carry, "utf8") > MAX_FFPROBE_LINE_BYTES && !carry.includes("\n")) {
-        streamError = new Error("ffprobe_packet_line_too_large");
-        child.kill();
-        return;
-      }
-      const lines = carry.split(/\r?\n/);
-      carry = lines.pop() ?? "";
-      for (const line of lines) inspectLine(line);
-    });
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => {
-      if (stderrText.length >= MAX_FFPROBE_DIAGNOSTIC_BYTES) return;
-      stderrText += chunk.slice(0, MAX_FFPROBE_DIAGNOSTIC_BYTES - stderrText.length);
-    });
-    child.once("error", reject);
-    child.once("close", (code) => {
-      if (carry) inspectLine(carry);
-      const diagnostic = stderrText.trim();
-      if (streamError) reject(streamError);
-      else if (code !== 0 || diagnostic) reject(new Error(diagnostic || "ffprobe packet scan failed"));
-      else if (packetCount === 0 || !Number.isFinite(maxEndSeconds) || maxEndSeconds <= 0) reject(new Error("ffprobe_packet_duration_invalid"));
-      else resolve(Math.round(maxEndSeconds * 1000));
-    });
-  });
-}
-
-async function withTempMedia<T>(bytes: Uint8Array, extension: string, work: (path: string, dir: string) => Promise<T>): Promise<T> {
+async function withTempMedia<T>(bytes: Uint8Array, extension: string, budget:NativeBudget, work: (path: string, dir: string) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), "forge-broll-"));
   const path = join(dir, `media.${extension}`);
   try {
-    await writeFile(path, bytes);
+    budget.signal.throwIfAborted();await writeFile(path, bytes,{signal:budget.signal});
     return await work(path, dir);
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    const owned=await realpath(dir),parent=await realpath(tmpdir());
+    if(dirname(owned)!==parent||!basename(owned).startsWith("forge-broll-"))throw new Error("native_temp_scope_invalid");
+    await rm(owned, { recursive: true, force: true,maxRetries:2,retryDelay:25 });
   }
 }
 
-export async function inspectBrollMedia(bytes: Uint8Array, expected: "video" | "poster" | "audio"): Promise<VerifiedBrollMedia> {
+export async function inspectBrollMedia(bytes: Uint8Array, expected: "video" | "poster" | "audio", signal?:AbortSignal): Promise<VerifiedBrollMedia> {
   if (!bytes.length || bytes.length > MAX_BROLL_BYTES) throw new Error("broll_media_size_invalid");
   const mimeType = detectMime(bytes);
   const effectiveMime = expected === "audio" && mimeType === "video/mp4" ? "audio/mp4" : mimeType;
@@ -165,8 +86,9 @@ export async function inspectBrollMedia(bytes: Uint8Array, expected: "video" | "
   }
   const extension = effectiveMime === "video/mp4" || effectiveMime === "audio/mp4" ? "mp4"
     : effectiveMime === "audio/wav" ? "wav" : effectiveMime === "audio/mpeg" ? "mp3" : "webm";
-  return await withTempMedia(bytes, extension, async (path) => {
-    const output = await run("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration", "-of", "json", path]);
+  const budget=nativeBudget(signal);
+  return await withTempMedia(bytes, extension,budget, async (path) => {
+    const output = await runBoundedNative("ffprobe", ["-v", "error", "-max_alloc","134217728","-protocol_whitelist","file,pipe","-show_entries", "stream=codec_type,width,height:format=duration", "-of", "json", path],budget);
     const parsed = JSON.parse(output) as { streams?: Array<{ codec_type?: string; width?: number; height?: number }>; format?: { duration?: string } };
     const streams = parsed.streams ?? [];
     const videoStream = streams.find((stream) => stream.codec_type === "video");
@@ -176,7 +98,7 @@ export async function inspectBrollMedia(bytes: Uint8Array, expected: "video" | "
     const durationMs = Number.isFinite(containerDurationSeconds) && containerDurationSeconds > 0
       ? Math.round(containerDurationSeconds * 1000)
       : effectiveMime === "video/webm"
-        ? await derivePacketDurationMs(path)
+        ? await derivePacketDurationMs(path,budget)
         : 0;
     if (!Number.isFinite(durationMs) || durationMs <= 0
       || (expected === "audio" && !hasAudioStream)
@@ -190,24 +112,25 @@ export async function inspectBrollMedia(bytes: Uint8Array, expected: "video" | "
   });
 }
 
-export async function deriveBrollPoster(video: VerifiedBrollMedia): Promise<VerifiedBrollMedia> {
+export async function deriveBrollPoster(video: VerifiedBrollMedia, signal?:AbortSignal): Promise<VerifiedBrollMedia> {
   if (!video.mimeType.startsWith("video/")) throw new Error("broll_video_required");
-  return await withTempMedia(video.bytes, video.mimeType === "video/mp4" ? "mp4" : "webm", async (path, dir) => {
+  const budget=nativeBudget(signal);
+  return await withTempMedia(video.bytes, video.mimeType === "video/mp4" ? "mp4" : "webm",budget, async (path, dir) => {
     const posterPath = join(dir, "poster.jpg");
-    await run("ffmpeg", ["-v", "error", "-ss", "0.1", "-i", path, "-frames:v", "1", "-vf", "scale='min(1280,iw)':-2", "-y", posterPath]);
+    await runBoundedNative("ffmpeg", ["-v", "error", "-max_alloc","134217728","-protocol_whitelist","file,pipe","-threads","1","-ss", "0.1", "-i", path, "-frames:v", "1", "-vf", "scale='min(1280,iw)':-2", "-y", posterPath],budget);
     return inspectBrollMedia(new Uint8Array(await readFile(posterPath)), "poster");
   });
 }
 
-export async function fetchExternalBrollMedia(value: string, fetchImpl: typeof fetch = publicMediaFetch): Promise<VerifiedBrollMedia> {
-  const fetched = await fetchExternalMediaBytes(value, fetchImpl);
-  return inspectBrollMedia(fetched.bytes, "video");
+export async function fetchExternalBrollMedia(value: string, fetchImpl: typeof fetch = publicMediaFetch, signal?:AbortSignal): Promise<VerifiedBrollMedia> {
+  const fetched = await fetchExternalMediaBytes(value, fetchImpl,signal);
+  return inspectBrollMedia(fetched.bytes, "video",signal);
 }
 
-export async function fetchExternalMediaBytes(value: string, fetchImpl: typeof fetch = publicMediaFetch): Promise<FetchedExternalMedia> {
+export async function fetchExternalMediaBytes(value: string, fetchImpl: typeof fetch = publicMediaFetch, requestSignal?:AbortSignal): Promise<FetchedExternalMedia> {
   let url = validateExternalMediaUrl(value);
   for (let redirects = 0; redirects <= 3; redirects += 1) {
-    const signal=AbortSignal.timeout(FETCH_TIMEOUT_MS);
+    const signal=AbortSignal.any([requestSignal??mediaRequestSignal.getStore()??new AbortController().signal,AbortSignal.timeout(FETCH_TIMEOUT_MS)]);
     const response = await fetchImpl(url, { redirect: "manual", signal });
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");

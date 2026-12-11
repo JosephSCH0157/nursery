@@ -127,6 +127,12 @@ test("stored upload, external fetch, and provider output resume without repeated
         };
       },
     };
+    const leased=new Set();let admitted=0,released=0;const originalSchema=supabase.schema.bind(supabase);
+    supabase.schema=(...args)=>{const db=originalSchema(...args);return{...db,rpc(name,payload){
+      if(name==="acquire_native_media_inspection")return{async abortSignal(){assert.equal(payload.p_workspace_id,"33333333-3333-4333-8333-333333333333");assert.equal(payload.p_actor_id,"11111111-1111-4111-8111-111111111111");leased.add(payload.p_worker_id);admitted++;return{data:{acquired:true},error:null};}};
+      if(name==="release_native_media_inspection")return{async abortSignal(){assert.ok(leased.delete(payload.p_worker_id));released++;return{data:null,error:null};}};
+      return db.rpc(name,payload);
+    }};};
     const provider={async generate(){providerCalls+=1;return{bytes,provider:"test",providerRequestId:"provider-1"};}};
     const service=withObserveRunwayBoundary(new TongsCommitService(supabase,"forge-workpieces",null,()=>authority,null,provider));
     service.assertWorkpieceInWorkspace=async()=>undefined;
@@ -142,6 +148,7 @@ test("stored upload, external fetch, and provider output resume without repeated
       },{userAccessToken:"token"});
       assert.equal(result.disposition,"committed");
     }
+    assert.ok(admitted>=3);assert.equal(released,admitted);assert.equal(leased.size,0);
     assert.equal(providerCalls,0);assert.equal(recorded,2);assert.equal(assetCommits,3);assert.equal(candidateCommits,3);assert.equal(paidProviderRequestId,"runway-task-replayed-1");for(const args of assetCommitArgs){assert.match(args.p_path,/\/video$/);assert.equal(args.p_storage_key,`workpieces/22222222-2222-4222-8222-222222222222/${args.p_path}`);}
   }finally{await rm(dir,{recursive:true,force:true});}
 });

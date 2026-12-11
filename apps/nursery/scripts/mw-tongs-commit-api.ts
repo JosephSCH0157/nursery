@@ -1,3 +1,4 @@
+import { withMediaAdmission, type MediaAdmissionClient, type NativeMediaContext } from "../../../packages/tongs/src/server/media-admission.ts";
 import { withAdmissionEnforcement } from "../server/auth/admission-enforcement";
 import { readTongsUserAccessToken } from "../../../packages/tongs/src/user-authorization.ts";
 import { Buffer } from "node:buffer";
@@ -88,6 +89,7 @@ function detectTimedBrollMime(bytes: Uint8Array): "video/mp4" | "video/webm" | n
 export function resolveNurseryTongsProviderBoundary(
   config: ResolvedTongsRuntimeConfig,
   createRunwayProvider: (apiKey: string) => BrollVideoProvider = (apiKey) => new RunwayBrollVideoProvider(apiKey),
+  mediaAdmissionClient?: MediaAdmissionClient,
 ): NurseryTongsProviderBoundary {
   const runwayApiKey = config.options.runwayApiKey?.trim();
   const provider = runwayApiKey ? createRunwayProvider(runwayApiKey) : undefined;
@@ -165,13 +167,19 @@ export function resolveNurseryTongsProviderBoundary(
       credential: config.ownerHearthRunwayApiKey,
     });
   }
+  const admit = <T>(context: NativeMediaContext | undefined, work: (signal: AbortSignal) => Promise<T>) => {
+    if (!config.options.supabaseUrl || !config.options.supabaseServiceRoleKey) throw new Error("native_inspection_authority_missing");
+    ownerServiceClient ??= createClient<Database>(config.options.supabaseUrl, config.options.supabaseServiceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    return withMediaAdmission(mediaAdmissionClient ?? ownerServiceClient as unknown as MediaAdmissionClient, context, work);
+  };
   const acquisitionRuntime: BrollAcquisitionRuntime = {
-    inspectMedia: async (bytes, expected) => {
-      if (!forgeFfmpeg || expected !== "video") return inspectBrollMedia(bytes, expected);
+    inspectMedia: (bytes, expected, context) => admit(context, async signal => {
+      if (!forgeFfmpeg || expected !== "video") return inspectBrollMedia(bytes, expected, signal);
       const mimeType = detectTimedBrollMime(bytes);
       if (!mimeType) throw new Error("broll_media_signature_invalid");
       const inspected = await probeMediaWithForgeFfmpeg({
         client: forgeFfmpeg,
+        signal,
         sourceBytes: bytes,
         sourceFilename: mimeType === "video/mp4" ? "broll.mp4" : "broll.webm",
         contentType: mimeType,
@@ -185,14 +193,15 @@ export function resolveNurseryTongsProviderBoundary(
         hasAudioStream: inspected.hasAudio,
         hasVideoStream: true,
       };
-    },
-    inspectSourceDeskMedia: async (bytes, expected, context) => {
-      if (!forgeFfmpeg || expected !== "video") return inspectBrollMedia(bytes, expected);
+    }),
+    inspectSourceDeskMedia: (bytes, expected, context) => admit(context, async signal => {
+      if (!forgeFfmpeg || expected !== "video") return inspectBrollMedia(bytes, expected, signal);
       const mimeType = detectTimedBrollMime(bytes);
       if (!mimeType) throw new Error("broll_media_signature_invalid");
       const inspected = await probeHammerSourceDeskMediaWithOwnerCost({
         gate: ownerCostGate,
         client: forgeFfmpeg,
+        signal,
         sourceBytes: bytes,
         context: { ...context, contentType: mimeType },
       });
@@ -206,18 +215,19 @@ export function resolveNurseryTongsProviderBoundary(
         hasVideoStream: true,
         ownerCostOperationId: inspected.ownerCostOperationId,
       };
-    },
-    derivePoster: async (video) => {
-      if (!forgeFfmpeg) return deriveBrollPoster(video);
+    }),
+    derivePoster: (video, context) => admit(context, async signal => {
+      if (!forgeFfmpeg) return deriveBrollPoster(video, signal);
       const poster = await derivePosterWithForgeFfmpeg({
         client: forgeFfmpeg,
+        signal,
         sourceBytes: video.bytes,
         sourceFilename: video.mimeType === "video/mp4" ? "broll.mp4" : "broll.webm",
         contentType: video.mimeType,
       });
       return inspectBrollMedia(new Uint8Array(poster.posterBytes), "poster");
-    },
-    fetchExternalMedia: fetchExternalBrollMedia,
+    }),
+    fetchExternalMedia: (url, context) => admit(context, signal => fetchExternalBrollMedia(url, undefined, signal)),
     inspectReferenceImage: (bytes) => inspectBrollMedia(bytes, "poster"),
     fetchExternalBytes: fetchExternalMediaBytes,
     renderReferenceVisual: renderCanonicalReferenceVisual,

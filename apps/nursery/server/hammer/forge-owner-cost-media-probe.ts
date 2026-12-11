@@ -270,6 +270,7 @@ export async function probeHammerSourceDeskMediaWithOwnerCost(args: {
   context: HammerSourceDeskProbeContext;
   runtimeEnvironment?: RuntimeEnvironment;
   probe?: typeof probeMediaWithForgeFfmpeg;
+  signal?: AbortSignal;
   now?: () => Date;
 }): Promise<HammerOwnerCostProbeResult> {
   const financialEnvironment = await readFinancialEnvironment(args.gate);
@@ -394,6 +395,7 @@ export async function probeHammerSourceDeskMediaWithOwnerCost(args: {
   try {
     inspected = await (args.probe ?? probeMediaWithForgeFfmpeg)({
       client: args.client,
+      signal: args.signal,
       sourceBytes: args.sourceBytes,
       sourceFilename: args.context.contentType === "video/mp4" ? "source-desk.mp4" : "source-desk.webm",
       contentType: args.context.contentType,

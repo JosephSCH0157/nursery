@@ -1,3 +1,5 @@
+import {withMediaAdmission,type MediaAdmissionClient,type NativeMediaContext} from "./server/media-admission.js";
+import {mediaRequestSignal} from "./server/native-process.js";
 import { readTongsUserAccessToken } from "./user-authorization.js";
 import { publishCanonicalScript, type ScriptPublicationInput, type PublicationOperation } from "./script-publication.js";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -3159,20 +3161,22 @@ export type BrollAcquisitionRuntime = {
   inspectMedia(
     bytes: Uint8Array,
     expectedKind: "video" | "poster" | "audio",
+    context?:NativeMediaContext,
   ): Promise<VerifiedBrollMedia>;
   inspectSourceDeskMedia?(
     bytes: Uint8Array,
     expectedKind: "video" | "audio",
     context: {
       workspaceId: string;
+      actorId: string | null;
       workpieceId: string;
       path: string;
       sourceAssetId: string | null;
       contentType: string;
     },
   ): Promise<VerifiedBrollMedia & { ownerCostOperationId?: string }>;
-  derivePoster(video: VerifiedBrollMedia): Promise<VerifiedBrollMedia>;
-  fetchExternalMedia(url: string): Promise<VerifiedBrollMedia>;
+  derivePoster(video: VerifiedBrollMedia,context?:NativeMediaContext): Promise<VerifiedBrollMedia>;
+  fetchExternalMedia(url: string,context?:NativeMediaContext): Promise<VerifiedBrollMedia>;
   inspectReferenceImage(bytes: Uint8Array): Promise<VerifiedBrollMedia>;
   fetchExternalBytes(
     url: string,
@@ -3186,6 +3190,8 @@ export type BrollAcquisitionRuntime = {
 type BrollAcquisitionModule = typeof import("./broll-acquisition.js");
 
 class LazyBrollAcquisitionRuntime implements BrollAcquisitionRuntime {
+  private readonly client: SupabaseClient<Database>;
+  constructor(client: SupabaseClient<Database>) { this.client = client; }
   private modulePromise: Promise<BrollAcquisitionModule> | null = null;
   private load(): Promise<BrollAcquisitionModule> {
     if (!this.modulePromise) {
@@ -3197,14 +3203,15 @@ class LazyBrollAcquisitionRuntime implements BrollAcquisitionRuntime {
   async inspectMedia(
     bytes: Uint8Array,
     expectedKind: "video" | "poster" | "audio",
+    context?:NativeMediaContext,
   ): Promise<VerifiedBrollMedia> {
-    return (await this.load()).inspectBrollMedia(bytes, expectedKind);
+    return withMediaAdmission(this.client as unknown as MediaAdmissionClient,context,async signal=>(await this.load()).inspectBrollMedia(bytes, expectedKind,signal));
   }
-  async derivePoster(video: VerifiedBrollMedia): Promise<VerifiedBrollMedia> {
-    return (await this.load()).deriveBrollPoster(video);
+  async derivePoster(video: VerifiedBrollMedia,context?:NativeMediaContext): Promise<VerifiedBrollMedia> {
+    return withMediaAdmission(this.client as unknown as MediaAdmissionClient,context,async signal=>(await this.load()).deriveBrollPoster(video,signal));
   }
-  async fetchExternalMedia(url: string): Promise<VerifiedBrollMedia> {
-    return (await this.load()).fetchExternalBrollMedia(url);
+  async fetchExternalMedia(url: string,context?:NativeMediaContext): Promise<VerifiedBrollMedia> {
+    return withMediaAdmission(this.client as unknown as MediaAdmissionClient,context,async signal=>(await this.load()).fetchExternalBrollMedia(url,undefined,signal));
   }
   async inspectReferenceImage(bytes: Uint8Array): Promise<VerifiedBrollMedia> {
     try {
@@ -9873,7 +9880,7 @@ export class TongsCommitService {
     narrativeInterpretationProvider: NarrativeInterpretationProvider | null = null,
     brollVideoProvider: BrollVideoProvider | null = null,
     brollMotionInterpretationProvider: BrollMotionInterpretationProvider | null = null,
-    brollAcquisitionRuntime: BrollAcquisitionRuntime = new LazyBrollAcquisitionRuntime(),
+    brollAcquisitionRuntime: BrollAcquisitionRuntime = new LazyBrollAcquisitionRuntime(supabase),
     unifiedVisualPlanProvider: UnifiedVisualPlanProvider | null = null,
     runwayPaidExecutionBoundary: RunwayPaidExecutionBoundary | null = null,
     openAiTextGate?: OpenAiTextGateClient,
@@ -18170,6 +18177,7 @@ export class TongsCommitService {
       inspected = await this.brollAcquisitionRuntime.inspectMedia(
         stored,
         expectedKind,
+        {workspaceId:authorityWorkspaceId,actorId:auth.userId},
       );
     } catch (error) {
       throw new HttpError(
@@ -32271,12 +32279,8 @@ export class TongsCommitService {
     let state = operation ? readStringField(operation, "state") : null;
     if (state === "candidate_committed" && isRecord(operation?.receipt_json))
       return operation.receipt_json as Record<string, Json>;
-    const inspect = this.brollAcquisitionRuntime.inspectMedia.bind(
-      this.brollAcquisitionRuntime,
-    );
-    const derivePoster = this.brollAcquisitionRuntime.derivePoster.bind(
-      this.brollAcquisitionRuntime,
-    );
+    const inspect = (bytes:Uint8Array,kind:"video"|"poster"|"audio")=>this.brollAcquisitionRuntime.inspectMedia(bytes,kind,{workspaceId:input.workspace_id,actorId:auth.userId});
+    const derivePoster = (video:VerifiedBrollMedia)=>this.brollAcquisitionRuntime.derivePoster(video,{workspaceId:input.workspace_id,actorId:auth.userId});
     let video: VerifiedBrollMedia | null = null;
     if (state === "pending") {
       const existing = await downloadStorageObject(
@@ -32303,6 +32307,7 @@ export class TongsCommitService {
         try {
           video = await this.brollAcquisitionRuntime.fetchExternalMedia(
             input.source_url,
+            {workspaceId:input.workspace_id,actorId:auth.userId},
           );
         } catch (error) {
           await authority.rpc("fail_reference_clip_acquisition", {
@@ -32879,16 +32884,9 @@ export class TongsCommitService {
     let runwayBoundaryInput: RunwaySubmissionAuthorizationInput | null = null;
     let runwayBoundaryAuthorization: RunwaySubmissionAuthorization | null =
       null;
-    const inspectBrollMedia = this.brollAcquisitionRuntime.inspectMedia.bind(
-      this.brollAcquisitionRuntime,
-    );
-    const deriveBrollPoster = this.brollAcquisitionRuntime.derivePoster.bind(
-      this.brollAcquisitionRuntime,
-    );
-    const fetchExternalBrollMedia =
-      this.brollAcquisitionRuntime.fetchExternalMedia.bind(
-        this.brollAcquisitionRuntime,
-      );
+    const inspectBrollMedia = (bytes:Uint8Array,kind:"video"|"poster"|"audio")=>this.brollAcquisitionRuntime.inspectMedia(bytes,kind,{workspaceId:input.workspace_id,actorId:auth.userId});
+    const deriveBrollPoster = (video:VerifiedBrollMedia)=>this.brollAcquisitionRuntime.derivePoster(video,{workspaceId:input.workspace_id,actorId:auth.userId});
+    const fetchExternalBrollMedia = (url:string)=>this.brollAcquisitionRuntime.fetchExternalMedia(url,{workspaceId:input.workspace_id,actorId:auth.userId});
     if (input.source_kind === "generated") {
       const model = input.runway_model ?? "gen4.5";
       const durationSeconds = input.duration_seconds ?? 5;
@@ -37138,12 +37136,13 @@ export class TongsCommitService {
       inspected = this.brollAcquisitionRuntime.inspectSourceDeskMedia
         ? await this.brollAcquisitionRuntime.inspectSourceDeskMedia(bytes, timedKind, {
             workspaceId: cradle.workspace_id,
+            actorId: auth.userId,
             workpieceId,
             path,
             sourceAssetId: input.source_asset_id ?? null,
             contentType,
           })
-        : await this.brollAcquisitionRuntime.inspectMedia(bytes, timedKind);
+        : await this.brollAcquisitionRuntime.inspectMedia(bytes, timedKind,{workspaceId:cradle.workspace_id,actorId:auth.userId});
     } catch (error) {
       throw new HttpError(
         422,
@@ -38333,7 +38332,7 @@ export function createTongsCommitApiHandlerWithService(
   apiToken?: string,
 ): (request: Request) => Promise<Response> {
   const normalizedApiToken = apiToken?.trim() || undefined;
-  return async (request: Request): Promise<Response> => {
+  return async (request: Request): Promise<Response> => mediaRequestSignal.run(request.signal,async()=>{
     const requestId = createRequestId();
     if (request.method === "OPTIONS") {
       return new Response(null, {
@@ -44774,7 +44773,7 @@ export function createTongsCommitApiHandlerWithService(
       }
       return errorResponse(error, requestId);
     }
-  };
+  });
 }
 
 export function createTongsCommitApiHandler(
