@@ -7,6 +7,7 @@ import { join,dirname,basename } from "node:path";
 import sharp from "sharp";
 
 const MAX_BROLL_BYTES = 250 * 1024 * 1024;
+export const MAX_REFERENCE_IMAGE_BYTES = 16 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 30_000;
 const MAX_FFPROBE_LINE_BYTES = 8 * 1024;
 
@@ -80,8 +81,11 @@ export async function inspectBrollMedia(bytes: Uint8Array, expected: "video" | "
   const effectiveMime = expected === "audio" && mimeType === "video/mp4" ? "audio/mp4" : mimeType;
   if (!effectiveMime || (expected === "video" ? !effectiveMime.startsWith("video/") : expected === "audio" ? !effectiveMime.startsWith("audio/") : !effectiveMime.startsWith("image/"))) throw new Error("broll_media_signature_invalid");
   if (expected === "poster") {
-    const metadata = await sharp(bytes).metadata();
+    if (bytes.byteLength > MAX_REFERENCE_IMAGE_BYTES) throw new Error("reference_image_size_limit");
+    const metadata = await sharp(bytes, { limitInputPixels: 16 * 1024 * 1024, sequentialRead: true }).metadata();
     if (!metadata.width || !metadata.height) throw new Error("broll_poster_metadata_invalid");
+    if (metadata.width > 8192 || metadata.height > 8192 || metadata.width * metadata.height > 16 * 1024 * 1024
+      || (metadata.pages ?? 1) !== 1) throw new Error("reference_image_pixel_limit");
     return { bytes, mimeType: effectiveMime, width: metadata.width, height: metadata.height, durationMs: null };
   }
   const extension = effectiveMime === "video/mp4" || effectiveMime === "audio/mp4" ? "mp4"
@@ -127,7 +131,7 @@ export async function fetchExternalBrollMedia(value: string, fetchImpl: typeof f
   return inspectBrollMedia(fetched.bytes, "video",signal);
 }
 
-export async function fetchExternalMediaBytes(value: string, fetchImpl: typeof fetch = publicMediaFetch, requestSignal?:AbortSignal): Promise<FetchedExternalMedia> {
+export async function fetchExternalMediaBytes(value: string, fetchImpl: typeof fetch = publicMediaFetch, requestSignal?:AbortSignal, maxBytes=MAX_BROLL_BYTES): Promise<FetchedExternalMedia> {
   let url = validateExternalMediaUrl(value);
   for (let redirects = 0; redirects <= 3; redirects += 1) {
     const signal=AbortSignal.any([requestSignal??mediaRequestSignal.getStore()??new AbortController().signal,AbortSignal.timeout(FETCH_TIMEOUT_MS)]);
@@ -140,7 +144,7 @@ export async function fetchExternalMediaBytes(value: string, fetchImpl: typeof f
       continue;
     }
     if (!response.ok) {await discardResponse(response);throw new Error(`external_fetch_failed:${response.status}`);}
-    const bytes=await readBoundedResponse(response,MAX_BROLL_BYTES,{signal,errorCode:"external_media_too_large"});
+    const bytes=await readBoundedResponse(response,Math.min(maxBytes,MAX_BROLL_BYTES),{signal,errorCode:"external_media_too_large"});
     return { bytes, finalUrl: url.toString() };
   }
   throw new Error("external_redirect_invalid");

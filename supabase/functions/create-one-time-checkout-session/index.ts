@@ -1,4 +1,5 @@
 import { canonicalBillingDestinations, withAuthorizedHammerFunding } from "../_shared/canonical-billing-destinations.ts";
+import { storageReleasePauseResponse } from "../_shared/storage-release-pause.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import Stripe from "https://esm.sh/stripe@14.25.0?target=deno";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -74,6 +75,8 @@ serve(async (req) => {
   if (req.method !== "POST") {
     return json(405, { error: "Method not allowed" });
   }
+  const paused = storageReleasePauseResponse(Deno.env.get("FORGE_STORAGE_RELEASE_MODE"), corsHeaders);
+  if (paused) return paused;
 
   if (!stripe || !supabaseUrl || !serviceRoleKey) {
     return json(500, {

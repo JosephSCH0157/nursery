@@ -1,7 +1,10 @@
 import { Worker } from "node:worker_threads";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import { mediaRequestSignal } from "./native-process.js";
 
 export type PdfParserMode = "a" | "b" | "chain";
+export type PdfEvidenceBlock = { text: string; page: number; ordinal: number };
 export class PdfExtractionError extends Error {
   readonly code: string;
   constructor(code: string) { super(code); this.code = code; }
@@ -82,7 +85,7 @@ async function parserB(bytes){
  while(pos<buf.length){
   check();const start=buf.indexOf('stream',pos);if(start<0)break;
   if(++streamCount>limits.streams)fail('pdf_stream_limit');
-  let first=start+6;if(buf[first]===13)first++;if(buf[first]===10)first++;else{pos=start+1;continue;}
+  let first=start+6;if(buf[first]===13){first++;if(buf[first]===10)first++;}else if(buf[first]===10)first++;else{pos=start+1;continue;}
   const end=buf.indexOf('endstream',first);if(end<0)break;
   const dictionary=buf.subarray(Math.max(0,start-2000),start).toString('latin1');pos=end+9;
   if(!dictionary.includes('FlateDecode'))continue;
@@ -97,8 +100,66 @@ async function parserB(bytes){
  }
  return lines.join('\n');
 }
+function validateEvidenceStreams(bytes){
+ const raw=Buffer.from(bytes).toString('latin1');
+ const pattern=/\bstream(?:\r\n|\r|\n)/g;let match,previousEnd=0,count=0;
+ while((match=pattern.exec(raw))!==null){
+  check();if(++count>limits.streams)fail('pdf_stream_limit');
+  const before=raw.slice(previousEnd,match.index),objects=[...before.matchAll(/\b\d+\s+\d+\s+obj\b/g)],header=objects.at(-1);
+  if(!header)fail('pdf_stream_dictionary_unsupported');
+  const dictionary=before.slice(header.index+header[0].length).trim();
+  // This bounded preflight supports ordinary direct stream dictionaries. Other
+  // legal PDF encodings are explicitly unsupported, never passed unaccounted to
+  // pdfjs (escaped keys, indirect lengths/filters, chained decoding or external data).
+  if(dictionary.length>1800||!dictionary.startsWith('<<')||!dictionary.endsWith('>>')
+   || /#[0-9a-f]{2}|\x00|\/(?:F(?:Filter|DecodeParms)?|DecodeParms|DP)\b/i.test(dictionary))fail('pdf_stream_dictionary_unsupported');
+  const lengthKeys=[...dictionary.matchAll(/\/Length\b/g)];
+  if(lengthKeys.length!==1)fail('pdf_stream_length_unsupported');
+  const length=/\/Length\s+(\d+)(?=\s|>|\/)/.exec(dictionary);
+  if(!length||/^\s+\d+\s+R\b/.test(dictionary.slice(length.index+length[0].length)))fail('pdf_stream_length_unsupported');
+  const filters=[...dictionary.matchAll(/\/Filter\b/g)];
+  if(filters.length>1)fail('pdf_filter_unsupported');
+  if(filters.length){
+   const rest=dictionary.slice(filters[0].index+7),filter=/^\s*(\[[^\]]*\]|\/[A-Za-z0-9]+)/.exec(rest);
+   if(!filter||!/^\s*(?:\/(?:FlateDecode|DCTDecode|JPXDecode)|\[\s*\/(?:FlateDecode|DCTDecode|JPXDecode)\s*\])\s*$/.test(filter[0]))fail('pdf_filter_unsupported');
+  }
+  const first=pattern.lastIndex,last=first+Number(length[1]);
+  if(!Number.isSafeInteger(last)||last>raw.length)fail('pdf_stream_length_unsupported');
+  const ending=/^(?:\r\n|\r|\n)?endstream\b/.exec(raw.slice(last,last+32));
+  if(!ending||raw.indexOf('endstream',first)!==last+ending[0].indexOf('endstream'))fail('pdf_stream_length_unsupported');
+  previousEnd=last+ending[0].length;pattern.lastIndex=previousEnd;
+ }
+}
 (async()=>{
  try{
+  if(workerData.mode==='pages'){
+   // Bound expanded Flate data before loading the general PDF parser. Unsupported
+   // text compression fails closed rather than escaping this expansion budget.
+   const raw=Buffer.from(workerData.bytes).toString('latin1');
+   if((raw.match(/\b\d+\s+\d+\s+obj\b/g)||[]).length>20000)fail('pdf_object_limit');
+   validateEvidenceStreams(workerData.bytes);
+   await parserB(workerData.bytes);check();
+   globalThis.DOMMatrix=class {constructor(v){this.a=v?.[0]??1;this.b=v?.[1]??0;this.c=v?.[2]??0;this.d=v?.[3]??1;this.e=v?.[4]??0;this.f=v?.[5]??0;}};
+   const {getDocument}=await import(workerData.pdfjsUrl);
+   const task=getDocument({data:workerData.bytes,useSystemFonts:false,isEvalSupported:false,disableFontFace:true,maxImageSize:0});
+   let document;
+   try{
+    document=await task.promise;check();if(document.numPages>200)fail('pdf_page_limit');
+    const blocks=[];let items=0,chars=0;
+    for(let pageNumber=1;pageNumber<=document.numPages;pageNumber++){
+     check();const page=await document.getPage(pageNumber),content=await page.getTextContent(),rows=new Map();
+     for(const item of content.items){
+      check();if(++items>20000)fail('pdf_item_limit');if(typeof item.str!=='string'||!item.str.trim())continue;
+      chars+=item.str.length;if(chars>120000)fail('pdf_text_limit');
+      const y=Math.round(item.transform[5]*2)/2,row=rows.get(y)||[];row.push({x:item.transform[4],text:item.str.trim()});rows.set(y,row);
+     }
+     const lines=[...rows.entries()].sort((a,b)=>b[0]-a[0]).map(([,values])=>values.sort((a,b)=>a.x-b.x).map(x=>x.text).join(' ').replace(/\s+/g,' ').trim()).filter(Boolean);
+     lines.forEach((text,index)=>blocks.push({text,page:pageNumber,ordinal:index+1}));page.cleanup();
+    }
+    check();parentPort.postMessage({ok:true,blocks});
+   }finally{if(document)await document.destroy();else await task.destroy();}
+   return;
+  }
   check();let text='';if(workerData.mode!=='b')text=parserA(workerData.bytes);
   if(workerData.mode!=='a'&&!text.trim())text=await parserB(workerData.bytes);
   check();if(workerData.mode==='chain'&&!text.trim())fail('pdf_no_text');
@@ -109,28 +170,30 @@ async function parserB(bytes){
 
 let activeWorkers = 0;
 /** One deadline covers startup, both parsers, decoding attempts and result delivery. */
-export async function extractPdfText(
+async function runPdfWorker(
   bytes: Uint8Array,
-  mode: PdfParserMode = "chain",
+  mode: PdfParserMode | 'pages',
   signal = mediaRequestSignal.getStore(),
-): Promise<string> {
+): Promise<string | PdfEvidenceBlock[]> {
   if (bytes.byteLength > 10 * 1024 * 1024) throw new PdfExtractionError("pdf_input_limit");
   if (signal?.aborted) throw new PdfExtractionError("pdf_parse_aborted");
   if (activeWorkers >= 2) throw new PdfExtractionError("pdf_capacity_unavailable");
   activeWorkers++;
   try {
-    return await new Promise<string>((resolve, reject) => {
+    return await new Promise<string | PdfEvidenceBlock[]>((resolve, reject) => {
       const deadline = Date.now() + 5000;
       // Copy only the bounded view, never an arbitrarily large backing buffer.
       const input = new Uint8Array(bytes);
       const worker = new Worker(workerSource, {
         eval: true,
         execArgv: [],
-        workerData: { bytes: input, mode, deadline },
+        workerData: { bytes: input, mode, deadline, ...(mode === 'pages' ? {
+          pdfjsUrl: pathToFileURL(createRequire(import.meta.url).resolve('pdfjs-dist/legacy/build/pdf.mjs')).href,
+        } : {}) },
         transferList: [input.buffer],
         resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
       });
-      let result: string | undefined;
+      let result: string | PdfEvidenceBlock[] | undefined;
       let failure: Error | undefined;
       const stop = (code: string) => {
         failure ??= new PdfExtractionError(code);
@@ -140,8 +203,11 @@ export async function extractPdfText(
       const timer = setTimeout(() => stop("pdf_parse_deadline"), Math.max(0, deadline - Date.now()));
       signal?.addEventListener("abort", abort, { once: true });
       if (signal?.aborted) abort();
-      worker.once("message", (message: { ok?: boolean; text?: unknown; code?: string }) => {
+      worker.once("message", (message: { ok?: boolean; text?: unknown; blocks?: PdfEvidenceBlock[]; code?: string }) => {
         if (message.ok === true && typeof message.text === "string" && message.text.length <= 120000) result = message.text;
+        else if (message.ok === true && mode === 'pages' && Array.isArray(message.blocks) && message.blocks.length <= 20000
+          && message.blocks.every(b => typeof b.text === 'string' && Number.isInteger(b.page) && b.page > 0 && b.page <= 200)
+          && message.blocks.reduce((n,b) => n+b.text.length,0) <= 120000) result = message.blocks;
         else failure ??= new PdfExtractionError(message.code ?? "pdf_parse_failed");
         // Do not release admission until worker exit, including successful work.
         void worker.terminate().catch(() => {});
@@ -156,4 +222,11 @@ export async function extractPdfText(
       });
     });
   } finally { activeWorkers--; }
+}
+
+export async function extractPdfText(bytes: Uint8Array, mode: PdfParserMode = 'chain', signal = mediaRequestSignal.getStore()): Promise<string> {
+  return await runPdfWorker(bytes, mode, signal) as string;
+}
+export async function extractPdfEvidenceBlocks(bytes: Uint8Array, signal = mediaRequestSignal.getStore()): Promise<PdfEvidenceBlock[]> {
+  return await runPdfWorker(bytes, 'pages', signal) as PdfEvidenceBlock[];
 }

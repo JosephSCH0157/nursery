@@ -13,15 +13,16 @@ import { storageReleasePauseResponse } from '../../../supabase/functions/_shared
 const baseline = '8d81ce60349363873c77002d72e8cc0051a47ae6';
 const userId = '11111111-1111-4111-8111-111111111111';
 const functions = ['create-checkout-session','create-one-time-checkout-session','create-billing-portal-session'];
-async function dispatch(fn: string, options: { old?: boolean; financialBaseline?: boolean; creditPack?: boolean; purchaseEnabled?: boolean; availabilityEnvironment?: "test"|"live"; historicalPrice?: boolean; origin?: string; environment?: 'test'|'live'; authenticated?: boolean; paused?: boolean; requestFields?: Record<string, unknown> } = {}) {
+async function dispatch(fn: string, options: { beforePause?: boolean; releaseMode?: string; old?: boolean; financialBaseline?: boolean; creditPack?: boolean; purchaseEnabled?: boolean; availabilityEnvironment?: "test"|"live"; historicalPrice?: boolean; origin?: string; environment?: 'test'|'live'; authenticated?: boolean; paused?: boolean; requestFields?: Record<string, unknown> } = {}) {
   const path = `supabase/functions/${fn}/index.ts`;
-  const source = (options.old || options.financialBaseline) ? execFileSync('git',['show',`${options.financialBaseline ? "c7b40ac8" : baseline}:${path}`],{encoding:'utf8',windowsHide:true}) : readFileSync(new URL(`../../../${path}`,import.meta.url),'utf8');
+  const source = (options.old || options.financialBaseline || options.beforePause) ? execFileSync('git',['show',`${options.beforePause ? '6b059ed7' : options.financialBaseline ? "c7b40ac8" : baseline}:${path}`],{encoding:'utf8',windowsHide:true}) : readFileSync(new URL(`../../../${path}`,import.meta.url),'utf8');
   const executable = ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText.replace(/^import[\s\S]*?from ["'][^"']+["'];\s*/gm,'');
   const environment = options.environment ?? 'test';
   const entry = (fn === 'create-one-time-checkout-session' || options.creditPack) ? catalog.STRIPE_CATALOG.packs.ai_credits.ai_small : catalog.STRIPE_CATALOG.plans.creator.monthly;
   const priceId = options.historicalPrice ? (environment === 'test' ? entry.legacyTestPriceIds?.[0] : entry.legacyLivePriceIds?.[0])! : environment === 'test' ? entry.testPriceId : entry.livePriceId;
   const productId = environment === 'test' ? entry.testProductId : entry.liveProductId;
   const calls: string[] = []; const rpcCalls: string[] = []; let params: Record<string, any> | null = null;
+  let clientCalls = 0;
   let handler!: (request: Request) => Promise<Response>;
   const query = (table: string) => {
     const result = {data:table==='ai_credits'?{billing_mode:'forge'}:{stripe_customer_id:'cus_synthetic'},error:null};
@@ -39,9 +40,9 @@ async function dispatch(fn: string, options: { old?: boolean; financialBaseline?
   runInNewContext(executable,{
     ...destinations,...catalog,...metadata,...financial,storageReleasePauseResponse,Request,Response,URL,URLSearchParams,
     console:{log(){},warn(){},error(){}},
-    Deno:{env:{get:(key:string)=>({STRIPE_SECRET_KEY:'synthetic-provider-key',SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic-service-key',FORGE_APP_ORIGIN:options.origin,FORGE_STORAGE_RELEASE_MODE:options.paused?'paused':'open',STRIPE_SUCCESS_URL:'https://forge.invalid/subscriptions?checkout=success',STRIPE_CANCEL_URL:'https://forge.invalid/subscriptions?checkout=canceled',STRIPE_PORTAL_RETURN_URL:'https://forge.invalid/subscriptions'})[key]}},
+    Deno:{env:{get:(key:string)=>({STRIPE_SECRET_KEY:'synthetic-provider-key',SUPABASE_URL:'https://db.invalid',SUPABASE_SERVICE_ROLE_KEY:'synthetic-service-key',FORGE_APP_ORIGIN:options.origin,FORGE_STORAGE_RELEASE_MODE:options.releaseMode ?? (options.paused?'paused':'open'),STRIPE_SUCCESS_URL:'https://forge.invalid/subscriptions?checkout=success',STRIPE_CANCEL_URL:'https://forge.invalid/subscriptions?checkout=canceled',STRIPE_PORTAL_RETURN_URL:'https://forge.invalid/subscriptions'})[key]}},
     serve:(callback:typeof handler)=>{handler=callback;},
-    createClient:()=>({auth:{getUser:async()=>({data:{user:options.authenticated===false?null:{id:userId,email:'synthetic@example.invalid',user_metadata:{}}},error:null})},schema:()=>({rpc,from:query}),from:query}),
+    createClient:()=>{clientCalls++;return {auth:{getUser:async()=>({data:{user:options.authenticated===false?null:{id:userId,email:'synthetic@example.invalid',user_metadata:{}}},error:null})},schema:()=>({rpc,from:query}),from:query};},
     Stripe:class{
       prices={retrieve:async()=>{calls.push('price');return{id:priceId,product:productId,livemode:environment==='live',recurring:(fn==='create-one-time-checkout-session'||options.creditPack)?null:{interval:'month',interval_count:1},metadata:{}};}};
       customers={create:async()=>{calls.push('customer-create');return{id:'cus_synthetic'};},update:async()=>{calls.push('customer-update');return{id:'cus_synthetic'};},retrieve:async(id:string)=>{calls.push('customer-read');return{id,livemode:environment==='live',metadata:{forge_product:'podcasters_forge',forge_user_id:userId,supabase_user_id:userId}};}};
@@ -50,8 +51,22 @@ async function dispatch(fn: string, options: { old?: boolean; financialBaseline?
     },
   });
   const response=await handler(new Request(`https://forge.invalid/${fn}`,{method:'POST',headers:{authorization:'Bearer synthetic-user','content-type':'application/json',origin:'https://attacker.invalid',host:'attacker.invalid'},body:JSON.stringify({price_id:priceId,...options.requestFields})}));
-  return {response,calls,rpcCalls,params};
+  return {response,calls,rpcCalls,params,clientCalls};
 }
+
+test('one-time checkout maintenance bypass is reproduced with inert providers', async () => {
+  const result = await dispatch('create-one-time-checkout-session', { beforePause: true, paused: true });
+  assert.equal(result.response.status, 200, await result.response.text());
+  assert.ok(result.calls.includes('checkout'));
+});
+test('one-time checkout rejects paused and invalid modes before any service or provider work', async () => {
+  for (const environment of ['test','live'] as const) for (const releaseMode of ['paused','invalid','']) {
+    const result = await dispatch('create-one-time-checkout-session', { environment, releaseMode });
+    assert.equal(result.response.status,503);
+    assert.equal(result.response.headers.get('retry-after'),'60');
+    assert.equal(result.clientCalls,0);assert.deepEqual(result.calls,[]);assert.deepEqual(result.rpcCalls,[]);
+  }
+});
 
 for(const fn of functions) {
   test(`${fn}: original caller-controlled redirect reproduced with inert provider adapters`,async()=>{

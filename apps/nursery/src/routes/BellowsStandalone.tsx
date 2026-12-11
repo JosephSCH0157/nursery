@@ -1,4 +1,5 @@
-import type { RealtimeChannel, User } from "@supabase/supabase-js";
+import type { User } from "@supabase/supabase-js";
+import { createBellowsPresenceConnection, type BellowsPresenceConnection } from "../lib/bellows/bellowsPresenceConnection";
 import type { EpisodeWorkspaceReadModel } from "@forge/shared/episode-workspace";
 import { listMyWorkspaces, type Workspace } from "@barstock/lib/tongs-api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -230,11 +231,11 @@ function createBellowsId(prefix: string): string {
 function buildBellowsJoinHref(sessionId: SessionId, token: string): string {
   const path = `/apps/bellows/join/${sessionId}`;
   if (typeof window === "undefined") {
-    return `${path}?token=${encodeURIComponent(token)}`;
+    return `${path}#token=${encodeURIComponent(token)}`;
   }
 
   const url = new URL(path, window.location.origin);
-  url.searchParams.set("token", token);
+  url.hash = new URLSearchParams({ token }).toString();
   return url.toString();
 }
 
@@ -1205,7 +1206,7 @@ export default function BellowsStandalone() {
   const [joinLinkUrls, setJoinLinkUrls] = useState<Record<string, string>>({});
   const [hostPresenceConnected, setHostPresenceConnected] = useState(false);
   const hostPreviewRef = useRef<HTMLVideoElement | null>(null);
-  const hostPresenceChannelRef = useRef<RealtimeChannel | null>(null);
+  const hostPresenceChannelRef = useRef<BellowsPresenceConnection | null>(null);
   const hostPresenceJoinedAtRef = useRef<string | null>(null);
   const publishedHostPresenceRef = useRef<string>("");
   const publishedHostSessionSignalRef = useRef<string>("");
@@ -1794,13 +1795,7 @@ export default function BellowsStandalone() {
     hostPresenceJoinedAtRef.current = joinedAt;
     publishedHostPresenceRef.current = "";
     publishedHostSessionSignalRef.current = "";
-    const channel = supabase.channel(`bellows:session:${session.sessionId}`, {
-      config: {
-        presence: {
-          key: currentHostParticipantId,
-        },
-      },
-    });
+    const channel = createBellowsPresenceConnection(tongsSupabase as any, session.sessionId);
     hostPresenceChannelRef.current = channel;
 
     const syncPresence = () => {

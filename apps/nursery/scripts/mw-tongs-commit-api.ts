@@ -229,7 +229,7 @@ export function resolveNurseryTongsProviderBoundary(
     }),
     fetchExternalMedia: (url, context) => admit(context, signal => fetchExternalBrollMedia(url, undefined, signal)),
     inspectReferenceImage: (bytes) => inspectBrollMedia(bytes, "poster"),
-    fetchExternalBytes: fetchExternalMediaBytes,
+    fetchExternalBytes: url => fetchExternalMediaBytes(url, undefined, undefined, 16 * 1024 * 1024),
     renderReferenceVisual: renderCanonicalReferenceVisual,
   };
   const options: TongsCommitApiOptions = {

@@ -2,6 +2,20 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // Capture legacy query and new fragment capabilities before any third-party
+      // script or module executes. Only the join route consumes this memory value.
+      let forgeGuestPath = location.pathname;
+      try { forgeGuestPath = decodeURIComponent(forgeGuestPath); } catch {}
+      window.__forgeBellowsGuestPath = /^\/(?:apps\/)?bellows\/join(?:\/|$)/i.test(forgeGuestPath);
+      if (window.__forgeBellowsGuestPath) {
+        const joinUrl = new URL(location.href);
+        window.__forgeBellowsJoinToken = new URLSearchParams(joinUrl.hash.slice(1)).get("token") || joinUrl.searchParams.get("token");
+        joinUrl.searchParams.delete("token");
+        joinUrl.hash = "";
+        history.replaceState(history.state, "", joinUrl.pathname + joinUrl.search);
+      }
+    </script>
     <link rel="icon" type="image/png" href="/forge-favicon.png" />
     <link rel="apple-touch-icon" href="/forge-favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -17,7 +31,7 @@
       content="Podcaster's Forge unifies your production workflow across Sparks, scripts, recording, and publishing."
     />
     <script type="module">
-      if (import.meta.env.PROD) {
+      if (import.meta.env.PROD && !window.__forgeBellowsGuestPath) {
         const tag = document.createElement("script");
         tag.async = true;
         tag.src = "https://www.googletagmanager.com/gtag/js?id=G-GE3SGWWW0F";

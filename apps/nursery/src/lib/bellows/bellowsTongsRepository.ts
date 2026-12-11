@@ -354,7 +354,7 @@ function mapJoinLinkRow(row: BellowsJoinLinkRow): BellowsTongsJoinLinkRecord {
   };
 }
 
-function mapResolvedJoinLinkRow(
+export function mapResolvedJoinLinkRow(
   row: BellowsJoinLinkResolveResultRow,
 ): BellowsResolvedTongsJoinLink {
   return {

@@ -1,5 +1,22 @@
 import {withMediaAdmission,type MediaAdmissionClient,type NativeMediaContext} from "./server/media-admission.js";
 import { resolveHammerRenderPayload } from "./server/hammer-render-authority.js";
+import { createReferenceEvidenceFetch } from "./reference-source-ingestion.js";
+import { readBoundedResponse, discardResponse } from "./server/bounded-response.js";
+
+async function runReferenceEvidenceTasks<T>(tasks: Array<() => Promise<T>>): Promise<T[]> {
+  if (tasks.length > 12) throw new HttpError(422, "reference_evidence_source_limit", "Inspect at most twelve Sources at a time.");
+  const results: T[] = [];
+  for (const task of tasks) { mediaRequestSignal.getStore()?.throwIfAborted(); results.push(await task()); }
+  return results;
+}
+
+async function downloadReferenceImageObject(client: SupabaseClient<Database>, bucket: string, key: string): Promise<Uint8Array | null> {
+  const signed = await client.storage.from(bucket).createSignedUrl(key, 60);
+  if (signed.error || !signed.data?.signedUrl) return null;
+  const response = await fetch(signed.data.signedUrl, { signal: mediaRequestSignal.getStore() });
+  if (!response.ok) { await discardResponse(response); if (response.status === 404) return null; throw new Error("reference_image_readback_failed"); }
+  return readBoundedResponse(response, 16 * 1024 * 1024, { signal: mediaRequestSignal.getStore(), errorCode: "reference_image_size_limit" });
+}
 import {mediaRequestSignal} from "./server/native-process.js";
 import { readTongsUserAccessToken } from "./user-authorization.js";
 import { publishCanonicalScript, type ScriptPublicationInput, type PublicationOperation } from "./script-publication.js";
@@ -3221,7 +3238,7 @@ class LazyBrollAcquisitionRuntime implements BrollAcquisitionRuntime {
     }
   }
   async fetchExternalBytes(url: string) {
-    return (await this.load()).fetchExternalMediaBytes(url);
+    return (await this.load()).fetchExternalMediaBytes(url, undefined, undefined, 16 * 1024 * 1024);
   }
   async renderReferenceVisual(
     recipe: ReferenceVisualRecipe,
@@ -29334,6 +29351,20 @@ export class TongsCommitService {
     options?: { userAccessToken?: string | null; trustedJobId?: string },
   ): Promise<Record<string, Json>> {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
+    const auth = await this.assertWorkspaceRoleFromAccessToken(input.workspace_id, "editor", options?.userAccessToken);
+    // Keep deployment-wide admission until every retained input, inspection,
+    // storage upload/readback and checksum is complete, including recovery.
+    return withMediaAdmission(this.supabase as unknown as MediaAdmissionClient,
+      { workspaceId: input.workspace_id, actorId: auth.userId },
+      signal => mediaRequestSignal.run(signal, () => this.acquireReferenceVisualAdmitted(workpieceId, input, options)));
+  }
+
+  private async acquireReferenceVisualAdmitted(
+    workpieceId: string,
+    input: AcquireReferenceVisualRequest,
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
+  ): Promise<Record<string, Json>> {
+    await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     const auth = await this.assertWorkspaceRoleFromAccessToken(
       input.workspace_id,
       "editor",
@@ -29416,6 +29447,8 @@ export class TongsCommitService {
           expected_visual_subtypes: ["archival_still", "archival_sequence"],
           supplied_visual_subtype: currentSubtype,
         });
+    if (input.bytes_base64 && input.bytes_base64.length > Math.ceil(16 * 1024 * 1024 / 3) * 4)
+      throw new HttpError(413, "reference_image_size_limit", "Reference images must be at most 16 MiB.");
     const uploadBytes = input.bytes_base64
       ? decodeBase64(input.bytes_base64)
       : null;
@@ -29485,7 +29518,7 @@ export class TongsCommitService {
       if (state === "pending") {
         let bytes: Uint8Array;
         if (storageKey) {
-          const recovered = await downloadStorageObject(
+          const recovered = await downloadReferenceImageObject(
             this.supabase,
             this.bucket,
             storageKey,
@@ -29530,7 +29563,7 @@ export class TongsCommitService {
         const extension = mimeType === "image/png" ? "png" : mimeType === "image/webp" ? "webp" : "jpg";
         storagePath = `${basePath}.${extension}`;
         storageKey = buildStorageKey(workpieceId, storagePath);
-        const existing = await downloadStorageObject(
+        const existing = await downloadReferenceImageObject(
           this.supabase,
           this.bucket,
           storageKey,
@@ -29550,7 +29583,7 @@ export class TongsCommitService {
             bytes,
             mimeType,
           );
-        const stored = await downloadStorageObject(
+        const stored = await downloadReferenceImageObject(
           this.supabase,
           this.bucket,
           storageKey,
@@ -29601,7 +29634,7 @@ export class TongsCommitService {
           "reference_visual_source_acquisition_required",
           "Canonical archival source evidence is incomplete.",
         );
-      const stored = await downloadStorageObject(
+      const stored = await downloadReferenceImageObject(
         this.supabase,
         this.bucket,
         storageKey,
@@ -30132,6 +30165,18 @@ export class TongsCommitService {
     options?: { userAccessToken?: string | null; trustedJobId?: string },
   ) {
     await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
+    const auth = await this.assertWorkspaceRoleFromAccessToken(input.workspace_id, "editor", options?.userAccessToken);
+    return withMediaAdmission(this.supabase as unknown as MediaAdmissionClient,
+      { workspaceId: input.workspace_id, actorId: auth.userId },
+      signal => mediaRequestSignal.run(signal, () => this.extractReferenceVisualEvidenceAdmitted(workpieceId, input, options)));
+  }
+
+  private async extractReferenceVisualEvidenceAdmitted(
+    workpieceId: string,
+    input: ExtractReferenceVisualEvidenceRequest,
+    options?: { userAccessToken?: string | null; trustedJobId?: string },
+  ) {
+    await this.assertWorkpieceInWorkspace(workpieceId, input.workspace_id);
     await this.assertWorkspaceRoleFromAccessToken(
       input.workspace_id,
       "editor",
@@ -30189,8 +30234,15 @@ export class TongsCommitService {
           (evidence.numeric_value == null ? null : Number(evidence.numeric_value)) === claim.numericValue &&
           (readStringField(evidence, "unit") ?? "").toLowerCase().replace(/\s+/g, " ") === (claim.unit ?? "").toLowerCase().replace(/\s+/g, " "),
         );
-    const sources: ExtractedReferenceVisualEvidence[] = await Promise.all(
-      opportunity.sources.map(async (member, index) => {
+    const sourceFetch = createReferenceEvidenceFetch();
+    const inspectedSources = new Map<string, ReturnType<typeof inspectReferenceSourceEvidence>>();
+    const inspectSource = (url: string) => {
+      let result = inspectedSources.get(url);
+      if (!result) { result = inspectReferenceSourceEvidence(url, sourceFetch, { intent: input.evidence_intent, editorialFocus, desiredMaterial }); inspectedSources.set(url,result); }
+      return result;
+    };
+    const sources: ExtractedReferenceVisualEvidence[] = await runReferenceEvidenceTasks(
+      opportunity.sources.map((member, index) => async () => {
         if (!isRecord(member) || !isRecord(member.source_revision))
           throw new HttpError(
             502,
@@ -30219,11 +30271,7 @@ export class TongsCommitService {
             error: "This Source has no retrievable canonical URL.",
           };
         try {
-          const inspection = await inspectReferenceSourceEvidence(url, undefined, {
-            intent: input.evidence_intent,
-            editorialFocus,
-            desiredMaterial,
-          });
+          const inspection = await inspectSource(url);
           const boundInspection = {
               ...inspection,
               structuredDataCandidates: inspection.structuredDataCandidates.map((candidate) => ({ ...candidate, sourceRevisionId: base.sourceRevisionId })),
@@ -30271,7 +30319,7 @@ export class TongsCommitService {
         : [],
       currentBestScore = Math.max(0, ...sources.map((source) => source.inspection?.relevanceScore ?? 0)),
       alternativeSources = (
-        await Promise.all(
+        await runReferenceEvidenceTasks(
           catalogLinks.flatMap((entry) => {
             const source = isRecord(entry.source_revision) ? entry.source_revision : null,
               link = isRecord(entry.link_revision) ? entry.link_revision : null,
@@ -30280,13 +30328,9 @@ export class TongsCommitService {
               url = readStringField(source, "canonical_url");
             if (!source || !link || !sourceRevisionId || !sourceLinkRevisionId || !url || selectedSourceRevisionIds.has(sourceRevisionId)) return [];
             return [
-              (async (): Promise<ReferenceVisualAlternativeSource | null> => {
+              async (): Promise<ReferenceVisualAlternativeSource | null> => {
                 try {
-                  const rawInspection = await inspectReferenceSourceEvidence(url, undefined, {
-                    intent: input.evidence_intent,
-                    editorialFocus,
-                    desiredMaterial,
-                  }), inspection = {
+                  const rawInspection = await inspectSource(url), inspection = {
                     ...rawInspection,
                     structuredDataCandidates: rawInspection.structuredDataCandidates.map((candidate) => ({ ...candidate, sourceRevisionId })),
                     graphicCandidates: rawInspection.graphicCandidates.map((candidate) => ({ ...candidate, sourceRevisionId })),
@@ -30304,7 +30348,7 @@ export class TongsCommitService {
                 } catch {
                   return null;
                 }
-              })(),
+              },
             ];
           }),
         )

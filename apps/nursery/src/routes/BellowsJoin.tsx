@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { RealtimeChannel } from "@supabase/supabase-js";
+import { createBellowsPresenceConnection, exchangeBellowsPresence, type BellowsPresenceConnection } from "../lib/bellows/bellowsPresenceConnection";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import type {
   BellowsDeviceReadinessState,
   BellowsResolvedTongsJoinLink,
-  SessionId,
 } from "@forge/bellows";
 import {
   createBellowsTongsJoinLinkRepository,
+  mapResolvedJoinLinkRow,
   type NurseryBellowsTongsJoinLinkRepository,
 } from "../lib/bellows/bellowsTongsRepository";
 import {
@@ -19,12 +19,12 @@ import {
   parseBellowsHostSessionSignal,
 } from "../lib/bellows/bellowsSessionPresence";
 import { useBellowsLocalMediaReadiness } from "../lib/bellows/useBellowsLocalMediaReadiness";
-import { supabase, tongsSupabase } from "../lib/supabase";
+import { tongsSupabase } from "../lib/supabase";
 import "./BellowsJoin.css";
 
 const BELLOWS_JOIN_CONTINUATION_KEY = "forge_bellows_join_continuation_v1";
 const inflightJoinContinuations = new Map<string, Promise<JoinResolution | null>>();
-type BellowsPresenceChannel = RealtimeChannel;
+type BellowsPresenceChannel = BellowsPresenceConnection;
 
 type JoinPhase =
   | "resolving"
@@ -39,6 +39,8 @@ type JoinResolutionSource = "cache" | "rpc";
 type JoinContinuation = {
   readonly resolved: BellowsResolvedTongsJoinLink;
   readonly guestKey: string;
+  readonly connectionToken: string;
+  readonly invitationFingerprint: string;
   readonly cachedAt: string;
 };
 
@@ -46,18 +48,6 @@ type JoinResolution = {
   readonly continuation: JoinContinuation;
   readonly source: JoinResolutionSource;
 };
-
-function asSessionId(value: string): SessionId {
-  return value as SessionId;
-}
-
-function createBellowsId(prefix: string): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return `${prefix}-${crypto.randomUUID()}`;
-  }
-
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
 
 function getErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) return error.message;
@@ -149,8 +139,8 @@ function formatTimestamp(value: string | null): string {
   }).format(date);
 }
 
-function buildJoinContinuationKey(sessionId: string, token: string): string {
-  return `${encodeURIComponent(sessionId)}::${encodeURIComponent(token)}`;
+function buildJoinContinuationKey(sessionId: string, _token: string): string {
+  return encodeURIComponent(sessionId);
 }
 
 function readJoinContinuationCache(): Record<string, JoinContinuation> {
@@ -187,7 +177,7 @@ function readJoinContinuation(
   const key = buildJoinContinuationKey(sessionId, token);
   const cached = cache[key];
 
-  if (!cached || !cached.resolved) return null;
+  if (!cached || !cached.resolved || !cached.connectionToken) return null;
 
   const expiresAt = new Date(cached.resolved.expiresAt).getTime();
   if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
@@ -210,15 +200,19 @@ function persistJoinContinuation(
 }
 
 async function resolveJoinContinuation(
-  repository: NurseryBellowsTongsJoinLinkRepository,
+  _repository: NurseryBellowsTongsJoinLinkRepository,
   sessionId: string,
   token: string,
 ): Promise<JoinResolution | null> {
   // Resolving a join link consumes a use, so same-tab continuation is deliberate.
-  const cached = readJoinContinuation(sessionId, token);
+  const invitationFingerprint = token ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))), b => b.toString(16).padStart(2,'0')).join('') : '';
+  const candidate = readJoinContinuation(sessionId, token);
+  const cached = candidate && (!token || candidate.invitationFingerprint === invitationFingerprint) ? candidate : null;
   if (cached) {
+    // Cache holds only a credential hint; the database revalidates every resume.
+    const resumed = await exchangeBellowsPresence(tongsSupabase as any, sessionId, cached.connectionToken, 'guest');
     return {
-      continuation: cached,
+      continuation: { ...cached, resolved: mapResolvedJoinLinkRow(resumed.resolved as any), guestKey: resumed.presence_key },
       source: "cache",
     };
   }
@@ -230,12 +224,16 @@ async function resolveJoinContinuation(
   }
 
   const nextPromise = (async () => {
-    const resolved = await repository.resolveJoinLink(asSessionId(sessionId), token);
-    if (!resolved) return null;
+    if (!token) return null;
+    const result = await exchangeBellowsPresence(tongsSupabase as any, sessionId, token, 'join');
+    if (!result.connection_token || !result.resolved) return null;
+    const resolved = mapResolvedJoinLinkRow(result.resolved as any);
 
     const continuation: JoinContinuation = {
       resolved,
-      guestKey: createBellowsId("bellows-guest"),
+      guestKey: result.presence_key,
+      connectionToken: result.connection_token,
+      invitationFingerprint,
       cachedAt: new Date().toISOString(),
     };
 
@@ -412,8 +410,9 @@ export default function BellowsJoin() {
   const { sessionId: routeSessionId } = useParams();
   const [searchParams] = useSearchParams();
   const token = useMemo(
-    () => normalizeJoinToken(searchParams.get("token")),
-    [searchParams],
+    () => normalizeJoinToken(new URLSearchParams(location.hash.slice(1)).get("token")
+      || searchParams.get("token") || (window as unknown as { __forgeBellowsJoinToken?: string }).__forgeBellowsJoinToken || null),
+    [searchParams, location.hash],
   );
 
   const [resolvedLink, setResolvedLink] = useState<BellowsResolvedTongsJoinLink | null>(null);
@@ -428,6 +427,7 @@ export default function BellowsJoin() {
 
   const previewRef = useRef<HTMLVideoElement | null>(null);
   const channelRef = useRef<BellowsPresenceChannel | null>(null);
+  const connectionTokenRef = useRef<string | null>(null);
   const joinedAtRef = useRef<string | null>(null);
   const publishedPresenceRef = useRef<string>("");
 
@@ -500,7 +500,7 @@ export default function BellowsJoin() {
       return;
     }
 
-    if (!token) {
+    if (!token && !readJoinContinuation(sessionId, "")) {
       queueMicrotask(() => {
         applyJoinErrorState(
           "Bellows join links require a token query parameter.",
@@ -515,7 +515,7 @@ export default function BellowsJoin() {
       resetJoinResolutionState();
     });
 
-    void resolveJoinContinuation(repository, sessionId, token)
+    void resolveJoinContinuation(repository, sessionId, token ?? "")
       .then((result) => {
         if (!active) return;
 
@@ -529,6 +529,7 @@ export default function BellowsJoin() {
         }
 
         setResolvedLink(result.continuation.resolved);
+        connectionTokenRef.current = result.continuation.connectionToken;
         setGuestKey(result.continuation.guestKey);
         setUsedCache(result.source === "cache");
         setPhase("connecting");
@@ -565,13 +566,7 @@ export default function BellowsJoin() {
     const joinedAt = new Date().toISOString();
     joinedAtRef.current = joinedAt;
     publishedPresenceRef.current = "";
-    const channel = supabase.channel(`bellows:session:${resolvedLink.sessionId}`, {
-      config: {
-        presence: {
-          key: guestKey,
-        },
-      },
-    });
+    const channel = createBellowsPresenceConnection(tongsSupabase as any, resolvedLink.sessionId, connectionTokenRef.current);
 
     channelRef.current = channel;
 
@@ -587,6 +582,7 @@ export default function BellowsJoin() {
       if (!active) return;
 
       const nextSignal = parseBellowsHostSessionSignal(event);
+      if (!nextSignal) setHostSignal(null);
       if (!nextSignal || nextSignal.sessionId !== resolvedLink.sessionId) {
         return;
       }

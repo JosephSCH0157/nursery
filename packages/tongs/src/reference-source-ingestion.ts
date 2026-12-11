@@ -1,32 +1,30 @@
 import {readBoundedResponse,discardResponse} from "./server/bounded-response.js";
 import { publicMediaFetch } from "./server/public-network.js";
 import { validateExternalMediaUrl } from "./broll-acquisition.js";
-
-async function loadPdfDocument(bytes: Uint8Array) {
- const runtimeGlobals=globalThis as unknown as Record<string,unknown>;
- if(!runtimeGlobals.DOMMatrix){
-  class ServerDomMatrix {
-   a=1;b=0;c=0;d=1;e=0;f=0;
-   constructor(values?:number[]){if(values&&values.length>=6)[this.a,this.b,this.c,this.d,this.e,this.f]=values.slice(0,6) as [number,number,number,number,number,number];}
-   multiplySelf(other:ServerDomMatrix){const{a,b,c,d,e,f}=this;this.a=a*other.a+c*other.b;this.b=b*other.a+d*other.b;this.c=a*other.c+c*other.d;this.d=b*other.c+d*other.d;this.e=a*other.e+c*other.f+e;this.f=b*other.e+d*other.f+f;return this;}
-   preMultiplySelf(other:ServerDomMatrix){const current=new ServerDomMatrix([this.a,this.b,this.c,this.d,this.e,this.f]);Object.assign(this,other);return this.multiplySelf(current);}
-   translate(tx=0,ty=0){return new ServerDomMatrix([this.a,this.b,this.c,this.d,this.e,this.f]).multiplySelf(new ServerDomMatrix([1,0,0,1,tx,ty]));}
-   scale(scaleX=1,scaleY=scaleX){return new ServerDomMatrix([this.a,this.b,this.c,this.d,this.e,this.f]).multiplySelf(new ServerDomMatrix([scaleX,0,0,scaleY,0,0]));}
-   inverse(){const determinant=this.a*this.d-this.b*this.c;if(!determinant)return new ServerDomMatrix();return new ServerDomMatrix([this.d/determinant,-this.b/determinant,-this.c/determinant,this.a/determinant,(this.c*this.f-this.d*this.e)/determinant,(this.b*this.e-this.a*this.f)/determinant]);}
-  }
-  runtimeGlobals.DOMMatrix=ServerDomMatrix;
- }
- const {getDocument}=await import("pdfjs-dist/legacy/build/pdf.mjs");
- return getDocument({data:bytes,useSystemFonts:true,isEvalSupported:false}).promise;
-}
+import { extractPdfEvidenceBlocks } from "./server/pdf-extraction.js";
+import { mediaRequestSignal } from "./server/native-process.js";
 
 const MAX_HTML_SOURCE_BYTES=5*1024*1024;
-const MAX_PDF_SOURCE_BYTES=25*1024*1024;
+const MAX_PDF_SOURCE_BYTES=10*1024*1024;
 const MAX_STRUCTURED_DATA_BYTES=2*1024*1024;
 const MAX_CHART_SCRIPT_BYTES=4*1024*1024;
 const MAX_CSV_ROWS=5_000;
 const MAX_CSV_COLUMNS=64;
 const TIMEOUT_MS=20_000;
+// Shared by every selected/alternative source in one request. Counts actual
+// streamed bytes across HTML, PDFs, charts and redirects without buffering them.
+export function createReferenceEvidenceFetch(fetchImpl:typeof fetch=publicMediaFetch):typeof fetch {
+ let bytes=0,requests=0;
+ return async(input,init)=>{
+  if(++requests>64)throw new Error('reference_evidence_request_limit');
+  const response=await fetchImpl(input,init);
+  if(!response.body)return response;
+  const body=response.body.pipeThrough(new TransformStream<Uint8Array,Uint8Array>({transform(chunk,controller){
+   bytes+=chunk.byteLength;if(bytes>32*1024*1024){controller.error(new Error('reference_evidence_aggregate_limit'));return;}controller.enqueue(chunk);
+  }}));
+  return new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers});
+ };
+}
 export type ReferenceSourceImageCandidate={url:string;alt:string|null;ordinal:number;sourcePageUrl:string};
 export type StructuredDataCandidate={candidateId:string;sourceRevisionId:string|null;pageUrl:string;dataUrl:string;mediaType:string;relationship:"chart_data"|"document_data";domLocator:{kind:"html_id"|"html_link";value:string};title:string;contentHash:string;discoveryMethod:"publisher_link"|"highcharts_configuration";publisherProvenance:{pageOrigin:string;scriptUrl:string|null;firstParty:boolean}};
 export type GraphicCandidate={candidateId:string;sourceRevisionId:string|null;pageUrl:string;domLocator:{kind:"html_id"|"svg_id";value:string};graphicType:"highcharts_container"|"inline_svg";title:string|null;caption:string|null;structuredDataCandidateIds:string[];contentHash:string;extractionCapability:"structured_data"|"explicit_svg_text"|"interpretation_required"};
@@ -50,7 +48,7 @@ function imageCandidates(html:string,pageUrl:URL):ReferenceSourceImageCandidate[
 async function retrieve(value:string,fetchImpl:typeof fetch,routeCap?:number){
  let url=validateExternalMediaUrl(value);
  for(let redirects=0;redirects<=3;redirects++){
-  const signal=AbortSignal.timeout(TIMEOUT_MS);
+  const signal=AbortSignal.any([mediaRequestSignal.getStore()??new AbortController().signal,AbortSignal.timeout(TIMEOUT_MS)]);
   const response=await fetchImpl(url,{redirect:"manual",headers:{accept:"text/html,application/xhtml+xml,application/pdf;q=0.8,*/*;q=0.2","user-agent":"PodcastersForge-Hearth/1.0"},signal});
   if(response.status>=300&&response.status<400){const location=response.headers.get("location");await discardResponse(response);if(!location||redirects===3)throw new Error("reference_source_redirect_invalid");url=validateExternalMediaUrl(new URL(location,url).toString());continue;}
   if(!response.ok){await discardResponse(response);throw new Error(`reference_source_fetch_failed:${response.status}`);}
@@ -120,23 +118,16 @@ export function assessNumericEvidenceEditorialRelevance(rawExcerpt:string,label:
  return{supports:componentSupported&&(exactComponentSupport||expected.length===0||matchedTerms.length>=2),matchedTerms,contract:"forge.reference-evidence-editorial-relevance.v1"};
 }
 
-async function extractReferenceTextEvidence(value:string,fetchImpl:typeof fetch=publicMediaFetch,options:ReferenceSourceEvidenceOptions={}):Promise<ReferenceSourceEvidenceClaim[]>{
+async function extractReferenceTextEvidence(value:string,fetchImpl:typeof fetch=publicMediaFetch,options:ReferenceSourceEvidenceOptions={},prepared?:Awaited<ReturnType<typeof retrieve>>):Promise<ReferenceSourceEvidenceClaim[]>{
  const requested=new URL(value);if(/(^|\.)google\.[a-z.]+$/i.test(requested.hostname)&&requested.pathname==="/search")throw new Error("reference_source_search_results_not_evidence");
- const{url,bytes,contentType,retrievedAt,hash}=await retrieve(value,fetchImpl);
+ const{url,bytes,contentType,retrievedAt,hash}=prepared??await retrieve(value,fetchImpl);
  type EvidenceBlock={text:string;locator:ReferenceSourceEvidenceClaim["documentLocator"]};
  let blocks:EvidenceBlock[]=[];
  if(contentType.includes("html")){
   const html=new TextDecoder().decode(bytes).replace(/<(script|style|nav|footer|header|aside|noscript)[^>]*>[\s\S]*?<\/\1>/gi," ");
   blocks=Array.from(html.matchAll(/<(h[1-6]|p|li|td|th)[^>]*>([\s\S]*?)<\/\1>/gi)).map((match,ordinal)=>({text:decode(match[2]!.replace(/<[^>]+>/g," ")),locator:{kind:"html_text" as const,ordinal:ordinal+1}})).filter(block=>block.text.length>=20&&block.text.length<=1200);
  }else if(contentType==="application/pdf"||url.pathname.toLowerCase().endsWith(".pdf")){
-  const document=await loadPdfDocument(bytes);
-  for(let pageNumber=1;pageNumber<=document.numPages;pageNumber+=1){
-   const page=await document.getPage(pageNumber),content=await page.getTextContent(),rows=new Map<number,Array<{x:number;text:string}>>();
-   for(const item of content.items){if(!("str" in item)||!item.str.trim())continue;const y=Math.round(item.transform[5]!*2)/2,row=rows.get(y)??[];row.push({x:item.transform[4]!,text:item.str.trim()});rows.set(y,row);}
-   const lines=[...rows.entries()].sort((left,right)=>right[0]-left[0]).map(([,items])=>decode(items.sort((left,right)=>left.x-right.x).map(item=>item.text).join(" "))).filter(Boolean);
-   lines.forEach((text,ordinal)=>blocks.push({text,locator:{kind:"pdf_text",page:pageNumber,ordinal:ordinal+1}}));
-  }
-  await document.destroy();
+  blocks=(await extractPdfEvidenceBlocks(bytes)).map(block=>({text:block.text,locator:{kind:'pdf_text',page:block.page,ordinal:block.ordinal}}));
  }else throw new Error("reference_source_evidence_content_unsupported");
  const datePattern=/\b(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{4}|\d{1,2}[/-]\d{1,2}[/-](?:\d{2}|\d{4})|(?:1[5-9]\d{2}|20\d{2}|21\d{2})(?:\s*(?:-|–|—|to)\s*(?:1[5-9]\d{2}|20\d{2}|21\d{2}))?)\b/i;
  const numericPattern=/(?:\$\s*)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(%|percent|million|billion|thousand|dollars?|cents?(?:\s+per\s+gallon)?|tons?|acres?|boxes?|people|barrels?|gallons?)?/i;
@@ -170,7 +161,7 @@ function svgEvidenceClaims(html:string,graphics:GraphicCandidate[],options:Refer
 const sourceSupportScore=(html:string,options:ReferenceSourceEvidenceOptions)=>{const text=visibleText(html.replace(/<(script|style|nav|footer|header|aside|noscript)[^>]*>[\s\S]*?<\/\1>/gi," ")),expected=relevanceTokens(`${options.editorialFocus??""} ${options.desiredMaterial??""}`),actual=new Set(relevanceTokens(text)),matches=expected.filter(token=>actual.has(token));return{supporting:matches.length>=Math.min(3,Math.max(2,expected.length)),related:matches.length>0,matches};};
 
 export async function inspectReferenceSourceEvidence(value:string,fetchImpl:typeof fetch=publicMediaFetch,options:ReferenceSourceEvidenceOptions={}):Promise<ReferenceSourceEvidenceInspection>{
- const page=await retrieve(value,fetchImpl),html=page.contentType.includes("html")?new TextDecoder().decode(page.bytes):"",media=html?await discoverReferenceSourceMedia(html,page.url,page.hash,fetchImpl):{structured:[],graphics:[],structuredContent:new Map<string,string>()},textClaims=await extractReferenceTextEvidence(value,fetchImpl,options),csvClaims=media.structured.flatMap(candidate=>csvEvidenceClaims(candidate,media.structuredContent.get(candidate.candidateId)??"",options,{requested:value,final:page.url.toString(),retrievedAt:page.retrievedAt,contentHash:page.hash})),svgClaims=html?svgEvidenceClaims(html,media.graphics,options,{requested:value,final:page.url.toString(),retrievedAt:page.retrievedAt,contentHash:page.hash}):[],claims=[...textClaims,...csvClaims,...svgClaims].filter((claim,index,all)=>all.findIndex(other=>other.numericValue===claim.numericValue&&other.unit===claim.unit&&other.label===claim.label&&JSON.stringify(other.documentLocator)===JSON.stringify(claim.documentLocator))===index).slice(0,24),support=html?sourceSupportScore(html,options):{supporting:false,related:false,matches:[]},machineReadable=media.graphics.filter(item=>item.extractionCapability!=="interpretation_required").length,requiresInterpretation=media.graphics.filter(item=>item.extractionCapability==="interpretation_required").length,directStructured=csvClaims.length+svgClaims.length;
+ const page=await retrieve(value,fetchImpl),html=page.contentType.includes("html")?new TextDecoder().decode(page.bytes):"",media=html?await discoverReferenceSourceMedia(html,page.url,page.hash,fetchImpl):{structured:[],graphics:[],structuredContent:new Map<string,string>()},textClaims=await extractReferenceTextEvidence(value,fetchImpl,options,page),csvClaims=media.structured.flatMap(candidate=>csvEvidenceClaims(candidate,media.structuredContent.get(candidate.candidateId)??"",options,{requested:value,final:page.url.toString(),retrievedAt:page.retrievedAt,contentHash:page.hash})),svgClaims=html?svgEvidenceClaims(html,media.graphics,options,{requested:value,final:page.url.toString(),retrievedAt:page.retrievedAt,contentHash:page.hash}):[],claims=[...textClaims,...csvClaims,...svgClaims].filter((claim,index,all)=>all.findIndex(other=>other.numericValue===claim.numericValue&&other.unit===claim.unit&&other.label===claim.label&&JSON.stringify(other.documentLocator)===JSON.stringify(claim.documentLocator))===index).slice(0,24),support=html?sourceSupportScore(html,options):{supporting:false,related:false,matches:[]},machineReadable=media.graphics.filter(item=>item.extractionCapability!=="interpretation_required").length,requiresInterpretation=media.graphics.filter(item=>item.extractionCapability==="interpretation_required").length,directStructured=csvClaims.length+svgClaims.length;
  let state:ReferenceEvidenceResultState,message:string;if(claims.length){state="numeric_evidence_found";message=`Forge found ${claims.length} qualifying numeric evidence proposal${claims.length===1?"":"s"} with exact Source provenance.`;}else if(media.structured.length){state="structured_data_available";message="Forge found structured data for this chart and inspected it, but it does not support the requested statistic.";}else if(machineReadable){state="graphic_data_available";message="Forge found machine-readable graphic data and inspected it, but it does not support the requested statistic.";}else if(requiresInterpretation){state="graphic_requires_interpretation";message="Forge found a relevant Source graphic, but its numeric values have not yet been extracted.";}else if(support.supporting){state="textual_support_only";message="This Source supports the claim in text but does not provide a qualifying numeric value for this stat card.";}else if(support.related){state="source_related_but_not_direct";message="This Source is related to the topic, but another Source may more directly support the requested visual.";}else{state="no_relevant_numeric_evidence";message="No supported numeric statistic was found in this Source.";}
  return{claims,state,pageText:{supportingDiscussion:support.supporting,qualifyingNumericEvidence:textClaims.filter(item=>item.numericValue!=null).length},structuredData:{discovered:media.structured.length,inspected:media.structured.length,directlySupporting:csvClaims.length,titles:media.structured.map(item=>item.title)},graphics:{discovered:media.graphics.length,machineReadable,requiresInterpretation,titles:media.graphics.map(item=>item.title??item.domLocator.value)},message,nextActions:["Inspect another Source","Add or choose another Source","Enter supported numeric evidence manually","Change visual type"],structuredDataCandidates:media.structured,graphicCandidates:media.graphics,relevanceScore:claims.length*100+directStructured*20+support.matches.length*2+media.structured.length};
 }
