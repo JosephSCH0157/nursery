@@ -1,45 +1,17 @@
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import {isPublicNetworkAddress,validatePublicNetworkUrl,resolvePublicNetworkDestination,type PublicAddress} from "../../../../packages/tongs/src/server/public-network";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { createGunzip, createInflate, createBrotliDecompress } from "node:zlib";
 
 /** Research may reach public web servers only. Conservative exclusions include
  * transition/documentation ranges, not just RFC1918 and localhost. */
-export function isPublicResearchAddress(address: string): boolean {
-  if (isIP(address) === 4) {
-    const n = address.split('.').reduce((value, part) => (value * 256) + Number(part), 0);
-    return ![
-      [0x00000000, 8], [0x0a000000, 8], [0x64400000, 10], [0x7f000000, 8],
-      [0xa9fe0000, 16], [0xac100000, 12], [0xc0000000, 24], [0xc0000200, 24],
-      [0xc0586300, 24], [0xc0a80000, 16], [0xc6120000, 15], [0xc6336400, 24],
-      [0xcb007100, 24], [0xe0000000, 3],
-    ].some(([base, bits]) => Math.floor(n / 2 ** (32 - bits)) === Math.floor(base / 2 ** (32 - bits)));
-  }
-  if (isIP(address) !== 6) return false;
-  // Only native global unicast. Exclude tunnelling, special-purpose and docs.
-  const value = new URL(`http://[${address}]/`).hostname.slice(1, -1).toLowerCase();
-  return /^[23]/.test(value) && !/^(?:2001:(?:[01]?[0-9a-f]{1,2}:|db8:)|2002:|3fff:)/.test(value);
+export const isPublicResearchAddress=isPublicNetworkAddress;
+export function validateResearchUrl(input:string):URL {
+ try{return validatePublicNetworkUrl(input);}catch{throw new Error('research_destination_denied');}
 }
-
-export function validateResearchUrl(input: string): URL {
-  const url = new URL(input);
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password
-    || (url.port && url.port !== (url.protocol === 'https:' ? '443' : '80')))
-    throw new Error('research_destination_denied');
-  const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
-  if (!host || host === 'localhost' || /\.(?:localhost|local|internal|home|lan)$/.test(host)
-    || (isIP(host) && !isPublicResearchAddress(host))) throw new Error('research_destination_denied');
-  return url;
-}
-
-type Address = { address: string; family: number };
-export async function resolveResearchDestination(url: URL, resolver: (host: string) => Promise<Address[]> = host => lookup(host, { all: true, verbatim: true })): Promise<Address> {
-  const host = url.hostname.replace(/^\[|\]$/g, '');
-  const addresses = isIP(host) ? [{ address: host, family: isIP(host) }] : await resolver(host);
-  if (!addresses.length || addresses.some(item => !isPublicResearchAddress(item.address)))
-    throw new Error('research_destination_denied');
-  return addresses[0];
+type Address=PublicAddress;
+export async function resolveResearchDestination(url:URL,resolver?:(host:string)=>Promise<Address[]>):Promise<Address>{
+ try{return await resolvePublicNetworkDestination(url,resolver);}catch{throw new Error('research_destination_denied');}
 }
 
 /** Each socket is pinned to an already validated address. No second DNS lookup,

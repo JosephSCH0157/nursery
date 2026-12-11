@@ -30439,7 +30439,7 @@ export class TongsCommitService {
             error: "This Source has no retrievable canonical URL.",
           };
         try {
-          const inspection = await inspectReferenceSourceEvidence(url, fetch, {
+          const inspection = await inspectReferenceSourceEvidence(url, undefined, {
             intent: input.evidence_intent,
             editorialFocus,
             desiredMaterial,
@@ -30502,7 +30502,7 @@ export class TongsCommitService {
             return [
               (async (): Promise<ReferenceVisualAlternativeSource | null> => {
                 try {
-                  const rawInspection = await inspectReferenceSourceEvidence(url, fetch, {
+                  const rawInspection = await inspectReferenceSourceEvidence(url, undefined, {
                     intent: input.evidence_intent,
                     editorialFocus,
                     desiredMaterial,
