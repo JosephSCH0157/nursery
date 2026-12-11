@@ -100,7 +100,13 @@ export function createPublicMediaFetch(dependencies:{
     const body=decoder?incoming.pipe(decoder):incoming;
     if(decoder)incoming.on('error',error=>decoder.destroy(error));
     incoming.on('aborted',()=>body.destroy(new Error('external_response_aborted')));
-    const response=new Response(Readable.toWeb(body) as ReadableStream<Uint8Array>,{status,headers:responseHeaders});
+    const source=Readable.toWeb(body,{strategy:{highWaterMark:64*1024,size:chunk=>(chunk as Uint8Array).byteLength}}) as ReadableStream<Uint8Array>;
+    const reader=source.getReader();
+    const stream=new ReadableStream<Uint8Array>({
+     async pull(controller){try{const next=await reader.read();if(next.done){controller.close();reader.releaseLock();}else controller.enqueue(next.value);}catch(error){controller.error(error);incoming.destroy();decoder?.destroy();request.destroy();}},
+     async cancel(reason){incoming.destroy();decoder?.destroy();request.destroy();try{await reader.cancel(reason);}catch{}try{reader.releaseLock();}catch{}}
+    },{highWaterMark:0});
+    const response=new Response(stream,{status,headers:responseHeaders});
     Object.defineProperty(response,'url',{value:url.href});resolve(response);
    });
    request.on('socket',socket=>socket.once('connect',()=>{

@@ -1,3 +1,4 @@
+import {readBoundedResponse,discardResponse} from "./server/bounded-response.js";
 import {publicMediaFetch,validatePublicNetworkUrl,resolvePublicNetworkDestination} from "./server/public-network.js";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -206,18 +207,17 @@ export async function fetchExternalBrollMedia(value: string, fetchImpl: typeof f
 export async function fetchExternalMediaBytes(value: string, fetchImpl: typeof fetch = publicMediaFetch): Promise<FetchedExternalMedia> {
   let url = validateExternalMediaUrl(value);
   for (let redirects = 0; redirects <= 3; redirects += 1) {
-    const response = await fetchImpl(url, { redirect: "manual", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const signal=AbortSignal.timeout(FETCH_TIMEOUT_MS);
+    const response = await fetchImpl(url, { redirect: "manual", signal });
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");
+      await discardResponse(response);
       if (!location || redirects === 3) throw new Error("external_redirect_invalid");
       url = validateExternalMediaUrl(new URL(location, url).toString());
       continue;
     }
-    if (!response.ok) throw new Error(`external_fetch_failed:${response.status}`);
-    const declaredLength = Number(response.headers.get("content-length") ?? 0);
-    if (declaredLength > MAX_BROLL_BYTES) throw new Error("external_media_too_large");
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > MAX_BROLL_BYTES) throw new Error("external_media_too_large");
+    if (!response.ok) {await discardResponse(response);throw new Error(`external_fetch_failed:${response.status}`);}
+    const bytes=await readBoundedResponse(response,MAX_BROLL_BYTES,{signal,errorCode:"external_media_too_large"});
     return { bytes, finalUrl: url.toString() };
   }
   throw new Error("external_redirect_invalid");

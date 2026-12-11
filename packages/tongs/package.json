@@ -134,6 +134,7 @@
     }
   },
   "scripts": {
+    "test:response-reader-memory": "node --expose-gc --test tests/response-reader-memory.test.mjs",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
