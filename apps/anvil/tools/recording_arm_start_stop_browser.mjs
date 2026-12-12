@@ -112,7 +112,8 @@ await page.route('**/*', async (route) => {
     await route.abort('blockedbyclient');
     return;
   }
-  if (url.pathname === '/anvil/dist/index.js') {
+  // Both supported manifests must leave boot ownership to the injected bundle.
+  if (url.pathname === '/anvil/dist/index.js' || url.pathname === '/anvil/index.js') {
     await route.fulfill({ status: 200, contentType: 'text/javascript', body: '/* local certification replaces this bundle */' });
     return;
   }
@@ -161,6 +162,11 @@ await page.route('**/*', async (route) => {
     } };
   } else if (url.pathname.endsWith('/recording-completion-v3')) {
     body = { ok: true, data: { outcome: 'saved', completion: { id: completionId } } };
+  } else if (url.pathname.endsWith('/recording-decision-v2')) {
+    assert.equal(requestBody.capture_authority_id, authorityId);
+    assert.equal(requestBody.completion_id, completionId);
+    assert.equal(requestBody.decision, 'keep');
+    body = { ok: true, data: { outcome: 'saved', keep: { id: '55555555-5555-4555-8555-555555555555' } } };
   } else {
     throw new Error(`Unexpected local Tongs request: ${request.method()} ${url.pathname}`);
   }
@@ -187,8 +193,7 @@ try {
 
   await page.waitForTimeout(1500);
   await page.locator('#stopRecBtn').click();
-  await page.waitForFunction(() => ['armed', 'idle'].includes(window.__tpRecordingArm?.getSnapshot?.().state));
-  assert.equal(await page.evaluate(() => window.__tpRecordingArm.getSnapshot().state === 'armed'), await page.evaluate(() => !!window.__tpMic?.isOpen?.() && !!window.__tpCamera?.isActive?.()));
+  await page.locator('#settingsClose').click();
   try {
     await page.waitForFunction(() => document.body.textContent?.includes('Keep this take for editing?'));
   } catch (error) {
@@ -199,6 +204,11 @@ try {
     }));
     throw new Error(`Decision dialog did not appear: ${JSON.stringify({ authorityCalls, blockedNonLocalRequests, forbiddenAuthorityRequests, diagnostics, browserMessages: browserMessages.slice(-40) })}`, { cause: error });
   }
+
+  // Cloud-only finalization retains its canonical decision requirement.
+  await page.getByRole('button', { name: 'Keep Take', exact: true }).click();
+  await page.waitForFunction(() => ['armed', 'idle'].includes(window.__tpRecordingArm?.getSnapshot?.().state));
+  assert.equal(await page.evaluate(() => window.__tpRecordingArm.getSnapshot().state === 'armed'), await page.evaluate(() => !!window.__tpMic?.isOpen?.() && !!window.__tpCamera?.isActive?.()));
 
   const afterStop = await page.evaluate(() => ({
     armState: window.__tpRecordingArm?.getSnapshot?.().state,
@@ -228,6 +238,7 @@ try {
     '/recording-capture-authority',
     '/commit-file',
     '/recording-completion-v3',
+    '/recording-decision-v2',
   ]);
   assert.equal(authorityCalls.some((call) => /asr|whisper|speech/i.test(call.url)), false);
 
