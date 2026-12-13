@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import { parseFfprobeMedia } from "./media-probe.mjs";
 import {identifyMedia,mediaInputArgs} from './media-input.mjs';
 import {runMediaCommand as runCommand} from './media-command.mjs';
+const RUNTIME_CONTRACT=JSON.parse(await fsPromises.readFile(new URL('./runtime-contract.json',import.meta.url),'utf8'));
 
 const PORT = readPositiveInteger(process.env.PORT) ?? 8080;
 const HOST = process.env.HOST?.trim() || "0.0.0.0";
@@ -286,10 +287,14 @@ async function handleFfmpegVersion(_req, res) {
   try {
     const result = await runCommand("ffmpeg", ["-version"], FFMPEG_TIMEOUT_MS);
     const lines = result.stdout.split(/\r?\n/).filter(Boolean);
+    const version=/^ffmpeg version ([^ ]+)/.exec(lines[0]??'')?.[1];
+    if(version!==RUNTIME_CONTRACT.version)throw Object.assign(new Error('Native FFmpeg runtime version does not match its build contract.'),{statusCode:503});
     sendJson(res, 200, {
       ok: true,
       service: "forge-ffmpeg",
       ffmpeg: {
+        version,
+        source_sha256:RUNTIME_CONTRACT.sourceSha256,
         first_line: lines[0] ?? null,
         lines,
       },

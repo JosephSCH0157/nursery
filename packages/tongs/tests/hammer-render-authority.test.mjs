@@ -6,7 +6,7 @@ const plan = () => ({effect_kind:'blur',settings_v1:{edge_feather_px:0,subject_e
 test('native effect authority rejects filesystem overrides, alternate authority and resource amplification', () => {
   assert.deepEqual(validateHammerEffectPlan(plan()), plan());
   for (const mutate of [p=>p.export_authority.model_path='/dev/zero',p=>p.export_authority.model_sha256='a'.repeat(64),
-    p=>p.export_authority.frame_policy.fps=10000,p=>p.settings_v1.blur_px=1e9,p=>p.settings_v1.blur_px='8',
+    p=>p.export_authority.frame_policy.fps=10000,p=>p.export_authority.ffmpeg_version='6.1',p=>p.settings_v1.blur_px=1e9,p=>p.settings_v1.blur_px='8',
     p=>p.settings_v1.temporal_smoothing=NaN,p=>p.effect_kind='shell',p=>p.temporal_reset_frame_indices=[-1],p=>p.settings_v1.extra='unsafe']) {
     const p=plan();mutate(p);assert.throws(()=>validateHammerEffectPlan(p));
   }

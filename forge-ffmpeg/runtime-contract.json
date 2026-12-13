@@ -1,0 +1,7 @@
+{
+  "schema": "forge.ffmpeg-runtime.v1",
+  "version": "6.1.6",
+  "sourceUrl": "https://ffmpeg.org/releases/ffmpeg-6.1.6.tar.xz",
+  "sourceSha256": "d4fcb164028dd3beee5d92c0ac72e46aac6973c75ea12dc14de07bf8f407370a",
+  "releaseKeyFingerprint": "FCF986EA15E6E293A5644F10B4322F04D67658D8"
+}

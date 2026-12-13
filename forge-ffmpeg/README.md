@@ -4,6 +4,16 @@ This service is a narrow FFmpeg runtime seam for deterministic media transformat
 
 ## Native input and network isolation
 
+The supported command runtime is exactly FFmpeg/ffprobe **6.1.6**, the maintained
+patch release of the declared 6.1 family. The image builds the official source
+archive after SHA-256 and upstream release-key signature verification using
+`runtime-contract.json`. It installs neither Debian's 5.1 command package nor an
+unverified third-party binary. Both native executable versions and the Hammer/Tongs
+declarations are permanent certification checks. Build configuration, source
+commitments and GPL notice are retained under `/usr/share/doc/forge-ffmpeg`.
+Previously accepted effect plans declaring an older runtime remain immutable and
+must be deliberately reaccepted for the new runtime; stale authority fails closed.
+
 All native work requires the Linux image's compiled `forge-media-sandbox` launcher.
 It installs `no_new_privs` and an inherited seccomp filter before executing fixed
 FFmpeg, ffprobe or Python executables. Socket operations, io_uring and descriptor

@@ -8,6 +8,13 @@ import path from 'node:path';
 import {runMediaCommand} from './media-command.mjs';
 assert.equal(process.platform,'linux','Use the Linux certification image');
 const sandbox='/app/forge-media-sandbox';
+test('both native executables match the exact supported runtime contract',async()=>{
+  const contract=JSON.parse(await readFile(new URL('./runtime-contract.json',import.meta.url),'utf8'));
+  for(const command of ['ffmpeg','ffprobe']){
+    const result=await runMediaCommand(command,['-version'],2000);
+    assert.equal(result.stdout.split('\n')[0].split(' ')[2],contract.version);
+  }
+});
 test('native environment carries model configuration without caller credentials',async()=>{
   process.env.FORGE_FFMPEG_WORKER_SERVICE_TOKEN_CURRENT='synthetic-native-env-token-000000000000001';
   const result=await runMediaCommand('python',['-c','import os,json; print(json.dumps(sorted(os.environ)))'],2000);
@@ -56,6 +63,7 @@ test('actual protected routes preserve media and reject inert indirection before
     const media=await readFile(file);
     const version=await fetch(endpoint+'/ffmpeg/version',{headers:{authorization:`Bearer ${process.env.FORGE_FFMPEG_NETLIFY_SERVICE_TOKEN_CURRENT}`}});
     assert.equal(version.status,200);
+    const runtime=await version.json();assert.equal(runtime.ffmpeg.version,'6.1.6');
     const probe=await send('/probe/media',media);assert.equal(probe.status,200,await probe.clone().text());
     const inspected=await probe.json();assert.equal(inspected.inspection.width,64);assert.equal(inspected.inspection.has_audio,true);
     const audio=await send('/transcode/wav',media);assert.equal(audio.status,200,await audio.clone().text());

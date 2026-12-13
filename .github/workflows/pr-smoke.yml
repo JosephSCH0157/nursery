@@ -22,6 +22,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20.20.0
+      - name: Verify exact runtime declaration and source pins
+        run: node --test scripts/test-ffmpeg-runtime-contract.mjs
       - name: Build native media certification image
         run: docker build --target certification -t forge-ffmpeg-cert:ci forge-ffmpeg
       - name: Verify native isolation and legitimate media paths
@@ -377,6 +382,13 @@ jobs:
       - run: pnpm gate:browser
       - name: Certify real Hearth manual Save Approve Ready
         run: pnpm --filter nursery test:playwright:hearth-publication
+      - name: Preserve sanitized readiness diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hearth-ready-authority-${{ github.run_id }}-${{ github.run_attempt }}
+          path: apps/nursery/test-results/**/ready-authority.json
+          if-no-files-found: ignore
       - name: Clean exact browser fixture content through canonical lifecycle
         if: always()
         run: |

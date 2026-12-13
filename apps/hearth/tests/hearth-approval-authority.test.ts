@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {createHash} from "node:crypto";
 import { createDraft } from "../src/domain/draft";
 import { createRevision, type Revision } from "../src/domain/revision";
 import { commitCanonicalScriptApproval } from "../src/lib/hearth-approval-commit";
@@ -7,6 +8,7 @@ import {
   NO_CANONICAL_SCRIPT_APPROVAL,
   nextApprovedScriptVersion,
   readTongsCanonicalApprovedScript,
+  readTongsCanonicalScriptApproval,
   resolveCanonicalScriptApproval,
 } from "../src/lib/hearth-approval-authority";
 import { LocalHearthStore } from "../src/storage/local-store";
@@ -70,6 +72,23 @@ function approvalRevision(version: number, createdAt: number, draftId = DRAFT_ID
     createdAt,
   };
 }
+
+test('current approval hydration requires Tongs content and source identity, not a revision counter or milestone',async()=>{
+  const text='[s1]Approved body[/s1]';
+  const current={approval_revision:7,created_at:COMMITTED_AT,script_text:text,script_content_hash:createHash('sha256').update(text).digest('hex'),source_file_revision:3};
+  let body:unknown={ok:true,data:{current_revision:99,current_approval:current}};
+  const restore=installStoreRuntime(async()=>jsonResponse(body));
+  try{
+    const approval=await readTongsCanonicalScriptApproval(WORKPIECE_ID);
+    assert.equal(approval.approvedScriptVersion,7);
+    assert.equal(approval.approvedScriptText,current.script_text);
+    assert.equal(approval.approvedSourceFileRevision,3);
+    for(const invalid of [null,{...current,script_text:''},{...current,script_content_hash:null},{...current,source_file_revision:0}]){
+      body={ok:true,data:{current_revision:99,current_approval:invalid}};
+      assert.deepEqual(await readTongsCanonicalScriptApproval(WORKPIECE_ID),NO_CANONICAL_SCRIPT_APPROVAL);
+    }
+  }finally{restore();}
+});
 
 test("approval authority: canonical reload with zero approvals defeats any recovery claim", () => {
   assert.deepEqual(resolveCanonicalScriptApproval([], DRAFT_ID), NO_CANONICAL_SCRIPT_APPROVAL);

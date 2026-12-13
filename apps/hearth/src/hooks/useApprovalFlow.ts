@@ -6,7 +6,7 @@ import type { MirrorApprovedScriptResult } from "../lib/hearth-script-mirror";
 import type { HearthCanonicalRevisionsResult } from "../storage/hearth-store";
 import type { HearthOperationAuthority } from "../lib/hearth-operation-authority";
 
-type ScriptApprovalStateLike = { hasApprovedScript: boolean; approvedScriptVersion: number | null; approvedAt: number | null };
+type ScriptApprovalStateLike = { hasApprovedScript: boolean; approvedScriptVersion: number | null; approvedAt: number | null; approvedScriptText?: string; approvedScriptHash?: string; approvedSourceFileRevision?: number };
 type ApprovalPersistenceStatusLike = { cloud: "ok"; local: "ok" | "failed"; localPath?: string; localMessage?: string };
 type StyleUpdateResult = { ok: boolean; skipped?: boolean; reason?: string; status?: string | number; error?: unknown; profile?: { scriptsAnalyzedCount: number } };
 
@@ -111,9 +111,9 @@ export function useApprovalFlow(args: UseApprovalFlowArgs): {
       if (!authorityCommit.ok) { args.setError(authorityCommit.error); return false; }
 
       const approvedAt = Date.now();
-      const nextState: ScriptApprovalStateLike = { hasApprovedScript: true, approvedScriptVersion: nextVersion, approvedAt };
+      const nextState: ScriptApprovalStateLike = { hasApprovedScript: true, approvedScriptVersion: authorityCommit.authority.approvalRevision, approvedAt, approvedScriptText: normalizedText,approvedScriptHash:authorityCommit.authority.contentHash,approvedSourceFileRevision:authorityCommit.authority.sourceFileRevision };
       args.setScriptApprovalState(nextState);
-      args.writeScriptApprovalRecoveryEvidence(episodeId, nextState);
+      args.writeScriptApprovalRecoveryEvidence(episodeId, {hasApprovedScript:nextState.hasApprovedScript,approvedScriptVersion:nextState.approvedScriptVersion,approvedAt});
 
       const draftSaved = await args.persistApprovedDraft({ draft: approvedReplacement.draft, updatedAt: approvedAt });
       if (!draftSaved) args.setApprovalPersistenceStatus({ cloud: "ok", local: "failed", localMessage: "Approval is canonical, but the draft buffer marker did not save." });

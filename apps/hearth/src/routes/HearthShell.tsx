@@ -66,6 +66,7 @@ import type { HearthPreflightAuthority } from "../lib/hearth-research-preflight-
 import { useVisualSelectionHydration } from "../hooks/visuals/useVisualSelectionHydration";
 import { resolveWorkpieceId, resolveWorkspaceId } from "../lib/sources-repo";
 import {
+  hasHearthDraftChangedSinceApproval,
   nextApprovedScriptVersion,
   type ScriptApprovalState,
 } from "../lib/hearth-approval-authority";
@@ -2336,12 +2337,6 @@ export default function HearthShell({
     && scriptApprovalState.approvedScriptVersion > 0,
   );
   const approvedScriptVersion = hasApprovedScript ? scriptApprovalState.approvedScriptVersion : null;
-  const draftChangedSinceApproval = Boolean(
-    hasApprovedScript
-    && activeDraft
-    && scriptApprovalState.approvedAt
-    && activeDraft.updatedAt > scriptApprovalState.approvedAt,
-  );
   const releasePreparationWorkspace = useHearthReleasePreparationWorkspaceState({
     workpieceId,
     hasApprovedScript,
@@ -3738,6 +3733,9 @@ export default function HearthShell({
     workspaceId,
     workpieceId,
   });
+  const draftChangedSinceApproval = hasHearthDraftChangedSinceApproval(
+    scriptApprovalState, activeDraft?.body ?? null, activeReadyScript,
+  );
   const duplicateRailTitleKeys = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of filteredWorkpieceNavItems) {

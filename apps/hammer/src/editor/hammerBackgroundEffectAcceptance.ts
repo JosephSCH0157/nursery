@@ -5,7 +5,7 @@ import { requireReadyHammerCanonicalAssetAuthority } from "../lib/hammerCanonica
 export const HAMMER_EXPORT_SEGMENTATION_AUTHORITY_V1 = Object.freeze({
   provider_id: "mediapipe_tasks_image_segmenter", provider_version: "0.10.21", model_id: "mediapipe_selfie_segmentation_landscape",
   model_sha256: "490e9ea734313e0de10fa0cd9e3c6133e36ea4db2b7a49bde9ef019f72796b8e", model_license: "Apache-2.0",
-  runtime_image: "forge-ffmpeg:background-effects-v1", runtime_version: "python-3.11.9", ffmpeg_version: "6.1", refinement_version: "forge-matte-v1",
+  runtime_image: "forge-ffmpeg:background-effects-v1", runtime_version: "python-3.11.9", ffmpeg_version: "6.1.6", refinement_version: "forge-matte-v1",
   confidence_threshold: 0.35, failure_policy: "fail_closed",
   frame_policy: { fps: 30, timestamp_mode: "monotonic_milliseconds", reset_on_cut: true, reset_on_source_change: true, reset_on_dimension_change: true },
 } as const satisfies import("../../../../packages/contracts/hammer/visual-effects-export.contract").HammerExportSegmentationAuthority);

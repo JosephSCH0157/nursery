@@ -1,9 +1,32 @@
-import { test, expect } from "playwright/test";
+import { test, expect, type Page } from "playwright/test";
 import { createHash } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { openWorkpieceInHearth } from "./helpers/hearth-phase4-actions";
 import { readHearthPhase4Artifact } from "./helpers/hearth-phase4-fixtures";
 
-test("real Hearth manual Save publishes exact bytes before Approve and Ready", async ({page}) => {
+const observations:Array<Record<string,unknown>>=[];
+const pending=new Set<Promise<void>>();
+let phase='publication';
+function observeAuthority(page:Page,context='primary'){
+  page.on('response',response=>{
+    if(!/\/(script-approval|ready-scripts)(\?|$)/.test(response.url()))return;
+    const read=response.json().then(body=>{
+      const data=body?.data,approval=data?.current_approval;
+      observations.push({context,endpoint:new URL(response.url()).pathname,status:response.status(),
+        approval:approval?{revision:approval.approval_revision,hash:approval.script_content_hash,sourceRevision:approval.source_file_revision}:null,
+        dataKeys:data&&typeof data==='object'?Object.keys(data):[]});
+    }).catch(()=>{observations.push({status:response.status(),unreadable:true});}).finally(()=>pending.delete(read));
+    pending.add(read);
+  });
+}
+test.beforeEach(async({page})=>{observations.length=0;phase='publication';observeAuthority(page);});
+test.afterEach(async({page},info)=>{
+  if(info.status===info.expectedStatus)return;
+  await writeFile(info.outputPath('ready-authority.json'),JSON.stringify({phase,observations,pendingAuthorityReads:pending.size,
+    readyLabels:await page.locator('.hs-episode-ready-pill').allTextContents().catch(()=>[])},null,2));
+});
+
+test("real Hearth manual Save publishes exact bytes before Approve and Ready", async ({page,browser}) => {
   const artifact=readHearthPhase4Artifact();
   await page.goto(`/apps/hearth?${new URLSearchParams({workspace_id:artifact.workspace_id,workpiece_id:artifact.workpiece_id})}`);
   await openWorkpieceInHearth(page,artifact.handoff.title);
@@ -34,9 +57,21 @@ test("real Hearth manual Save publishes exact bytes before Approve and Ready", a
   const changed=await publish(revised);
   const restored=await publish(original);
   expect(restored.revision).toBeGreaterThan(changed.revision);
-  await page.reload();await openWorkpieceInHearth(page,artifact.handoff.title);
+  phase='reload';await page.reload();await openWorkpieceInHearth(page,artifact.handoff.title);
   await page.getByRole("tab",{name:"Script",exact:true}).click();
   await page.getByRole("button",{name:"Manual Draft (no AI)",exact:true}).click();
   await expect(editor).toHaveValue(original);
   await expect(page.locator(".hs-episode-ready-pill")).toHaveText("Ready");
+  phase='session-restoration';
+  const projectUse=test.info().project.use;
+  const restoredContext=await browser.newContext({storageState:await page.context().storageState(),baseURL:new URL(page.url()).origin,
+    proxy:projectUse.proxy,serviceWorkers:projectUse.serviceWorkers,extraHTTPHeaders:projectUse.extraHTTPHeaders,ignoreHTTPSErrors:projectUse.ignoreHTTPSErrors});
+  try{
+    const restoredPage=await restoredContext.newPage();observeAuthority(restoredPage,'restored-session');
+    await restoredPage.goto(page.url());await openWorkpieceInHearth(restoredPage,artifact.handoff.title);
+    await restoredPage.getByRole('tab',{name:'Script',exact:true}).click();
+    await restoredPage.getByRole('button',{name:'Manual Draft (no AI)',exact:true}).click();
+    await expect(restoredPage.locator('textarea.hs-textarea-body')).toHaveValue(original);
+    await expect(restoredPage.locator('.hs-episode-ready-pill')).toHaveText('Ready');
+  }finally{await restoredContext.close();}
 });

@@ -52,3 +52,15 @@ Autosave remains draft-only; optional review does not publish changed text.
 Conflicts require deliberate canonical review, never silent rebasing. The registry
 remains the only current-script selector; see
 [publication and recovery](../../docs/database/SCRIPT_PUBLICATION.md).
+
+### Ready restoration and draft timestamps
+
+Reload/session restoration reads the current Tongs approval's exact script text,
+content hash and source-file revision. Milestone notes and recovery caches are
+history/convenience only. A draft modification time cannot establish a script
+change: draft bookkeeping or metadata may be saved after approval. Hearth compares
+the working script's canonical wire text with the acknowledged approval and binds
+the Ready projection to that same hash/revision. Actual changed text blocks Ready
+immediately; missing, stale or unverified authority remains blocked. No database
+schema or RLS change is required for these fields: they are part of the existing
+Tongs approval/readiness contract.

@@ -29,11 +29,11 @@ import { normalizeUuid } from "./hearth-shell-route";
 import { toProposalAutosaveReason } from "./hearth-shell-planning";
 import type { HearthScriptController } from "./hearth-script-contracts";
 import type { HearthOperationAuthority } from "../../lib/hearth-operation-authority";
+import {subscribeToForgeUserAccessToken} from '../../lib/tongs-fetch';
 import {
   NO_CANONICAL_SCRIPT_APPROVAL,
   isScriptApprovalStateEqual,
   readTongsCanonicalScriptApproval,
-  resolveCanonicalScriptApproval,
   type ScriptApprovalState,
 } from "../../lib/hearth-approval-authority";
 
@@ -293,7 +293,10 @@ export function useHearthCanonicalScriptApprovalLoader(args: {
   store: Pick<HearthStore, "readCanonicalRevisions">;
   setScriptApprovalState: Dispatch<SetStateAction<ScriptApprovalState>>;
   writeRecoveryEvidence: (episodeId: string, state: ScriptApprovalState) => void;
+  readCanonicalApproval?: typeof readTongsCanonicalScriptApproval;
 }) {
+  const [authEpoch, setAuthEpoch] = useState(0);
+  useEffect(() => subscribeToForgeUserAccessToken(() => setAuthEpoch(value => value + 1)), []);
   useEffect(() => {
     const episodeId = args.workpieceId?.trim() ?? "";
     const draftId = args.activeDraftId;
@@ -304,19 +307,20 @@ export function useHearthCanonicalScriptApprovalLoader(args: {
         : NO_CANONICAL_SCRIPT_APPROVAL
     ));
     if (!episodeId || !draftId) return () => { cancelled = true; };
-    void Promise.allSettled([args.store.readCanonicalRevisions(episodeId, draftId),readTongsCanonicalScriptApproval(episodeId)]).then(([revisionRead,tongsRead]) => {
+    void (args.readCanonicalApproval ?? readTongsCanonicalScriptApproval)(episodeId).catch(() => NO_CANONICAL_SCRIPT_APPROVAL).then((resolved) => {
       if (cancelled) return;
-      const result=revisionRead.status==="fulfilled"?revisionRead.value:null;
-      const tongsApproval=tongsRead.status==="fulfilled"?tongsRead.value:NO_CANONICAL_SCRIPT_APPROVAL;
-      const revisionApproval=result?.ok?resolveCanonicalScriptApproval(result.revisions,draftId):NO_CANONICAL_SCRIPT_APPROVAL;
-      const resolved=revisionApproval.hasApprovedScript?revisionApproval:tongsApproval;
       args.setScriptApprovalState((previous) => (
         isScriptApprovalStateEqual(previous, resolved) ? previous : resolved
       ));
-      args.writeRecoveryEvidence(episodeId, resolved);
+      args.writeRecoveryEvidence(episodeId, {
+        hasApprovedScript: resolved.hasApprovedScript,
+        approvedScriptVersion: resolved.approvedScriptVersion,
+        approvedAt: resolved.approvedAt,
+      });
     });
     return () => { cancelled = true; };
   }, [
+    authEpoch,
     args.activeDraftId,
     args.revisions,
     args.store,

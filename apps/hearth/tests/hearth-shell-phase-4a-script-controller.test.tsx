@@ -101,8 +101,9 @@ test("canonical approval loader rejects a stale workpiece completion", async () 
       revisions: [],
       operationAuthority: authority,
       store: {
-        readCanonicalRevisions: async () => requests.shift()!.promise,
+        readCanonicalRevisions: async () => { throw new Error("Milestone history cannot select current approval"); },
       },
+      readCanonicalApproval: async () => { await requests.shift()!.promise; return NO_CANONICAL_SCRIPT_APPROVAL; },
       setScriptApprovalState: setState,
       writeRecoveryEvidence: (episodeId) => recoveries.push(episodeId),
     });
@@ -149,6 +150,66 @@ test("canonical approval loader rejects a stale workpiece completion", async () 
     Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
     dom.restore();
   }
+});
+
+test("canonical approval reloads after session changes and ignores milestone history", async () => {
+  const dom = installDom();
+  let root: Root | null = null;
+  let observed = NO_CANONICAL_SCRIPT_APPROVAL;
+  let signedIn = false;
+  let historyReads = 0;
+  let unsubscribed = false;
+  const callbacks: Array<() => void> = [];
+  const recoveries: ScriptApprovalState[] = [];
+  const canonical: ScriptApprovalState = {
+    hasApprovedScript: true, approvedScriptVersion: 7, approvedAt: 123,
+    approvedScriptText: "Approved canonical script", approvedScriptHash: "a".repeat(64),
+    approvedSourceFileRevision: 9,
+  };
+  const store = { readCanonicalRevisions: async () => {
+    historyReads += 1;
+    throw new Error("History must not select current approval");
+  } };
+  const revisions: never[] = [];
+  const readCanonicalApproval = async () => signedIn ? canonical : NO_CANONICAL_SCRIPT_APPROVAL;
+  const authority = createHearthOperationAuthority({ workspaceId: "workspace-a", workpieceId: "workpiece-a", draftId: "draft-a", draftVersion: null, revisionId: null });
+  Object.assign(window, { __forge_supabase_client__: { auth: {
+    onAuthStateChange(callback: () => void) {
+      callbacks.push(callback);
+      return { data: { subscription: { unsubscribe() { unsubscribed = true; } } } };
+    },
+  } } });
+  function Harness() {
+    const [state, setState] = useState<ScriptApprovalState>(NO_CANONICAL_SCRIPT_APPROVAL);
+    observed = state;
+    useHearthCanonicalScriptApprovalLoader({
+      activeDraftId: "draft-a", workpieceId: "workpiece-a", revisions,
+      operationAuthority: authority, store, readCanonicalApproval,
+      setScriptApprovalState: setState,
+      writeRecoveryEvidence: (_id, value) => recoveries.push(value),
+    });
+    return null;
+  }
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  try {
+    await act(async () => {
+      root = createRoot(dom.container);
+      root.render(createElement(Harness));
+    });
+    assert.deepEqual(observed, NO_CANONICAL_SCRIPT_APPROVAL);
+    assert.equal(callbacks.length, 1);
+    await act(async () => { signedIn = true; callbacks[0]!(); });
+    assert.deepEqual(observed, canonical);
+    assert.equal(historyReads, 0);
+    assert.ok(recoveries.every(value => !("approvedScriptText" in value)));
+    await act(async () => { signedIn = false; callbacks[0]!(); });
+    assert.deepEqual(observed, NO_CANONICAL_SCRIPT_APPROVAL);
+  } finally {
+    await act(async () => root?.unmount());
+    Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+    dom.restore();
+  }
+  assert.equal(unsubscribed, true);
 });
 
 test("revision loader reads only when an active draft identity exists", async () => {
