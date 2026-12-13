@@ -24,6 +24,7 @@ if(upgradedCI){
 const sqlArgs=['exec','-i',container,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d',database];
 const sql=input=>run(sqlArgs,input);
 const owner='11000000-0000-4000-8000-000000000003', workspace='a1000000-0000-4000-8000-000000000001', episode='d1000000-0000-4000-8000-000000000001';
+const workspaceOwner='11000000-0000-4000-8000-000000000004';
 const op=()=>randomUUID(); const hashA='a'.repeat(64),hashB='b'.repeat(64);
 const command=(action,id,rev=0,hash=null,next=hashA)=>`select tongs.script_publication_command('${action}','${owner}','${workspace}','${episode}','${id}',${rev},${hash?`'${hash}'`:'null'},'${next}',32)::text;`;
 const service=q=>`set role service_role;set request.jwt.claims='{"role":"service_role"}';${q}`;
@@ -32,11 +33,11 @@ function competing(q){return new Promise((resolve,reject)=>{const p=spawn('docke
 let created=false;
 try {
  run(['exec',container,'createdb','-U','postgres',database]);created=true;
- const dump=run(['exec',container,'pg_dump','-U','postgres','-d','postgres','--schema-only','--no-owner','--schema=tongs','--schema=auth','--schema=extensions','--schema=public']).replace(/^CREATE SCHEMA public;\r?\n/m,'').replace(/^ALTER DEFAULT PRIVILEGES[\s\S]*?;\r?\n/gm,'');
+ const dump=run(['exec',container,'pg_dump','-U','postgres','-d','postgres','--schema-only','--no-owner','--schema=tongs','--schema=auth','--schema=extensions','--schema=public','--schema=storage']).replace(/^CREATE SCHEMA public;\r?\n/m,'').replace(/^ALTER DEFAULT PRIVILEGES[\s\S]*?;\r?\n/gm,'');
  sql('create schema extensions; create extension pgcrypto with schema extensions; create extension "uuid-ossp" with schema extensions;');sql(dump.replace(/^CREATE SCHEMA extensions;\r?\n/m,''));
  if(!upgradedCI) sql(readFileSync('supabase/migrations/20261210003101_tongs_atomic_script_publication_forward.sql','utf8'));
  else assert.equal(sql("select to_regprocedure('tongs.script_publication_command(text,uuid,uuid,uuid,uuid,bigint,text,text,bigint)') is not null;").trim(),'t');
- sql(`insert into auth.users(id) values('${owner}');insert into tongs.orgs(id,name,created_by) values('91000000-0000-4000-8000-000000000001','Script adapter','${owner}');insert into tongs.workspaces(id,name,created_by,org_id) values('${workspace}','Script adapter','${owner}','91000000-0000-4000-8000-000000000001');insert into tongs.episodes(id,workspace_id,label) values('${episode}','${workspace}','Script adapter');`);
+ sql(`insert into auth.users(id) values('${owner}'),('${workspaceOwner}');insert into tongs.orgs(id,name,created_by) values('91000000-0000-4000-8000-000000000001','Script adapter','${workspaceOwner}');insert into tongs.workspaces(id,name,created_by,org_id) values('${workspace}','Script adapter','${workspaceOwner}','91000000-0000-4000-8000-000000000001');insert into tongs.workspace_members(workspace_id,user_id,role,created_by) values('${workspace}','${owner}','editor','${workspaceOwner}');insert into tongs.episodes(id,workspace_id,label) values('${episode}','${workspace}','Script adapter');`);
  // Admission fixture only; no funding, pricing or financial policies are activated.
  sql(`insert into tongs.legacy_account_admission_cohort(user_id) values('${owner}');insert into tongs.account_admission_events(user_id,revision,operation_id,event_type,origin_kind,origin_legacy_user_id,actor_id,reason) values('${owner}',1,'${op()}','grant','legacy','${owner}',null,'Disposable script certification fixture');`);
  const a=op(),b=op();sql(service(command('prepare',a)));sql(service(command('prepare',b,0,null,hashB)));
@@ -61,7 +62,7 @@ try {
  const revoked=op();sql(service(command('prepare',revoked,2,current.sha256)));
  sql(`update tongs.workspace_members set role='viewer' where workspace_id='${workspace}' and user_id='${owner}';`);
  fails(service(command('finalize',revoked)),/editor required/);
- sql(`update tongs.workspace_members set role='owner' where workspace_id='${workspace}' and user_id='${owner}';`);
+ sql(`update tongs.workspace_members set role='editor' where workspace_id='${workspace}' and user_id='${owner}';`);
  const racing=op();sql(service(command('prepare',racing,2,current.sha256)));
  const cleanupRace=await Promise.allSettled([
    competing(command('finalize',racing)),

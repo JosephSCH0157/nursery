@@ -38,6 +38,16 @@ test("extracts dated currency claims from a canonical PDF report",async()=>{
   assert.equal(claims[0].provenance.extraction_contract,"forge.reference-source-evidence.v4");
 });
 
+test("repeated PDF evidence extraction completes parser teardown without killing the host",async()=>{
+  const bytes=textPdf(["June 2026 Tourist Development Tax Collections","Total collections $12,345,678.90 compared with June 2025"]);
+  const pid=process.pid;
+  for(let take=0;take<4;take++){
+    const claims=await extractReferenceSourceEvidence("https://example.org/June-TDT-Collection.pdf",async()=>new Response(bytes,{headers:{"content-type":"application/pdf"}}));
+    assert.ok(claims.some(claim=>claim.numericValue===12345678.9&&claim.unit==="dollars"));
+    assert.equal(process.pid,pid);
+  }
+});
+
 test("numeric-stat mode rejects dates, report years, and an irrelevant seasonal gasoline fact",async()=>{
   const claims=await extractReferenceSourceEvidence("https://www.eia.gov/gasoline",async()=>htmlResponse(`<main>
     <p>Publication date September 6, 2024.</p>

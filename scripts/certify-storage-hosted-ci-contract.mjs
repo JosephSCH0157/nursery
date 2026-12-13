@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {validateRepositoryStorageCiProvenance,cleanupSuccessor,digest} from './lib/forge-storage-full-tail.mjs';
 import {readAdmissionSuccessor} from './lib/storage-admission-successor.mjs';
+import {currentQuenchCiContractSql} from './lib/quench-current-ci-contract.mjs';
 // Only the existing GitHub-owned guarded baseline. Never a hosted target or an
 // environment-variable supplied connection string.
 assert.equal(process.env.GITHUB_ACTIONS,'true');
@@ -22,9 +23,9 @@ assert.equal(successorContract.storage_stage,6);assert.equal(successorContract.s
 const admissionSql=readFileSync(admission.executionContract,'utf8').trim().replace(/;$/,'');
 const admissionContract=JSON.parse(query(`select row_to_json(s) from (${admissionSql}) s`));
 assert.equal(admissionContract.storage_stage,7);assert.equal(admissionContract.storage_contract_ok,true);
-const quenchSql=readFileSync('supabase/tests/quench_public_execute_448_contract.sql','utf8').trim().replace(/;$/,'');
+const quenchSql=currentQuenchCiContractSql(process.cwd());
 const quenchContract=JSON.parse(query(`select row_to_json(s) from (${quenchSql}) s`));
-assert.equal(quenchContract.storage_stage,8);assert.equal(quenchContract.storage_contract_ok,true);
+assert.equal(quenchContract.contract_schema,'forge.quench-current-ci.v1');assert.equal(quenchContract.storage_contract_ok,true);
 // Pin the active 449 body as well as its history: a version row alone is not certification.
 const cleanupBytes=readFileSync(cleanupSuccessor.path);
 assert.equal(digest(cleanupBytes),cleanupSuccessor.sha256);
