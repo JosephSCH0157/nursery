@@ -15,7 +15,12 @@ export async function runBoundedNative(command:string,args:string[],budget:Nativ
    if(!child.pid){child.kill("SIGKILL");return;}
    if(process.platform==="win32"){
     const killer=spawn("taskkill",["/PID",String(child.pid),"/T","/F"],{windowsHide:true,stdio:"ignore"});
-    const killTimer=setTimeout(()=>killer.kill("SIGKILL"),2_000);killTimer.unref();killer.once("close",()=>clearTimeout(killTimer));killer.once("error",()=>child.kill("SIGKILL"));
+    // A failed or stalled taskkill must not leave the admitted child running.
+    // Keep the parent fallback separate from the tree-termination helper.
+    const forceChild=()=>{if(child.exitCode===null&&child.signalCode===null)child.kill("SIGKILL");};
+    const killTimer=setTimeout(()=>{forceChild();killer.kill("SIGKILL");},2_000);
+    killer.once("close",()=>{clearTimeout(killTimer);forceChild();});
+    killer.once("error",()=>{clearTimeout(killTimer);forceChild();});
    }else{try{process.kill(-child.pid,"SIGKILL");}catch{child.kill("SIGKILL");}}
   };
   const abort=()=>stop(new Error("native_inspection_aborted"));budget.signal.addEventListener("abort",abort,{once:true});

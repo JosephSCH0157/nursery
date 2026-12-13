@@ -75,6 +75,7 @@ export function buildPaidHearthConversationMessages(args: {
   episodeContext: EpisodeContext;
   messages: ChatMessage[];
   latestUserMessage: ChatMessage;
+  listeningTurn?: boolean;
 }): ChatMessage[] {
   const explicitReset = EXPLICIT_TOPIC_RESET_RE.test(args.latestUserMessage.content);
   const core = [
@@ -84,6 +85,8 @@ export function buildPaidHearthConversationMessages(args: {
     "When asked whether the creator is ready to begin a script, assess the current episode, summarize what is established, and ask at most one genuinely missing decision.",
     "Do not invent facts.",
     "This is conversation only: do not browse, research, generate or edit a script, or return operations.",
+    "Conversation-versus-mutation rule: discussing possible edits is not permission to apply them.",
+    ...(args.listeningTurn ? ["Listening-turn override (hard rule): the creator is still explaining an idea. Acknowledge briefly and let them continue."] : []),
     "Return valid Hearth JSON with assistantText, ops:[], script_text:null, and tag_audit:null.",
   ].join(" ");
   const resetInstruction = explicitReset

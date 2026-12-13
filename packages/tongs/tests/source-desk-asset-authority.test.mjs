@@ -9,7 +9,7 @@ test("Source Desk timed media uses canonical asset inspection and service regist
     assert.match(migration, new RegExp(token));
   }
   assert.match(service, /inspectSourceDeskMedia\(bytes, timedKind/);
-  assert.match(service, /inspectMedia\(bytes, timedKind\)/);
+  assert.match(service, /inspectMedia\(bytes, timedKind,\{workspaceId:cradle.workspace_id,actorId:auth.userId\}\)/);
   assert.match(service, /ownerCostOperationId/);
   assert.match(service, /source_desk_media_duration_invalid/);
   assert.match(service, /register_source_desk_timed_asset/);

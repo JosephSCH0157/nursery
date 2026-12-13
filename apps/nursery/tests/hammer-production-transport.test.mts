@@ -927,8 +927,8 @@ test("production Shorts fails closed when required funding resolves without a pa
     const payload = await response.json();
     assert.equal(providerCalls, 0);
     assert.deepEqual(fixtureFetch.domainCalls(), []);
-    assert.equal(response.status, 423);
-    assert.equal(payload.error.code, "paid_execution_halted");
+    assert.equal(response.status, 403);
+    assert.equal(payload.error.code, "funding_context_required");
     assert.deepEqual(Object.keys(payload.error).sort(), ["code", "message"]);
   } finally {
     fixtureFetch.restore();

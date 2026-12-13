@@ -31,11 +31,11 @@ export function createBoundedBodyReader(limits={active:8,bufferedBytes:512*1024*
    return bytes;
   } finally {
    signal.removeEventListener("abort",abort);
-   if(reader){void reader.cancel().catch(()=>{});try{reader.releaseLock();}catch{}}
-   else {try{void response.body?.cancel().catch(()=>{});}catch{}}
+   if(reader){void reader.cancel().catch(()=>{});try{reader.releaseLock();}catch{/* Cancellation is best effort after the stream is already closed. */}}
+   else {try{void response.body?.cancel().catch(()=>{});}catch{/* Cancellation is best effort after the stream is already closed. */}}
    buffered-=owned;if(admitted)active--;
   }
  };
 }
 export const readBoundedResponse=createBoundedBodyReader();
-export async function discardResponse(response:Response):Promise<void>{try{void response.body?.cancel().catch(()=>{});}catch{}}
+export async function discardResponse(response:Response):Promise<void>{try{void response.body?.cancel().catch(()=>{});}catch{/* Cancellation is best effort after the stream is already closed. */}}

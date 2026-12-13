@@ -51,6 +51,7 @@ $approvedExecutablePaths = @(
   'scripts/test-forge-disposable-ci-guards.ps1',
   'scripts/generate-forge-database-types.ps1',
   'scripts/certify-canonical-baseline-v1.ps1'
+  'scripts/certify-anvil-baseline.ps1'
   'scripts/certify-gate6h-successor.ps1'
   'scripts/certify-gate6o-browser.ps1'
 )

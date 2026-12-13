@@ -96,6 +96,8 @@ export type HearthRuntimeConfig = {
   ownerAuthorityReader?: OwnerAuthorityReader | null;
   ownerExecutionCoordinator?: ForgeOwnerExecutionCoordinator | null;
   openAiProviderFetch?: typeof fetch;
+  /** Server-only isolated research transport. Production uses the pinned public-network transport. */
+  researchProviderFetch?: typeof fetch;
   /** Isolated-test seam for the server-to-Tongs HTTP boundary. */
   tongsFetch?: typeof fetch;
   /** Isolated-test seam; production always reads the canonical approval from Tongs. */

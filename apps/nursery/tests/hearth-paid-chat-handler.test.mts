@@ -187,7 +187,8 @@ test("the real Hearth chat handler requires funding before its one fake OpenAI c
       assert.ok(gateCalls.includes("authorize_openai_text_provider_attempt_with_aggregate"));
       return new Response(JSON.stringify({
         id: "chatcmpl_handler_fake",
-        choices: [{ message: { content: "This is a neutral bounded answer." } }],
+        choices: [{ message: { content: JSON.stringify({assistantText: "This is a neutral bounded answer.",
+          ops: [{op: 'set_title', value: 'Unrequested edit'}], script_text: '[s1]Unrequested script.[/s1]', tag_audit: {unrequested: true}}) } }],
         service_tier: "default", usage: { prompt_tokens: 90, completion_tokens: 8, prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 } },
       }), { status: 200, headers: { "x-request-id": "req_handler_fake_1" } });
     },
@@ -224,6 +225,9 @@ test("the real Hearth chat handler requires funding before its one fake OpenAI c
   assert.equal(response.status, 200, JSON.stringify(payload));
   assert.equal(providerCalls, 1);
   assert.equal(payload.assistant_text, "This is a neutral bounded answer.");
+  assert.deepEqual(payload.ops, [], 'conversation authority cannot persist provider-proposed edits');
+  assert.equal(payload.script_text, null);
+  assert.equal(payload.tag_audit, null);
   assert.equal(payload.billing_receipt.status, "settled");
   assert.equal(payload.billing_receipt.customer_charge_micros, 0);
   assert.ok(gateCalls.indexOf("authorize_openai_text_provider_attempt") < gateCalls.indexOf("persist_hearth_chat_paid_result"));

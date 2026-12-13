@@ -409,6 +409,29 @@ versus local 0.5.7.
 
 For evidence continuity, Gate 5F recorded 15,901 entries at `49d06bfb75f11053662c5966e021b13e96ac78006759ca39b33bede71db7266f`. Gate 6H also recorded 15,901 entries after its three Bar Stock definition changes, with production-normalized hash `6953a105d5f7fbfe2813c5e3349cd5364ba9c273f3dc023f042f86c6e7c9c5d5` and approved local `wrappers` 0.5.7 hash `dd364abfe6fcdb726148d209431d2476461b040d17cfd1c8bc45e23c8785bb9e`.
 
+### Anvil recording prefix and release scope
+
+`pnpm certify:db:anvil-release` now requires explicit baseline lineage and fails
+closed when the reviewed recording fixture does not cover the current shared
+tail. It must not replay the historical root to create a database or use a
+prefix result as full release certification.
+
+For the separately labelled local recording contract probe, use:
+
+```powershell
+node scripts/certify-anvil-migration-chain.mjs --lineage baseline --scope recording-prefix
+pnpm test:db:anvil-release-tooling
+```
+
+The probe verifies frozen bytes, stages the pinned baseline prefix through
+`20261104071802`, independently checks its installed migration membership and
+`baseline-v1` marker, runs the canonical approval/capture/completion/decision and
+isolation checks, and destroys only its disposable database. Its private result
+explicitly excludes historical and full-current-tail certification. Restoring
+the release gate requires a governed current-tail runner and approved catalog,
+ACL, Storage and financial evidence; historical restoration remains a separate
+governed procedure and owner hold.
+
 ## 6. Test an existing historical-database upgrade
 
 The available read-only preflight is:

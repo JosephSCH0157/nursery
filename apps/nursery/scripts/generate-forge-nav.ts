@@ -13,6 +13,23 @@ const __dirname = path.dirname(__filename);
 
 const outPath = path.join(__dirname, "..", "public", "forge-nav.json");
 
+// Keep the timestamp of the last navigation-content change. Rebuilding an
+// unchanged candidate must not dirty its tracked, already-generated manifest.
+if (fs.existsSync(outPath)) {
+  try {
+    const existing: unknown = JSON.parse(fs.readFileSync(outPath, "utf8"));
+    if (existing && typeof existing === "object" && "schema" in existing && existing.schema === 1
+      && "tree" in existing && JSON.stringify(existing.tree) === JSON.stringify(forgeNavTree)
+      && "generated_at" in existing && typeof existing.generated_at === "string"
+      && Number.isFinite(Date.parse(existing.generated_at))) {
+      console.log(`[forge-nav] current ${outPath}`);
+      process.exit(0);
+    }
+  } catch {
+    // Invalid generated output is replaced from the canonical navigation tree.
+  }
+}
+
 const payload = {
   schema: 1,
   generated_at: new Date().toISOString(),

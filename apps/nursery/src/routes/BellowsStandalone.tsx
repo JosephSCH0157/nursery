@@ -1795,7 +1795,7 @@ export default function BellowsStandalone() {
     hostPresenceJoinedAtRef.current = joinedAt;
     publishedHostPresenceRef.current = "";
     publishedHostSessionSignalRef.current = "";
-    const channel = createBellowsPresenceConnection(tongsSupabase as any, session.sessionId);
+    const channel = createBellowsPresenceConnection(tongsSupabase, session.sessionId);
     hostPresenceChannelRef.current = channel;
 
     const syncPresence = () => {

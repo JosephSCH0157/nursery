@@ -52,8 +52,19 @@ export function recordingFixture() {
     };
     return query;
   }
-  const schema = { from, async rpc(name, args) {
+  const inspectionWorkers = new Set();
+  const executeRpc = async(name, args) => {
     calls.push({ op: 'rpc', name, args: structuredClone(args) });
+    if(name === 'acquire_native_media_inspection') {
+      if(args.p_workspace_id !== ids.workspace || args.p_actor_id !== ids.owner || !/^[a-f0-9-]{36}$/.test(args.p_worker_id))throw Error('Unexpected native inspection authority');
+      if(inspectionWorkers.has(args.p_worker_id))throw Error('Duplicate native inspection worker');
+      inspectionWorkers.add(args.p_worker_id);
+      return {data:{acquired:true},error:null};
+    }
+    if(name === 'release_native_media_inspection') {
+      if(!inspectionWorkers.delete(args.p_worker_id))throw Error('Unexpected native inspection release');
+      return {data:null,error:null};
+    }
     if (name === 'register_verified_workpiece_files_v1') {
       assertRegistryActor(args.p_actor_user_id);
       return from('workpiece_files').upsert(args.p_files);
@@ -68,7 +79,12 @@ export function recordingFixture() {
     }
     if (name !== 'recording_transition_take_completed_verified') throw Error(`Unexpected fixture RPC: ${name}`);
     return { data: { outcome: 'saved', completion: { id: ids.other }, verified_duration_ms: args.p_duration_ms }, error: null };
-  } };
+  };
+  const schema = {from,rpc(name,args){
+    let pending;
+    const run=()=>pending??=(executeRpc(name,args));
+    return {then(resolve,reject){return run().then(resolve,reject);},abortSignal(signal){signal.throwIfAborted();return run();}};
+  }};
   function assertRegistryActor(actor) {
     if (actor !== ids.owner) throw Error('Unexpected verified registry actor');
   }

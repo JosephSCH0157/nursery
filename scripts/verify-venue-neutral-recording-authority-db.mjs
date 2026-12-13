@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 
-const container = process.env.SUPABASE_DB_CONTAINER ?? "supabase_db_nursery";
+const container = process.env.SUPABASE_DB_CONTAINER;
+if(!/^supabase_db_forge-anvil-cert-[a-f0-9]{12}$/.test(container??""))throw Error("Explicit task-owned Anvil certification database required");
 const ids = {
   owner: "14000000-0000-4000-8000-000000000001",
   editor: "14000000-0000-4000-8000-000000000002",
@@ -32,35 +33,9 @@ function check(condition, message) {
   process.stdout.write(`ok - ${message}\n`);
 }
 function quoteJson(value) { return JSON.stringify(value).replaceAll("'", "''"); }
-const cleanupSql = `
-  alter table tongs.recording_workpiece_creation_requests disable trigger trg_recording_workpiece_creation_immutable;
-  alter table tongs.recording_capture_authorities disable trigger trg_anvil_capture_authority_immutable;
-  alter table tongs.anvil_capture_executions disable trigger trg_anvil_capture_execution_immutable;
-  alter table tongs.anvil_recording_completion_requests disable trigger trg_recording_completion_immutable;
-  alter table tongs.recording_media_verification_receipts disable trigger trg_recording_media_verification_immutable;
-  alter table tongs.anvil_recording_keep_requests disable trigger trg_recording_keep_immutable;
-  alter table tongs.anvil_recording_discard_requests disable trigger trg_recording_discard_immutable;
-  delete from tongs.anvil_recording_keep_requests where workspace_id in ('${ids.workspaceA}','${ids.workspaceB}');
-  delete from tongs.anvil_recording_discard_requests where workspace_id in ('${ids.workspaceA}','${ids.workspaceB}');
-  delete from tongs.anvil_recording_completion_requests where workspace_id in ('${ids.workspaceA}','${ids.workspaceB}');
-  delete from tongs.recording_media_verification_receipts where workspace_id in ('${ids.workspaceA}','${ids.workspaceB}');
-  delete from tongs.anvil_capture_executions where recording_capture_authority_id in
-    (select id from tongs.recording_capture_authorities where workspace_id in ('${ids.workspaceA}','${ids.workspaceB}'));
-  delete from tongs.recording_capture_authorities where workspace_id in ('${ids.workspaceA}','${ids.workspaceB}');
-  delete from tongs.recording_workpiece_creation_requests where workspace_id in ('${ids.workspaceA}','${ids.workspaceB}');
-  alter table tongs.anvil_recording_discard_requests enable trigger trg_recording_discard_immutable;
-  alter table tongs.anvil_recording_keep_requests enable trigger trg_recording_keep_immutable;
-  alter table tongs.anvil_recording_completion_requests enable trigger trg_recording_completion_immutable;
-  alter table tongs.recording_media_verification_receipts enable trigger trg_recording_media_verification_immutable;
-  alter table tongs.anvil_capture_executions enable trigger trg_anvil_capture_execution_immutable;
-  alter table tongs.recording_capture_authorities enable trigger trg_anvil_capture_authority_immutable;
-  alter table tongs.recording_workpiece_creation_requests enable trigger trg_recording_workpiece_creation_immutable;
-  delete from tongs.workspaces where id in ('${ids.workspaceA}','${ids.workspaceB}');
-  delete from tongs.orgs where id in ('${ids.orgA}','${ids.orgB}');
-  delete from auth.users where id in ('${ids.owner}','${ids.editor}','${ids.viewer}','${ids.outsider}');`;
 
 try {
-  psql(`${cleanupSql}
+  psql(`
     insert into auth.users(id) values ('${ids.owner}'),('${ids.editor}'),('${ids.viewer}'),('${ids.outsider}');
     insert into tongs.orgs(id,name,created_by) values
       ('${ids.orgA}','Recording Authority A','${ids.owner}'),('${ids.orgB}','Recording Authority B','${ids.outsider}');
@@ -105,11 +80,25 @@ try {
     "opening/existence of a workpiece does not establish capture authority");
 
   const captureKey = "phase1-capture-operation-0001";
+  const deniedUnscripted = json(`select tongs.establish_recording_capture_authority('${ids.workspaceA}','${workpiece}','anvil','${ids.execution}',
+    '${captureKey}',null,'forge-v1.2.0')::text;`, { role: "authenticated", user: ids.editor });
+  check(deniedUnscripted.outcome === 'conflict' && deniedUnscripted.reason === 'approved_ready_script_required',
+    'unscripted Anvil cloud capture is denied without manufacturing approval');
+  const scriptText='[s1]Canonical recording certification script.[/s1]';
+  const scriptHash=psql(`select encode(extensions.digest(convert_to(tongs.normalize_script_approval_text('${scriptText}'),'UTF8'),'sha256'),'hex');`).stdout;
+  psql(`insert into tongs.workpiece_files(workpiece_id,path,file_type,content_type,bytes,hash_value,storage_key,
+    written_by_tool,written_by_tool_version,written_by_lane) values('${workpiece}','script/script.md','script','text/markdown',
+    ${Buffer.byteLength(scriptText)},'${scriptHash}','workpieces/${workpiece}/script/script.md','hearth','certification','forge-managed');`);
+  const approved=json(`select tongs.approve_canonical_script_v4('${ids.workspaceA}','${workpiece}',0,1,'${scriptHash}',
+    '${scriptText}','Certification','forge:script-approval:anvil-certification')::text;`,{role:'authenticated',user:ids.editor});
+  check(approved.disposition === 'committed' && approved.recording_readiness?.state === 'ready',
+    `canonical approval atomically establishes recording readiness (${JSON.stringify(approved)})`);
   const capture = json(`select tongs.establish_recording_capture_authority('${ids.workspaceA}','${workpiece}','anvil','${ids.execution}',
     '${captureKey}',null,'forge-v1.2.0')::text;`, { role: "authenticated", user: ids.editor });
   const authority = capture.capture_authority?.id;
-  check(capture.outcome === "established" && capture.capture_authority?.script_binding_kind === "none" &&
-    capture.venue_execution?.execution_id === ids.execution, "Record establishes an unscripted shared authority plus Anvil execution evidence");
+  check(capture.outcome === "established" && capture.capture_authority?.script_binding_kind === "approved_canonical_script" &&
+    capture.capture_authority?.script_approval_id === approved.approval?.id &&
+    capture.venue_execution?.execution_id === ids.execution, `Record binds canonical script approval and Anvil execution evidence (${JSON.stringify(capture)})`);
   const duplicateCapture = json(`select tongs.establish_recording_capture_authority('${ids.workspaceA}','${workpiece}','anvil','${ids.execution}',
     '${captureKey}',null,'forge-v1.2.0')::text;`, { role: "authenticated", user: ids.editor });
   check(duplicateCapture.outcome === "duplicate" && duplicateCapture.capture_authority?.id === authority, "capture replay is idempotent");
@@ -202,5 +191,6 @@ try {
 
   process.stdout.write("Venue-neutral recording authority DB verification passed.\n");
 } finally {
-  psql(cleanupSql, { allowFailure: true });
+  // The owning governed runner destroys the entire disposable database.
+  // Never disable immutable audit triggers or erase recording receipts here.
 }

@@ -84,7 +84,7 @@ for (const role of ['nonmember', 'revoked', 'viewer', 'editor', 'admin', 'owner'
 test('public dispatcher never accepts a deployment token without end-user identity', async () => {
   let dispatched = false;
   const handler = createTongsCommitApiHandlerWithService({ listRecordingSessionsForPlanner: async () => { dispatched = true; return []; } }, 'deployment');
-  const response = await handler(new Request('https://synthetic.invalid/tongs/recording-sessions', { headers: { authorization: 'Bearer deployment' } }));
+  const response = await handler(new globalThis.Request('https://synthetic.invalid/tongs/recording-sessions', { headers: { authorization: 'Bearer deployment' } }));
   assert.equal(response.status, 401);
   assert.equal(dispatched, false);
 });
@@ -113,7 +113,7 @@ test('planner cannot enumerate without a workspace scope', async () => {
 test('conflicting user headers cannot dispatch an operation', async () => {
   let called = false;
   const handler = createTongsCommitApiHandlerWithService({ listRecordingSessionsForPlanner: async () => { called = true; return []; } });
-  const response = await handler(new Request('https://synthetic.invalid/tongs/recording-sessions', {
+  const response = await handler(new globalThis.Request('https://synthetic.invalid/tongs/recording-sessions', {
     headers: { 'x-forge-user-token': 'first', 'x-forge-user-authorization': 'Bearer second' },
   }));
   assert.equal(response.status, 401);

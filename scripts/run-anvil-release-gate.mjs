@@ -12,7 +12,7 @@ const commands = [
   ["node", ["--test", "packages/tongs/tests/venue-neutral-recording-authority.test.mjs", "packages/tongs/tests/anvil-capture-authority.test.mjs", "packages/tongs/tests/recording-canonical-media-verification.test.mjs"]],
   ["pnpm", ["--dir", "apps/anvil", "exec", "jest", "--config", "jest.config.cjs", "tests/recording", "--runInBand"]],
   ["pnpm", ["--dir", "apps/anvil", "run", "test:recording-boundary-browser"]],
-  ["node", ["scripts/certify-anvil-migration-chain.mjs"]],
+  ["node", ["scripts/certify-anvil-migration-chain.mjs", "--lineage", "baseline"]],
   ["pnpm", ["--dir", "apps/anvil", "run", "smoke:strict"]],
   ["pnpm", ["--filter", "nursery", "exec", "playwright", "test", "-c", "playwright.config.ts", "playwright/hearth.phase4.anvil-handoff.spec.ts", "--workers=1"]],
 ];

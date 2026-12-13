@@ -139,7 +139,7 @@ function formatTimestamp(value: string | null): string {
   }).format(date);
 }
 
-function buildJoinContinuationKey(sessionId: string, _token: string): string {
+function buildJoinContinuationKey(sessionId: string): string {
   return encodeURIComponent(sessionId);
 }
 
@@ -171,10 +171,9 @@ function writeJoinContinuationCache(cache: Record<string, JoinContinuation>): vo
 
 function readJoinContinuation(
   sessionId: string,
-  token: string,
 ): JoinContinuation | null {
   const cache = readJoinContinuationCache();
-  const key = buildJoinContinuationKey(sessionId, token);
+  const key = buildJoinContinuationKey(sessionId);
   const cached = cache[key];
 
   if (!cached || !cached.resolved || !cached.connectionToken) return null;
@@ -191,11 +190,10 @@ function readJoinContinuation(
 
 function persistJoinContinuation(
   sessionId: string,
-  token: string,
   continuation: JoinContinuation,
 ): void {
   const cache = readJoinContinuationCache();
-  cache[buildJoinContinuationKey(sessionId, token)] = continuation;
+  cache[buildJoinContinuationKey(sessionId)] = continuation;
   writeJoinContinuationCache(cache);
 }
 
@@ -206,18 +204,18 @@ async function resolveJoinContinuation(
 ): Promise<JoinResolution | null> {
   // Resolving a join link consumes a use, so same-tab continuation is deliberate.
   const invitationFingerprint = token ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))), b => b.toString(16).padStart(2,'0')).join('') : '';
-  const candidate = readJoinContinuation(sessionId, token);
+  const candidate = readJoinContinuation(sessionId);
   const cached = candidate && (!token || candidate.invitationFingerprint === invitationFingerprint) ? candidate : null;
   if (cached) {
     // Cache holds only a credential hint; the database revalidates every resume.
-    const resumed = await exchangeBellowsPresence(tongsSupabase as any, sessionId, cached.connectionToken, 'guest');
+    const resumed = await exchangeBellowsPresence(tongsSupabase, sessionId, cached.connectionToken, 'guest');
     return {
-      continuation: { ...cached, resolved: mapResolvedJoinLinkRow(resumed.resolved as any), guestKey: resumed.presence_key },
+      continuation: { ...cached, resolved: mapResolvedJoinLinkRow(resumed.resolved as Parameters<typeof mapResolvedJoinLinkRow>[0]), guestKey: resumed.presence_key },
       source: "cache",
     };
   }
 
-  const key = buildJoinContinuationKey(sessionId, token);
+  const key = buildJoinContinuationKey(sessionId);
   const inflight = inflightJoinContinuations.get(key);
   if (inflight) {
     return inflight;
@@ -225,9 +223,9 @@ async function resolveJoinContinuation(
 
   const nextPromise = (async () => {
     if (!token) return null;
-    const result = await exchangeBellowsPresence(tongsSupabase as any, sessionId, token, 'join');
+    const result = await exchangeBellowsPresence(tongsSupabase, sessionId, token, 'join');
     if (!result.connection_token || !result.resolved) return null;
-    const resolved = mapResolvedJoinLinkRow(result.resolved as any);
+    const resolved = mapResolvedJoinLinkRow(result.resolved as Parameters<typeof mapResolvedJoinLinkRow>[0]);
 
     const continuation: JoinContinuation = {
       resolved,
@@ -237,7 +235,7 @@ async function resolveJoinContinuation(
       cachedAt: new Date().toISOString(),
     };
 
-    persistJoinContinuation(sessionId, token, continuation);
+    persistJoinContinuation(sessionId, continuation);
     return {
       continuation,
       source: "rpc",
@@ -500,7 +498,7 @@ export default function BellowsJoin() {
       return;
     }
 
-    if (!token && !readJoinContinuation(sessionId, "")) {
+    if (!token && !readJoinContinuation(sessionId)) {
       queueMicrotask(() => {
         applyJoinErrorState(
           "Bellows join links require a token query parameter.",
@@ -566,7 +564,7 @@ export default function BellowsJoin() {
     const joinedAt = new Date().toISOString();
     joinedAtRef.current = joinedAt;
     publishedPresenceRef.current = "";
-    const channel = createBellowsPresenceConnection(tongsSupabase as any, resolvedLink.sessionId, connectionTokenRef.current);
+    const channel = createBellowsPresenceConnection(tongsSupabase, resolvedLink.sessionId, connectionTokenRef.current);
 
     channelRef.current = channel;
 

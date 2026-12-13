@@ -3,6 +3,7 @@ import test from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../../../packages/tongs/src/db.types.ts";
 import { buildHammerShortsPaidRequestIdentity, executeHammerShortsDiscovery, type HammerShortsDiscoveryBody } from "../scripts/hammer-shorts-discovery.ts";
+import { acceptedTextOperation } from './helpers/accepted-text-operation';
 
 const body: HammerShortsDiscoveryBody = {
   workspace_id: "11111111-1111-4111-8111-111111111111", parent_workpiece_id: "22222222-2222-4222-8222-222222222222",
@@ -29,14 +30,29 @@ function provider(proposals: unknown[]): typeof fetch {
   return (async () => new Response(JSON.stringify({ id: "resp_1", output_text: JSON.stringify({ proposals }) }), { status: 200, headers: { "x-request-id": "req_1" } })) as typeof fetch;
 }
 
+async function fundedDiscovery(input: HammerShortsDiscoveryBody,
+  dependencies: Parameters<typeof executeHammerShortsDiscovery>[1]) {
+  const identity = await buildHammerShortsPaidRequestIdentity(input, dependencies.model);
+  const accepted = acceptedTextOperation({route: 'shorts.discovery', model: dependencies.model,
+    operationId: input.operation_id, fingerprint: identity.operationFingerprint});
+  const result = await executeHammerShortsDiscovery({...input, paid_execution: accepted.handle}, {
+    ...dependencies,
+    paid: {gate: accepted.gate, userId: '66666666-6666-4666-8666-666666666666', credentialSource: 'forge_managed'},
+    fetchImpl: async (...args) => { accepted.assertAuthorized(); return dependencies.fetchImpl!(...args); },
+  });
+  return {result, financialCalls: accepted.calls};
+}
+
 test("persists AI evidence separately and returns only resolved canonical candidates", async () => {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = []; const usage: string[] = [];
-  const result = await executeHammerShortsDiscovery(body, { userClient: client(calls), model: "gpt-test", apiKey: "secret", policyPreflight: async () => ({ ok: true }), recordUsage: async (entry) => { usage.push(entry.status); }, fetchImpl: provider([{ proposal_id: "p1", rank: 1, first_segment_id: "a", last_segment_id: "c", rationale: "complete thought", goal_fit: "stands alone" }]) });
-  assert.equal(result.status, 200);
-  assert.deepEqual(usage, ["success"]);
+  const {result, financialCalls} = await fundedDiscovery(body, { userClient: client(calls), model: "gpt-test", apiKey: "secret", policyPreflight: async () => ({ ok: true }), recordUsage: async (entry) => { usage.push(entry.status); }, fetchImpl: provider([{ proposal_id: "p1", rank: 1, first_segment_id: "a", last_segment_id: "c", rationale: "complete thought", goal_fit: "stands alone" }]) });
+  assert.equal(result.status, 200, JSON.stringify(result.payload));
+  assert.deepEqual(usage, [], 'paid coordination owns accounting rather than the legacy usage callback');
+  assert(financialCalls.indexOf('authorize_openai_text_provider_attempt_with_aggregate') < financialCalls.indexOf('persist_openai_text_paid_result'));
+  assert(financialCalls.indexOf('persist_openai_text_paid_result') < financialCalls.indexOf('settle_operation'));
   assert.deepEqual(calls.map((call) => call.name), ["reserve_hammer_shorts_discovery", "complete_hammer_shorts_discovery"]);
   const complete = calls[1]?.args;
-  assert.equal((complete?.p_ai_proposal as Record<string, unknown>).provider_request_id, "req_1");
+  assert.equal((complete?.p_ai_proposal as Record<string, unknown>).provider_request_id, "resp_1");
   assert.equal(Array.isArray(complete?.p_candidates), true);
   assert.equal((complete?.p_candidates as unknown[]).length, 1);
   assert.equal(complete?.p_outcome, "partial");
@@ -44,7 +60,7 @@ test("persists AI evidence separately and returns only resolved canonical candid
 
 test("truthfully persists an empty resolved result", async () => {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
-  const result = await executeHammerShortsDiscovery(body, { userClient: client(calls), model: "gpt-test", apiKey: "secret", policyPreflight: async () => ({ ok: true }), recordUsage: async () => undefined, fetchImpl: provider([{ proposal_id: "bad", rank: 1, first_segment_id: "missing", last_segment_id: "c", rationale: "bad", goal_fit: "bad" }]) });
+  const {result} = await fundedDiscovery(body, { userClient: client(calls), model: "gpt-test", apiKey: "secret", policyPreflight: async () => ({ ok: true }), recordUsage: async () => undefined, fetchImpl: provider([{ proposal_id: "bad", rank: 1, first_segment_id: "missing", last_segment_id: "c", rationale: "bad", goal_fit: "bad" }]) });
   assert.equal(result.status, 200);
   assert.equal(calls[1]?.args.p_outcome, "empty");
   assert.deepEqual(calls[1]?.args.p_candidates, []);
@@ -59,11 +75,13 @@ test("fails closed before provider work when policy denies discovery", async () 
 
 test("records provider structured-output failures without fabricating candidates", async () => {
   const calls: Array<{ name: string; args: Record<string, unknown> }> = []; const usage: string[] = [];
-  const result = await executeHammerShortsDiscovery(body, { userClient: client(calls), model: "gpt-test", apiKey: "secret", policyPreflight: async () => ({ ok: true }), recordUsage: async (entry) => { usage.push(entry.status); }, fetchImpl: (async () => new Response(JSON.stringify({ id: "resp_bad", output_text: "not json" }), { status: 200 })) as typeof fetch });
+  const {result, financialCalls} = await fundedDiscovery(body, { userClient: client(calls), model: "gpt-test", apiKey: "secret", policyPreflight: async () => ({ ok: true }), recordUsage: async (entry) => { usage.push(entry.status); }, fetchImpl: (async () => new Response(JSON.stringify({ id: "resp_bad", output_text: "not json" }), { status: 200 })) as typeof fetch });
   assert.equal(result.status, 502);
-  assert.deepEqual(usage, ["error"]);
+  assert.deepEqual(usage, []);
+  assert(financialCalls.includes('record_provider_failure'));
+  assert(!financialCalls.includes('settle_operation'));
   assert.deepEqual(calls.map((call) => call.name), ["reserve_hammer_shorts_discovery", "fail_hammer_shorts_discovery"]);
-  assert.equal(calls[1]?.args.p_failure_code, "validation_failed");
+  assert.equal(calls[1]?.args.p_failure_code, "paid_execution_failed");
 });
 
 test("equivalent retries retain paid identity while intentional operation ids remain distinct", async () => {

@@ -62,6 +62,11 @@ async function derivePacketDurationMs(path:string,budget:NativeBudget):Promise<n
  if(carry)inspectLine(carry);if(!packetCount||maxEndSeconds<=0)throw new Error("ffprobe_packet_duration_invalid");return Math.round(maxEndSeconds*1000);
 }
 
+async function removeOwnedTempMedia(dir:string):Promise<void>{
+  const owned=await realpath(dir),parent=await realpath(tmpdir());
+  if(dirname(owned)!==parent||!basename(owned).startsWith("forge-broll-"))throw new Error("native_temp_scope_invalid");
+  await rm(owned, { recursive: true, force: true,maxRetries:2,retryDelay:25 });
+}
 async function withTempMedia<T>(bytes: Uint8Array, extension: string, budget:NativeBudget, work: (path: string, dir: string) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), "forge-broll-"));
   const path = join(dir, `media.${extension}`);
@@ -69,9 +74,7 @@ async function withTempMedia<T>(bytes: Uint8Array, extension: string, budget:Nat
     budget.signal.throwIfAborted();await writeFile(path, bytes,{signal:budget.signal});
     return await work(path, dir);
   } finally {
-    const owned=await realpath(dir),parent=await realpath(tmpdir());
-    if(dirname(owned)!==parent||!basename(owned).startsWith("forge-broll-"))throw new Error("native_temp_scope_invalid");
-    await rm(owned, { recursive: true, force: true,maxRetries:2,retryDelay:25 });
+    await removeOwnedTempMedia(dir);
   }
 }
 

@@ -263,7 +263,11 @@ test("Bellows guest exception is limited to opaque link resolution and ephemeral
   const join = await read("apps/nursery/src/routes/BellowsJoin.tsx");
   const repository = await read("apps/nursery/src/lib/bellows/bellowsTongsRepository.ts");
   assert.match(`${boundary}\n${runtime}`, /\/apps\/bellows\/join\//);
-  assert.match(join, /repository\.resolveJoinLink/);
+  assert.match(join, /exchangeBellowsPresence\(tongsSupabase, sessionId, token, 'join'\)/);
+  assert.match(join, /exchangeBellowsPresence\(tongsSupabase, sessionId, cached.connectionToken, 'guest'\)/);
+  const connection = await read("apps/nursery/src/lib/bellows/bellowsPresenceConnection.ts");
+  assert.match(connection, /client\.rpc\('resolve_bellows_join_link'/);
+  assert.match(connection, /p_connection_token: token/);
   assert.match(repository, /\.rpc\("resolve_bellows_join_link"/);
   assert.match(join, /\.on\("presence"/);
   assert.match(join, /\.on\("broadcast"/);

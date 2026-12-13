@@ -1,3 +1,5 @@
+// Provider serialization tests supply an explicit synthetic server coordinator.
+// Funding admission itself is verified by the paid-boundary and route suites.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -126,19 +128,19 @@ test("v2 unified planning requires four canonical children while preserving v1 r
 test("Unified provider submits once and validates exact script-relative mixed output",async()=>{
   const originalFetch=globalThis.fetch;let calls=0;let providerInput=null;const script="The growers moved south through Florida.";const plan={images:[{context_before:"",context_focus:script,context_after:"",description:"Florida citrus growers relocating",visual_intent:"Explain geographic change",creator_direction:"Show a Florida map",style:"documentary",placement_hint:"on phrase"}],broll:[{context_before:"",context_focus:script,context_after:"",narrative_purpose:"Show movement",placement_hint:"on phrase",duration_target_ms:5000,shot_type:"tracking",motion_intent:"Vehicles move south",mood_pacing:"steady",asset_category:"location"}],reference_clips:[{context_before:"",context_focus:script,context_after:"",editorial_reason:"Authentic archive establishes the historical scale",desired_material:"Archival Florida citrus packing footage",search_terms:["Florida citrus archive","orange packing house"],narrative_purpose:"Ground the history",placement_hint:"on phrase",duration_target_ms:6000}],reference_visuals:[]};
   globalThis.fetch=async(_url,init)=>{calls+=1;providerInput=JSON.parse(JSON.parse(String(init.body)).input);return new Response(JSON.stringify({id:"response-1",output:[{content:[{text:JSON.stringify(plan)}]}],usage:{input_tokens:10,output_tokens:20}}),{status:200,headers:{"x-request-id":"request-1"}});};
-  try{const result=await new OpenAiUnifiedVisualPlanProvider("test-key").generate({scriptText:script,creatorDirection:null,generationScope:"full_media_plan"});assert.equal(calls,1);assert.equal(providerInput.generation_scope,"full_media_plan");assert.deepEqual(result.plan,plan);assert.deepEqual(validateUnifiedVisualPlan(result.plan,script),[]);}finally{globalThis.fetch=originalFetch;}
+  try{const result=await new OpenAiUnifiedVisualPlanProvider("test-key").generate({coordinatedExecution: async execute => execute(),scriptText:script,creatorDirection:null,generationScope:"full_media_plan"});assert.equal(calls,1);assert.equal(providerInput.generation_scope,"full_media_plan");assert.deepEqual(result.plan,plan);assert.deepEqual(validateUnifiedVisualPlan(result.plan,script),[]);}finally{globalThis.fetch=originalFetch;}
 });
 
 test("Unified provider accepts the Responses output_text convenience serialization",async()=>{
   const originalFetch=globalThis.fetch;let calls=0;const script="Approved script.";const plan={images:[{context_before:"",context_focus:script,context_after:"",description:"Approved image",visual_intent:"Explain",creator_direction:"Clear",style:"documentary",placement_hint:"on phrase",source_keys:[],source_relationship:"none",source_rationale:"No source applies."}],broll:[],reference_clips:[],reference_visuals:[]};
   globalThis.fetch=async()=>{calls+=1;return Response.json({output_text:JSON.stringify(plan),usage:{input_tokens:11,output_tokens:22}},{headers:{"x-request-id":"request-output-text"}});};
-  try{const result=await new OpenAiUnifiedVisualPlanProvider("test-key").generate({scriptText:script,creatorDirection:null,generationScope:"full_media_plan",sourceCatalog:[]});assert.equal(calls,1);assert.equal(result.parseError,null);assert.deepEqual(result.plan,plan);assert.equal(result.inputTokens,11);assert.equal(result.outputTokens,22);}finally{globalThis.fetch=originalFetch;}
+  try{const result=await new OpenAiUnifiedVisualPlanProvider("test-key").generate({coordinatedExecution: async execute => execute(),scriptText:script,creatorDirection:null,generationScope:"full_media_plan",sourceCatalog:[]});assert.equal(calls,1);assert.equal(result.parseError,null);assert.deepEqual(result.plan,plan);assert.equal(result.inputTokens,11);assert.equal(result.outputTokens,22);}finally{globalThis.fetch=originalFetch;}
 });
 
 test("Unified provider retains malformed paid output for one-attempt validation evidence",async()=>{
   const originalFetch=globalThis.fetch;let calls=0;
   globalThis.fetch=async()=>{calls+=1;return Response.json({output_text:"{not-json",usage:{input_tokens:13,output_tokens:7}},{headers:{"x-request-id":"request-malformed"}});};
-  try{const result=await new OpenAiUnifiedVisualPlanProvider("test-key").generate({scriptText:"Approved script.",creatorDirection:null,generationScope:"full_media_plan",sourceCatalog:[]});assert.equal(calls,1);assert.equal(result.parseError,"visual_plan_json_invalid");assert.deepEqual(result.plan,{images:[],broll:[],reference_clips:[],reference_visuals:[]});assert.match(result.rawResponseText,/not-json/);}finally{globalThis.fetch=originalFetch;}
+  try{const result=await new OpenAiUnifiedVisualPlanProvider("test-key").generate({coordinatedExecution: async execute => execute(),scriptText:"Approved script.",creatorDirection:null,generationScope:"full_media_plan",sourceCatalog:[]});assert.equal(calls,1);assert.equal(result.parseError,"visual_plan_json_invalid");assert.deepEqual(result.plan,{images:[],broll:[],reference_clips:[],reference_visuals:[]});assert.match(result.rawResponseText,/not-json/);}finally{globalThis.fetch=originalFetch;}
 });
 
 test("Unified provider turns a network failure into an actionable creator-facing error",async()=>{
@@ -146,7 +148,7 @@ test("Unified provider turns a network failure into an actionable creator-facing
   globalThis.fetch=async()=>{calls+=1;throw Object.assign(new Error("sensitive socket detail"),{cause:{code:"ECONNRESET"}});};
   try{
     await assert.rejects(
-      new OpenAiUnifiedVisualPlanProvider("test-key").generate({scriptText:"Approved script.",creatorDirection:null,generationScope:"full_media_plan",sourceCatalog:[]}),
+      new OpenAiUnifiedVisualPlanProvider("test-key").generate({coordinatedExecution: async execute => execute(),scriptText:"Approved script.",creatorDirection:null,generationScope:"full_media_plan",sourceCatalog:[]}),
       error=>{
         assert.match(error.message,/OpenAI could not be reached.*ECONNRESET.*last verified plan is unchanged/);
         assert.doesNotMatch(error.message,/sensitive socket detail/);
@@ -164,7 +166,7 @@ test("Unified provider redacts generic transport details without retrying",async
   globalThis.fetch=async()=>{calls+=1;throw new Error("private network diagnostic");};
   try{
     await assert.rejects(
-      new OpenAiUnifiedVisualPlanProvider("test-key").generate({scriptText:"Approved script.",creatorDirection:null,generationScope:"full_media_plan",sourceCatalog:[]}),
+      new OpenAiUnifiedVisualPlanProvider("test-key").generate({coordinatedExecution: async execute => execute(),scriptText:"Approved script.",creatorDirection:null,generationScope:"full_media_plan",sourceCatalog:[]}),
       error=>{
         assert.match(error.message,/OpenAI could not be reached.*last verified plan is unchanged/);
         assert.doesNotMatch(error.message,/private network diagnostic/);

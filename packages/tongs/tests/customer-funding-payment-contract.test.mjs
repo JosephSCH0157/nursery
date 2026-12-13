@@ -19,17 +19,18 @@ test("AI-credit checkout is authenticated, catalog-bound, and cannot itself gran
   assert.doesNotMatch(checkout, /record_customer_deposit|grant_ai_credits/);
 });
 
-test("signed paid webhook records canonical deposit before compatibility balance", () => {
+test("signed paid webhook records canonical deposit and fee without a second spend balance", () => {
   const signature = webhook.indexOf("stripe.webhooks.constructEventAsync");
   const dispatch = webhook.indexOf('case "checkout.session.completed"');
   const paidGuard = webhook.indexOf('context.paymentStatus !== "paid"');
   const deposit = webhook.indexOf("recordCustomerDepositAccounting(supabase");
   const fee = webhook.indexOf("recordCustomerDepositProcessorFee(supabase");
-  const compatibility = webhook.indexOf("grantAiCredits(supabase");
   assert.ok(signature >= 0 && signature < dispatch);
   assert.ok(paidGuard >= 0 && paidGuard < deposit);
-  assert.ok(deposit >= 0 && deposit < fee && fee < compatibility);
-  assert.match(webhook, /if \(event\.livemode === true\)/);
+  assert.ok(deposit >= 0 && deposit < fee);
+  assert.doesNotMatch(webhook, /grantAiCredits\(|grant_ai_credits/);
+  assert.match(webhook, /p_livemode: params\.event\.livemode/);
+  assert.match(webhook, /assertStripeModeMatchesEnvironment/);
 });
 
 test("refund and dispute webhook branches reach accounting adjustments", () => {
@@ -56,11 +57,14 @@ test("delayed processor-fee evidence is signed, bounded, and idempotent", () => 
 });
 
 test("beta credit-pack checkout is denied before Stripe mutation by versioned server authority", () => {
-  const gate = checkout.indexOf('"read_credit_pack_purchase_availability"');
+  const gate = checkout.indexOf('await assertCreditPackPurchaseAuthority(tongsRpc, financialEnvironment, priceId, catalogPrice)');
   const customerMutation = checkout.indexOf("stripe.customers.create");
   const sessionCreate = checkout.indexOf("stripe.checkout.sessions.create");
   assert.ok(gate >= 0 && gate < customerMutation && gate < sessionCreate);
-  assert.match(checkout, /FORGE_CREDIT_PURCHASES_UNAVAILABLE/);
+  assert.match(financialEnvironment, /FORGE_CREDIT_PURCHASES_UNAVAILABLE/);
+  assert.match(financialEnvironment, /client\.rpc\("read_credit_pack_purchase_availability"\)/);
+  assert.match(financialEnvironment, /purchase_enabled !== true/);
+  assert.match(financialEnvironment, /financial_environment !== environment/);
   assert.match(availabilityMigration, /'test','forge_credit_pack_purchase',1,'disabled','beta_admin_provisioned_only'/);
   assert.match(availabilityMigration, /revoke all on function tongs\.read_credit_pack_purchase_availability\(\) from public, anon/);
 });

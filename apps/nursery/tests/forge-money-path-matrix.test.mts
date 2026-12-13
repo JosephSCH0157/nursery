@@ -1,3 +1,5 @@
+import { acceptedTextOperation } from './helpers/accepted-text-operation';
+import { fingerprintPaidHearthChatRequest } from '../server/hearth/hearth-paid-chat-execution';
 import { createHearthAiHandler } from "./helpers/authenticated-hearth-handler";
 import assert from "node:assert/strict";
 
@@ -68,6 +70,16 @@ class MockMatrixBackend {
   install(): void {
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = toUrl(input);
+      if (url === 'https://ffmpeg.invalid/transcode/wav') {
+        const wav = Buffer.alloc(44 + 96000);
+        wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8,4); wav.write('WAVEfmt ',8);
+        wav.writeUInt32LE(16,16); wav.writeUInt16LE(1,20); wav.writeUInt16LE(1,22);
+        wav.writeUInt32LE(48000,24); wav.writeUInt32LE(96000,28); wav.writeUInt16LE(2,32); wav.writeUInt16LE(16,34);
+        wav.write('data',36); wav.writeUInt32LE(96000,40);
+        return new Response(wav);
+      }
+      if (url.endsWith('/rest/v1/rpc/read_anvil_operating_allowance')) return jsonResponse(200,
+        {platform_budget_id:'20000000-0000-4000-8000-000000000001',account_budget_id:'20000000-0000-4000-8000-000000000002'});
 
       if (url === "https://api.openai.com/v1/chat/completions") {
         this.chatCalls += 1;
@@ -330,6 +342,7 @@ function buildHearthConfig(overrides: Partial<HearthRuntimeConfig> = {}): Hearth
 
 function buildAnvilConfig(overrides: Partial<AnvilWhisperRuntimeConfig> = {}): AnvilWhisperRuntimeConfig {
   return {
+    ffmpegClient: {baseUrl:'https://ffmpeg.invalid',callerId:'netlify',serviceToken:'synthetic-local-token',timeoutMs:1000,maxAttempts:1,retryDelayMs:0},
     apiKey: "test-openai-key",
     sttModel: "gpt-4o-mini-transcribe",
     configuredBillingMode: "forge",
@@ -351,81 +364,6 @@ function buildEpisodeContext() {
     sources: [],
     sparks: [],
   };
-}
-
-async function runTest1HearthChatHappyPath(): Promise<void> {
-  const backend = new MockMatrixBackend();
-  backend.install();
-  try {
-    const actionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-    const handler = createHearthAiHandler(buildHearthConfig());
-    const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${ACCESS_TOKEN}`,
-      },
-      body: JSON.stringify({
-        lane: "forge",
-        action_id: actionId,
-        messages: [{ role: "user", content: "Draft this quickly" }],
-        episode_context: buildEpisodeContext(),
-        behavior: "careful",
-      }),
-    }));
-
-    assert.equal(response.status, 200, await response.clone().text());
-    const payload = await response.json() as Record<string, unknown>;
-    assert.equal(payload.ok, true);
-    assert((payload.actual_cost_usd as number) > 0);
-    assert((payload.billable_tokens as number) > 0);
-
-    const successRows = backend.usageEvents.filter((row) => row.status === "success" && row.action_id === actionId);
-    assert.equal(successRows.length, 1);
-
-    assert.equal(backend.deltaCalls.length, 1);
-    assert.equal(backend.deltaCalls[0]?.p_request_id, actionId);
-    assert(backend.deltaCalls[0]?.p_delta < 0);
-    assert.equal(backend.chargedRequestIds.size, 1);
-  } finally {
-    backend.restore();
-  }
-}
-
-async function runTest2HearthSttHappyPath(): Promise<void> {
-  const backend = new MockMatrixBackend();
-  backend.install();
-  try {
-    const actionId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-    const handler = createHearthAiHandler(buildHearthConfig());
-    const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.stt}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${ACCESS_TOKEN}`,
-      },
-      body: JSON.stringify({
-        lane: "forge",
-        action_id: actionId,
-        upload_id: STT_UPLOAD_ID,
-      }),
-    }));
-
-    assert.equal(response.status, 200, await response.clone().text());
-    const payload = await response.json() as Record<string, unknown>;
-    assert.equal(payload.ok, true);
-    assert((payload.actual_cost_usd as number) > 0);
-    assert((payload.billable_tokens as number) > 0);
-
-    const successRows = backend.usageEvents.filter((row) => row.status === "success" && row.action_id === actionId);
-    assert.equal(successRows.length, 1);
-    assert.equal(backend.deltaCalls.length, 1);
-    assert.equal(backend.deltaCalls[0]?.p_request_id, actionId);
-    assert(backend.deltaCalls[0]?.p_delta < 0);
-    assert.equal(backend.chargedRequestIds.size, 1);
-  } finally {
-    backend.restore();
-  }
 }
 
 async function runTest3AnvilHappyPath(): Promise<void> {
@@ -579,131 +517,6 @@ async function runTest4MissingAuthBlocked(): Promise<void> {
   }
 }
 
-async function runTest5ForcedDeductionFailure(): Promise<void> {
-  const runOne = async (kind: "chat" | "stt", actionId: string): Promise<void> => {
-    const backend = new MockMatrixBackend();
-    backend.failDeduction = true;
-    backend.install();
-    try {
-      if (kind === "chat") {
-        const handler = createHearthAiHandler(buildHearthConfig());
-        const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${ACCESS_TOKEN}`,
-          },
-          body: JSON.stringify({
-            lane: "forge",
-            action_id: actionId,
-            messages: [{ role: "user", content: "Draft this" }],
-            episode_context: buildEpisodeContext(),
-            behavior: "careful",
-          }),
-        }));
-        assert.equal(response.status, 502);
-        const payload = await response.json() as Record<string, unknown>;
-        assert.equal(payload.code, "forge_deduction_failed");
-      } else if (kind === "stt") {
-        const handler = createHearthAiHandler(buildHearthConfig());
-        const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.stt}`, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${ACCESS_TOKEN}`,
-          },
-          body: JSON.stringify({
-            lane: "forge",
-            action_id: actionId,
-            upload_id: STT_UPLOAD_ID,
-          }),
-        }));
-        assert.equal(response.status, 502);
-        const payload = await response.json() as Record<string, unknown>;
-        assert.equal(payload.code, "forge_deduction_failed");
-      }
-
-      const successRows = backend.usageEvents.filter((row) => row.status === "success" && row.action_id === actionId);
-      assert.equal(successRows.length, 1);
-    } finally {
-      backend.restore();
-    }
-  };
-
-  await runOne("chat", "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
-  await runOne("stt", "ffffffff-ffff-4fff-8fff-ffffffffffff");
-}
-
-async function runTest6DuplicateActionRetryNoDoubleCharge(): Promise<void> {
-  const backend = new MockMatrixBackend();
-  backend.install();
-  try {
-    const actionId = "66666666-7777-4888-8999-aaaaaaaaaaaa";
-    const handler = createHearthAiHandler(buildHearthConfig());
-
-    for (let i = 0; i < 2; i += 1) {
-      const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${ACCESS_TOKEN}`,
-        },
-        body: JSON.stringify({
-          lane: "forge",
-          action_id: actionId,
-          messages: [{ role: "user", content: "Retry-safe draft" }],
-          episode_context: buildEpisodeContext(),
-          behavior: "careful",
-        }),
-      }));
-      assert.equal(response.status, 200);
-    }
-
-    assert.equal(backend.deltaCalls.length, 2);
-    assert.equal(backend.deltaCalls[0]?.p_request_id, actionId);
-    assert.equal(backend.deltaCalls[1]?.p_request_id, actionId);
-    assert.equal(backend.chargedRequestIds.size, 1);
-
-    const successRows = backend.usageEvents.filter((row) => row.status === "success" && row.action_id === actionId);
-    assert.equal(successRows.length, 2);
-  } finally {
-    backend.restore();
-  }
-}
-
-async function runTest7CurrentGpt5RequestShape(): Promise<void> {
-  const backend = new MockMatrixBackend();
-  backend.scriptReply = "Welcome to the Forge. Today we will verify our runtime contracts before recording, so each step has a clear input, a reliable output, and a recovery path when something goes wrong.";
-  backend.install();
-  try {
-    const handler = createHearthAiHandler(buildHearthConfig({ model: "gpt-5.3" }));
-    const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${ACCESS_TOKEN}`,
-      },
-      body: JSON.stringify({
-        lane: "forge",
-        action_id: "77777777-8888-4999-8aaa-bbbbbbbbbbbb",
-        messages: [{ role: "user", content: "Draft a complete podcast intro about runtime contract verification. Do not ask questions." }],
-        episode_context: buildEpisodeContext(),
-        behavior: "creative",
-      }),
-    }));
-
-    assert.equal(response.status, 200, await response.clone().text());
-    const payload = await response.json() as Record<string, unknown>;
-    assert.equal(payload.ok, true);
-    assert.equal(backend.chatCalls, 1);
-    const bodyOp = (payload.ops as Array<{ op: string; value: string }>).find((op) => op.op === "set_body");
-    assert.ok(bodyOp, "the substantive provider fixture must produce a validated script operation");
-    assert.equal(bodyOp.value.replace(/^\[\/?s\d+\]$/gm, "").replace(/\s+/g, " ").trim(), backend.scriptReply);
-  } finally {
-    backend.restore();
-  }
-}
-
 async function runPolicyAuthorityMatrix(): Promise<void> {
   for (const policyReply of ["soft_deny", "hard_deny", "missing", "malformed", "unavailable"] as const) {
     const backend = new MockMatrixBackend();
@@ -734,29 +547,6 @@ async function runPolicyAuthorityMatrix(): Promise<void> {
     } finally {
       backend.restore();
     }
-  }
-}
-
-async function runInsufficientFundsBlockedBeforeGeneration(): Promise<void> {
-  const backend = new MockMatrixBackend(0);
-  backend.install();
-  try {
-    const handler = createHearthAiHandler(buildHearthConfig({ initialTokenBalance: 0 }));
-    const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${ACCESS_TOKEN}` },
-      body: JSON.stringify({
-        lane: "forge",
-        action_id: "99999999-9999-4999-8999-999999999999",
-        messages: [{ role: "user", content: "Do not spend unavailable credits" }],
-        episode_context: buildEpisodeContext(),
-      }),
-    }));
-    assert.equal(response.status, 402, await response.clone().text());
-    assert.equal(backend.chatCalls, 0);
-    assert.equal(backend.deltaCalls.length, 0);
-  } finally {
-    backend.restore();
   }
 }
 
@@ -794,22 +584,95 @@ async function runOwnerAuthorityFailClosedMatrix(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  await runTest1HearthChatHappyPath();
-  await runTest2HearthSttHappyPath();
+  await runCanonicalCustomerChatMatrix();
   await runHearthSttCrossTenantAuthorityMatrix();
   await runTest3AnvilHappyPath();
   await runTest4MissingAuthBlocked();
-  await runTest5ForcedDeductionFailure();
-  await runTest6DuplicateActionRetryNoDoubleCharge();
-  await runTest7CurrentGpt5RequestShape();
   await runPolicyAuthorityMatrix();
-  await runInsufficientFundsBlockedBeforeGeneration();
+  await runLegacyBalanceCannotAuthorizeSpending();
   await runOwnerAuthorityFailClosedMatrix();
 
-  console.log("Forge money-path matrix passed, including owner-cost ASR, customer policy denial/failure, billing, insufficient funds, and idempotent replay.");
+  console.log("Forge canonical money-path matrix passed: Test/Live parity, persist-before-settle, replay, legacy-balance denial, ASR authority, customer policy and owner authority.");
 }
 
 main().catch((error) => {
   console.error("Forge money-path matrix failed:", error);
   process.exit(1);
 });
+
+// Legacy compatibility-credit deduction and unpriced retry assertions were
+// superseded by canonical quote/reservation accounting. The funded handler,
+// transcription and post-persistence failure suites remain required alongside
+// this matrix; a closure token balance is never supplier spending authority.
+async function runCanonicalCustomerChatMatrix(): Promise<void> {
+  const message = 'Write one neutral sentence describing a quiet morning in a studio.';
+  const messages = [{role: 'user' as const, content: message}];
+  const fingerprint = fingerprintPaidHearthChatRequest({schema: 'forge.hearth.paid-chat-request.v1',
+    route_code: 'hearth.chat_completion', workspace_id: WORKSPACE_ID, workpiece_id: EPISODE_ID,
+    lane: 'forge', messages, user_authored_text: message, behavior: null});
+  for (const environment of ['test', 'live'] as const) {
+    const backend = new MockMatrixBackend(0);
+    backend.install();
+    try {
+      const operationId = 'canonical-money-matrix-' + environment;
+      const accepted = acceptedTextOperation({route: 'hearth.chat_completion', model: 'gpt-5.3',
+        operationId, fingerprint, environment});
+      let providerCalls = 0;
+      const handler = createHearthAiHandler(buildHearthConfig({supabaseUrl: null,
+        supabaseServiceRoleKey: null, supabaseRpcKey: null, initialTokenBalance: 0,
+        resolveUserIdForAccessToken: async () => USER_ID, openAiTextGate: accepted.gate,
+        openAiProviderFetch: async () => {
+          accepted.assertAuthorized(); providerCalls += 1;
+          return Response.json({choices: [{message: {content: JSON.stringify({assistantText: 'The studio is quiet.', ops: [], script_text: null, tag_audit: null})}}],
+            service_tier: 'default', usage: {prompt_tokens: 100, completion_tokens: 20,
+              prompt_tokens_details: {cached_tokens: 0, cache_write_tokens: 0}}},
+            {headers: {'x-request-id': 'synthetic-' + environment}});
+        }}));
+      for (let replay=0; replay<2; replay+=1) {
+        const response = await handler(new Request('http://localhost'+HEARTH_AI_ROUTES.chat, {
+          method: 'POST', headers: {'content-type': 'application/json', authorization: 'Bearer '+ACCESS_TOKEN},
+          body: JSON.stringify({lane: 'forge', messages, user_authored_text: message,
+            episode_context: buildEpisodeContext(), attachment_context: {include_episode_attachments: false, attachment_ids: []},
+            paid_execution: {operation_id: operationId, reservation_id: accepted.handle.reservationId,
+              request_fingerprint: fingerprint, funding_environment: environment}}),
+        }));
+        const payload = await response.json();
+        assert.equal(response.status, 200, JSON.stringify(payload));
+        assert.equal(payload.billing_receipt.status, replay ? 'settled_replay' : 'settled');
+        assert.equal(payload.billing_receipt.customer_charge_micros, 10000);
+        assert.equal(payload.assistant_text, 'The studio is quiet.');
+      }
+      assert.equal(providerCalls, 1, 'settled replay must not resubmit');
+      assert.equal(accepted.calls.filter(name=>name==='settle_operation').length, 1);
+      assert(accepted.calls.indexOf('persist_hearth_chat_paid_result') < accepted.calls.indexOf('settle_operation'));
+      assert.equal(backend.deltaCalls.length, 0, 'canonical settlement cannot debit compatibility balances');
+    } finally { backend.restore(); }
+  }
+}
+
+async function runLegacyBalanceCannotAuthorizeSpending(): Promise<void> {
+  for (const balance of [0, 1_000_000_000]) {
+    const backend = new MockMatrixBackend(balance); backend.install();
+    try {
+      const handler = createHearthAiHandler(buildHearthConfig({initialTokenBalance: balance,
+        openAiTextGate: {rpc: async (name) => name==='read_openai_execution_requirement'
+          ? {data: {mode: 'inactive', funding_context_required: false}, error: null}
+          : name==='resolve_openai_text_model_for_funding_quote' ? {data:{
+              catalog_revision_id:'a5555555-5555-4555-8555-555555555555',catalog_revision:1,
+              model_catalog_entry_id:'a6666666-6666-4666-8666-666666666666',
+              customer_selection_key:'a7777777-7777-4777-8777-777777777777',
+              runtime_model_id:'gpt-5.3',provider_model_id:'gpt-5.3',display_name:'Synthetic model',tradeoff_summary:'No spending'},error:null}
+          : {data: null, error: {message: 'No accepted financial authority'}}}}));
+      const response = await handler(new Request('http://localhost'+HEARTH_AI_ROUTES.chat, {
+        method: 'POST', headers: {'content-type':'application/json', authorization:'Bearer '+ACCESS_TOKEN},
+        body: JSON.stringify({lane:'forge', messages:[{role:'user',content:'Please explain why a quiet studio can help a presenter concentrate while recording a podcast.'}],
+          episode_context:buildEpisodeContext(), attachment_context:{include_episode_attachments:false,attachment_ids:[]}}),
+      }));
+      const payload = await response.json();
+      assert.equal(response.status, 403, JSON.stringify(payload));
+      assert.equal(payload.code, 'funding_context_required');
+      assert.equal(backend.chatCalls, 0);
+      assert.equal(backend.deltaCalls.length, 0);
+    } finally {backend.restore();}
+  }
+}

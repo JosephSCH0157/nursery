@@ -9,7 +9,8 @@ export async function withMediaAdmission<T>(client:MediaAdmissionClient,context:
  const workerId=randomUUID(),rpc=client.schema("tongs");
  const admitted=await rpc.rpc("acquire_native_media_inspection",{p_worker_id:workerId,p_workspace_id:context.workspaceId,p_actor_id:context.actorId}).abortSignal(AbortSignal.any([signal,AbortSignal.timeout(5000)]));
  if(admitted.error||!admitted.data||typeof admitted.data!=="object"||(admitted.data as {acquired?:unknown}).acquired!==true)throw new Error("native_inspection_admission_unavailable");
- try{signal.throwIfAborted();return await work(signal);}finally{
+ const release=async()=>{
   try{const released=await rpc.rpc("release_native_media_inspection",{p_worker_id:workerId}).abortSignal(AbortSignal.timeout(5000));if(released.error)throw Error();}catch{console.error("native_inspection_release_unavailable");}
- }
+ };
+ try{signal.throwIfAborted();return await work(signal);}finally{await release();}
 }

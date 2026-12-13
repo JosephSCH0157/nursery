@@ -87,5 +87,9 @@ test("production B-roll and reference defaults do not call global fetch",async()
 });
 test("both evidence API callers preserve the pinned default",async()=>{
  const source=await readFile(new URL("../../../packages/tongs/src/workpiece-commit-api.ts",import.meta.url),"utf8");
- assert.equal((source.match(/inspectReferenceSourceEvidence\(url, undefined, \{/g)??[]).length,2);assert.doesNotMatch(source,/inspectReferenceSourceEvidence\(url, fetch,/);
+ assert.match(source,/const sourceFetch = createReferenceEvidenceFetch\(\)/);
+ assert.equal((source.match(/inspectReferenceSourceEvidence\(url, sourceFetch, \{/g)??[]).length,1);
+ assert.equal((source.match(/await inspectSource\(url\)/g)??[]).length,2,'both evidence consumers use the same pinned, cached inspection');
+ assert.match(source,/inspectedSources\.set\(url,result\)/);
+ assert.doesNotMatch(source,/inspectReferenceSourceEvidence\(url, fetch,/);
 });

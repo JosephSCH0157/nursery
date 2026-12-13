@@ -1,6 +1,6 @@
 // Transport for the existing presence UI. Supabase owns identity, capability
 // validity and host authority; tab state and payload role fields grant nothing.
-type RpcClient = { rpc(name: string, args: Record<string, unknown>): PromiseLike<{ data: any; error: unknown }> };
+type RpcClient = { rpc(name: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }> };
 export async function exchangeBellowsPresence(client: RpcClient, sessionId: string, token: string | null,
   action: 'join' | 'guest' | 'host', presence: unknown = null, signal: unknown = null) {
   const result = await client.rpc('resolve_bellows_join_link', { p_session_id: sessionId,

@@ -3,6 +3,8 @@ import http from "node:http";
 import { createHammerPrepMiddleware } from "../scripts/mw-hammer-prep";
 import type { HearthRuntimeConfig } from "../server/hearth/hearth-runtime-config";
 import { QUENCH_METADATA_ASSIST_ROUTE } from "../../quench/src/core/quenchMetadataAssist.contract";
+import { acceptedTextOperation } from './helpers/accepted-text-operation';
+import { fingerprintOpenAiTextPaidRequest } from '../../../packages/tongs/src/providers/paid-openai-text-route-execution';
 
 type CaseDef = {
   label: string;
@@ -75,7 +77,16 @@ async function runCase(caseDef: CaseDef): Promise<void> {
   process.env.FORGE_OPENAI_TEXT_EXECUTION_MODE = "inactive";
 
   const calls: Array<{ url: string; body: unknown }> = [];
-  const middleware = createHammerPrepMiddleware({ runtimeConfig: runtimeConfig() });
+  const requestBody = {operation_id: `forge:test:quench-metadata:${caseDef.label}`,
+    workspace_id: TEST_WORKSPACE_ID, workpiece_id: TEST_WORKPIECE_ID,
+    title: 'Original title', description: 'Original description body.', tags: ['draft', 'release']};
+  const accepted = acceptedTextOperation({route: 'quench.metadata', model: 'gpt-5.3',
+    operationId: requestBody.operation_id, fingerprint: await fingerprintOpenAiTextPaidRequest({
+      schema: 'forge.quench.metadata.paid.v1', route_code: 'quench.metadata',
+      workspace_id: TEST_WORKSPACE_ID, workpiece_id: TEST_WORKPIECE_ID,
+      title: requestBody.title, description: requestBody.description, tags: requestBody.tags, model: 'gpt-5.3',
+    })});
+  const middleware = createHammerPrepMiddleware({ runtimeConfig: runtimeConfig({supabaseServiceRoleKey: 'synthetic-service-key'}), openAiTextGate: accepted.gate });
   const server = await listenServer((req, res) => {
     middleware(req, res, (error) => {
       if (error) {
@@ -116,6 +127,7 @@ async function runCase(caseDef: CaseDef): Promise<void> {
         return jsonResponse(200, [{ decision_type: caseDef.decision, reason_code: caseDef.reasonCode }]);
       }
       if (url === "https://api.openai.com/v1/chat/completions") {
+        accepted.assertAuthorized();
         return jsonResponse(200, {
           choices: [{
             message: {
@@ -127,6 +139,9 @@ async function runCase(caseDef: CaseDef): Promise<void> {
             },
           }],
         });
+      }
+      if (url.endsWith('/rest/v1/rpc/persist_quench_metadata_assist_result')) {
+        return jsonResponse(200, (body as Record<string, unknown>).p_result_json);
       }
       throw new Error(`Unexpected fetch url in Quench metadata test: ${url}`);
     }) as typeof fetch;
@@ -148,7 +163,7 @@ async function runCase(caseDef: CaseDef): Promise<void> {
     });
 
     const payload = await response.json();
-    assert.equal(response.status, caseDef.expectedStatus, `${caseDef.label}: status mismatch`);
+    assert.equal(response.status, caseDef.expectedStatus, `${caseDef.label}: ${JSON.stringify(payload)}`);
     if (caseDef.expectedStatus === 200) {
       assert.equal(payload?.ok, true, `${caseDef.label}: expected ok=true`);
       assert.equal(typeof payload?.data?.draft?.title, "string", `${caseDef.label}: missing draft title`);

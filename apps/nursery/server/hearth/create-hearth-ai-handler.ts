@@ -5151,6 +5151,7 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
           handle: paidExecutionHandle,
           deadlineAt: customerResearchDeadlineAt,
           plan: customerResearchPlan,
+          fetchImpl: config.researchProviderFetch,
         });
       }
       let researchResult: HearthResearchResult | null = null;
@@ -5255,6 +5256,11 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
           ok: false,
           error: safeMessage,
           code: "current_verification_unavailable",
+          research_result: researchResult,
+          assistant_text: researchResult && researchRequest ? enforceResearchOutcomeReply({
+            assistantText: '', request: researchRequest, result: researchResult,
+            repeatedRequestCount: repeatedResearchRequestCount,
+          }) : safeMessage,
           turn_result: buildTurnResult({
             assistantMessage: "",
             failureKind: "provider_failure",
@@ -5649,11 +5655,12 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
           ? buildPaidTagMessages(approvedTitleScript)
           : titleGenerationRequested && approvedTitleScript
           ? buildPaidTitleMessages(approvedTitleScript, titleContractVersion)
-          : turnDecision.mode === "conversation"
+          : turnDecision.mode === "conversation" || turnDecision.mode === "listening"
           ? buildPaidHearthConversationMessages({
               episodeContext,
               messages,
               latestUserMessage: boundedLatestUserMessage,
+              listeningTurn: turnDecision.mode === "listening",
             })
           : scriptGenerationRequested
             ? buildPaidHearthScriptGenerationMessages({
@@ -5943,9 +5950,22 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
             structured.assistantText = sanitizeHearthUserFacingOutput(enforceHearthEditorialHonesty({ assistantText: structured.assistantText, requestText }));
             if (ownerRoute === "hearth.research_synthesis") {
               if (!structured.assistantText.trim()) throw new Error("Research synthesis was empty.");
+              if (researchResult && researchRequest) {
+                researchResult = {...researchResult, artifact: structured.researchArtifact};
+                researchResult = {...researchResult, artifact: reconcileCreatorSuppliedResearchArtifact(researchResult)};
+                structured.assistantText = enforceResearchOutcomeReply({assistantText: structured.assistantText,
+                  request: researchRequest, result: researchResult, repeatedRequestCount: repeatedResearchRequestCount});
+              }
+              structured.assistantText = sanitizeHearthUserFacingOutput(structured.assistantText);
+              structured.ops = filterHearthOperationsForDecision(turnDecision, structured.ops);
+              structured.scriptText = null;
+              structured.tagAudit = null;
               return { assistant_text: structured.assistantText, ops: structured.ops, script_text: structured.scriptText,
                 tag_audit: structured.tagAudit, research_result: researchResult as unknown as Record<string, unknown> };
             }
+            structured.ops = filterHearthOperationsForDecision(turnDecision, structured.ops);
+            structured.scriptText = null;
+            structured.tagAudit = null;
             const compositionValidation = validateHearthCompositionArtifact({ requestText, assistantText: structured.assistantText, ops: structured.ops });
             if (!compositionValidation.ok || (!structured.assistantText && structured.ops.length === 0)) {
               throw new Error(compositionValidation.error ?? "Hearth composition validation failed");
@@ -6709,6 +6729,15 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
                     tagAudit: null,
                     researchArtifact: null,
                   };
+                  if (researchResult && researchRequest) {
+                    researchResult = {...researchResult, artifact: structured.researchArtifact};
+                    researchResult = {...researchResult, artifact: reconcileCreatorSuppliedResearchArtifact(researchResult)};
+                    structured.assistantText = enforceResearchOutcomeReply({assistantText: structured.assistantText,
+                      request: researchRequest, result: researchResult, repeatedRequestCount: repeatedResearchRequestCount});
+                  }
+                  structured.ops = filterHearthOperationsForDecision(turnDecision, structured.ops);
+                  structured.scriptText = null;
+                  structured.tagAudit = null;
                   structured.assistantText = sanitizeHearthUserFacingOutput(
                     enforceHearthEditorialHonesty({ assistantText: structured.assistantText, requestText }),
                   );
@@ -7321,6 +7350,9 @@ export function createHearthAiHandler(config: HearthRuntimeConfig) {
                   tagAudit: null,
                   researchArtifact: null,
                 };
+                structured.ops = filterHearthOperationsForDecision(turnDecision, structured.ops);
+                structured.scriptText = null;
+                structured.tagAudit = null;
                 structured.assistantText = enforceHearthEditorialHonesty({
                   assistantText: structured.assistantText,
                   requestText,

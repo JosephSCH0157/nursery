@@ -1,3 +1,5 @@
+// Provider serialization tests supply an explicit synthetic server coordinator.
+// Funding admission itself is verified by the paid-boundary and route suites.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -33,7 +35,7 @@ test("provider connection failures explain that retry is safe",async()=>{
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async()=>{throw Object.assign(new Error("fetch failed"),{cause:{code:"ECONNRESET"}});};
   try{
-    await assert.rejects(new OpenAiNarrativeInterpretationProvider("test-key").interpret({request:{},model:"gpt-5-mini"}),/OpenAI could not be reached.*ECONNRESET.*no prompt or image was lost/);
+    await assert.rejects(new OpenAiNarrativeInterpretationProvider("test-key").interpret({coordinatedExecution: async execute => execute(),request:{},model:"gpt-5-mini"}),/OpenAI could not be reached.*ECONNRESET.*no prompt or image was lost/);
   }finally{globalThis.fetch=originalFetch;}
 });
 
@@ -41,7 +43,7 @@ test("malformed successful provider output remains available to validation evide
   const originalFetch=globalThis.fetch;
   globalThis.fetch=async()=>new Response(JSON.stringify({output:[{content:[{text:"{not-json"}]}],usage:{input_tokens:12,output_tokens:3}}),{status:200,headers:{"x-request-id":"req-malformed"}});
   try{
-    const result=await new OpenAiNarrativeInterpretationProvider("test-key").interpret({request:{},model:NARRATIVE_INTERPRETATION_MODEL});
+    const result=await new OpenAiNarrativeInterpretationProvider("test-key").interpret({coordinatedExecution: async execute => execute(),request:{},model:NARRATIVE_INTERPRETATION_MODEL});
     assert.equal(result.providerRequestId,"req-malformed");
     assert.match(result.rawResponseText,/not-json/);
     assert.ok(validateSubstantiveVisualBrief(result.brief).length>0);

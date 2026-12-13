@@ -61,15 +61,15 @@ test("Runway server obtains a quote and funded reservation before paid authoriza
   assert.match(api, /runway_quote_expired/);
 });
 
-test("Stripe fee evidence is finalized before a Live compatibility grant can be used", () => {
+test("Stripe fee evidence follows canonical deposit recording without a compatibility spend grant", () => {
   const webhook = read("supabase/functions/stripe-webhook/index.ts");
   const deposit = webhook.indexOf("const deposit = await recordCustomerDepositAccounting");
   const fee = webhook.indexOf("await recordCustomerDepositProcessorFee", deposit);
-  const liveGrant = webhook.indexOf("if (event.livemode === true)", fee);
-  assert.ok(deposit > 0 && fee > deposit && liveGrant > fee);
+  assert.ok(deposit > 0 && fee > deposit);
+  assert.doesNotMatch(webhook, /grantAiCredits\(|grant_ai_credits/);
   assert.match(webhook, /stripe_balance_transaction/);
   assert.match(webhook, /payment_intent required for processor-fee finalization/);
-  assert.match(webhook, /Test deposit processor fee remains pending/);
+  assert.match(webhook, /Deposit processor fee remains pending/);
 });
 
 test("Test and Live funding are displayed separately while using one canonical financial path", () => {

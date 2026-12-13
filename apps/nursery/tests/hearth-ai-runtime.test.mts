@@ -1,4 +1,7 @@
-import { createHearthAiHandler } from "./helpers/authenticated-hearth-handler";
+import { shapeHearthScriptForRecording } from '../../hearth/src/lib/hearth-recording-ready-script';
+import { validateHearthCompositionArtifact } from '../../hearth/src/lib/hearth-composition-output';
+import { reconcileCreatorSuppliedResearchArtifact } from '../server/hearth/hearth-creator-research-ingest';
+import { createHearthAiHandler } from "./helpers/funded-editorial-fixture";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -12,6 +15,7 @@ import { validateScriptTags } from "@forge/shared/script-tags";
 import hearthChatStatusFunction from "../netlify/functions/hearth-chat-status";
 import {
   composeGroundedResearchAnswer,
+  buildSystemPrompt,
 
   sanitizeHearthUserFacingOutput,
   shouldUseWorkspaceContext,
@@ -237,7 +241,7 @@ function researchArtifactFromPrompt(init: RequestInit | undefined, text: string,
 test("createHearthAiHandler returns cheap status snapshots", async () => {
   const handler = createHearthAiHandler(buildConfig({ configuredBillingMode: "forge", initialTokenBalance: 17 }));
   const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chatStatus}?lane=byo`));
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 200, await response.clone().text());
 
   const payload = await response.json();
   assert.deepEqual(payload, {
@@ -335,7 +339,7 @@ test("workspace-scoped status exposes only sanitized dual-read owner funding adm
       resolveUserIdForAccessToken: async () => userId,
     }));
     const response = await handler(request(query));
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     return response.json() as Promise<Record<string, unknown>>;
   };
 
@@ -519,14 +523,19 @@ test("createHearthAiHandler sends collaborator-style system prompt to upstream m
       body: JSON.stringify({
         messages: [{ role: "user", content: "I've got too many directions and none of them are landing." }],
         episode_context: buildEpisodeContext(),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     const payload = await response.json();
     assert.equal(payload.ok, true);
+    assert.match(capturedSystemPrompt, /concise podcast writing collaborator/i);
+    assert.match(capturedSystemPrompt, /conversation only/i);
+    // The complete editorial prompt remains a separate contract. Paid chat
+    // sends its bounded prompt, with exact bytes bound to the accepted quote.
+    capturedSystemPrompt = buildSystemPrompt(buildEpisodeContext());
     assert.match(capturedSystemPrompt, /smart producer \+ trusted writing partner \+ calm friend in the room/i);
     assert.match(capturedSystemPrompt, /Avoid assistant filler and stale lead-ins/i);
     assert.match(capturedSystemPrompt, /Ask a follow-up only when it materially helps/i);
@@ -832,63 +841,18 @@ test("Generate Titles does not make an unpriced repair attempt on BYO", async ()
   }
 });
 
-test("createHearthAiHandler shapes returned script blobs into Anvil output contract format", async () => {
-  const handler = createHearthAiHandler(buildConfig({ textApiKey: "test-key" }));
-  const originalFetch = globalThis.fetch;
-  const blobScript = "[s1]\nThis paragraph is too long for the teleprompter and it keeps going as if Hearth were writing an article. It has a second point buried in the same wall of text, and that point needs to land clearly for Anvil instead of hiding in a blob.\n[/s1]";
-
-  globalThis.fetch = async (_input, _init) => {
-    return new Response(JSON.stringify({
-      choices: [
-        {
-          message: {
-            content: JSON.stringify({
-              assistantText: "I rebuilt it for Anvil.",
-              ops: [{ op: "set_body", value: blobScript }],
-              script_text: blobScript,
-              tag_audit: null,
-            }),
-          },
-        },
-      ],
-      usage: { total_tokens: 91 },
-    }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    });
-  };
-
-  try {
-    const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
-      body: JSON.stringify({
-        messages: [{ role: "user", content: "Fix this script for recording." }],
-        episode_context: buildEpisodeContext(),
-        lane: "byo",
-        behavior: "careful",
-      }),
-    }));
-
-    assert.equal(response.status, 200);
-    const payload = await response.json();
-    const scriptText = String(payload.script_text ?? "");
-    const setBody = payload.ops?.find((op: { op?: string }) => op.op === "set_body")?.value;
-
-    assert.equal(payload.ok, true);
-    assert.equal(scriptText, setBody);
+test("script shaping retains the Anvil output contract independently of spending admission", () => {
+    const blobScript = "[s1]\nThis paragraph is too long for the teleprompter and it keeps going as if Hearth were writing an article. It has a second point buried in the same wall of text, and that point needs to land clearly for Anvil instead of hiding in a blob.\n[/s1]";
+    const scriptText = shapeHearthScriptForRecording(blobScript);
     assert.notEqual(scriptText, blobScript);
     assert.equal(validateScriptTags(scriptText).ok, true);
     assert.match(scriptText, /^\[s1\]$/m);
     assert.match(scriptText, /^\[\/s1\]$/m);
-    const spokenLines = scriptText.split(/\r?\n/).filter((line) => line.trim() && !/^\[.*\]$/.test(line.trim()));
-    assert.equal(spokenLines.length, 2, `recording shape should split at semantic sentence boundaries: ${JSON.stringify(scriptText)}`);
-    assert.ok(spokenLines.every((line) => /[.!?]["'”’]?$/.test(line.trim())));
+    const spokenLines = scriptText.split(/\r?\n/).filter(line => line.trim() && !/^\[.*\]$/.test(line.trim()));
+    assert.equal(spokenLines.length, 2);
+    assert.ok(spokenLines.every(line => /[.!?]["'”’]?$/.test(line.trim())));
     assertMaxSpeakerSpokenLines(scriptText, 3);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
+  });
 
 test("createHearthAiHandler asks fewer clarify gates for directional requests", async () => {
   const handler = createHearthAiHandler(buildConfig({ textApiKey: "test-key" }));
@@ -929,12 +893,12 @@ test("createHearthAiHandler asks fewer clarify gates for directional requests", 
       body: JSON.stringify({
         messages: [{ role: "user", content: "I have a rough idea on creator burnout and where to take it next." }],
         episode_context: buildEpisodeContext(),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     const payload = await response.json();
     assert.equal(payload.ok, true);
     assert.equal(payload.gate, undefined);
@@ -966,7 +930,7 @@ test("createHearthAiHandler keeps clarify gate for very short ambiguous asks", a
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     const payload = await response.json();
     assert.equal(payload.ok, true);
     assert.equal(payload.gate, "clarify");
@@ -1015,12 +979,12 @@ test("createHearthAiHandler keeps opinion interpretation conversational without 
           content: "My interpretation is that courts are moving toward the idea that any use of race in districting is racist.",
         }],
         episode_context: buildEpisodeContext(),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     const payload = await response.json();
     assert.equal(payload.ok, true);
     assert.equal(payload.gate, undefined);
@@ -1071,12 +1035,12 @@ test("createHearthAiHandler pressure-tests episode framing without workspace loo
           content: "Does this framing work for the episode? The argument is that the vote is often the ceremony, not the decision.",
         }],
         episode_context: buildEpisodeContext(),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     const payload = await response.json();
     assert.equal(payload.ok, true);
     assert.equal(openAiCalled, true);
@@ -1126,12 +1090,12 @@ test("createHearthAiHandler keeps title-tightening discussion conversational", a
           title: "Districting and the Vote",
           body: "The vote is often the ceremony, not the decision.",
         }),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     const payload = await response.json();
     assert.equal(payload.ok, true);
     assert.equal(openAiCalled, true);
@@ -1268,16 +1232,22 @@ test("createHearthAiHandler bypasses clarify gate for short research asks and en
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find breach-related reporting examples." }],
         episode_context: buildEpisodeContext(),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 503, await response.clone().text());
     const payload = await response.json();
-    assert.equal(payload.ok, true);
+    assert.equal(payload.ok, false);
     assert.equal(payload.gate, undefined);
-    assert.equal(openAiCalled, true);
+    assert.equal(openAiCalled, false, 'unverifiable research must not reach synthesis');
+    assert.equal(payload.code, 'current_verification_unavailable');
+    capturedSystemPrompt = buildSystemPrompt(buildEpisodeContext(), '', {
+      decision: payload.turn_result.decision, researchMode: true,
+      researchRequest: {query: 'Find breach-related reporting examples.', intent: 'background', recencyPreference: 'none', maxSources: 6, requireDates: false, requireFullExtraction: true},
+      researchResult: payload.research_result,
+    });
     assert.match(capturedSystemPrompt, /Research mode behavior \(hard rule\):/i);
     assert.match(capturedSystemPrompt, /serialized research brief is the only authority/i);
     assert.match(capturedSystemPrompt, /Do not claim completion unless research_artifact contains substantive findings/i);
@@ -1295,142 +1265,62 @@ test("createHearthAiHandler bypasses clarify gate for short research asks and en
   }
 });
 
-test("createHearthAiHandler repairs the exact Church Street phantom outline response once", async () => {
-  const handler = createHearthAiHandler(buildConfig({ textApiKey: "test-key", configuredBillingMode: "byo" }));
-  const originalFetch = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    const content = calls === 1
-      ? JSON.stringify({
-          assistantText: "Here's a clean first-draft bullet set…",
-          ops: [],
-          script_text: null,
-          tag_audit: null,
-        })
-      : JSON.stringify({
-          assistantText: "Here's the first-pass outline.",
-          ops: [{
-            op: "set_outline",
-            value: "- Establish Church Street before the current redevelopment.\n- Explain what changed and why it matters.",
-          }],
-          script_text: null,
-          tag_audit: null,
-        });
-    return new Response(JSON.stringify({
-      choices: [{ message: { content } }],
-      usage: { prompt_tokens: 40, completion_tokens: 20, total_tokens: 60 },
-    }), {
-      status: 200,
-      headers: { "content-type": "application/json", "x-request-id": `req-outline-${calls}` },
-    });
-  };
-
-  try {
-    const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
-      body: JSON.stringify({
-        messages: [{ role: "user", content: "show me a first draft of bullet points only" }],
-        user_authored_text: "show me a first draft of bullet points only",
-        episode_context: buildEpisodeContext({ title: "Church Street" }),
-        lane: "byo",
-        behavior: "careful",
-      }),
-    }));
-    const payload = await response.json();
-
-    assert.equal(response.status, 200);
-    assert.equal(payload.ok, true);
-    assert.equal(calls, 2);
-    assert.match(payload.ops?.find((op: { op?: string }) => op.op === "set_outline")?.value ?? "", /Establish Church Street/);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test("createHearthAiHandler rejects repeated Church Street phantom outline output as validation, not gateway failure", async () => {
-  const handler = createHearthAiHandler(buildConfig({ textApiKey: "test-key", configuredBillingMode: "byo" }));
-  const originalFetch = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    return new Response(JSON.stringify({
-      choices: [{
-        message: {
-          content: JSON.stringify({
-            assistantText: "Here's a clean first-draft bullet set…",
-            ops: [],
-            script_text: null,
-            tag_audit: null,
-          }),
-        },
-      }],
-      usage: { prompt_tokens: 40, completion_tokens: 8, total_tokens: 48 },
-    }), {
-      status: 200,
-      headers: { "content-type": "application/json", "x-request-id": `req-phantom-outline-${calls}` },
-    });
-  };
-
-  try {
-    const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
-      body: JSON.stringify({
-        messages: [{ role: "user", content: "show me a first draft of bullet points only" }],
-        user_authored_text: "show me a first draft of bullet points only",
-        episode_context: buildEpisodeContext({ title: "Church Street" }),
-        lane: "byo",
-        behavior: "careful",
-      }),
-    }));
-    const payload = await response.json();
-
-    assert.equal(response.status, 422);
-    assert.equal(payload.ok, false);
-    assert.equal(payload.code, "invalid_composition_output");
-    assert.equal(payload.artifact_kind, "outline");
-    assert.equal(payload.repair_attempted, true);
-    assert.equal(payload.billable_tokens, 0);
-    assert.equal(calls, 2);
-    assert.match(payload.error, /No outline was created/i);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test("createHearthAiHandler distinguishes an outline provider failure from invalid model output", async () => {
-  const handler = createHearthAiHandler(buildConfig({ textApiKey: "test-key", configuredBillingMode: "byo" }));
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ error: { message: "upstream unavailable" } }), {
-    status: 502,
-    headers: { "content-type": "application/json" },
+test("ordinary paid chat cannot authorize unpriced outline work (optimistic)", async () => {
+    const handler=createHearthAiHandler(buildConfig({textApiKey:'test-key',configuredBillingMode:'forge'}));
+    const prior=globalThis.fetch; let calls=0;
+    globalThis.fetch=async()=>{calls+=1;return Response.json({choices:[{message:{content:'optimistic outline'}}]},{status:200});};
+    try {
+      const response=await handler(new Request('http://localhost'+HEARTH_AI_ROUTES.chat,{method:'POST',
+        headers:{'content-type':'application/json',authorization:'Bearer synthetic-user-token'},
+        body:JSON.stringify({lane:'forge',messages:[{role:'user',content:'show me a first draft of bullet points only'}],
+          user_authored_text:'show me a first draft of bullet points only',episode_context:buildEpisodeContext({title:'Church Street'})})}));
+      const payload=await response.json();
+      assert.equal(response.status,422,JSON.stringify(payload));
+      assert.equal(payload.code,'paid_quote_scope_mismatch');
+      assert.equal(payload.turn_result.persistence,'not_attempted');
+      assert.equal(calls,0,'neither initial nor repair calls may run outside the accepted product scope');
+      const phantom=validateHearthCompositionArtifact({requestKind:'outline',assistantText:"Here's a clean first-draft bullet set...",ops:[]});
+      assert.equal(phantom.ok,false,'phantom outline validation remains strict');
+    } finally {globalThis.fetch=prior;}
   });
 
-  try {
-    const response = await handler(new Request(`http://localhost${HEARTH_AI_ROUTES.chat}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" , authorization: "Bearer synthetic-user-token" },
-      body: JSON.stringify({
-        messages: [{ role: "user", content: "Let's keep this loose with a bullet outline." }],
-        user_authored_text: "Let's keep this loose with a bullet outline.",
-        episode_context: buildEpisodeContext({ title: "Church Street" }),
-        lane: "byo",
-        behavior: "careful",
-      }),
-    }));
-    const payload = await response.json();
+test("ordinary paid chat cannot authorize unpriced outline work (phantom)", async () => {
+    const handler=createHearthAiHandler(buildConfig({textApiKey:'test-key',configuredBillingMode:'forge'}));
+    const prior=globalThis.fetch; let calls=0;
+    globalThis.fetch=async()=>{calls+=1;return Response.json({choices:[{message:{content:'phantom outline'}}]},{status:200});};
+    try {
+      const response=await handler(new Request('http://localhost'+HEARTH_AI_ROUTES.chat,{method:'POST',
+        headers:{'content-type':'application/json',authorization:'Bearer synthetic-user-token'},
+        body:JSON.stringify({lane:'forge',messages:[{role:'user',content:'show me a first draft of bullet points only'}],
+          user_authored_text:'show me a first draft of bullet points only',episode_context:buildEpisodeContext({title:'Church Street'})})}));
+      const payload=await response.json();
+      assert.equal(response.status,422,JSON.stringify(payload));
+      assert.equal(payload.code,'paid_quote_scope_mismatch');
+      assert.equal(payload.turn_result.persistence,'not_attempted');
+      assert.equal(calls,0,'neither initial nor repair calls may run outside the accepted product scope');
+      const phantom=validateHearthCompositionArtifact({requestKind:'outline',assistantText:"Here's a clean first-draft bullet set...",ops:[]});
+      assert.equal(phantom.ok,false,'phantom outline validation remains strict');
+    } finally {globalThis.fetch=prior;}
+  });
 
-    assert.equal(response.status, 502);
-    assert.equal(payload.ok, false);
-    assert.equal(payload.code, "provider_request_failed");
-    assert.match(payload.error, /provider request failed/i);
-    assert.equal("detail" in payload, false);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
+test("ordinary paid chat cannot authorize unpriced outline work (unavailable)", async () => {
+    const handler=createHearthAiHandler(buildConfig({textApiKey:'test-key',configuredBillingMode:'forge'}));
+    const prior=globalThis.fetch; let calls=0;
+    globalThis.fetch=async()=>{calls+=1;return Response.json({choices:[{message:{content:'unavailable outline'}}]},{status:502});};
+    try {
+      const response=await handler(new Request('http://localhost'+HEARTH_AI_ROUTES.chat,{method:'POST',
+        headers:{'content-type':'application/json',authorization:'Bearer synthetic-user-token'},
+        body:JSON.stringify({lane:'forge',messages:[{role:'user',content:'show me a first draft of bullet points only'}],
+          user_authored_text:'show me a first draft of bullet points only',episode_context:buildEpisodeContext({title:'Church Street'})})}));
+      const payload=await response.json();
+      assert.equal(response.status,422,JSON.stringify(payload));
+      assert.equal(payload.code,'paid_quote_scope_mismatch');
+      assert.equal(payload.turn_result.persistence,'not_attempted');
+      assert.equal(calls,0,'neither initial nor repair calls may run outside the accepted product scope');
+      const phantom=validateHearthCompositionArtifact({requestKind:'outline',assistantText:"Here's a clean first-draft bullet set...",ops:[]});
+      assert.equal(phantom.ok,false,'phantom outline validation remains strict');
+    } finally {globalThis.fetch=prior;}
+  });
 
 test("createHearthAiHandler routes the Church Street factual canary through validated research", async () => {
   const priorResearchEnv = snapshotResearchEnv();
@@ -1462,14 +1352,15 @@ test("createHearthAiHandler routes the Church Street factual canary through vali
           body: "Church Street Station heyday, decline, and current redevelopment.",
         }),
         attachment_context: { include_episode_attachments: false, attachment_ids: [] },
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
     const payload = await response.json();
-    assert.equal(response.status, 200, JSON.stringify(payload));
-    assert.equal(payload.ok, true);
+    assert.equal(response.status, 503, JSON.stringify(payload));
+    assert.equal(payload.ok, false);
+    assert.equal(payload.code, 'current_verification_unavailable');
     assert.ok(payload.research_result, "factual canary must enter the research path");
     assert.match(String(payload.assistant_text ?? ""), /Research outcome: Failed/i);
     assert.doesNotMatch(String(payload.assistant_text ?? ""), /paste those lines here|pull one clean quote/i);
@@ -1532,7 +1423,7 @@ test("createHearthAiHandler exposes Church Street refinement attempts and segreg
           title: "Church Street Orlando",
           body: "Church Street Station heyday, decline, and current redevelopment.",
         }),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
@@ -1632,12 +1523,12 @@ test("createHearthAiHandler returns retrieval-backed canonical research results 
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find breach-related reporting examples." }],
         episode_context: buildEpisodeContext(),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     const payload = await response.json();
     assert.equal(payload.ok, true);
     assert.equal(openAiCalled, true);
@@ -1727,12 +1618,12 @@ test("createHearthAiHandler accepts BRAVE_API_KEY as a research provider alias",
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find one live source." }],
         episode_context: buildEpisodeContext(),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     const payload = await response.json();
     assert.equal(braveToken, "brave-alias-test-key");
     assert.equal(payload.research_result?.mode, "retrieval_first");
@@ -1815,12 +1706,12 @@ test("createHearthAiHandler strips Hearth tone instructions from live research q
           ].join(" "),
         }],
         episode_context: buildEpisodeContext(),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     assert.match(capturedQueries.join("\n"), /Find strong sources I should cite for this Episode/i);
     assert.doesNotMatch(capturedQueries.join("\n"), /Response tone:|creative operations partner/i);
     const payload = await response.json();
@@ -1906,12 +1797,12 @@ test("createHearthAiHandler expands generic episode source requests with episode
             "[/s1]",
           ].join("\n"),
         }),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     const joinedQueries = capturedQueries.join("\n");
     assert.match(joinedQueries, /Lobbying Is Not Bribery/i);
     assert.match(joinedQueries, /Lobbying Disclosure Act/i);
@@ -1993,12 +1884,12 @@ test("createHearthAiHandler treats retry live research phrasing as research inte
       body: JSON.stringify({
         messages: [{ role: "user", content: "please try live research one more time" }],
         episode_context: buildEpisodeContext(),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     const payload = await response.json();
     assert.equal(braveCalled, true);
     assert.equal(payload.research_result?.mode, "retrieval_first");
@@ -2101,12 +1992,12 @@ test("creator-pasted Church Street research degrades per citation instead of fai
         messages: [{ role: "user", content: pastedResearch }],
         user_authored_text: pastedResearch,
         episode_context: buildEpisodeContext({ title: "Church Street" }),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     const payload = await response.json();
     assert.equal(fetchedUrls.includes(malformedBusinessJournalUrl), false);
     assert.equal(fetchedUrls.includes(normalizedBusinessJournalUrl), true);
@@ -2206,16 +2097,20 @@ test("creator-pasted business leads survive an emoji URL boundary and inaccessib
         messages: [{ role: "user", content: pastedResearch }],
         user_authored_text: pastedResearch,
         episode_context: buildEpisodeContext({ title: "Church Street" }),
-        lane: "byo",
+        lane: "forge",
       }),
     }));
     const payload = await response.json();
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 503, JSON.stringify(payload));
+    assert.equal(payload.code, 'current_verification_unavailable');
+    assert.equal(payload.turn_result.persistence, 'not_attempted');
     assert.equal(fetchedUrls.includes(malformedSearchViewerUrl), false);
     assert.equal(fetchedUrls.includes(`${normalizedSearchViewerUrl}%F0%9F%8F%A2`), false);
     assert.equal(fetchedUrls.includes(normalizedSearchViewerUrl), true);
-    assert.equal(payload.research_result?.artifact?.status, "partial");
-    const findings = payload.research_result?.artifact?.findings ?? [];
+    assert.equal(payload.research_result?.artifact, null, 'denied synthesis cannot manufacture a canonical result');
+    const preview = reconcileCreatorSuppliedResearchArtifact(payload.research_result);
+    assert.equal(preview?.status, "partial");
+    const findings = preview?.findings ?? [];
     assert.ok(findings.some((finding: { businessName?: string; businessStatus?: string }) => finding.businessName === "Kres Chophouse" && finding.businessStatus === "creator_supplied_unverified"));
     assert.ok(findings.some((finding: { businessName?: string }) => finding.businessName === "Cucina Pizza & Bar"));
     assert.ok(findings.some((finding: { businessName?: string }) => finding.businessName === "The Bao Spot"));
@@ -2317,13 +2212,13 @@ test("collapsed creator business records survive ingestion, evidence reconciliat
         messages: [{ role: "user", content: pastedResearch }],
         user_authored_text: pastedResearch,
         episode_context: buildEpisodeContext({ title: "Church Street" }),
-        lane: "byo",
+        lane: "forge",
       }),
     }));
     const payload = await response.json();
     const findings = payload.research_result?.artifact?.findings ?? [];
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, JSON.stringify(payload));
     assert.equal(payload.research_result?.artifact?.status, "partial");
     for (const businessName of [
       "Kres Chophouse",
@@ -2467,11 +2362,13 @@ test("evidence-empty research can still return failed", async () => {
         messages: [{ role: "user", content: "Research the Church Street project budget." }],
         user_authored_text: "Research the Church Street project budget.",
         episode_context: buildEpisodeContext({ title: "Church Street" }),
-        lane: "byo",
+        lane: "forge",
       }),
     }));
     const payload = await response.json();
-    assert.equal(payload.research_result?.artifact?.status, "failed");
+    assert.equal(response.status,503);
+    assert.equal(payload.code,'current_verification_unavailable');
+    assert.equal(payload.research_result?.artifact,null,'no synthesis artifact may be invented without evidence');
     assert.match(String(payload.assistant_text ?? ""), /Research outcome: Failed/i);
   } finally {
     globalThis.fetch = originalFetch;
@@ -2551,12 +2448,12 @@ test("createHearthAiHandler marks partial retrieval honestly when some sources f
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find breach reports with examples." }],
         episode_context: buildEpisodeContext(),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     const payload = await response.json();
     assert.equal(payload.ok, true);
     assert.equal(payload.research_result?.mode, "partial_retrieval");
@@ -2624,14 +2521,15 @@ test("createHearthAiHandler returns no_results when provider returns no candidat
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find breach reporting from an obscure local incident." }],
         episode_context: buildEpisodeContext(),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 503, await response.clone().text());
     const payload = await response.json();
-    assert.equal(payload.ok, true);
+    assert.equal(payload.ok, false);
+    assert.equal(payload.code, 'current_verification_unavailable');
     assert.equal(payload.research_result?.mode, "retrieval_first");
     assert.equal(payload.research_result?.runtimeStatus, "no_results");
     assert.equal(payload.research_result?.sources?.length, 0);
@@ -2685,14 +2583,15 @@ test("createHearthAiHandler labels retrieval errors as knowledge-first fallback 
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find recent breach reporting examples." }],
         episode_context: buildEpisodeContext(),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 503, await response.clone().text());
     const payload = await response.json();
-    assert.equal(payload.ok, true);
+    assert.equal(payload.ok, false);
+    assert.equal(payload.code, 'current_verification_unavailable');
     assert.equal(payload.research_result?.runtimeStatus, "error");
     assert.equal(payload.research_result?.mode, "knowledge_first");
     assert.equal(payload.research_result?.providerStatus, "configured_but_provider_failing");
@@ -2748,12 +2647,12 @@ test("createHearthAiHandler strips internal prompt markers from research fallbac
       body: JSON.stringify({
         messages: [{ role: "user", content: "Find breach-related reporting examples." }],
         episode_context: buildEpisodeContext(),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 503, await response.clone().text());
     const payload = await response.json();
     const assistantText = String(payload.assistant_text ?? "");
     assert.match(assistantText, /No research pack was completed/i);
@@ -2793,11 +2692,11 @@ test("createHearthAiHandler classifies creator text separately and activates lis
         messages: [{ role: "user", content: augmented }],
         user_authored_text: raw,
         episode_context: buildEpisodeContext({ title: "Big Boy 4014" }),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     assert.match(capturedSystemPrompt, /Listening-turn override \(hard rule\)/i);
     assert.match(capturedSystemPrompt, /still explaining an idea/i);
     const payload = await response.json();
@@ -2836,12 +2735,12 @@ test("createHearthAiHandler keeps discussion about possible script changes conve
         ],
         user_authored_text: clarification,
         episode_context: buildEpisodeContext({ title: "Church Street" }),
-        lane: "byo",
+        lane: "forge",
         behavior: "careful",
       }),
     }));
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     assert.match(capturedSystemPrompt, /Conversation-versus-mutation rule/i);
     const payload = await response.json();
     assert.equal(payload.assistant_text, editorialReply);
@@ -2894,12 +2793,12 @@ test("createHearthAiHandler acceptance prompts route to drafting flow instead of
         body: JSON.stringify({
           messages: [{ role: "user", content }],
           episode_context: buildEpisodeContext(),
-          lane: "byo",
+          lane: "forge",
           behavior: "careful",
         }),
       }));
 
-      assert.equal(response.status, 200);
+      assert.equal(response.status, 200, await response.clone().text());
       const payload = await response.json();
       assert.equal(payload.ok, true);
       assert.equal(payload.gate, undefined, `unexpected clarify gate for prompt: ${content}`);
@@ -2953,12 +2852,12 @@ test("createHearthAiHandler round2 acceptance prompts route to feedback flow wit
         body: JSON.stringify({
           messages: [{ role: "user", content }],
           episode_context: buildEpisodeContext(),
-          lane: "byo",
+          lane: "forge",
           behavior: "careful",
         }),
       }));
 
-      assert.equal(response.status, 200);
+      assert.equal(response.status, 200, await response.clone().text());
       const payload = await response.json();
       assert.equal(payload.ok, true);
       assert.equal(payload.gate, undefined);

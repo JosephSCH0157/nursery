@@ -39,8 +39,11 @@ test("one checkout claim is consumed before Stripe mutation and recorded after s
 
 test("ordinary customers retain the global environment and product availability gates", () => {
   assert.match(checkout, /financialEnvironment = await readTrustedFinancialEnvironment\(tongsRpc\)/);
-  assert.match(checkout, /"read_credit_pack_purchase_availability"/);
-  assert.match(checkout, /FORGE_CREDIT_PURCHASES_UNAVAILABLE/);
+  assert.match(checkout, /await assertCreditPackPurchaseAuthority\(tongsRpc, financialEnvironment, priceId, catalogPrice\)/);
+  const authority = readFileSync(resolve(root, "supabase/functions/_shared/financial-environment.ts"), "utf8");
+  assert.match(authority, /"read_credit_pack_purchase_availability"/);
+  assert.match(authority, /purchase_enabled !== true/);
+  assert.match(authority, /FORGE_CREDIT_PURCHASES_UNAVAILABLE/);
 });
 
 test("Live quote stamping requires the exact paid session and processor-fee evidence", () => {
