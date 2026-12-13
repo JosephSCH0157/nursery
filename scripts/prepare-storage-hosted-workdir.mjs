@@ -5,6 +5,8 @@ import {mkdirSync,mkdtempSync,readFileSync,writeFileSync,copyFileSync,rmSync,rea
 import {resolve,join,relative} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {PAYLOAD,PROJECT,releaseFor,STORAGE_RELEASES} from './lib/storage-hosted-release-contract.mjs';
+import {readPinned} from './lib/forge-storage-full-tail.mjs';
+import {readRepositoryConfiguration} from './lib/storage-repository-snapshot.mjs';
 
 function payloadFiles(repo,names) {
  const data=execFileSync('git',['-C',repo,'cat-file','--batch'],{input:names.map(p=>`${PAYLOAD}:${p}\n`).join(''),maxBuffer:100*1024*1024});
@@ -20,17 +22,7 @@ function payloadFiles(repo,names) {
 
 const TEMPLATE='supabase/templates/password_changed_notification.html';
 function certifiedConfiguration(repo) {
- const paths=['supabase/config.toml',TEMPLATE];
- const files=payloadFiles(repo,paths);
- for(const path of paths){
-  assert.ok(lstatSync(join(repo,path)).isFile(),'configuration_source_regular_file');
-  const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8'}).trim();
-  const expected=git('rev-parse',`${PAYLOAD}:${path}`);
-  assert.equal(git('rev-parse',`HEAD:${path}`),expected,'configuration_source_commit');
-  // Respect the repository's checkout EOL filters, while staging exact Git blob bytes.
-  assert.equal(git('hash-object',`--path=${path}`,join(repo,path)),expected,'configuration_source_bytes');
- }
- return files;
+ return readRepositoryConfiguration(repo);
 }
 export function stageStorageTemplate(repo,dir) {
  const files=certifiedConfiguration(repo);
@@ -45,7 +37,7 @@ export function verifyStorageTemplate(repo,dir) {
  assert.ok(lstatSync(join(dir,TEMPLATE)).isFile(),'template_regular_file');
  assert.deepEqual(readFileSync(join(dir,TEMPLATE)),files.get(TEMPLATE),'template_bytes');
  const config=readFileSync(join(dir,'supabase/config.toml'));
- assert.deepEqual(config,readFileSync(join(repo,'supabase/config.toml')),'staged_config');
+ assert.deepEqual(config,files.get('supabase/config.toml'),'staged_config');
  const dependencies=[...config.toString().matchAll(/^\s*content_path\s*=\s*"([^"]+)"/gm)].map(m=>m[1]);
  assert.deepEqual(dependencies,['./templates/password_changed_notification.html'],'unexpected_template_reference');
  return true;
@@ -58,17 +50,16 @@ export function prepareStorageWorkdir(repo,version) {
  // Bounded migration materialization plus its exact configuration dependency; no runnable source checkout.
  const list=ref=>git('ls-tree','-r','--name-only',ref,'--','supabase/migrations').toString().trim().split('\n').filter(p=>p.endsWith('.sql')).sort();
  const names=list(PAYLOAD);assert.equal(names.length,444,'certified_inventory_count');
- assert.deepEqual(list('HEAD'),names,'unexpected_migration_inventory');
- const working=readdirSync(join(repo,'supabase/migrations')).filter(p=>p.endsWith('.sql')).map(p=>'supabase/migrations/'+p).sort();
- assert.deepEqual(working,names,'untracked_migration');
- git('diff','--exit-code',PAYLOAD,'HEAD','--','supabase/migrations');
+ const repository=readPinned(repo);
+ // Verify the complete reviewed tree, then retain this executor's old payload.
+ for(const [path,bytes] of payloadFiles(repo,names))assert.deepEqual(repository.blobs.get(path),bytes,'payload_source_bytes');
  assert.equal(readFileSync(join(repo,'supabase/.temp/project-ref'),'utf8').trim(),PROJECT,'linked_project');
  for(const s of STORAGE_RELEASES)assert.equal(createHash('sha256').update(git('show',`${PAYLOAD}:supabase/migrations/${s.filename}`)).digest('hex'),s.sha256,'payload_hash');
  const base=join(repo,'.git/forge-private-evidence/storage-release');mkdirSync(base,{recursive:true,mode:0o700});
  const dir=mkdtempSync(join(base,`${r.number}-`));
  try {
   mkdirSync(join(dir,'supabase/migrations'),{recursive:true,mode:0o700});mkdirSync(join(dir,'supabase/.temp'),{mode:0o700});
-  copyFileSync(join(repo,'supabase/config.toml'),join(dir,'supabase/config.toml'));
+  writeFileSync(join(dir,'supabase/config.toml'),certifiedConfiguration(repo).get('supabase/config.toml'),{mode:0o600});
   stageStorageTemplate(repo,dir);
   // Existing linked connection descriptor only; never enroll/rotate a credential.
   for(const name of ['project-ref','pooler-url'])copyFileSync(join(repo,'supabase/.temp',name),join(dir,'supabase/.temp',name));
@@ -92,7 +83,7 @@ export function verifyStorageWorkdir(repo,version,dir) {
  assert.equal(readFileSync(join(dir,'supabase/.temp/project-ref'),'utf8').trim(),PROJECT);
  const pooler=new URL(readFileSync(join(dir,'supabase/.temp/pooler-url'),'utf8').trim());
  assert.ok(!pooler.password && ((pooler.username===`postgres.${PROJECT}` && pooler.hostname.endsWith('.pooler.supabase.com')) || (pooler.username==='postgres' && pooler.hostname===`db.${PROJECT}.supabase.co`)),'linked_connection_project');
- assert.deepEqual(readFileSync(join(dir,'supabase/config.toml')),readFileSync(join(repo,'supabase/config.toml')),'staged_config');
+ assert.deepEqual(readFileSync(join(dir,'supabase/config.toml')),certifiedConfiguration(repo).get('supabase/config.toml'),'staged_config');
  verifyStorageTemplate(repo,dir);
  return true;
 }

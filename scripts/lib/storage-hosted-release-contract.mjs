@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { validateHostedRecoveryEvidence } from './hosted-recovery-readiness-policy.mjs';
 
 export const PROJECT = 'wtvdjndyxegudufrompx';
+// Closed migration payload. Configuration is independently verified against the
+// reviewed repository snapshot; this identity does not widen execution scope.
 export const PAYLOAD = 'd3a481eaf5b688cbefe4ad1314a52446d5bd6a22';
 // Closed set, never caller-supplied migration paths, hashes, counts or SQL.
 export const STORAGE_RELEASES = Object.freeze([

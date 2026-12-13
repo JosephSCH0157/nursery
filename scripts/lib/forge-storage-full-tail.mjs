@@ -1,4 +1,4 @@
-import {readFileSync,writeFileSync,readdirSync,existsSync,unlinkSync,realpathSync} from 'node:fs';
+import {readFileSync,writeFileSync,readdirSync,existsSync,unlinkSync,realpathSync,lstatSync} from 'node:fs';
 import {resolve,join,basename,sep} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {readAdmissionSuccessor,admissionSuccessor} from './storage-admission-successor.mjs';
 import {readConvergenceSuccessor,convergenceSuccessor} from './storage-quench-successor.mjs';
 import {INTERVENTION_CATALOG_CAPTURE_SQL,catalogDocument} from './storage-quench-intervention.mjs';
+import {readRepositorySnapshot,readRepositoryConfiguration,assertRepositoryMembership,verifyWorkingMigrations} from './storage-repository-snapshot.mjs';
 // Explicit successor: old through-446/448 scopes remain pinned.
 export const cleanupSuccessor=Object.freeze({version:'20261203234235',path:'supabase/migrations/20261203234235_tongs_cleanup_review_bounded_conflicts.sql',sha256:'0a731582f7724a8a0c4f85053c17161406cce5222324e0873a115c62353b6d82'});
 export const tongsAuthorizationSuccessor=Object.freeze({version:'20261206100519',path:'supabase/migrations/20261206100519_tongs_authorization_boundary.sql',sha256:'52b1e18d19f544174c06ac9d940f997f665b5ed9213bccf6950c749c20f9ce46'});
@@ -38,28 +39,40 @@ export function readPinned(root){
  git('merge-base','--is-ancestor',admission.sourceCandidate,'HEAD');
  git('merge-base','--is-ancestor',convergence.sourceCandidate,'HEAD');
  const listed=git('ls-tree','-r','--name-only','HEAD','--','supabase/migrations').toString().trim().split('\n').filter(p=>/\/\d{8,14}_[^/]+\.sql$/.test(p));
- if(JSON.stringify(listed)!==JSON.stringify([...c.migrations.map(f=>f.path),admission.migration.path,convergence.migration.path,cleanupSuccessor.path,tongsAuthorizationSuccessor.path]))throw Error('Full migration set differs from pinned contract plus adopted successor');
- const all=[...c.migrations,admission.migration,convergence.migration,cleanupSuccessor,tongsAuthorizationSuccessor,...Object.entries(c.templatesAndFixtures).map(([path,sha256])=>({path,sha256}))];
+ const repository=readRepositorySnapshot(root);
+ const legacyMigrations=[...c.migrations,admission.migration,convergence.migration,cleanupSuccessor,tongsAuthorizationSuccessor];
+ const repositoryMigrations=[...legacyMigrations,...repository.additionalMigrations].sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
+ if(repositoryMigrations.length!==repository.migrationCount)throw Error('Pinned repository count differs');
+ assertRepositoryMembership(listed,repositoryMigrations.map(f=>f.path));
+ verifyWorkingMigrations(root,repositoryMigrations);
+ readRepositoryConfiguration(root);
+ const all=[...repositoryMigrations,...Object.entries(c.templatesAndFixtures).map(([path,sha256])=>({path,sha256}))];
  const raw=execFileSync('git',['-C',root,'cat-file','--batch'],{input:all.map(f=>'HEAD:'+f.path+'\n').join(''),env:{...process.env,GIT_OPTIONAL_LOCKS:'0'},maxBuffer:150*1024*1024});
  let offset=0;const blobs=new Map();
  for(const f of all){const end=raw.indexOf(10,offset),header=raw.subarray(offset,end).toString();const match=/^[0-9a-f]{40} blob (\d+)$/.exec(header);if(!match)throw Error('Missing pinned Git blob: '+f.path);const size=Number(match[1]),bytes=raw.subarray(end+1,end+1+size);offset=end+size+2;if(digest(bytes)!==f.sha256)throw Error('Frozen byte identity differs: '+f.path);blobs.set(f.path,bytes);}
  // Legacy callers keep their exact through-446 scope. The repository suffix is
  // still verified, and must be explicitly selected by current CI consumers.
- return {contract:c,admission,convergence,cleanup:cleanupSuccessor,authorization:tongsAuthorizationSuccessor,blobs,head:git('rev-parse','HEAD').toString().trim()};
+ return {contract:c,admission,convergence,cleanup:cleanupSuccessor,authorization:tongsAuthorizationSuccessor,repository,repositoryMigrations,blobs,head:git('rev-parse','HEAD').toString().trim()};
 }
 export function stage(root,workdir,lineage,through){
- const {contract:c,admission,convergence,blobs}=readPinned(root);const real=realpathSync(workdir);
+ const {contract:c,admission,convergence,repositoryMigrations,blobs}=readPinned(root);const real=realpathSync(workdir);
  if(!real.startsWith(realpathSync(tmpdir())+sep)||!/(forge-baseline-v1-cert-|forge-gate5d-lane-)/.test(real)||realpathSync(root)===real)throw Error('Only governed disposable migration workdirs are allowed');
  const migrations=[...c.migrations,admission.migration,convergence.migration,cleanupSuccessor,tongsAuthorizationSuccessor];
  if(!['historical','baseline'].includes(lineage)||!migrations.some(f=>f.version===through))throw Error('Unpinned lineage/stage');
  const directory=join(real,'supabase/migrations');const baseline='database/canonical-baseline-v1/supabase/migrations/20261021020814_canonical_baseline_v1.sql';
- const all=migrations.filter(f=>lineage==='historical'||f.version>='20261022000000');
- if(lineage==='baseline')all.unshift({path:baseline,version:'20261021020814',sha256:c.templatesAndFixtures[baseline]});
+ // Verify all known pre-staged files, but select only the original execution set.
+ // A later-adopted migration may sort before an old head; timestamps do not
+ // authorize adding it to that old certified scope.
+ const all=repositoryMigrations.filter(f=>lineage==='historical'||f.version>='20261022000000');
+ const selected=migrations.filter(f=>(lineage==='historical'||f.version>='20261022000000')&&f.version<=through);
+ if(lineage==='baseline'){const b={path:baseline,version:'20261021020814',sha256:c.templatesAndFixtures[baseline]};all.unshift(b);selected.unshift(b);}
+ if(!lstatSync(directory).isDirectory()||lstatSync(directory).isSymbolicLink())throw Error('Invalid staged migration directory');
  const names=new Set(all.map(f=>basename(f.path)));
- for(const n of readdirSync(directory)){if(!n.endsWith('.sql'))continue;if(!names.has(n))throw Error('Unexpected staged SQL: '+n);const f=all.find(x=>basename(x.path)===n);if(digest(readFileSync(join(directory,n)))!==f.sha256)throw Error('Staged bytes changed: '+n);}
- for(const f of all){const target=join(directory,basename(f.path));if(f.version<=through)writeFileSync(target,blobs.get(f.path));else if(existsSync(target))unlinkSync(target);}
- const expected=all.filter(f=>f.version<=through).map(f=>basename(f.path)).sort();exactPending(readdirSync(directory).filter(n=>n.endsWith('.sql')).sort(),expected);
- return {lineage,through,count:expected.length,versions:all.filter(f=>f.version<=through).map(f=>f.version)};
+ for(const n of readdirSync(directory)){if(!/\.sql$/i.test(n))continue;if(!names.has(n))throw Error('Unexpected staged SQL: '+n);if(!lstatSync(join(directory,n)).isFile())throw Error('Invalid staged migration file: '+n);const f=all.find(x=>basename(x.path)===n);if(digest(readFileSync(join(directory,n)))!==f.sha256)throw Error('Staged bytes changed: '+n);}
+ const selectedPaths=new Set(selected.map(f=>f.path));
+ for(const f of all){const target=join(directory,basename(f.path));if(selectedPaths.has(f.path))writeFileSync(target,blobs.get(f.path));else if(existsSync(target))unlinkSync(target);}
+ const expected=selected.map(f=>basename(f.path)).sort();exactPending(readdirSync(directory).filter(n=>n.endsWith('.sql')).sort(),expected);
+ return {lineage,through,count:expected.length,versions:selected.map(f=>f.version)};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const args=Object.fromEntries(process.argv.slice(2).reduce((a,x,i,v)=>i%2?a:[...a,[x.replace(/^--/,''),v[i+1]]],[]));
@@ -69,5 +82,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
  else if(args.action==='stage')console.log(JSON.stringify(stage(root,args.workdir,args.lineage,args.through)));
  else if(args.action==='template'){const p=readPinned(root);if(!Object.hasOwn(p.contract.templatesAndFixtures,args.path))throw Error('Unpinned template');writeFileSync(args.output,p.blobs.get(args.path));}
  else if(args.action==='pending'){const c=readPinned(root).contract;console.log(JSON.stringify(pendingVersions(c,args.lineage,args.after,args.through)));}
- else {const p=readPinned(root);console.log(JSON.stringify({ok:true,head:p.head,scope:'legacy-through-446',target:p.contract.target,historicalCount:446,baselineCount:33,repositoryTarget:p.cleanup.version,repositoryHistoricalCount:p.convergence.historicalCount+1,repositoryBaselineCount:p.convergence.baselineCount+1}));}
+ else {const p=readPinned(root);console.log(JSON.stringify({ok:true,head:p.head,scope:'legacy-through-446',target:p.contract.target,historicalCount:446,baselineCount:33,repositoryTarget:p.repositoryMigrations.at(-1).version,repositoryHistoricalCount:p.repository.migrationCount,repositoryVerificationOnly:true,legacyStagingMaximum:p.authorization.version}));}
 }

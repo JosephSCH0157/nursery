@@ -6,6 +6,7 @@ import {resolve,join,dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {PAYLOAD,PROJECT,releaseFor,STORAGE_RELEASES} from './lib/storage-successor-release-contract.mjs';
 import {validateSuccessorPayload} from './prepare-storage-successor-hosted-workdir.mjs';
+import {readRepositoryConfiguration} from './lib/storage-repository-snapshot.mjs';
 
 // Local CLI material only; never connects or obtains credentials. Apply remains
 // held in both fixed wrappers and policy. Offline preparation remains available
@@ -32,17 +33,7 @@ function payloadFiles(repo,names) {
 
 const TEMPLATE='supabase/templates/password_changed_notification.html';
 function certifiedConfiguration(repo) {
- const paths=['supabase/config.toml',TEMPLATE];
- const files=payloadFiles(repo,paths);
- for(const path of paths){
-  assert.ok(lstatSync(join(repo,path)).isFile(),'configuration_source_regular_file');
-  const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8'}).trim();
-  const expected=git('rev-parse',`${PAYLOAD}:${path}`);
-  assert.equal(git('rev-parse',`HEAD:${path}`),expected,'configuration_source_commit');
-  // Respect the repository's checkout EOL filters, while staging exact Git blob bytes.
-  assert.equal(git('hash-object',`--path=${path}`,join(repo,path)),expected,'configuration_source_bytes');
- }
- return files;
+ return readRepositoryConfiguration(repo);
 }
 export function stageStorageTemplate(repo,dir) {
  const files=certifiedConfiguration(repo);
@@ -57,7 +48,7 @@ export function verifyStorageTemplate(repo,dir) {
  assert.ok(lstatSync(join(dir,TEMPLATE)).isFile(),'template_regular_file');
  assert.deepEqual(readFileSync(join(dir,TEMPLATE)),files.get(TEMPLATE),'template_bytes');
  const config=readFileSync(join(dir,'supabase/config.toml'));
- assert.deepEqual(config,readFileSync(join(repo,'supabase/config.toml')),'staged_config');
+ assert.deepEqual(config,files.get('supabase/config.toml'),'staged_config');
  const dependencies=[...config.toString().matchAll(/^\s*content_path\s*=\s*"([^"]+)"/gm)].map(m=>m[1]);
  assert.deepEqual(dependencies,['./templates/password_changed_notification.html'],'unexpected_template_reference');
  return true;
@@ -75,7 +66,7 @@ export function prepareStorageWorkdir(repo,version) {
  const dir=mkdtempSync(join(base,`${r.number}-`));
  try {
   mkdirSync(join(dir,'supabase/migrations'),{recursive:true,mode:0o700});mkdirSync(join(dir,'supabase/.temp'),{mode:0o700});
-  copyFileSync(join(repo,'supabase/config.toml'),join(dir,'supabase/config.toml'));
+  writeFileSync(join(dir,'supabase/config.toml'),certifiedConfiguration(repo).get('supabase/config.toml'),{mode:0o600});
   stageStorageTemplate(repo,dir);
   // Existing linked connection descriptor only; never enroll/rotate a credential.
   for(const name of ['project-ref','pooler-url'])copyFileSync(join(repo,'supabase/.temp',name),join(dir,'supabase/.temp',name));
@@ -108,7 +99,7 @@ export function verifyStorageWorkdir(repo,version,dir) {
  const pooler=new URL(readFileSync(join(dir,'supabase/.temp/pooler-url'),'utf8').trim());
  assert.ok(pooler.protocol==='postgresql:' && !pooler.password && !pooler.search && !pooler.hash && pooler.pathname==='/postgres' && ((pooler.username===`postgres.${PROJECT}` && pooler.hostname.endsWith('.pooler.supabase.com')) || (pooler.username==='postgres' && pooler.hostname===`db.${PROJECT}.supabase.co`)),'linked_connection_project');
  assert.deepEqual(JSON.parse(readFileSync(join(dir,'storage-release.json'),'utf8')),{project:PROJECT,version:r.version,payload:PAYLOAD,files:names},'release_manifest');
- assert.deepEqual(readFileSync(join(dir,'supabase/config.toml')),readFileSync(join(repo,'supabase/config.toml')),'staged_config');
+ assert.deepEqual(readFileSync(join(dir,'supabase/config.toml')),certifiedConfiguration(repo).get('supabase/config.toml'),'staged_config');
  verifyStorageTemplate(repo,dir);
  return true;
 }

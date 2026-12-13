@@ -3,8 +3,50 @@ import assert from 'node:assert/strict';
 import {readFileSync,mkdtempSync,mkdirSync,writeFileSync,rmSync,realpathSync,readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,sep} from 'node:path';
+import {validateRepositorySnapshot,readRepositoryConfiguration,assertRepositoryMembership,verifyWorkingMigrations,repositorySnapshotPath} from './lib/storage-repository-snapshot.mjs';
 import {validateContract,pendingVersions,exactPending,readPinned,stage,validateStorageCiProvenance,cleanupSuccessor,tongsAuthorizationSuccessor,digest} from './lib/forge-storage-full-tail.mjs';
 const contract=JSON.parse(readFileSync('docs/database/certification/storage-full-tail-446.json'));
+
+test('reviewed repository membership is complete while execution scopes remain closed',()=>{
+ const pinned=readPinned(process.cwd());
+ assert.equal(pinned.repositoryMigrations.length,468);
+ assert.equal(pinned.repository.additionalMigrations.length,18);
+ const expected=pinned.repositoryMigrations.map(f=>f.path);
+ assertRepositoryMembership(expected,expected);
+ for(const actual of [expected.slice(1),[...expected,'supabase/migrations/20990101000000_unapproved.sql'],[...expected].reverse(),[...expected.slice(0,-1),expected[0]]])assert.throws(()=>assertRepositoryMembership(actual,expected));
+ const bytes=readFileSync(repositorySnapshotPath);
+ assert.equal(validateRepositorySnapshot(bytes).migrationCount,468);
+ const changed=JSON.parse(bytes);changed.additionalMigrations[0].sha256='0'.repeat(64);
+ assert.throws(()=>validateRepositorySnapshot(Buffer.from(JSON.stringify(changed))),/Unreviewed/);
+ const configuration=readRepositoryConfiguration(process.cwd());
+ assert.match(configuration.get('supabase/config.toml').toString(),/\[functions\.pair-qr\][\s\S]*verify_jwt = true/);
+});
+
+test('later-adopted earlier timestamp cannot enter an old staging scope',()=>{
+ const pinned=readPinned(process.cwd());
+ const dir=mkdtempSync(join(tmpdir(),'forge-baseline-v1-cert-reviewed-inventory-'));
+ const migrations=join(dir,'supabase/migrations');mkdirSync(migrations,{recursive:true});
+ try{
+  for(const file of pinned.repository.additionalMigrations)writeFileSync(join(migrations,file.path.split('/').at(-1)),pinned.blobs.get(file.path));
+  const result=stage(process.cwd(),dir,'baseline',tongsAuthorizationSuccessor.version);
+  assert.equal(result.count,37);
+  assert.ok(!readdirSync(migrations).includes('20261206050000_hearth_stt_upload_object_authority.sql'));
+  assert.throws(()=>stage(process.cwd(),dir,'baseline',pinned.repositoryMigrations.at(-1).version),/Unpinned lineage\/stage/);
+ }finally{rmSync(dir,{recursive:true});}
+});
+
+test('working migration inventory and bytes reject unknown, missing and changed files',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'forge-storage-working-membership-'));
+ const migrations=join(dir,'supabase/migrations');mkdirSync(migrations,{recursive:true});
+ const file={path:'supabase/migrations/20261213000000_synthetic.sql',sha256:digest(Buffer.from('select 1;'))};
+ try{
+  assert.throws(()=>verifyWorkingMigrations(dir,[file]));
+  writeFileSync(join(dir,file.path),'select 1;');verifyWorkingMigrations(dir,[file]);
+  writeFileSync(join(migrations,'20990101000000_unapproved.sql'),'select 1;');assert.throws(()=>verifyWorkingMigrations(dir,[file]));
+  rmSync(join(migrations,'20990101000000_unapproved.sql'));
+  writeFileSync(join(dir,file.path),'select 2;');assert.throws(()=>verifyWorkingMigrations(dir,[file]),/Working migration bytes/);
+ }finally{rmSync(dir,{recursive:true});}
+});
 
 test('authorization successor and complete common tail have identical bytes for H and B1',()=>{
  const a=mkdtempSync(join(tmpdir(),'forge-baseline-v1-cert-tongs-auth-'));

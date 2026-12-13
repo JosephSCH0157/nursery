@@ -5,7 +5,8 @@ import {
 } from './storage-hosted-release-contract.mjs';
 
 export {PROJECT, validateStorageAuthorization, validateStorageRecovery};
-// Migration/configuration source identity, not a claim of completed certification.
+// Migration source identity, not completed certification. Configuration has its
+// separate reviewed repository snapshot; executor version/Apply holds are unchanged.
 export const PAYLOAD = '4de38126e51070ea4b5e90b418f1e66e5b7095f0';
 export const STORAGE_RELEASES = Object.freeze([
   ['445', '20261113175455', 'storage_historical_accounting', 'ca369b18b67f6aaa555f17e90dd58a66cee9b2a512b38c2569717c3f0e3bb4fc', '20261111201029', ORIGINAL_PAYLOAD],

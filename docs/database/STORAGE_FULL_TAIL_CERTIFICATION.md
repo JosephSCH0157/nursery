@@ -2,6 +2,28 @@
 
 Status: governed disposable certification procedure; no hosted execution or release authorization. Candidate foundation: `674011bf88f8f6d179e362fd394dda49b38e155f` on PR #89's Storage dependency.
 
+## Repository reconciliation — December 13, 2026
+
+The original through-446 contract and its 447–450 successors remain unchanged.
+Current repository verification additionally uses the byte-pinned
+[`storage-repository-snapshot-20261213.json`](certification/storage-repository-snapshot-20261213.json),
+anchored at `3f0b3d891498c15b3e0c82f376e39ef45398e5dd`. It recognizes exactly
+468 SQL migration files, including the eight-digit legacy filename, and pins
+the 18 additional shared-tail migrations plus the current Supabase configuration
+and its sole notification-template dependency. Committed and working migration
+membership/bytes must match; unknown, missing or modified SQL fails closed.
+Configuration packages use the verified Git bytes, including the authenticated
+pair-QR configuration, rather than copying unchecked checkout content.
+
+Repository recognition is not execution authority. Legacy staging still selects
+only its original explicit migration set, with the original counts and maximum
+version. Additional reviewed files present in a disposable workdir are verified
+before pruning; they are not applied. This distinction also excludes later-adopted
+migrations whose timestamps precede an old scope's last version. Linked/unlinked
+441–446 packages retain their exact old SQL prefixes, project/connection checks,
+recovery requirements and Apply holds. No current-tree or synthetic result waives
+authentic historical certification, hosted approval, or release gates.
+
 The exact contract is `certification/storage-full-tail-446.json`: all 446 historical-root migration names/versions/Git-byte hashes, the B1 baseline hash, unchanged runner and operational fixture identities, and the final version `20261113214832`. New or missing migrations, altered bytes, reordered history or an unexpected pending version stop execution. No frozen migration is rewritten and no history repair or `--include-all` is used.
 
 `scripts/certify-storage-full-tail.ps1` derives task-owned temporary runners from pinned Git objects. Original version-specific scripts and their exact-prefix assertions remain unchanged for their original scopes. The new entrypoint has its own explicit complete-tail contract. It stages migration files only in governed disposable CLI workdirs; it creates no repository clone, source snapshot or worktree. Supabase CLI remains exactly 2.84.2. Docker availability is checked before starting task-owned containers; user-owned Docker infrastructure is not restarted.

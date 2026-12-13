@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {STORAGE_RELEASES,PROJECT,PAYLOAD,releaseFor,validateStorageAuthorization,validateStorageState,validateStorageRecovery} from './lib/storage-hosted-release-contract.mjs';
 import {stageStorageTemplate,verifyStorageTemplate} from './prepare-storage-hosted-workdir.mjs';
+import {readRepositoryConfiguration} from './lib/storage-repository-snapshot.mjs';
 const NOW=new Date('2026-11-12T02:00:00Z');
 const hash=v=>createHash('sha256').update(v).digest('hex');
 let approvedCli;
@@ -117,7 +118,7 @@ test('certified template packaging rejects missing, changed and unexpected depen
  const template=join(dir,'supabase/templates/password_changed_notification.html');
  try{
   mkdirSync(join(dir,'supabase'));
-  copyFileSync('supabase/config.toml',join(dir,'supabase/config.toml'));
+  writeFileSync(join(dir,'supabase/config.toml'),readRepositoryConfiguration(process.cwd()).get('supabase/config.toml'));
   stageStorageTemplate(process.cwd(),dir);
   const certified=execFileSync('git',['show',`${PAYLOAD}:supabase/templates/password_changed_notification.html`]);
   assert.deepEqual(readFileSync(template),certified);
@@ -129,7 +130,7 @@ test('certified template packaging rejects missing, changed and unexpected depen
   assert.throws(()=>verifyStorageTemplate(process.cwd(),dir),/unexpected_template_dependency/);unlinkSync(extra);
   writeFileSync(join(dir,'supabase/config.toml'),readFileSync('supabase/config.toml','utf8').replace('./templates/password_changed_notification.html','./templates/unapproved.html'));
   assert.throws(()=>verifyStorageTemplate(process.cwd(),dir),/staged_config/);
-  copyFileSync('supabase/config.toml',join(dir,'supabase/config.toml'));
+  writeFileSync(join(dir,'supabase/config.toml'),readRepositoryConfiguration(process.cwd()).get('supabase/config.toml'));
   // Actual CLI configuration parsing, with an intentionally invalid target so no connection is possible.
   const cli=offlineCli();
   const args=['db','push','--dry-run','--db-url','not-a-database-url','--workdir',dir,'--agent=no'];
@@ -148,7 +149,7 @@ test('certified template packaging rejects file symlinks',t=>{
  const template=join(dir,'supabase/templates/password_changed_notification.html');
  try{
   mkdirSync(join(dir,'supabase'));
-  copyFileSync('supabase/config.toml',join(dir,'supabase/config.toml'));
+  writeFileSync(join(dir,'supabase/config.toml'),readRepositoryConfiguration(process.cwd()).get('supabase/config.toml'));
   stageStorageTemplate(process.cwd(),dir);
   unlinkSync(template);
   try{symlinkSync(join(process.cwd(),'supabase/templates/password_changed_notification.html'),template);}

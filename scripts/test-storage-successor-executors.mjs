@@ -61,7 +61,7 @@ test('linked staging validates exact prefixes and rejects target, SQL, template 
    for(const p of ['supabase/migrations','supabase/templates','supabase/.temp'])mkdirSync(join(dir,p),{recursive:true});
    const names=payload.names.filter(p=>p.split('/').at(-1).split('_')[0]<=r.version);
    for(const p of names)writeFileSync(join(dir,p),payload.files.get(p));
-   writeFileSync(join(dir,'supabase/config.toml'),readFileSync('supabase/config.toml'));
+   writeFileSync(join(dir,'supabase/config.toml'),payload.files.get('supabase/config.toml'));
    const template='supabase/templates/password_changed_notification.html';
    writeFileSync(join(dir,template),payload.files.get(template));
    writeFileSync(join(dir,'supabase/.temp/project-ref'),PROJECT);
