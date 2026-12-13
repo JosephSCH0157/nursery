@@ -144,9 +144,13 @@ def render(args: argparse.Namespace) -> dict:
     writer.release()
     if frame_count == 0:
         raise ValueError("background_effect_frames_missing")
-    command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", temp_video]
+    # The parent process installs an inherited network-denying seccomp filter.
+    # These two inputs are respectively the generated MP4 and admitted PCM WAV.
+    command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+               "-protocol_whitelist", "file,pipe", "-format_whitelist", "mov", "-f", "mov",
+               "-enable_drefs", "0", "-use_absolute_path", "0", "-i", temp_video]
     if args.audio:
-        command += ["-i", args.audio, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", args.output]
+        command += ["-protocol_whitelist", "file,pipe", "-format_whitelist", "wav", "-f", "wav", "-i", args.audio, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", args.output]
     else:
         command += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", args.output]
     subprocess.run(command, check=True)

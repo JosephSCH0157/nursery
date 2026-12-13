@@ -1,10 +1,11 @@
-import { spawn } from "node:child_process";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import fsPromises from "node:fs/promises";
 import crypto from "node:crypto";
 import { parseFfprobeMedia } from "./media-probe.mjs";
+import {identifyMedia,mediaInputArgs} from './media-input.mjs';
+import {runMediaCommand as runCommand} from './media-command.mjs';
 
 const PORT = readPositiveInteger(process.env.PORT) ?? 8080;
 const HOST = process.env.HOST?.trim() || "0.0.0.0";
@@ -75,50 +76,6 @@ function readRequestBuffer(req, maxBytes) {
   });
 }
 
-function runCommand(command, args, timeoutMs) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-
-    const stdout = [];
-    const stderr = [];
-    let finished = false;
-
-    const timeoutId = setTimeout(() => {
-      if (finished) return;
-      finished = true;
-      child.kill("SIGKILL");
-      reject(Object.assign(new Error(`${command} timed out after ${timeoutMs}ms.`), { statusCode: 504 }));
-    }, timeoutMs);
-
-    child.stdout.on("data", (chunk) => stdout.push(chunk));
-    child.stderr.on("data", (chunk) => stderr.push(chunk));
-    child.on("error", (error) => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timeoutId);
-      reject(error);
-    });
-    child.on("close", (code, signal) => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timeoutId);
-      const stdoutText = Buffer.concat(stdout).toString("utf8");
-      const stderrText = Buffer.concat(stderr).toString("utf8");
-      if (code === 0) {
-        resolve({ stdout: stdoutText, stderr: stderrText });
-        return;
-      }
-      reject(Object.assign(new Error(`${command} exited with code ${code ?? "null"}${signal ? ` (${signal})` : ""}.`), {
-        statusCode: 500,
-        stdout: stdoutText,
-        stderr: stderrText,
-      }));
-    });
-  });
-}
-
 async function withTempDir(fn) {
   const root = await fsPromises.mkdtemp(path.join(os.tmpdir(), "forge-ffmpeg-"));
   try {
@@ -139,10 +96,16 @@ async function handleHealth(_req, res) {
   });
 }
 
-async function inspectMediaFile(filePath) {
+async function stageMediaInput(bytes,directory,stem,options) {
+  const type=identifyMedia(bytes,options);
+  const filePath=path.join(directory,stem+type.extension);
+  await fsPromises.writeFile(filePath,bytes,{mode:0o600});
+  return {...type,path:filePath};
+}
+async function inspectMediaFile(input) {
   const result = await runCommand(
     "ffprobe",
-    ["-v", "error", "-show_streams", "-show_format", "-of", "json", filePath],
+    ["-v", "error", ...mediaInputArgs(input), "-show_streams", "-show_format", "-of", "json", input.path],
     Math.min(FFMPEG_TIMEOUT_MS, 30_000),
   );
   return parseFfprobeMedia(JSON.parse(result.stdout));
@@ -287,17 +250,15 @@ async function handleBackgroundEffectRender(req, res) {
     const audio = decodeBase64Field(payload, "audio_master_base64", false);
     const replacement = decodeBase64Field(payload, "replacement_asset_base64", false);
     const output = await withTempDir(async (tempDir) => {
-      const sourcePath = path.join(tempDir, "source.mp4");
-      const audioPath = audio ? path.join(tempDir, "audio-master.wav") : null;
-      const replacementPath = replacement ? path.join(tempDir, "replacement-image") : null;
+      const input=await stageMediaInput(source,tempDir,'source');
+      const sourcePath=input.path;
+      const audioPath=audio?(await stageMediaInput(audio,tempDir,'audio-master',{wavOnly:true})).path:null;
+      const replacementPath=replacement?(await stageMediaInput(replacement,tempDir,'replacement',{image:true})).path:null;
       const planPath = path.join(tempDir, "background-effect-plan.json");
       const outputPath = path.join(tempDir, "video-master.mp4");
-      await fsPromises.writeFile(sourcePath, source);
-      const sourceInspection = await inspectMediaFile(sourcePath);
+      const sourceInspection = await inspectMediaFile(input);
       assertDurationWithinLimit(sourceInspection, MAX_BACKGROUND_EFFECT_DURATION_MS, "Background-effect render");
       await fsPromises.writeFile(planPath, JSON.stringify(payload.plan));
-      if (audioPath) await fsPromises.writeFile(audioPath, audio);
-      if (replacementPath) await fsPromises.writeFile(replacementPath, replacement);
       const args = ["background-effects-render.py", "--input", sourcePath, "--output", outputPath, "--plan", planPath];
       if (audioPath) args.push("--audio", audioPath);
       if (replacementPath) args.push("--replacement", replacementPath);
@@ -356,22 +317,17 @@ async function handleTranscodeWav(req, res) {
     }
 
     const requestId = req.forgeContext.requestId;
-    const sourceName = req.headers["x-file-name"];
-    const sourceExt = typeof sourceName === "string" && sourceName.includes(".")
-      ? path.extname(sourceName).slice(0, 16)
-      : ".bin";
-
     const output = await withTempDir(async (tempDir) => {
-      const inputPath = path.join(tempDir, `input${sourceExt}`);
+      const input=await stageMediaInput(inputBuffer,tempDir,'input');
+      const inputPath=input.path;
       const outputPath = path.join(tempDir, "output.wav");
-      await fsPromises.writeFile(inputPath, inputBuffer);
-      const sourceInspection = await inspectMediaFile(inputPath);
+      const sourceInspection = await inspectMediaFile(input);
       assertDurationWithinLimit(sourceInspection, MAX_TRANSCODE_DURATION_MS, "WAV transcode");
       await runCommand("ffmpeg", [
         "-hide_banner",
         "-loglevel", "error",
         "-y",
-        "-i", inputPath,
+        ...mediaInputArgs(input), "-i", inputPath,
         "-vn",
         "-acodec", "pcm_s16le",
         "-ar", "48000",
@@ -414,12 +370,8 @@ async function handleProbeMedia(req, res) {
       sendJson(res, 400, { ok: false, error: { message: "POST /probe/media requires a non-empty binary body." } });
       return;
     }
-    const sourceName = req.headers["x-file-name"];
-    const sourceExt = typeof sourceName === "string" && sourceName.includes(".") ? path.extname(sourceName).slice(0, 16) : ".bin";
     const result = await withTempDir(async (tempDir) => {
-      const inputPath = path.join(tempDir, `input${sourceExt}`);
-      await fsPromises.writeFile(inputPath, inputBuffer);
-      return inspectMediaFile(inputPath);
+      return inspectMediaFile(await stageMediaInput(inputBuffer,tempDir,'input'));
     });
     assertDurationWithinLimit(result, MAX_PROBE_DURATION_MS, "Media probe");
     sendJson(res, 200, { ok: true, inspection: result });
@@ -435,19 +387,17 @@ async function handleDerivePoster(req, res) {
       sendJson(res, 400, { ok: false, error: { message: "POST /derive/poster requires a non-empty binary body." } });
       return;
     }
-    const sourceName = req.headers["x-file-name"];
-    const sourceExt = typeof sourceName === "string" && sourceName.includes(".") ? path.extname(sourceName).slice(0, 16) : ".bin";
     const output = await withTempDir(async (tempDir) => {
-      const inputPath = path.join(tempDir, `input${sourceExt}`);
+      const input=await stageMediaInput(inputBuffer,tempDir,'input');
+      const inputPath=input.path;
       const outputPath = path.join(tempDir, "poster.jpg");
-      await fsPromises.writeFile(inputPath, inputBuffer);
-      const inspection = await inspectMediaFile(inputPath);
+      const inspection = await inspectMediaFile(input);
       assertDurationWithinLimit(inspection, MAX_POSTER_DURATION_MS, "Poster extraction");
       await runCommand("ffmpeg", [
         "-hide_banner",
         "-loglevel", "error",
         "-ss", "0.1",
-        "-i", inputPath,
+        ...mediaInputArgs(input), "-i", inputPath,
         "-frames:v", "1",
         "-vf", "scale='min(1280,iw)':-2",
         "-y",

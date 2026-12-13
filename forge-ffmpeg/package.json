@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node background-effects-render.test.mjs && node service-containment.test.mjs && node brand-probe-admission.test.mjs"
+    "test": "node background-effects-render.test.mjs && node service-containment.test.mjs && node brand-probe-admission.test.mjs && node --test media-input.test.mjs",
+    "test:native": "node --test native-media.test.mjs && python background-effects-security.test.py"
   }
 }

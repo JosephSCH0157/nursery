@@ -1,4 +1,10 @@
-FROM python:3.11.9-slim-bookworm
+FROM python:3.11.9-slim-bookworm AS sandbox-build
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev \
+  && rm -rf /var/lib/apt/lists/*
+COPY media-sandbox.c /src/media-sandbox.c
+RUN gcc -O2 -Wall -Wextra -Werror -o /forge-media-sandbox /src/media-sandbox.c
+
+FROM python:3.11.9-slim-bookworm AS runtime
 
 WORKDIR /app
 
@@ -17,6 +23,8 @@ RUN mkdir -p /app/models \
 COPY package.json ./
 COPY server.mjs ./
 COPY media-probe.mjs ./
+COPY media-input.mjs media-command.mjs ./
+COPY --from=sandbox-build /forge-media-sandbox /app/forge-media-sandbox
 COPY background-effects-render.py ./
 
 ENV FORGE_SEGMENTATION_MODEL_PATH=/app/models/selfie_segmenter_landscape.tflite \
@@ -27,3 +35,8 @@ ENV FORGE_SEGMENTATION_MODEL_PATH=/app/models/selfie_segmenter_landscape.tflite 
 EXPOSE 8080
 
 ENTRYPOINT ["node", "server.mjs"]
+
+FROM runtime AS certification
+COPY *.test.mjs *.test.py ./
+
+FROM runtime AS production

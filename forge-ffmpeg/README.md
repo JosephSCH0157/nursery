@@ -2,6 +2,44 @@
 
 This service is a narrow FFmpeg runtime seam for deterministic media transformations used by Forge.
 
+## Native input and network isolation
+
+All native work requires the Linux image's compiled `forge-media-sandbox` launcher.
+It installs `no_new_privs` and an inherited seccomp filter before executing fixed
+FFmpeg, ffprobe or Python executables. Socket operations, io_uring and descriptor
+stealing are denied, including in Python/OpenCV/FFmpeg descendants. The HTTP server
+retains its listener; native children receive no service/provider credentials.
+Missing/unsupported sandbox support returns 503 without an unsandboxed fallback.
+Windows/macOS development must use the Linux Docker image for native work.
+
+Binary signatures select self-contained media containers. Filename/MIME hints do
+not select formats or paths. Native inputs explicitly allow only `file,pipe` and
+the selected demuxer, with MOV external references disabled. Playlists, manifests,
+concat scripts and unknown bodies return 415. Background replacement images are
+binary PNG/JPEG/WebP and canonical background audio remains WAV. The canonical
+probe remains video-only; it requires complete duration/dimension metadata.
+
+Native command deadlines are unchanged; stdout/stderr are bounded. Route admission
+and temporary inputs remain held until the process group and pipes close.
+Build and test without network access or extra capabilities in the test container:
+
+```powershell
+docker info
+docker build --target certification -t forge-ffmpeg-cert:local forge-ffmpeg
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --memory 1g --pids-limit 256 --entrypoint sh forge-ffmpeg-cert:local -c 'npm test && npm run test:native'
+```
+
+The image test exercises real MP4/WebM probe/transcode/poster work and successful
+MediaPipe/OpenCV rendering with a WAV master/replacement image, plus inert input
+rejections, inherited network denial and bounded native cleanup. It does not
+perform SSRF reproduction or contact a private endpoint. The service is not
+deployed by these commands. Fly kernel/runtime support and the released image must
+be verified during a separately authorized rollout; source tests are not production
+remediation evidence.
+
+Mechanism references: [Linux seccomp filter inheritance](https://kernel.org/doc/html/latest/userspace-api/seccomp_filter.html),
+[FFmpeg MOV external-reference options](https://www.ffmpeg.org/ffmpeg-formats.html#mov_002fmp4_002f3gp).
+
 ## Routes
 
 ### `GET /health`
@@ -73,7 +111,7 @@ Runs one deterministic audio transform:
 Optional request headers:
 
 - `Content-Type`: source MIME type when known
-- `x-file-name`: source filename or extension hint
+- `x-file-name`: informational only; ignored for input format and filesystem paths
 
 Required request header:
 
@@ -115,6 +153,10 @@ Failure response:
 - structured request logs include caller identity, request ID, route, status, byte counts, and elapsed time; tokens are never logged
 
 ## Local Run
+
+The server's liveness/auth/input-admission paths can run directly in Node. Native
+processing requires the compiled Linux image described above; direct host runs
+without it fail closed. Do not add an environment switch to bypass the launcher.
 
 ```powershell
 cd forge-ffmpeg
