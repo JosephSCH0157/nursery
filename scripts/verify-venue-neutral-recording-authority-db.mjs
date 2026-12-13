@@ -91,9 +91,25 @@ try {
     'unscripted Anvil cloud capture is denied without manufacturing approval');
   const scriptText='[s1]Canonical recording certification script.[/s1]';
   const scriptHash=psql(`select encode(extensions.digest(convert_to(tongs.normalize_script_approval_text('${scriptText}'),'UTF8'),'sha256'),'hex');`).stdout;
-  psql(`insert into tongs.workpiece_files(workpiece_id,path,file_type,content_type,bytes,hash_value,storage_key,
-    written_by_tool,written_by_tool_version,written_by_lane) values('${workpiece}','script/script.md','script','text/markdown',
-    ${Buffer.byteLength(scriptText)},'${scriptHash}','workpieces/${workpiece}/script/script.md','hearth','certification','forge-managed');`);
+  if (verifiedCurrentCI) {
+    // Current-tail registry writes require conditional publication. This is a
+    // disposable database contract fixture, not Storage byte verification.
+    psql(`insert into tongs.legacy_account_admission_cohort(user_id) values('${ids.editor}');
+      insert into tongs.account_admission_events(user_id,revision,operation_id,event_type,origin_kind,origin_legacy_user_id,actor_id,reason)
+      values('${ids.editor}',1,'b4000000-0000-4000-8000-000000000001','grant','legacy','${ids.editor}',null,'Disposable Anvil database fixture');`);
+    const publicationCommand = command => `set role service_role;set request.jwt.claims='{"role":"service_role"}';
+      select tongs.script_publication_command('${command}','${ids.editor}','${ids.workspaceA}','${workpiece}',
+      'b4000000-0000-4000-8000-000000000002',0,null,'${scriptHash}',${Buffer.byteLength(scriptText)})::text;`;
+    check(json(publicationCommand('prepare')).state === 'prepared', 'conditional script publication prepares exact canonical bytes');
+    const published = json(publicationCommand('finalize'));
+    check(published.state === 'committed' && published.receipt?.revision === 1 && published.receipt?.sha256 === scriptHash,
+      'conditional script publication commits canonical registry revision');
+  } else {
+    // The governed recording prefix predates the conditional publication RPC.
+    psql(`insert into tongs.workpiece_files(workpiece_id,path,file_type,content_type,bytes,hash_value,storage_key,
+      written_by_tool,written_by_tool_version,written_by_lane) values('${workpiece}','script/script.md','script','text/markdown',
+      ${Buffer.byteLength(scriptText)},'${scriptHash}','workpieces/${workpiece}/script/script.md','hearth','certification','forge-managed');`);
+  }
   const approved=json(`select tongs.approve_canonical_script_v4('${ids.workspaceA}','${workpiece}',0,1,'${scriptHash}',
     '${scriptText}','Certification','forge:script-approval:anvil-certification')::text;`,{role:'authenticated',user:ids.editor});
   check(approved.disposition === 'committed' && approved.recording_readiness?.state === 'ready',
