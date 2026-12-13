@@ -149,6 +149,21 @@ try {
     "supabase/migrations/20261206100519_tongs_authorization_boundary.sql",
     "supabase/migrations/20261210003101_tongs_atomic_script_publication_forward.sql",
     "supabase/migrations/20261210003434_tongs_episode_split_atomic_publication_forward.sql",
+    "supabase/migrations/20261210060536_quench_publication_execution_authority.sql",
+    "supabase/migrations/20261210061643_anvil_authenticated_pairing_issuance.sql",
+    "supabase/migrations/20261210065349_quench_publication_authorization_revision_pins.sql",
+    "supabase/migrations/20261210130545_workspace_authority_write_boundaries.sql",
+    "supabase/migrations/20261210131217_billing_profile_authority.sql",
+    "supabase/migrations/20261210182742_targeted_financial_enforcement.sql",
+    "supabase/migrations/20261211003902_youtube_publication_worker_trigger.sql",
+    "supabase/migrations/20261211022254_workspace_creation_org_authority.sql",
+    "supabase/migrations/20261211023035_entitlement_reads_self_scoped.sql",
+    "supabase/migrations/20261211042629_ai_key_metadata_private_access.sql",
+    "supabase/migrations/20261211044957_brand_video_attestation_authority.sql",
+    "supabase/migrations/20261211152045_native_media_inspection_admission.sql",
+    "supabase/migrations/20261211181514_daybreak_high_authority.sql",
+    "supabase/migrations/20261211190213_daybreak_remaining_authority.sql",
+    "supabase/migrations/20261211234322_brand_video_inspection_admission.sql",
   ];
   assert.equal(published.successorFileCount, expectedSuccessorPaths.length);
   assert.deepEqual(
