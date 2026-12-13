@@ -1,7 +1,12 @@
 import { spawnSync } from "node:child_process";
 
 const container = process.env.SUPABASE_DB_CONTAINER;
-if(!/^supabase_db_forge-anvil-cert-[a-f0-9]{12}$/.test(container??""))throw Error("Explicit task-owned Anvil certification database required");
+const verifiedCurrentCI=process.env.FORGE_ANVIL_CURRENT_CI_SOURCE==='verified'
+ && process.env.GITHUB_ACTIONS==='true' && process.env.RUNNER_ENVIRONMENT==='github-hosted'
+ && process.env.GITHUB_REPOSITORY==='JosephSCH0157/nursery'
+ && /^\d+$/.test(process.env.GITHUB_RUN_ID??'') && /^\d+$/.test(process.env.GITHUB_RUN_ATTEMPT??'')
+ && container===`supabase_db_forge-he3-browser-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`;
+if(!/^supabase_db_forge-anvil-cert-[a-f0-9]{12}$/.test(container??"")&&!verifiedCurrentCI)throw Error("Explicit task-owned Anvil certification database required");
 const ids = {
   owner: "14000000-0000-4000-8000-000000000001",
   editor: "14000000-0000-4000-8000-000000000002",

@@ -16,7 +16,7 @@ for(const args of [[],['--lineage','historical'],['--lineage','baseline','--scop
 test('Anvil release cannot certify a prefix as the current tail',()=>{
  const current=readdirSync(path.join(root,'supabase/migrations')).filter(name=>name.endsWith('.sql')).sort().at(-1).split('_')[0];
  assert.notEqual(current,'20261104071802');
- const result=spawnSync(process.execPath,[entry,'--lineage','baseline'],{cwd:root,encoding:'utf8',timeout:10000});
+ const result=spawnSync(process.execPath,[entry,'--lineage','baseline'],{cwd:root,env:{...process.env,GITHUB_ACTIONS:'false'},encoding:'utf8',timeout:10000});
  assert.equal(result.status,1);
  assert.match(result.stderr,/BLOCKED: Anvil release requires governed full-tail certification/);
  assert(result.stderr.includes(current));

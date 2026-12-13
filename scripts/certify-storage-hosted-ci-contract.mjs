@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import {validateStorageCiProvenance,cleanupSuccessor,digest} from './lib/forge-storage-full-tail.mjs';
+import {validateRepositoryStorageCiProvenance,cleanupSuccessor,digest} from './lib/forge-storage-full-tail.mjs';
 import {readAdmissionSuccessor} from './lib/storage-admission-successor.mjs';
 // Only the existing GitHub-owned guarded baseline. Never a hosted target or an
 // environment-variable supplied connection string.
@@ -10,9 +10,9 @@ assert.equal(process.env.RUNNER_ENVIRONMENT,'github-hosted');
 assert.ok(process.env.RUNNER_TEMP);
 const container='supabase_db_nursery';
 const query=q=>execFileSync('docker',['exec','-i',container,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','postgres'],{input:`begin read only;${q};commit;`,encoding:'utf8'}).trim();
-const provenance=JSON.parse(query("select json_build_object('lineage',(select lineage from forge_meta.database_lineage where singleton),'head',(select max(version) from supabase_migrations.schema_migrations),'versions',(select json_agg(version order by version) from supabase_migrations.schema_migrations where version>='20261111180013'))"));
+const provenance=JSON.parse(query("select json_build_object('lineage',(select lineage from forge_meta.database_lineage where singleton),'head',(select max(version) from supabase_migrations.schema_migrations),'versions',(select json_agg(version order by version) from supabase_migrations.schema_migrations))"));
 const {contract:admission}=readAdmissionSuccessor();
-validateStorageCiProvenance(JSON.parse(readFileSync('docs/database/certification/storage-full-tail-446.json','utf8')),provenance,{includeCleanup:true});
+const sourceScope=validateRepositoryStorageCiProvenance(process.cwd(),provenance);
 const sql=readFileSync('supabase/tests/storage_billing_hosted_release_contract.sql','utf8').trim().replace(/;$/,'');
 const contract=JSON.parse(query(`select row_to_json(s) from (${sql}) s`));
 assert.equal(contract.storage_stage,4);assert.equal(contract.storage_contract_ok,true);assert.equal(contract.financial_mode,'test');
@@ -40,4 +40,4 @@ const cleanupContract=JSON.parse(query(`select json_build_object(
 assert.deepEqual(cleanupContract,{bodySha256:digest(cleanupBody),owner:'postgres',securityDefiner:true,
  settings:['search_path=pg_catalog, tongs'],anonymousExecute:false,authenticatedExecute:false,serviceExecute:true});
 assert.equal(query("select current_setting('transaction_read_only')"),'on');
-console.log(JSON.stringify({result:'PASS',provenance,contract,successorContract,admissionContract,quenchContract,cleanupContract,readOnly:true,historicalStateEquivalence:false}));
+console.log(JSON.stringify({result:'PASS',sourceScope,provenance,contract,successorContract,admissionContract,quenchContract,cleanupContract,readOnly:true,historicalStateEquivalence:false}));

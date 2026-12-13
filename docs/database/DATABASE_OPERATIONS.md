@@ -411,10 +411,12 @@ For evidence continuity, Gate 5F recorded 15,901 entries at `49d06bfb75f11053662
 
 ### Anvil recording prefix and release scope
 
-`pnpm certify:db:anvil-release` now requires explicit baseline lineage and fails
-closed when the reviewed recording fixture does not cover the current shared
-tail. It must not replay the historical root to create a database or use a
-prefix result as full release certification.
+`pnpm certify:db:anvil-release` requires explicit baseline lineage. Its current-tail
+recording lane accepts only the genuine Forge GitHub-hosted browser job's exact
+disposable database, verifies the current pinned inventory and installed marker,
+and runs the recording-authority contract before the guarded job teardown. It
+fails closed outside that lane. It must not replay the historical root to create
+a database or use a prefix result as full release certification.
 
 For the separately labelled local recording contract probe, use:
 
@@ -427,10 +429,12 @@ The probe verifies frozen bytes, stages the pinned baseline prefix through
 `20261104071802`, independently checks its installed migration membership and
 `baseline-v1` marker, runs the canonical approval/capture/completion/decision and
 isolation checks, and destroys only its disposable database. Its private result
-explicitly excludes historical and full-current-tail certification. Restoring
-the release gate requires a governed current-tail runner and approved catalog,
-ACL, Storage and financial evidence; historical restoration remains a separate
-governed procedure and owner hold.
+explicitly excludes historical and full-current-tail certification. The CI
+recording result is also separate from complete catalog, ACL, Storage and
+financial certification. Historical restoration remains a separate governed
+procedure and owner hold. Current CI provenance is checked against all 55 B1
+versions and the pinned 468-source inventory; legacy 446/448/449 contracts retain
+their original execution sets and cannot accept this later scope implicitly.
 
 ## 6. Test an existing historical-database upgrade
 

@@ -69,6 +69,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -122,7 +124,7 @@ jobs:
       - name: Verify disposable CI database setup contract
         run: node --test scripts/tests/disposable-ci-database.test.mjs
       - name: Verify exact-version Storage deployment policies
-        run: node --test scripts/test-storage-billing-hosted-deployment.mjs scripts/test-storage-successor-hosted-deployment.mjs scripts/test-storage-successor-executors.mjs scripts/test-storage-http-source.mjs scripts/test-storage-historical-inventory-evidence.mjs scripts/test-storage-full-tail.mjs scripts/test-storage-admission-successor.mjs
+        run: node --test scripts/test-storage-billing-hosted-deployment.mjs scripts/test-storage-successor-hosted-deployment.mjs scripts/test-storage-successor-executors.mjs scripts/test-storage-http-source.mjs scripts/test-storage-historical-inventory-evidence.mjs scripts/test-storage-full-tail.mjs scripts/test-storage-admission-successor.mjs scripts/test-storage-current-ci-provenance.mjs scripts/test-anvil-release-lineage.mjs
       - name: Verify hosted smoke isolation
         run: node --test scripts/tests/hosted-smoke-authorization.test.mjs
       - name: Certify fresh baseline and shared tail
@@ -233,6 +235,8 @@ jobs:
       FORGE_NONPROD_SUPABASE_PROJECT_REFS: ""
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -352,6 +356,8 @@ jobs:
       - name: Certify atomic publication on real PostgreSQL backends
         run: |
           SUPABASE_DB_CONTAINER="supabase_db_forge-he3-browser-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" node scripts/certify-script-publication-isolated.mjs --upgraded-ci-source
+      - name: Verify Anvil recording authority on the exact current tail
+        run: SUPABASE_DB_CONTAINER="supabase_db_forge-he3-browser-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" pnpm certify:db:anvil-release
       - run: pnpm gate:browser
       - name: Certify real Hearth manual Save Approve Ready
         run: pnpm --filter nursery test:playwright:hearth-publication

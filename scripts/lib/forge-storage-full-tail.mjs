@@ -30,6 +30,15 @@ export function validateStorageCiProvenance(c,p,{includeAdmission=false,includeC
  if(p.lineage!=='baseline-v1'||p.head!==(suffix.at(-1)??c.target))throw Error('Wrong full-tail CI lineage/head');
  exactPending(p.versions,[...pendingVersions(c,'baseline','20261105025313'),...suffix]);
 }
+// Current CI is an explicit, independently pinned repository scope. Never add
+// later versions to the immutable through-446/448/449 execution contracts.
+export function validateRepositoryStorageCiProvenance(root,p){
+ const pinned=readPinned(root);
+ const versions=['20261021020814',...pinned.repositoryMigrations.filter(f=>f.version>='20261022000000').map(f=>f.version)];
+ if(p.lineage!=='baseline-v1'||p.head!==versions.at(-1))throw Error('Wrong current-repository CI lineage/head');
+ exactPending(p.versions,versions);
+ return {scope:'current-repository',head:versions.at(-1),baselineVersionCount:versions.length,repositoryMigrationCount:pinned.repository.migrationCount};
+}
 export function readPinned(root){
  const git=(...a)=>execFileSync('git',['-C',root,...a],{env:{...process.env,GIT_OPTIONAL_LOCKS:'0'},maxBuffer:150*1024*1024});
  const c=validateContract(JSON.parse(readFileSync(join(root,'docs/database/certification/storage-full-tail-446.json'))));

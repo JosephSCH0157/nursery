@@ -7,6 +7,11 @@ $repo=[IO.Path]::GetFullPath($RepositoryRoot)
 $recordingPrefix='20261104071802'
 $currentMigrationHead=((Get-ChildItem -LiteralPath (Join-Path $repo 'supabase/migrations') -File -Filter '*.sql'|Sort-Object Name|Select-Object -Last 1).BaseName -split '_')[0]
 if($Scope -eq 'release'){
+ if($env:GITHUB_ACTIONS -ceq 'true'){
+  & node (Join-Path $repo 'scripts/certify-anvil-current-ci.mjs')
+  if($LASTEXITCODE -ne 0){throw 'Current-tail Anvil CI recording contract failed'}
+  return
+ }
  throw "BLOCKED: Anvil release requires governed full-tail certification through $currentMigrationHead. The separately labelled recording-prefix probe through $recordingPrefix cannot satisfy this gate. Historical certification remains separate."
 }
 & docker info *> $null

@@ -2,6 +2,7 @@ import { spawnSync, spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
+import {validateRepositoryStorageCiProvenance} from './lib/forge-storage-full-tail.mjs';
 const container=process.env.SUPABASE_DB_CONTAINER;
 if(!container || !/^supabase_db_forge-/.test(container)) throw Error('Explicit disposable Forge source container required');
 const database=`forge_script_${randomUUID().replaceAll('-','').slice(0,12)}`;
@@ -10,12 +11,14 @@ const info=JSON.parse(run(['inspect',container]))[0];assert.ok(info.Config.Label
 const lineage=run(['exec',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-c','select lineage from forge_meta.database_lineage;']).trim();
 assert.ok(['baseline-v1','historical-v1'].includes(lineage));
 const upgradedCI = process.argv.includes('--upgraded-ci-source');
+let sourceHead=null;
 if(upgradedCI){
  assert.equal(process.env.GITHUB_ACTIONS,'true');assert.equal(process.env.GITHUB_REPOSITORY,'JosephSCH0157/nursery');
  assert.match(process.env.GITHUB_RUN_ID??'',/^\d+$/);assert.match(process.env.GITHUB_RUN_ATTEMPT??'',/^\d+$/);
  assert.equal(container,`supabase_db_forge-he3-browser-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`);
  assert.equal(lineage,'baseline-v1');
- assert.equal(run(['exec',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-c','select max(version) from supabase_migrations.schema_migrations']).trim(),'20261210003101');
+ const provenance=JSON.parse(run(['exec',container,'psql','-X','-qAt','-U','postgres','-d','postgres','-c',"select json_build_object('lineage',(select lineage from forge_meta.database_lineage where singleton),'head',(select max(version) from supabase_migrations.schema_migrations),'versions',(select json_agg(version order by version) from supabase_migrations.schema_migrations))"]));
+ sourceHead=validateRepositoryStorageCiProvenance(process.cwd(),provenance).head;
 }
 // Schema-only behavioral adapter sourced from the verified full-tail CI database; not historical equivalence.
 const sqlArgs=['exec','-i',container,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d',database];
@@ -76,6 +79,6 @@ try {
  assert.ok(keys.includes(current.storage_key));
  fails(service(command('finalize',revoked)),/active episode required/);
  assert.equal(sql(`select state from tongs.script_publication_operations where operation_id='${revoked}';`).trim(),'abandoned');
- const result={sourceLineage:lineage,upgradedCI,sourceHead:upgradedCI?'20261210003101':null,fixtureDatabase:database,creation:results,updates,recovery:'PASS',abandonment:'PASS',privileges:'PASS',immutableEvidence:'PASS',duplicateFingerprint:'PASS',unchanged:'PASS',revocation:'PASS',archiveCleanup:'PASS',cleanupRace:raceState,rlsAndFunctionGrants:'PASS',limitation:'Schema-only disposable adapter. Separate psql processes exercise real PostgreSQL concurrency; not full-tail certification.'};
+ const result={sourceLineage:lineage,upgradedCI,sourceHead,fixtureDatabase:database,creation:results,updates,recovery:'PASS',abandonment:'PASS',privileges:'PASS',immutableEvidence:'PASS',duplicateFingerprint:'PASS',unchanged:'PASS',revocation:'PASS',archiveCleanup:'PASS',cleanupRace:raceState,rlsAndFunctionGrants:'PASS',limitation:'Schema-only disposable adapter. Separate psql processes exercise real PostgreSQL concurrency; not full-tail certification.'};
  if(process.env.SCRIPT_PUBLICATION_EVIDENCE)writeFileSync(process.env.SCRIPT_PUBLICATION_EVIDENCE,JSON.stringify(result,null,2));console.log(JSON.stringify(result,null,2));
 }finally{if(created)run(['exec',container,'dropdb','-U','postgres',database]);}
