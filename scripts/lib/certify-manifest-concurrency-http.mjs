@@ -17,8 +17,9 @@ export async function certifyManifestConcurrencyHttp({sql,client,workspace,episo
    rpc:async(name,args)=>{assert.equal(name,'read_workpiece_manifest_version');return {data:parsed(`select tongs.read_workpiece_manifest_version(${quote(args.p_workpiece_id)});`),error:null};},
    from:table=>{
     assert.equal(table,'workpiece_files');let wp,path;
+    const read=async()=>({data:JSON.parse(serviceSql(`select row_to_json(f) from tongs.workpiece_files f where workpiece_id=${quote(wp)} and path=${quote(path)};`).trim()||'null'),error:null});
     const q={select:()=>q,eq:(k,v)=>{if(k==='workpiece_id')wp=v;if(k==='path')path=v;return q;},
-     single:async()=>({data:parsed(`select row_to_json(f) from tongs.workpiece_files f where workpiece_id=${quote(wp)} and path=${quote(path)};`),error:null}),
+     single:read,maybeSingle:read,
      upsert:async rows=>{for(const row of rows){const keys=Object.keys(row);serviceSql(`insert into tongs.workpiece_files(${keys.join(',')}) values(${keys.map(k=>quote(row[k])).join(',')}) on conflict(workpiece_id,path) do update set ${keys.filter(k=>!['workpiece_id','path'].includes(k)).map(k=>`${k}=excluded.${k}`).join(',')};`);}return {error:null};}};return q;
    }
   })});
