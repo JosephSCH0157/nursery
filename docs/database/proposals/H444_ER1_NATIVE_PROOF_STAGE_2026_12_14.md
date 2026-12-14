@@ -155,8 +155,10 @@ is preserved. The prior 336-test, 31-file TAP
 (`9944ba6acc7ebe95a46d8677b7bd5a88868f8a1b8b2e765524bba04e43dc7af0`),
 305-test, 29-file TAP
 (`dc05215169c62b0cfe88684ad08e108ce60f82090d2991b74f180c29be5037ac`)
-and earlier 302-test TAP remain preserved. Offline tests do not supersede the
-unresolved native provider-placement and target-gate requirements.
+and earlier 302-test TAP remain preserved. Offline tests do not substitute for
+native provider-placement and target-gate evidence. Native 39 and 40 completed
+the bounded synthetic observations; authentic source-specific certification
+remains held.
 
 ## Tooling failures and their classification
 
