@@ -130,6 +130,62 @@ public sealed class H444OwnedJob:IDisposable {
  public bool Kill(){return TerminateJobObject(handle,2);}
  public void Dispose(){if(handle!=IntPtr.Zero){CloseHandle(handle);handle=IntPtr.Zero;}}
 }
+
+// Console detachment does not grant Job breakaway. The worker remains suspended
+// until assigned to the unchanged non-breakaway Job, with exactly three inherited pipes.
+public sealed class H444SuspendedWorker:IDisposable {
+ [StructLayout(LayoutKind.Sequential)] struct Security {public int Length;public IntPtr Descriptor;public int Inherit;}
+ [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] struct Startup {public uint Size;public string Reserved,Desktop,Title;public uint X,Y,XSize,YSize,XChars,YChars,Fill,Flags;public ushort Show,ReservedSize;public IntPtr ReservedBytes,Input,Output,Error;}
+ [StructLayout(LayoutKind.Sequential)] struct StartupEx {public Startup Startup;public IntPtr Attributes;}
+ [StructLayout(LayoutKind.Sequential)] struct ProcessInfo {public IntPtr Process,Thread;public uint ProcessId,ThreadId;}
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool CreatePipe(out IntPtr read,out IntPtr write,ref Security security,uint size);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetHandleInformation(IntPtr handle,uint mask,uint flags);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool InitializeProcThreadAttributeList(IntPtr list,int count,int flags,ref IntPtr size);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool UpdateProcThreadAttribute(IntPtr list,uint flags,IntPtr key,IntPtr value,IntPtr size,IntPtr previous,IntPtr returned);
+ [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr list);
+ [DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)] static extern bool CreateProcess(string application,StringBuilder command,IntPtr processSecurity,IntPtr threadSecurity,bool inherit,uint flags,IntPtr environment,string directory,ref StartupEx startup,out ProcessInfo process);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern uint ResumeThread(IntPtr thread);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern uint WaitForSingleObject(IntPtr process,uint milliseconds);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetExitCodeProcess(IntPtr process,out uint code);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern bool TerminateProcess(IntPtr process,uint code);
+ [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+ IntPtr process,thread,inputWrite,outputRead,errorRead;bool resumed;
+ public bool Started{get;private set;} public uint Id{get;private set;} public IntPtr Handle{get{return process;}}
+ public StreamWriter StandardInput{get;private set;}public StreamReader StandardOutput{get;private set;}public StreamReader StandardError{get;private set;}
+ static void Close(ref IntPtr handle){if(handle!=IntPtr.Zero){CloseHandle(handle);handle=IntPtr.Zero;}}
+ static FileStream Pipe(ref IntPtr handle,FileAccess access){var owner=new Microsoft.Win32.SafeHandles.SafeFileHandle(handle,true);handle=IntPtr.Zero;try{return new FileStream(owner,access,4096,false);}catch{owner.Dispose();throw;}}
+ public bool StartSuspended(System.Diagnostics.ProcessStartInfo info){
+  if(Started||info.UseShellExecute||!info.CreateNoWindow||!info.RedirectStandardInput||!info.RedirectStandardOutput||!info.RedirectStandardError||info.FileName.IndexOf('"')>=0)throw new Exception();
+  IntPtr inputRead=IntPtr.Zero,outputWrite=IntPtr.Zero,errorWrite=IntPtr.Zero,attributes=IntPtr.Zero,handles=IntPtr.Zero,environment=IntPtr.Zero;bool initialized=false;
+  try{
+   var security=new Security();security.Length=Marshal.SizeOf(typeof(Security));security.Inherit=1;
+   if(!CreatePipe(out inputRead,out inputWrite,ref security,0)||!CreatePipe(out outputRead,out outputWrite,ref security,0)||!CreatePipe(out errorRead,out errorWrite,ref security,0))throw new Exception();
+   if(!SetHandleInformation(inputWrite,1,0)||!SetHandleInformation(outputRead,1,0)||!SetHandleInformation(errorRead,1,0))throw new Exception();
+   IntPtr size=IntPtr.Zero;InitializeProcThreadAttributeList(IntPtr.Zero,1,0,ref size);if(size==IntPtr.Zero)throw new Exception();attributes=Marshal.AllocHGlobal(size);
+   if(!InitializeProcThreadAttributeList(attributes,1,0,ref size))throw new Exception();initialized=true;handles=Marshal.AllocHGlobal(3*IntPtr.Size);
+   Marshal.WriteIntPtr(handles,0,inputRead);Marshal.WriteIntPtr(handles,IntPtr.Size,outputWrite);Marshal.WriteIntPtr(handles,2*IntPtr.Size,errorWrite);
+   if(!UpdateProcThreadAttribute(attributes,0,new IntPtr(0x00020002),handles,new IntPtr(3*IntPtr.Size),IntPtr.Zero,IntPtr.Zero))throw new Exception();
+   var entries=new System.Collections.Generic.SortedDictionary<string,string>(StringComparer.OrdinalIgnoreCase);var allowed=new System.Collections.Generic.HashSet<string>(new string[]{"SystemRoot","WINDIR","USERPROFILE","APPDATA","LOCALAPPDATA","TEMP","TMP","PATH"},StringComparer.OrdinalIgnoreCase);
+   foreach(string key in info.EnvironmentVariables.Keys){string value=info.EnvironmentVariables[key];if(!allowed.Contains(key)||key.IndexOf('=')>=0||key.IndexOf('\0')>=0||value==null||value.IndexOf('\0')>=0)throw new Exception();entries.Add(key,value);}
+   var block=new StringBuilder();foreach(var item in entries){block.Append(item.Key).Append('=').Append(item.Value).Append('\0');}block.Append('\0');if(block.Length>65536)throw new Exception();environment=Marshal.StringToHGlobalUni(block.ToString());
+   var startup=new StartupEx();startup.Startup.Size=(uint)Marshal.SizeOf(typeof(StartupEx));startup.Startup.Flags=0x100;startup.Startup.Input=inputRead;startup.Startup.Output=outputWrite;startup.Startup.Error=errorWrite;startup.Attributes=attributes;ProcessInfo created;
+   // CREATE_SUSPENDED | DETACHED_PROCESS | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT.
+   const uint creationFlags=0x0008040C;
+   if(!CreateProcess(info.FileName,new StringBuilder("\""+info.FileName+"\" "+info.Arguments),IntPtr.Zero,IntPtr.Zero,true,creationFlags,environment,info.WorkingDirectory,ref startup,out created))throw new Exception();
+   process=created.Process;thread=created.Thread;Id=created.ProcessId;Started=true;
+   var input=Pipe(ref inputWrite,FileAccess.Write);try{StandardInput=new StreamWriter(input,new UTF8Encoding(false));}catch{input.Dispose();throw;}
+   var output=Pipe(ref outputRead,FileAccess.Read);try{StandardOutput=new StreamReader(output,new UTF8Encoding(false,true));}catch{output.Dispose();throw;}
+   var error=Pipe(ref errorRead,FileAccess.Read);try{StandardError=new StreamReader(error,new UTF8Encoding(false,true));}catch{error.Dispose();throw;}
+   return true;
+  }catch{if(!Started)Dispose();throw;}
+  finally{Close(ref inputRead);Close(ref outputWrite);Close(ref errorWrite);if(initialized)DeleteProcThreadAttributeList(attributes);if(attributes!=IntPtr.Zero)Marshal.FreeHGlobal(attributes);if(handles!=IntPtr.Zero)Marshal.FreeHGlobal(handles);if(environment!=IntPtr.Zero)Marshal.FreeHGlobal(environment);}
+ }
+ public bool Resume(){if(!Started||resumed||ResumeThread(thread)!=1)throw new Exception();resumed=true;Close(ref thread);return true;}
+ public bool WaitForExit(int milliseconds){if(!Started||milliseconds<0)throw new Exception();uint result=WaitForSingleObject(process,(uint)milliseconds);if(result==uint.MaxValue)throw new Exception();return result==0;}
+ public bool HasExited{get{return WaitForExit(0);}}public int ExitCode{get{uint value;if(!GetExitCodeProcess(process,out value))throw new Exception();return unchecked((int)value);}}
+ public void Kill(){if(Started&&!TerminateProcess(process,2))throw new Exception();}
+ public void Dispose(){try{if(StandardInput!=null)StandardInput.Dispose();}finally{try{if(StandardOutput!=null)StandardOutput.Dispose();}finally{try{if(StandardError!=null)StandardError.Dispose();}finally{Close(ref inputWrite);Close(ref outputRead);Close(ref errorRead);Close(ref thread);Close(ref process);}}}}
+}
 '@
   $logical=[Environment]::ProcessorCount;$rate=[uint32][Math]::Min(10000,[Math]::Floor(30000/$logical));Ensure ($rate -ge 1)
   $receipt.precreationHostAvailableBytes=RequireHostReserve
@@ -143,7 +199,9 @@ public sealed class H444OwnedJob:IDisposable {
   foreach($k in @('SystemRoot','WINDIR','USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','TMP')){$v=[Environment]::GetEnvironmentVariable($k);if($null -ne $v){$info.EnvironmentVariables[$k]=$v}}
   $info.EnvironmentVariables['PATH']=[IO.Path]::GetDirectoryName($info.FileName)+';'+$env:SystemRoot+'\System32;'+$env:SystemRoot+'\System32\WindowsPowerShell\v1.0'
   $receipt.preworkerHostAvailableBytes=RequireHostReserve
-  $receipt.phase='WORKER_STARTING';$child=New-Object Diagnostics.Process;$child.StartInfo=$info;Ensure ($child.Start());$receipt.workerCreated=$true;$receipt.workerPid=$child.Id;$receipt.phase='WORKER_STARTED'
+  $receipt.phase='WORKER_STARTING';$child=[H444SuspendedWorker]::new()
+  try{Ensure ($child.StartSuspended($info))}finally{if($child.Started){$receipt.workerCreated=$true;$receipt.workerPid=$child.Id}}
+  $receipt.phase='WORKER_STARTED'
   $outPump=[H444BoundedPump]::new($child.StandardOutput.BaseStream,65536);$errPump=[H444BoundedPump]::new($child.StandardError.BaseStream,4096)
   function SendPrivate([string]$line) {
     Ensure ([Text.Encoding]::UTF8.GetByteCount($line) -le 524288)
@@ -154,6 +212,7 @@ public sealed class H444OwnedJob:IDisposable {
   }
   # The reviewed bootstrap can only send READY/wait until assignment succeeds.
   $job.Assign($child.Handle);$receipt.jobAssigned=$true;$receipt.phase='JOB_ASSIGNED'
+  Ensure ($child.Resume())
   $ready=$false;$gateDeadline=[DateTimeOffset]::UtcNow.AddSeconds(10)
   while(-not $ready){Ensure ([DateTimeOffset]::UtcNow -lt $gateDeadline -and [DateTimeOffset]::UtcNow -lt $cutoff -and -not $child.HasExited -and -not $outPump.Overflow -and $errPump.Count -eq 0);$line=$outPump.Next();if($null -ne $line){$event=$line|ConvertFrom-Json;Ensure ($event.type -ceq 'READY' -and $event.schema -ceq $receipt.schema);$ready=$true}else{Start-Sleep -Milliseconds 10}}
   $pids=@($job.Pids());Ensure ($job.Active() -eq 1 -and $pids.Count -eq 1 -and $pids[0] -eq $child.Id);$receipt.phase='READY'

@@ -58,7 +58,7 @@
     "gate:media": "pnpm --filter @forge/hammer test:audio-backend && pnpm --filter @forge/hammer test:studio-rack-ffmpeg-plan && pnpm --filter teleprompter test:rec-smoke",
     "gate:browser": "pnpm --filter nursery browser:prepare && node scripts/verify-browser-gate-env.mjs && pnpm --filter nursery verify:playwright:auth && pnpm --filter nursery test:playwright:login-password && pnpm --filter nursery test:playwright:adaptive-style && pnpm --filter nursery test:playwright:org-sharing && pnpm --filter nursery test:playwright:surgical && pnpm --filter nursery test:playwright:hammer-triad-lock && pnpm --filter nursery test:playwright:hammer-visual-authority-feedback && pnpm --filter nursery test:playwright:barstock-reconciliation && pnpm --filter nursery test:playwright:hearth-phase4 && pnpm --filter nursery test:playwright:hearth-phase5-slice1",
     "gate:nursery": "pnpm gate:fast && pnpm build && pnpm gate:integration && pnpm gate:media && pnpm gate:browser",
-    "test:h444:er1:offline": "node --test scripts/test-storage-recovery-equivalence.mjs scripts/test-storage-recovery-equivalence-wiring.mjs scripts/test-storage-recovery-protocol.mjs",
+    "test:h444:er1:offline": "node --test scripts/test-storage-recovery-equivalence.mjs scripts/test-storage-recovery-equivalence-wiring.mjs scripts/test-storage-recovery-protocol.mjs scripts/test-h444-er1-accepted-inspector.mjs scripts/test-h444-er1-expanded-dependency-extractor.mjs scripts/test-h444-er1-authentic-executor-package.mjs",
     "prepare:h444:er1": "node scripts/prepare-storage-recovery-equivalence.mjs",
     "certify:db:anvil-release": "node scripts/certify-anvil-migration-chain.mjs --lineage baseline",
     "test:db:anvil-release-tooling": "node --test scripts/test-anvil-release-lineage.mjs",

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {buildExpandedDependencyFixture,resealSyntheticExpandedBundle} from './fixtures/h444-er1-expanded-dependency.mjs';
 import {ACCEPTED_INSPECTOR_SCHEMA,ACCEPTED_INSPECTOR_CANDIDATE,ACCEPTED_INSPECTOR_MINIMUM_PROGRAMS,
   splitInspectionSql,inventoryAuthenticatedBundle,inspectAcceptedRecoveryDependencies,validateInspectionSourceScope,ACCEPTED_INSPECTOR_CIPHER_SHA256} from './lib/h444-er1-accepted-inspector.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex'),h=n=>String(n).repeat(64);
@@ -107,6 +108,47 @@ test('accepted cipher cannot be mislabeled synthetic and synthetic adapters must
   assert.throws(()=>validateInspectionSourceScope({ciphertextSha256:ACCEPTED_INSPECTOR_CIPHER_SHA256,project:'syntheticfixtureonly'},'synthetic-offline'),/accepted_cipher_cannot_enter_synthetic_lane/);
   for(const change of [a=>a.syntheticFixtureOnly=false,a=>a.syntheticCiphertextSha256=h(9)]){const f=fixture();change(f.adapters);assert.equal((await run(f)).status,'HOLD');assert.equal(f.calls.length,0);}
 });
+test('accepted inspection requires the complete source profile while legacy synthetic fixtures remain explicit',()=>{
+  const source={ciphertextSha256:ACCEPTED_INSPECTOR_CIPHER_SHA256,
+    acquisitionReviewSha256:'60ecc84992da862918b5fad6aae0f9e6e59112956648a45b3909c8932a46aed4',
+    project:'wtvdjndyxegudufrompx',snapshotId:'00000008-000097FC-1'};
+  assert.throws(()=>validateInspectionSourceScope(source,'accepted-read-only'),/accepted_inspection_requires_full_source_inventory/);
+  assert.throws(()=>validateInspectionSourceScope(source,'accepted-read-only','core-v1'),/accepted_inspection_requires_full_source_inventory/);
+  assert.doesNotThrow(()=>validateInspectionSourceScope(source,'accepted-read-only','full-source-v2'));
+  assert.throws(()=>validateInspectionSourceScope(source,'accepted-read-only','unknown'),/known_dependency_inventory_profile/);
+});
+test('full source profile reaches the encrypted publisher with roles, complete schema and all projection commitments',async()=>{
+  const f=fixture(),b=buildExpandedDependencyFixture({sha256:sha});
+  f.input.request.inventoryProfile='full-source-v2';
+  f.input.expected.packageSha256=sha(canonical(f.input.request));
+  rewriteRecord(f,'independentReview',r=>r.packageSha256=f.input.expected.packageSha256);
+  f.adapters.authenticateEnvelope=async()=>{f.calls.push('authenticate');return b;};
+  const result=await run(f),inventory=JSON.parse(f.published());
+  assert.equal(result.status,'INSPECTED_WITH_EXPLICIT_HOLDS');
+  assert.equal(inventory.schema,'forge.h444-er1-expanded-dependency-inventory.v2');
+  assert.ok(inventory.schemaStatements.some(s=>s.sql.includes('CREATE POLICY')));
+  assert.equal(inventory.roleAndAclManifest.sequences.values[0].lastValue,'9007199254740993');
+  assert.ok(inventory.projectionRows.some(p=>p.name==='tongs.example'&&p.rowsParsed>0));
+  assert.equal(inventory.storage.bodyCount,475);assert.equal(inventory.storage.bodyBytes,447475);
+  assert.equal(result.projectionCount,inventory.projections.length);
+  assert.ok(f.calls.indexOf('journal')<f.calls.indexOf('authenticate'));
+  assert.ok(f.calls.indexOf('actual-close')<f.calls.indexOf('publish-encrypted'));
+  assert.equal(result.plaintextPublished,false);assert.equal(result.certified,false);
+  assert.ok(!JSON.stringify(result).includes('fixture_seq'));
+});
+test('full source profile refuses incomplete role evidence before encrypted publication and clears the bundle',async()=>{
+  const f=fixture(),b=buildExpandedDependencyFixture({sha256:sha});
+  const role=JSON.parse(b.files.get('role-and-acl-manifest.json'));delete role.rolesAndMemberships;
+  b.files.set('role-and-acl-manifest.json',Buffer.from(JSON.stringify(role)));
+  resealSyntheticExpandedBundle(b,{sha256:sha});
+  f.input.request.inventoryProfile='full-source-v2';
+  f.input.expected.packageSha256=sha(canonical(f.input.request));
+  rewriteRecord(f,'independentReview',r=>r.packageSha256=f.input.expected.packageSha256);
+  f.adapters.authenticateEnvelope=async()=>{f.calls.push('authenticate');return b;};
+  assert.equal((await run(f)).status,'HOLD');
+  assert.ok(!f.calls.includes('publish-encrypted'));assert.ok(f.calls.includes('clear'));
+  assert.ok([...b.files.values()].every(bytes=>bytes.every(value=>value===0)));
+});
 test('future/expired windows and lost journal stop before authentication with no retry',async()=>{
   for(const time of ['2026-12-13T11:59:59Z','2026-12-13T12:25:00Z']){const f=fixture();f.adapters.now=()=>new Date(time);assert.equal((await run(f)).status,'HOLD');assert.equal(f.calls.length,0);}
   const f=fixture();f.adapters.beginAttempt=async()=>{f.calls.push('journal');throw Error('SECRET diagnostic must never escape');};const result=await run(f);
@@ -147,6 +189,13 @@ test('lexer keeps semicolons/quotes/dollar bodies opaque and rejects executable 
   assert.equal(splitInspectionSql(Buffer.from("select 'a;''b';create function f() returns text as $$select ';'$$ language sql;")).length,2);
   assert.throws(()=>splitInspectionSql(Buffer.from('\\! echo forbidden\n')),/unsupported_SQL_metacommand/);
   assert.throws(()=>splitInspectionSql(Buffer.from("select 'unterminated")),/unterminated_SQL_token/);
+});
+test('base classification handles large leading trivia without losing original statement commitments',()=>{
+  const b=bundle(),original=b.files.get('schema.sql');
+  b.files.set('schema.sql',Buffer.concat([Buffer.from(' '.repeat(1024*1024)+'-- synthetic leading comment\n'),original]));
+  const inventory=inventoryAuthenticatedBundle(b);
+  assert.equal(inventory.foreignKeys.length,1);assert.equal(inventory.routines.length,1);
+  assert.equal(inventory.foreignKeys[0].statementSha256,sha(Buffer.from(splitInspectionSql(b.files.get('schema.sql'))[0])));
 });
 test('additional Storage objects without accepted body membership remain unresolved',()=>{
   const b=bundle();b.files.set('data.sql',Buffer.from(sqlRow('storage.objects',{id:op+'other',metadata:{size:2}})));

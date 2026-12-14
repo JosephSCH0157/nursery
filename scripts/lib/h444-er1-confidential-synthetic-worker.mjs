@@ -1,10 +1,18 @@
 // TASK-OWNED SYNTHETIC FAULT FIXTURE ONLY. No accepted path, DPAPI or data.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {observeConfidentialWindowsIdentity} from './h444-er1-confidential-host-identity.mjs';
 export async function runConfidentialInspectionWorker(payload,{terminationReceipt}) {
   assert.equal(payload?.synthetic,true);assert.equal(typeof terminationReceipt,'function');
-  assert.ok(['success','nested-active','nested-orphan','silent-stall','stdout-overflow','stderr-fault','forged-result','forged-array-result'].includes(payload.mode));
+  assert.ok(['success','public-helper','nested-active','nested-orphan','silent-stall','stdout-overflow','stderr-fault','forged-result','forged-array-result'].includes(payload.mode));
   const result={schema:'forge.h444-er1-synthetic-confidential-worker.v1',status:'SYNTHETIC_ONLY',evidenceKind:'synthetic-offline',restored:false,certified:false,automaticRetries:0};
+  if(payload.mode==='public-helper'){
+    assert.equal(payload.sourceRoot.replaceAll('\\','/'),'D:/nursery/nursery');
+    assert.ok(Array.isArray(payload.programs));
+    const identity=await observeConfidentialWindowsIdentity({sourceRoot:payload.sourceRoot,programs:payload.programs,terminationReceipt});
+    assert.equal(identity.verified,true);
+    await terminationReceipt();return result;
+  }
   if(payload.mode==='stdout-overflow'){process.stdout.write('SYNTHETIC-OVERFLOW'.repeat(8192));return result;}
   if(payload.mode==='stderr-fault'){process.stderr.write('SYNTHETIC-FAULT');return result;}
   if(payload.mode==='forged-result'){process.stdout.write(JSON.stringify({type:'RESULT',result:{...result,unapprovedContent:'SYNTHETIC-NO-REAL-SECRET'}})+'\n');return result;}

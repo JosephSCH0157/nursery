@@ -89,7 +89,7 @@ export function sanitizeConfidentialSupervisorReceipt(v){
 /** This asserts actual supervisor observations, never a generic HOLD. */
 export function assertSyntheticConfidentialFaultWitness(receipt,mode){
  assert.equal(receipt.jobAssigned,true);assert.equal(receipt.gateOpened,true);assert.equal(receipt.terminationVerified,true);assert.equal(receipt.activeProcessesAtClose,0);assert.equal(receipt.workerExitObserved,true);
- if(mode==='success'){assert.equal(receipt.status,'COMPLETED_WITH_HOLDS');assert.equal(receipt.reason,'NATURAL_CLOSE');assert.ok(receipt.drainCheckCount>=1);assert.equal(receipt.maximumDrainActiveProcessesObserved,1);return;}
+ if(['success','public-helper'].includes(mode)){assert.equal(receipt.status,'COMPLETED_WITH_HOLDS');assert.equal(receipt.reason,'NATURAL_CLOSE');assert.ok(receipt.drainCheckCount>=(mode==='public-helper'?2:1));assert.equal(receipt.maximumDrainActiveProcessesObserved,1);return;}
  assert.equal(receipt.status,'HOLD');assert.equal(receipt.jobKillRequested,true);
  if(mode==='nested-active'){assert.ok(receipt.drainCheckCount>=1);assert.ok(receipt.maximumDrainActiveProcessesObserved>=2);}
  else if(mode==='nested-orphan'){assert.equal(receipt.workerExitCode,0);assert.equal(receipt.phase,'PUBLIC_RESULT');assert.ok(receipt.orphanActiveProcessesObserved>=1);}

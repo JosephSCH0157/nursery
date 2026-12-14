@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {screenExportValue} from './storage-h444-secret-screen.mjs';
+import {extractExpandedRecoveryDependencies,stripDependencySqlPrefix} from './h444-er1-expanded-dependency-extractor.mjs';
 
 export const ACCEPTED_INSPECTOR_SCHEMA='forge.h444-er1-accepted-dependency-inspection.v1';
 export const ACCEPTED_INSPECTOR_CIPHER_SHA256='9a5e730d9365b44dbc9e28664d4e5d4737acfc67233e3c974c5097085e8913ea';
@@ -15,6 +16,7 @@ export const ACCEPTED_INSPECTOR_MINIMUM_PROGRAMS=Object.freeze([
   'scripts/lib/storage-h444-process.mjs','scripts/lib/storage-h444-windows.ps1',
   'scripts/lib/storage-h444-exporter.mjs','scripts/lib/storage-h444-preserved-bodies.mjs',
   'scripts/lib/storage-h444-secret-screen.mjs','scripts/lib/storage-logical-restoration-certification.mjs',
+  'scripts/lib/h444-er1-expanded-dependency-extractor.mjs',
 ]);
 const REQUIRED=['schema.sql','supabase-migrations-schema.sql','data.sql','supabase-migrations-data.sql','role-and-acl-manifest.json','snapshot-consistency.json'];
 const RISKS=['paging','hibernation','crash-dumps','volume-protection-unknown','host-logging-telemetry','same-account-elevated-access','incomplete-memory-erasure','sync-backup-exposure'];
@@ -34,8 +36,10 @@ function preciseTime(value,utc=false){
   const base=Date.parse(m[1]+m[3]);assert.ok(Number.isFinite(base),'valid_time_required');
   return BigInt(base)*1000000n+BigInt((m[2]??'').padEnd(9,'0'));
 }
-export function validateInspectionSourceScope(source,evidenceKind){
+export function validateInspectionSourceScope(source,evidenceKind,inventoryProfile='core-v1'){
+  assert.ok(['core-v1','full-source-v2'].includes(inventoryProfile),'known_dependency_inventory_profile');
   if(evidenceKind==='accepted-read-only'){
+    assert.equal(inventoryProfile,'full-source-v2','accepted_inspection_requires_full_source_inventory');
     assert.equal(source.ciphertextSha256,ACCEPTED_INSPECTOR_CIPHER_SHA256);assert.equal(source.acquisitionReviewSha256,ACCEPTED_INSPECTOR_REVIEW_SHA256);
     assert.equal(source.project,'wtvdjndyxegudufrompx');assert.equal(source.snapshotId,'00000008-000097FC-1');
   }else{
@@ -64,7 +68,7 @@ export function splitInspectionSql(bytes){
   }
   assert.ok(['plain','line'].includes(state),'unterminated_SQL_token');if(s.slice(start).trim())out.push(s.slice(start));return out;
 }
-const front=s=>s.replace(/^(?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)+/,'').trim();
+const front=stripDependencySqlPrefix;
 
 export function inventoryAuthenticatedBundle(bundle){
   assert.ok(bundle?.files instanceof Map,'authenticated_bundle_files');
@@ -143,7 +147,7 @@ export async function inspectAcceptedRecoveryDependencies({request,expected,reco
     assert.ok([start,cutoff,end].every(Number.isFinite)&&cutoff>start&&end-start<=30*60000&&end-cutoff>=5*60000,'bounded_inspection_window');clock();
     const checkCipher=bytes=>{assert.ok(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=133*1024*1024,'bounded_ciphertext');assert.equal(sha(bytes),request.source.ciphertextSha256,'accepted_ciphertext_changed');};
     if(ciphertext!==undefined)checkCipher(ciphertext);else assert.equal(typeof adapters.readAcceptedCiphertext,'function','reviewed_lazy_cipher_reader_required');
-    validateInspectionSourceScope(request.source,request.evidenceKind);
+    validateInspectionSourceScope(request.source,request.evidenceKind,request.inventoryProfile);
     if(request.evidenceKind==='accepted-read-only'){
       assert.equal(request.source.ciphertextSha256,ACCEPTED_INSPECTOR_CIPHER_SHA256);assert.equal(request.source.acquisitionReviewSha256,ACCEPTED_INSPECTOR_REVIEW_SHA256);
       assert.equal(request.source.project,'wtvdjndyxegudufrompx');assert.equal(request.source.snapshotId,'00000008-000097FC-1');
@@ -221,7 +225,10 @@ export async function inspectAcceptedRecoveryDependencies({request,expected,reco
     await closed();clock();
     assert.equal(bundle.receipt?.snapshotId,request.source.snapshotId,'authenticated_snapshot_changed');
     if(request.evidenceKind==='accepted-read-only')assert.equal(bundle.receipt?.schema,'forge.storage-h444-logical-export-receipt.v1');
-    const inventory=inventoryAuthenticatedBundle(bundle);
+    const baseInventory=inventoryAuthenticatedBundle(bundle);
+    const inventory=request.inventoryProfile==='full-source-v2'
+      ?extractExpandedRecoveryDependencies(bundle,{sha256:sha,baseInventory})
+      :baseInventory;
     payload=Buffer.from(JSON.stringify({...inventory,inspection:{candidate:request.candidate,operationId:request.operationId,packageSha256:expected.packageSha256,
       custodySha256:expected.custodySha256,riskRenewalSha256:expected.riskRenewalSha256,journalSha256:journal.sha256,evidenceKind:request.evidenceKind}}));
     assert.ok(payload.length<=32*1024*1024,'existing_metadata_cipher_output_limit');screenExportValue(payload);

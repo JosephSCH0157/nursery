@@ -60,6 +60,35 @@ test('PowerShell owns kill-on-close nonbreakaway job, bounded IO and process acc
  assert.doesNotMatch(s,/Stop-Process|taskkill|Set-ItemProperty|Set-MpPreference|Win32_PageFile|Suspend-BitLocker|BREAKAWAY_OK|SILENT_BREAKAWAY_OK|Write-Host|Start-Transcript/);
  assert.match(s,/ValidatePublicResult \$event\.result/);assert.match(s,/\$p\.Name -cin \$allowed/);assert.match(s,/\$inputDeadline=\[DateTimeOffset\]::UtcNow\.AddSeconds\(10\)/);
 });
+test('console-free worker launch restricts handle inheritance and stays suspended until Job assignment',()=>{
+ const s=readFileSync(CONFIDENTIAL_SUPERVISOR,'utf8');
+ assert.match(s,/const uint creationFlags=0x0008040C/);
+ assert.match(s,/InitializeProcThreadAttributeList\(attributes,1,0,ref size\)/);
+ assert.match(s,/new IntPtr\(0x00020002\),handles,new IntPtr\(3\*IntPtr\.Size\)/);
+ assert.match(s,/Marshal\.WriteIntPtr\(handles,0,inputRead\)/);
+ assert.match(s,/Marshal\.WriteIntPtr\(handles,IntPtr\.Size,outputWrite\)/);
+ assert.match(s,/Marshal\.WriteIntPtr\(handles,2\*IntPtr\.Size,errorWrite\)/);
+ assert.ok(s.indexOf('$child.StartSuspended($info)')<s.indexOf('$job.Assign($child.Handle)'));
+ assert.ok(s.indexOf('$job.Assign($child.Handle)')<s.indexOf('Ensure ($child.Resume())'));
+ assert.ok(s.indexOf('Ensure ($child.Resume())')<s.indexOf('SendPrivate $packet'));
+ assert.match(s,/new StreamWriter\(input,new UTF8Encoding\(false\)\)/);
+ assert.match(s,/Started=true;\s+var input=Pipe/);
+ assert.match(s,/handle=IntPtr\.Zero;try\{return new FileStream/);
+ assert.match(s,/catch\{owner\.Dispose\(\);throw;\}/);
+ assert.match(s,/finally\{if\(\$child\.Started\)\{\$receipt\.workerCreated=\$true/);
+ assert.match(s,/try\{if\(StandardInput!=null\)StandardInput\.Dispose\(\);\}finally\{try\{if\(StandardOutput!=null\)StandardOutput\.Dispose\(\);\}finally\{try\{if\(StandardError!=null\)StandardError\.Dispose\(\);\}finally\{Close\(ref inputWrite\)/);
+});
+test('public-helper success requires actual helper closure and two only-worker drain observations',()=>{
+ const r={...receipt(fixture().binding),drainCheckCount:2,maximumDrainActiveProcessesObserved:1};
+ assert.doesNotThrow(()=>assertSyntheticConfidentialFaultWitness(r,'public-helper'));
+ for(const change of [v=>v.drainCheckCount=1,v=>v.maximumDrainActiveProcessesObserved=2,v=>v.terminationVerified=false]){const v=structuredClone(r);change(v);assert.throws(()=>assertSyntheticConfidentialFaultWitness(v,'public-helper'));}
+ const worker=readFileSync('scripts/lib/h444-er1-confidential-synthetic-worker.mjs','utf8');
+ assert.match(worker,/await observeConfidentialWindowsIdentity/);assert.match(worker,/programs:payload\.programs,terminationReceipt/);
+ assert.doesNotMatch(worker,/decrypt|readAccepted|evidence\.h444enc|dpapiKey/);
+ const driver=readFileSync('scripts/test-h444-er1-confidential-supervisor-native.mjs','utf8');
+ for(const name of ['h444-er1-confidential-host-identity.mjs','h444-er1-host-headroom.mjs','h444-er1-confidential-host-observation.ps1','h444-er1-confidential-source-parser.ps1'])assert.ok(driver.includes(name));
+ assert.match(driver,/\['success','public-helper','nested-active'/);
+});
 test('bootstrap imports no secret helper before gate and never exits over descendant handles',()=>{
  const s=readFileSync(CONFIDENTIAL_WORKER,'utf8');assert.ok(s.indexOf('const config=await gate')<s.indexOf('await import('));assert.ok(s.indexOf('const config=await gate')<s.indexOf('await readFile('));assert.doesNotMatch(s,/process\.exit\s*\(|storage-h444-output|decryptExportBundle/);
  assert.match(s,/PRIVATE_PROTOCOL_REJECTED/);assert.match(s,/pending\.set/);assert.match(s,/CONFIDENTIAL_WORKER_REJECTED/);
@@ -84,7 +113,7 @@ test('actual supervisors and runners observe fixed host reserve before source wo
  const ps=readFileSync(CONFIDENTIAL_SUPERVISOR,'utf8');assert.match(ps,/GlobalMemoryStatusEx/);assert.match(ps,/\$available -ge \[uint64\]2147483648/);
  assert.ok(ps.indexOf('$receipt.initialHostAvailableBytes=RequireHostReserve')<ps.indexOf("$receipt.phase='SOURCE_VERIFICATION'"));
  assert.ok(ps.indexOf('$receipt.precreationHostAvailableBytes=RequireHostReserve')<ps.indexOf('$job=[H444OwnedJob]::new'));
- assert.ok(ps.indexOf('$receipt.preworkerHostAvailableBytes=RequireHostReserve')<ps.indexOf('Ensure ($child.Start())'));
+ assert.ok(ps.indexOf('$receipt.preworkerHostAvailableBytes=RequireHostReserve')<ps.indexOf('$child.StartSuspended($info)'));
  for(const file of ['scripts/test-h444-er1-confidential-supervisor-native.mjs','scripts/test-h444-er1-confidential-gate-native.mjs']){
   const s=readFileSync(file,'utf8');assert.ok(s.indexOf('const initialHostHeadroom=requireH444HostHeadroom()')<s.indexOf('readFileSync(process.execPath)'));
   assert.match(s,/const hostHeadroom=requireH444HostHeadroom\(\);/);
