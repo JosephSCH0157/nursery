@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFileSync} from 'node:fs';
+import {execFileSync, spawnSync} from 'node:child_process';
+import {prepareRecoveryEquivalence, RECOVERY_PREPARATION_FILES} from './prepare-storage-recovery-equivalence.mjs';
+
+test('ER-1 preparation binds current source while leaving all execution authorities closed', () => {
+  const p = prepareRecoveryEquivalence();
+  assert.equal(p.schema, 'forge.h444-er1-source-preparation.v1');
+  assert.match(p.candidate, /^[a-f0-9]{40}$/);
+  for (const key of ['connected', 'decrypted', 'restored', 'executionAuthorized', 'certified']) {
+    assert.equal(p[key], false, key);
+  }
+  assert.equal(p.target, 'NOT_CREATED');
+  assert.equal(p.acceptedSource.bodyCount, 475);
+  assert.equal(p.acceptedSource.bodyBytes, 447475);
+  assert.match(p.acceptedSource.basis, /NOT_NEW_AUTHENTIC_INSPECTION/);
+  assert.equal(p.lineage.historicalCount, 468);
+  assert.equal(p.lineage.baselineCount, 55);
+  assert.equal(p.lineage.head, '20261211234322');
+  assert.equal(p.lineage.cliVersion, '2.84.2');
+  assert.equal(p.lineage.draftIsInSharedTail, false);
+  assert.equal(p.files.length, RECOVERY_PREPARATION_FILES.length);
+  assert.match(p.sourceProgramSetSha256, /^[a-f0-9]{64}$/);
+  assert.equal(p.boundedPlanProof.executionAuthorized, false);
+  assert.equal(p.boundedPlanProof.certified, false);
+  assert.equal(p.boundedPlan.inventory.programClosureSha256, p.sourceProgramSetSha256);
+  assert.equal(p.support.ticket, 'SU-518524');
+  assert.equal(p.support.furtherConfirmationRequiredForAlternativeDevelopment, false);
+  assert.equal(p.implementationBoundary.productionSemanticsChanged, false);
+  assert.equal(p.implementationBoundary.authenticGenerationBindingsCreated, false);
+  assert.match(p.coldStart.deliveryObligations, /OUTSTANDING/);
+  assert.match(p.coldStart.intermediateDeliveryRelocation, /REQUIRES_FORMAL/);
+  assert.match(p.coldStart.originalExactGates, /UNCHANGED_NOT_CLAIMED/);
+  assert.match(p.coldStart.executionFeasibility, /NOT_ESTABLISHED/);
+});
+
+test('ER-1 CLI rejects execution, credentials and authentic evidence flags', () => {
+  for (const flag of ['--execute', '--authorization', '--connection-file', '--decrypt',
+    '--ciphertext', '--restore', '--create-target', '--apply', '--certify']) {
+    const result = spawnSync(process.execPath,
+      ['scripts/prepare-storage-recovery-equivalence.mjs', flag, 'inert'],
+      {encoding: 'utf8', timeout: 5000});
+    assert.notEqual(result.status, 0, flag);
+    assert.match(result.stderr, /accepts no target, private inputs, credentials, approvals or execution flags/, flag);
+    assert.equal(result.stdout, '', flag);
+  }
+});
+
+test('pure proof validation and lifecycle cannot import credentials, transport or execution', () => {
+  for (const path of ['scripts/lib/storage-recovery-equivalence.mjs', 'scripts/lib/storage-recovery-protocol.mjs']) {
+    const source = readFileSync(path, 'utf8');
+    const imports = [...source.matchAll(/from\s+['"]([^'"]+)['"]/g)].map(m => m[1]);
+    assert.ok(imports.length > 0, path);
+    assert.ok(imports.every(name => ['node:assert/strict', 'node:crypto'].includes(name)), path);
+    assert.doesNotMatch(source, /\b(?:require|fetch|eval)\s*\(|\bimport\s*\(|\bprocess\.env\b|\bnew Function\b/, path);
+  }
+});
+
+test('all integration proposals abort before DDL and stay outside the migration inventory', () => {
+  for (const path of ['docs/database/proposals/h444-er1-control-integration.draft.sql',
+    'docs/database/proposals/h444-er1-media-integration.draft.sql']) {
+    const sql = readFileSync(path, 'utf8');
+    const firstDdl = sql.search(/\bcreate\s+(?:or replace\s+)?(?:table|function)/i);
+    const fence = sql.search(/raise exception[^;]*DRAFT/i);
+    assert.ok(fence >= 0 && firstDdl > fence, path);
+    const grants = sql.match(/^grant[^;]+;/gim) ?? [];
+    const originalBindableGrant = 'grant execute on function tongs.brand_revision_is_bindable(uuid,uuid,uuid) to authenticated,service_role;';
+    if (path.includes('media-integration')) {
+      const original = readFileSync('supabase/migrations/20261211190213_daybreak_remaining_authority.sql', 'utf8');
+      assert.ok(original.includes(originalBindableGrant), 'existing bindability ACL source');
+      assert.deepEqual(grants, [originalBindableGrant], 'preserve only the existing callable ACL');
+    } else assert.deepEqual(grants, [], 'no new ordinary-caller grants');
+    assert.doesNotMatch(sql, /supabase_migrations\.schema_migrations\s*\(/i, path);
+  }
+});
+
+test('draft integration retains independent admission, separate receipts and exact current generation hooks', () => {
+  const control = readFileSync('docs/database/proposals/h444-er1-control-integration.draft.sql', 'utf8');
+  const media = readFileSync('docs/database/proposals/h444-er1-media-integration.draft.sql', 'utf8');
+  for (const name of ['_storage_recovery_candidate_allowed', '_storage_recovery_metadata_allowed',
+    '_guard_storage_recovery_attempt', '_guard_storage_recovery_control_seal',
+    '_storage_quarantine_matches', '_guard_storage_quarantine', '_storage_historical_matches',
+    '_retire_storage_historical_generation', '_enforce_storage_capacity']) {
+    assert.match(control, new RegExp(`create (?:or replace )?function tongs\\.${name}\\(`), name);
+  }
+  for (const name of ['_publish_workpiece_manifest', '_verify_workpiece_manifest_publication',
+    'guard_inspected_brand_object', '_brand_video_references_valid', 'brand_revision_is_bindable']) {
+    assert.match(media, new RegExp(`create or replace function tongs\\.${name}\\(`), name);
+  }
+  assert.match(media, /tongs\.acquire_native_media_inspection\(/);
+  assert.match(media, /tongs\.release_native_media_inspection\(/);
+  assert.match(media, /33554432/);
+  assert.match(media, /storage_recovery_manifest_receipts/);
+  assert.match(media, /storage_recovery_brand_inspections/);
+  assert.match(media, /_storage_recovery_candidate_allowed\(old,/);
+  assert.match(media, /expected_version/);
+  assert.match(control, /pg_catalog\.pg_control_system\(\)/);
+  assert.match(control, /t\.target_database=current_database\(\)/);
+  assert.match(control, /valid_until<=valid_from\+interval '30 minutes'/);
+  assert.doesNotMatch(media, /update tongs\.(?:brand_asset_revisions|workpiece_manifest_publications)\s+set/i);
+  // These are scoped static checks. Runtime SQL behavior remains unverified.
+});
+
+test('exact-route validators and effective six-control implementation retain original bytes', () => {
+  const paths = [
+    'scripts/lib/storage-authentic-certification.mjs',
+    'scripts/lib/storage-logical-restoration-certification.mjs',
+    'scripts/lib/storage-h444-restoration-preparation.mjs',
+    'scripts/lib/forge-storage-full-tail.mjs',
+    'docs/database/STORAGE_FULL_TAIL_CERTIFICATION.md',
+    'docs/database/proposals/H444_ISOLATED_RESTORATION_PREPARATION.md',
+    'supabase/migrations/20261111201029_storage_historical_quarantine.sql',
+    'supabase/migrations/20261113175455_storage_historical_accounting.sql',
+    'supabase/migrations/20261113214832_workpiece_manifest_optimistic_concurrency.sql',
+    'supabase/migrations/20261120161347_storage_accounting_identity_admission.sql',
+    'supabase/migrations/20261211044957_brand_video_attestation_authority.sql',
+    'supabase/migrations/20261211234322_brand_video_inspection_admission.sql',
+    'packages/tongs/src/canonical-asset-authority.ts',
+    'packages/tongs/src/workpiece-commit-api.ts',
+  ];
+  for (const path of paths) {
+    const original = execFileSync('git', ['show', `5cddf21b256262463f249d0246a96c3bcc8b9ab2:${path}`],
+      {maxBuffer: 8 * 1024 * 1024, env: {...process.env, GIT_OPTIONAL_LOCKS: '0'}});
+    // Existing Git checkout conversion is permitted; frozen verifier is stricter.
+    const normalized = bytes => bytes.toString('utf8').replaceAll('\r\n', '\n');
+    assert.equal(normalized(readFileSync(path)), normalized(original), path);
+  }
+});
+
+test('SQL review draft aborts before DDL and has no ordinary-caller write authority', () => {
+  const sql = readFileSync('docs/database/proposals/h444-er1-recovery-bindings.draft.sql', 'utf8');
+  const firstDdl = sql.search(/create table/i), fence = sql.indexOf("raise exception 'H444-ER-1 DRAFT ONLY");
+  assert.ok(fence > 0 && fence < firstDdl);
+  assert.doesNotMatch(sql, /^\s*(?:grant\s|insert into\s|create or replace\s|alter table storage\.)/im);
+  const tables = [...sql.matchAll(/^create table tongs\.([a-z_]+)\s*\(/gm)].map(m => m[1]);
+  assert.equal(tables.length, 4);
+  for (const table of tables) assert.ok(sql.includes(`'${table}'`), `${table} lockdown membership`);
+  assert.match(sql, /alter table tongs\.%I owner to postgres/);
+  assert.match(sql, /enable row level security/);
+  assert.match(sql, /force row level security/);
+  assert.match(sql, /revoke all on table tongs\.%I from public,anon,authenticated,service_role/);
+  assert.match(sql, /revoke all on function tongs\./);
+  assert.match(sql, /before update or delete/);
+  assert.match(sql, /before truncate/);
+  assert.match(sql, /unique nulls not distinct\(run_id, source_object_id, source_version\)/);
+  assert.match(sql, /target_object_id = source_object_id/);
+  assert.match(sql, /source_disposition <> 'deleted' or target_disposition = 'absent'/);
+  assert.match(sql, /Sealed recovery inventory is closed/);
+  assert.match(sql, /Recovery inventory incomplete/);
+  // Structural review only: this test does not parse, apply or certify SQL.
+});
