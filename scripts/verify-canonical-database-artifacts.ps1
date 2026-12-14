@@ -5,13 +5,17 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib/forge-historical-manifest-result.ps1')
 $repo = [IO.Path]::GetFullPath($RepositoryRoot)
 $failures = [System.Collections.Generic.List[string]]::new()
 $canonicalVerifier = Join-Path $repo 'scripts/verify-frozen-git-evidence.mjs'
 
 & (Join-Path $PSScriptRoot 'verify-database-documentation-contract.ps1') -RepositoryRoot $repo | Out-Null
 
-& (Join-Path $PSScriptRoot 'verify-historical-migration-manifest.ps1') -RepositoryRoot $repo | Out-Null
+$global:LASTEXITCODE=0
+$historicalOutput=(& (Join-Path $PSScriptRoot 'verify-historical-migration-manifest.ps1') -RepositoryRoot $repo -Json | Out-String)
+$historicalExit=$LASTEXITCODE
+$null=Assert-ForgeHistoricalManifestResult -StandardOutput $historicalOutput -ExitCode $historicalExit
 $canonicalOutput = (& (Join-Path $PSScriptRoot 'invoke-frozen-git-evidence.ps1') -RepositoryRoot $repo -Scope canonical | Out-String).Trim()
 $canonical = $canonicalOutput | ConvertFrom-Json
 

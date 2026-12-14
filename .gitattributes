@@ -1,5 +1,15 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Preserve the exact bytes of the reviewed H444 native-proof proposal inputs.
+docs/database/proposals/h444-er1-disposition-successor.draft.sql -text
+docs/database/proposals/h444-er1-provider-compatibility-successor.draft.sql -text
+docs/database/proposals/h444-er1-provider-current-compatibility-successor.draft.sql -text
+docs/database/proposals/h444-er1-provider-current-before-compatibility-successor.draft.sql -text
+docs/database/proposals/h444-er1-provider-current-timing-compatibility-successor.draft.sql -text
+docs/database/proposals/h444-er1-provider-current-generation-compatibility-successor.draft.sql -text
+# Materialize this Windows proof helper with its verified CRLF bytes.
+scripts/new-forge-database-workdir.ps1 text eol=crlf
 docs/database/proposals/h444-quench-public-execute-*.sql text eol=lf
 docs/database/certification/quench-acl-convergence-448.json text eol=lf
 

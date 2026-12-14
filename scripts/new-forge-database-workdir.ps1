@@ -9,6 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'lib/forge-supabase-cli.ps1')
 $repo = [IO.Path]::GetFullPath($RepositoryRoot)
 $output = [IO.Path]::GetFullPath($OutputPath)
 if (Test-Path -LiteralPath $output) { throw "Refusing to reuse database workdir: $output" }
@@ -52,5 +53,5 @@ if (Test-Path -LiteralPath $templates -PathType Container) {
   workdir = $output
   projectId = $ProjectId
   migrationCount = @(Get-ChildItem -LiteralPath (Join-Path $output 'supabase/migrations') -Filter '*.sql' -File).Count
-  cliVersion = (& supabase --version 2>$null | Select-Object -First 1).Trim()
+  cliVersion = (Invoke-ForgeSupabaseCli -Executable (Resolve-ForgeSupabaseExecutable -RepositoryRoot $repo) -Arguments @('--version')).StandardOutput.Trim()
 } | ConvertTo-Json -Compress

@@ -1,5 +1,42 @@
 Set-StrictMode -Version Latest
 
+function Invoke-ForgeNodeDiscovery {
+  [CmdletBinding()]
+  param(
+    [Parameter(Mandatory)][string]$Executable,
+    [Parameter(Mandatory)][string[]]$Arguments,
+    [ValidateRange(100,5000)][int]$TimeoutMilliseconds = 5000,
+    [string]$WorkingDirectory
+  )
+  $start=[Diagnostics.ProcessStartInfo]::new($Executable)
+  $start.UseShellExecute=$false;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true;$start.CreateNoWindow=$true
+  if($WorkingDirectory){$start.WorkingDirectory=$WorkingDirectory}
+  foreach($argument in $Arguments){[void]$start.ArgumentList.Add($argument)}
+  $process=[Diagnostics.Process]::new();$process.StartInfo=$start;$started=$false
+  try{
+    try{$started=$process.Start()}catch{return $null}
+    if(-not $started){return $null}
+    $started=$true
+    $stdout=$process.StandardOutput.ReadToEndAsync();$stderr=$process.StandardError.ReadToEndAsync()
+    if(-not $process.WaitForExit($TimeoutMilliseconds)){
+      # Only this newly created discovery process and its children are owned.
+      return $null
+    }
+    if($process.ExitCode -ne 0){return $null}
+    if(-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout,$stderr),2000)){
+      throw 'Task-owned Node discovery stream termination was not verified.'
+    }
+    return $stdout.GetAwaiter().GetResult()
+  }finally{
+    try{
+      if($started -and -not $process.HasExited){
+        $process.Kill($true)
+        if(-not $process.WaitForExit(5000)){throw 'Task-owned Node discovery cleanup did not complete.'}
+      }
+    }finally{$process.Dispose()}
+  }
+}
+
 function Test-ForgeNodeCandidate {
   [CmdletBinding()]
   param(
@@ -7,15 +44,8 @@ function Test-ForgeNodeCandidate {
     [Parameter(Mandatory)][string]$ExpectedVersion
   )
   if(-not(Test-Path -LiteralPath $Executable -PathType Leaf)){return $false}
-  $start=[Diagnostics.ProcessStartInfo]::new($Executable)
-  $start.UseShellExecute=$false;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true;$start.CreateNoWindow=$true
-  [void]$start.ArgumentList.Add('--version')
-  $process=[Diagnostics.Process]::new();$process.StartInfo=$start
-  try{
-    if(-not $process.Start()){return $false}
-    $stdout=$process.StandardOutput.ReadToEnd();$null=$process.StandardError.ReadToEnd();$process.WaitForExit()
-    return $process.ExitCode -eq 0 -and $stdout.Trim() -ceq "v$ExpectedVersion"
-  }catch{return $false}finally{$process.Dispose()}
+  $stdout=Invoke-ForgeNodeDiscovery -Executable $Executable -Arguments @('--version')
+  return $null -ne $stdout -and $stdout.Trim() -ceq "v$ExpectedVersion"
 }
 
 function Resolve-ForgeNodeExecutable {
@@ -37,19 +67,21 @@ function Resolve-ForgeNodeExecutable {
     $command=Get-Command node -CommandType Application -ErrorAction SilentlyContinue|Select-Object -First 1
     if($null -ne $command -and -not[string]::IsNullOrWhiteSpace($command.Source)){$candidates.Add($command.Source)}
   }
+  foreach($candidate in @($candidates|Select-Object -Unique)){
+    if(Test-ForgeNodeCandidate -Executable $candidate -ExpectedVersion $expected){return [IO.Path]::GetFullPath($candidate)}
+  }
   if($IsWindows -and -not $SkipVoltaFallback){
     $voltaHome=[Environment]::GetEnvironmentVariable('VOLTA_HOME','Process')
     if([string]::IsNullOrWhiteSpace($voltaHome)){$voltaHome=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Volta'}
     if(-not[string]::IsNullOrWhiteSpace($voltaHome)){$candidates.Add((Join-Path $voltaHome "tools\image\node\$expected\node.exe"))}
+    foreach($candidate in @($candidates|Select-Object -Unique)){
+      if(Test-ForgeNodeCandidate -Executable $candidate -ExpectedVersion $expected){return [IO.Path]::GetFullPath($candidate)}
+    }
     $volta=Get-Command volta -CommandType Application -ErrorAction SilentlyContinue|Select-Object -First 1
     $voltaPath=if($null -ne $volta){$volta.Source}else{Join-Path $env:ProgramFiles 'Volta\volta.exe'}
     if(Test-Path -LiteralPath $voltaPath -PathType Leaf){
-      $start=[Diagnostics.ProcessStartInfo]::new($voltaPath);$start.UseShellExecute=$false;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true;$start.CreateNoWindow=$true;$start.WorkingDirectory=$repo
-      [void]$start.ArgumentList.Add('which');[void]$start.ArgumentList.Add('node')
-      $process=[Diagnostics.Process]::new();$process.StartInfo=$start
-      try{
-        if($process.Start()){$resolved=$process.StandardOutput.ReadToEnd().Trim();$null=$process.StandardError.ReadToEnd();$process.WaitForExit();if($process.ExitCode -eq 0 -and $resolved){$candidates.Add($resolved)}}
-      }finally{$process.Dispose()}
+      $resolved=Invoke-ForgeNodeDiscovery -Executable $voltaPath -Arguments @('which','node') -WorkingDirectory $repo
+      if($null -ne $resolved -and $resolved.Trim()){$candidates.Add($resolved.Trim())}
     }
   }
   foreach($candidate in @($candidates|Select-Object -Unique)){
