@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {INSPECTION_OPERATOR_ROOT as ROOT,INSPECTION_OPERATOR_OUTPUT as OUT,
- INSPECTION_OPERATOR_SCHEMA,INSPECTION_SLOT_PREPARATION_SCHEMA,INSPECTION_PARENT_PROGRAMS,parseInspectionDispatchArgs,
+ INSPECTION_OPERATOR_SCHEMA,INSPECTION_SLOT_PREPARATION_SCHEMA,INSPECTION_OWNER_SCHEMA,INSPECTION_SYNTHETIC_SOURCE,INSPECTION_SYNTHETIC_REQUEST_SCHEMA,inspectionProfileOutput,INSPECTION_PARENT_PROGRAMS,parseInspectionDispatchArgs,
  validateInspectionOperatorPacket,validateInspectionOwnerApproval,
  sanitizeInspectionMetadataHelperResult,completeInspectionOperatorObservation} from './run-h444-er1-inspection-dispatch.mjs';
 
@@ -20,12 +20,12 @@ const parent='1a1f68f0d07a6148244b4ce5259bd6555e9bf6de5ef1563fdd9641c07ac0d11f';
 const source=resolve(ROOT,'.git/forge-private-evidence/h444-acquisition/managed-owner-supervised-7b72ae06-attempt-02/evidence.h444enc');
 const node=resolve('C:/Users/Iam11/AppData/Local/Volta/tools/image/node/20.20.0/node.exe');
 const nodeHash='fda2b2a8857735f7958ba9771a2b24734ff36434e85ae606bcf7744d41d7adc0';
-const parentPaths=['h444-er1-confidential-supervisor.mjs','h444-er1-inventory-slot.mjs',
+const parentPaths=['h444-er1-inspection-handoff.mjs','h444-er1-confidential-supervisor.mjs','h444-er1-inventory-slot.mjs',
  'h444-er1-inventory-slot-policy.mjs','h444-er1-native-evidence-publication.mjs',
  'h444-er1-host-headroom.mjs','h444-er1-inspection-stage-receipts.mjs','h444-er1-confidential-host-observation.ps1','storage-h444-windows.ps1'];
 function fixture(phase='dispatch'){
  const programs=['h444-er1-confidential-worker.mjs','h444-er1-confidential-supervisor.ps1',
-  'h444-er1-confidential-inspection-worker.mjs'].map(p=>({path:'scripts/lib/'+p,sha256:h(1)}));
+  'h444-er1-confidential-inspection-worker.mjs'].map(p=>({path:'scripts/lib/'+p,sha256:h(1)})).sort((a,b)=>a.path.localeCompare(b.path));
  const programClosureSha256=sha(canonical([...programs].sort((a,b)=>a.path.localeCompare(b.path))));
  const publicationSlot={schema:'forge.h444-er1-inventory-slot.v1',operationId:op,outputDirectorySha256:sha(OUT),
   pendingName:'partial-'+op+'.h444enc',finalName:'h444-er1-inspection-'+op+'.h444enc',deviceId:'2048',inodeId:'18446744073709551600'};
@@ -34,26 +34,27 @@ function fixture(phase='dispatch'){
   maximumAttempts:1,automaticRetries:0,operator:'synthetic-metadata-operator',reviewer:'synthetic-independent-reviewer',
   window:{...window},source:{project:'wtvdjndyxegudufrompx',snapshotId:'00000008-000097FC-1',ciphertextSha256:cipher,acquisitionReviewSha256:acquisition},
   programs,publicationSlot};
- const packet={schema:phase==='dispatch'?INSPECTION_OPERATOR_SCHEMA:INSPECTION_SLOT_PREPARATION_SCHEMA,operationId:op,
+ const publisherPrograms=[{path:'scripts/lib/h444-er1-inspection-handoff.mjs',sha256:h(1)}];
+ const packet={profile:'accepted-inspection04-v1',schema:phase==='dispatch'?INSPECTION_OPERATOR_SCHEMA:INSPECTION_SLOT_PREPARATION_SCHEMA,operationId:op,
   repositoryCandidate:'a'.repeat(40),operatorProgramSha256:h(2),ownerApprovalSha256:h(3),sourceRoot:ROOT,outputDirectory:OUT,
   sourceCipherPath:source,sourceCiphertextSha256:cipher,window:{...window},
   operatorPrograms:[...parentPaths.map(p=>({path:'scripts/lib/'+p,sha256:h(1)})),...programs],
   programClosureSha256,moduleGraphProofSha256:h(4),context:{accountContextSha256:h(5),hostContextSha256:h(6)},
   limits:{memoryBytes:1073741824,activeProcesses:4,maximumLogicalCpus:3}};
  if(phase==='dispatch')Object.assign(packet,{request,expected:{owner:'Synthetic Owner',ownerApprovalReference:'synthetic-unissued-owner-reference',
-  packageSha256:sha(canonical(request)),custodySha256:h(7),riskRenewalSha256:h(8),parentCustodySha256:parent,
+  packageSha256:sha(canonical(request)),custodySha256:h(7),riskRenewalSha256:h(8),parentCustodySha256:parent,independentReviewSha256:h(1),
   programClosureSha256,moduleGraphProofSha256:h(4),pathControlMode:'verified-exclusions',syncExclusionProofSha256:h(9),backupExclusionProofSha256:h(1),
   operator:request.operator,reviewer:request.reviewer,...packet.context},
   recordPaths:{parentCustody:join(ROOT,'.git/forge-private-evidence/h444-er1-native-proof-2205f33d-20261213/custody-renewal.json'),
-  custody:join(OUT,'custody.json'),riskRenewal:join(OUT,'risk-renewal.json'),independentReview:join(OUT,'independent-review.json'),moduleGraphProof:join(OUT,'module-graph-proof.json')},
-  executables:{node:{absolutePath:node,sha256:nodeHash},...Object.fromEntries(['bootstrap','supervisor','processor'].map((k,i)=>
-   [k,{path:programs[i].path,absolutePath:resolve(ROOT,programs[i].path),sha256:programs[i].sha256}]))},
-  slotRecordSha256:h(7),requestFileSha256:h(8)});
+  custody:join(OUT,'custody.json'),riskRenewal:join(OUT,'risk-renewal.json'),independentReview:join(OUT,'core-independent-review.json'),moduleGraphProof:join(OUT,'module-graph-proof.json')},
+  executables:{node:{absolutePath:node,sha256:nodeHash},...Object.fromEntries(Object.entries({bootstrap:'h444-er1-confidential-worker.mjs',supervisor:'h444-er1-confidential-supervisor.ps1',processor:'h444-er1-confidential-inspection-worker.mjs'}).map(([k,name])=>
+   [k,{path:'scripts/lib/'+name,absolutePath:resolve(ROOT,'scripts/lib/'+name),sha256:h(1)}]))},
+  slotRecordSha256:h(7),requestFileSha256:h(8),precheckedReviewSha256:h(4),handoffObserver:{pid:99,birthAt:'2026-12-16T11:59:58.000Z'},handoffPublisher:{programs:publisherPrograms,programClosureSha256:sha(canonical(publisherPrograms))},publicationPolicy:'normal'});
  return packet;
 }
-const opts=phase=>({phase,ownerApprovalSha256:h(3),operatorProgramSha256:h(2),now});
+const opts=phase=>({phase,profile:'accepted-inspection04-v1',ownerApprovalSha256:h(3),operatorProgramSha256:h(2),now});
 const check=(p,phase='dispatch')=>validateInspectionOperatorPacket(p,opts(phase));
-function owner(p){return{schema:'forge.h444-er1-inspection-operator-approval.v1',scope:'read-only-dependency-inspection',
+function owner(p){return{schema:INSPECTION_OWNER_SCHEMA,profile:p.profile,scope:'read-only-dependency-inspection',
  operationId:op,operatorProgramSha256:h(2),programClosureSha256:p.programClosureSha256,moduleGraphProofSha256:h(4),
  outputDirectorySha256:sha(OUT),sourceCiphertextSha256:cipher,inventoryProfile:'full-source-v2',
  inventoryRepresentation:'lossless-deflate-v1',maximumAttempts:1,automaticRetries:0,abandonedSlotDisposalApproved:true,
@@ -66,15 +67,15 @@ test('pure preparation and dispatch metadata validation never calls execution',(
  const p=fixture(),copy=check(p);assert.deepEqual(copy,p);assert.notEqual(copy,p);copy.window.notBefore='changed';assert.notEqual(p.window.notBefore,'changed');
  assert.equal(check(fixture('prepare-slot'),'prepare-slot').schema,INSPECTION_SLOT_PREPARATION_SCHEMA);
 });
-test('CLI requires one phase, exact03 packet and explicit two reviewed digests',()=>{
- const args=['--dispatch','--packet',join(OUT,'operator-packet.json'),'--packet-sha256',h(1),'--owner-approval-sha256',h(2)];
+test('CLI requires one phase, exact04 packet and explicit two reviewed digests',()=>{
+ const args=['--dispatch','--profile','accepted-inspection04-v1','--packet',join(OUT,'operator-packet.json'),'--packet-sha256',h(1),'--owner-approval-sha256',h(2)];
  assert.equal(parseInspectionDispatchArgs(args).phase,'dispatch');
  for(const bad of [args.slice(1),[...args,'--prepare-slot'],[...args,'--packet',join(OUT,'other.json')],
   args.map(v=>v===join(OUT,'operator-packet.json')?join(ROOT,'operator-packet.json'):v),args.map(v=>v===h(1)?'bad':v)])
   assert.throws(()=>parseInspectionDispatchArgs(bad));
- assert.equal(parseInspectionDispatchArgs(['--prepare-slot','--packet',join(OUT,'slot-preparation-packet.json'),'--packet-sha256',h(1),'--owner-approval-sha256',h(2)]).phase,'prepare-slot');
+ assert.equal(parseInspectionDispatchArgs(['--prepare-slot','--profile','accepted-inspection04-v1','--packet',join(OUT,'slot-preparation-packet.json'),'--packet-sha256',h(1),'--owner-approval-sha256',h(2)]).phase,'prepare-slot');
 });
-test('fixed03/source/op/owner/program/context bindings cannot be replaced',()=>{
+test('fixed04/source/op/owner/program/context bindings cannot be replaced',()=>{
  for(const fn of [p=>p.outputDirectory=join(ROOT,'other'),p=>p.sourceCipherPath=join(OUT,'forbidden.h444enc'),
   p=>p.sourceCiphertextSha256=h(1),p=>p.operationId='bad',p=>p.ownerApprovalSha256=h(1),p=>p.operatorProgramSha256=h(1),
   p=>p.expected.parentCustodySha256=h(1),p=>p.expected.accountContextSha256=h(1),p=>p.sourceRoot=join(ROOT,'subdir')])
@@ -188,7 +189,7 @@ test('source contract uses existing strict receipt policy, captured slot and one
  assert.match(source,/validateConfidentialJobReceipt\(value\.receipt,binding\)/);
  assert.match(source,/operator-dispatch-intent\.json/);
  assert.match(source,/maximumJobLaunches:1/);
- assert.match(source,/cleanupInventorySlot\(INSPECTION_OPERATOR_OUTPUT,slot/);
+ assert.match(source,/cleanupInventorySlot\(packet\.outputDirectory,slot/);
  assert.match(source,/publicationDisposition:'ABANDONED'/);
  assert.match(source,/activeProcessesAtClose:value\.receipt\?\.activeProcessesAtClose/);
  assert.match(source,/observationSha256:observationSha/);
@@ -198,5 +199,45 @@ test('source contract uses existing strict receipt policy, captured slot and one
  assert.doesNotMatch(source,/'-Action','(?:Protect|Unprotect|Restrict)'/);
  assert.doesNotMatch(source,/fs\.(?:readFileSync|lstatSync|statSync)\((?:packet\.)?sourceCipherPath/);
  assert.doesNotMatch(source,/decrypt(?:ExportBundle|MetadataEvidence)|dpapiKey\(/);
+});
+
+test('inspection03 reuse and cross-profile path/credential confusion are rejected',()=>{
+ const old03=resolve(ROOT,'.git/forge-private-evidence/h444-er1-native-proof-2205f33d-20261213/accepted-inspection-03/operator-packet.json');
+ assert.throws(()=>parseInspectionDispatchArgs(['--dispatch','--profile','accepted-inspection04-v1','--packet',old03,'--packet-sha256',h(1),'--owner-approval-sha256',h(2)]));
+ const synthetic=fixture();synthetic.profile='synthetic-handoff-v1';synthetic.outputDirectory=inspectionProfileOutput(synthetic.profile,op);
+ delete synthetic.sourceCipherPath;delete synthetic.sourceCiphertextSha256;synthetic.syntheticSource=structuredClone(INSPECTION_SYNTHETIC_SOURCE);
+ synthetic.syntheticMode='inspector-large';synthetic.request.schema=INSPECTION_SYNTHETIC_REQUEST_SCHEMA;synthetic.request.evidenceKind='synthetic-offline';
+ synthetic.request.source=structuredClone(INSPECTION_SYNTHETIC_SOURCE);
+ synthetic.request.publicationSlot.outputDirectorySha256=sha(synthetic.outputDirectory);
+ synthetic.expected.packageSha256=sha(canonical(synthetic.request));
+ const oldProcessor=synthetic.request.programs.find(x=>x.path.endsWith('/h444-er1-confidential-inspection-worker.mjs'));
+ oldProcessor.path='scripts/lib/h444-er1-confidential-synthetic-worker.mjs';
+ synthetic.request.programs.sort((a,b)=>a.path.localeCompare(b.path));
+ synthetic.operatorPrograms=synthetic.operatorPrograms.filter(x=>!x.path.endsWith('/h444-er1-confidential-inspection-worker.mjs')&&!x.path.endsWith('/h444-er1-confidential-synthetic-worker.mjs'));
+ synthetic.operatorPrograms.push({...oldProcessor});synthetic.programClosureSha256=sha(canonical(synthetic.request.programs));
+ synthetic.expected.programClosureSha256=synthetic.programClosureSha256;
+ synthetic.executables.processor={path:oldProcessor.path,absolutePath:resolve(ROOT,oldProcessor.path),sha256:oldProcessor.sha256};
+ for(const[k,name]of Object.entries({parentCustody:'parent-custody.json',custody:'custody.json',riskRenewal:'risk-renewal.json',independentReview:'core-independent-review.json',moduleGraphProof:'module-graph-proof.json'}))
+  synthetic.recordPaths[k]=join(synthetic.outputDirectory,name);
+ synthetic.expected.packageSha256=sha(canonical(synthetic.request));
+ const options={...opts('dispatch'),profile:'synthetic-handoff-v1',syntheticOperationId:op};
+ assert.doesNotThrow(()=>validateInspectionOperatorPacket(synthetic,options));
+ const o=owner(synthetic);o.scope='synthetic-offline-handoff';delete o.sourceCiphertextSha256;
+ o.syntheticSourceDescriptorSha256=sha(canonical(INSPECTION_SYNTHETIC_SOURCE));o.outputDirectorySha256=sha(synthetic.outputDirectory);
+ assert.doesNotThrow(()=>validateInspectionOwnerApproval(o,synthetic,{now}));
+ for(const modify of [p=>p.sourceCipherPath=source,p=>p.syntheticSource.project='wtvdjndyxegudufrompx',
+  p=>p.syntheticMode='silent-stall',p=>p.recordPaths.parentCustody=join(ROOT,'.git/forge-private-evidence/h444-er1-native-proof-2205f33d-20261213/custody-renewal.json'),
+  p=>p.outputDirectory=OUT,p=>p.publicationPolicy='synthetic-invalid-hold']){
+  const p=structuredClone(synthetic);modify(p);assert.throws(()=>validateInspectionOperatorPacket(p,options));
+ }
+ assert.throws(()=>validateInspectionOperatorPacket(synthetic,opts('dispatch')));
+ assert.throws(()=>inspectionProfileOutput('synthetic-handoff-v1','../escape'));
+});
+test('prechecked core digest field, observer and publisher source pins are mandatory for dispatch',()=>{
+ for(const change of [p=>delete p.precheckedReviewSha256,p=>delete p.handoffObserver,p=>delete p.handoffPublisher,
+  p=>p.handoffPublisher.programs[0].path='.git/private.json',p=>p.handoffPublisher.programClosureSha256=h(9),
+  p=>p.recordPaths.independentReview=join(OUT,'independent-review.json')]){
+  const p=fixture();change(p);assert.throws(()=>check(p));
+ }
 });
 
