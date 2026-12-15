@@ -1,0 +1,61 @@
+{
+  "schema": "forge.physical-file-admission-private-alias-note.v1",
+  "reviewer": "/root/final_stage_review",
+  "reviewedAt": "2026-12-15 23:09:00 UTC",
+  "priorReviewSha256": "eb5a3d4f8088c3b852066c00fe699afb3f16c1bfa37d9f344db64714c3f5c180",
+  "priorReviewModified": false,
+  "diagnostic": {
+    "path": "artifacts/tmp/vite-private-alias-diagnostic-proof-ae5af3a7-aa36-4eec-b501-9290265bfd4b.json",
+    "sha256": "e3fb9755cd3376d74bcd1a4e3c3fbe9f77530620e55ca06f61663898c4c940c1",
+    "runId": "ae5af3a7-aa36-4eec-b501-9290265bfd4b",
+    "startedAt": "2026-12-15T23:07:50.323Z",
+    "finishedAt": "2026-12-15T23:07:50.444Z",
+    "nodeVersion": "v20.20.0",
+    "sourcePins": [
+      {
+        "path": "apps/nursery/scripts/mw-anvil-source.ts",
+        "sha256": "12d4df67daa9d6bd3efb22d68d6fdf90a6b26157d64a1e0d8feaf81b85b89c85"
+      },
+      {
+        "path": "apps/nursery/vite.config.ts",
+        "sha256": "8d9ad53e0e72f323e2198ec218ee7ebf5497ffd765ad9f336950962f80775dfd"
+      }
+    ]
+  },
+  "observedRequests": [
+    {
+      "label": "direct-baseline",
+      "status": 403,
+      "syntheticCanaryPresent": false,
+      "lexicalFsDenyMatch": true
+    },
+    {
+      "label": "at-fs-trailing-dot",
+      "status": 404,
+      "syntheticCanaryPresent": false,
+      "lexicalFsDenyMatch": false
+    },
+    {
+      "label": "at-fs-encoded-space",
+      "status": 404,
+      "syntheticCanaryPresent": false,
+      "lexicalFsDenyMatch": false
+    },
+    {
+      "label": "direct-trailing-dot",
+      "status": 404,
+      "syntheticCanaryPresent": false,
+      "lexicalFsDenyMatch": false
+    }
+  ],
+  "observedClosure": {
+    "serverClosed": true,
+    "fixtureRemoved": true,
+    "implementationUnchanged": true
+  },
+  "conclusion": "No canary disclosure was observed: the normal fake.git request returned403 and the three tested alias requests returned404. No source correction or broader audit is indicated by this diagnostic.",
+  "limitation": "The alias requests did not match the lexical fs.deny glob. Their404 responses must not be described as successful alias-pattern enforcement, a universal alias guarantee or verification of a real protected path.",
+  "authenticEvidenceAccessed": false,
+  "runtimeSourceChanged": false,
+  "inspectionOrCertificationAuthorityGranted": false
+}

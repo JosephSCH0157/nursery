@@ -157,6 +157,7 @@ docs/security/HAMMER_DEV_MEDIA_BOUNDARY* text eol=lf
 docs/security/HAMMER_DEV_RECORDING_ACCESS.md text eol=lf
 artifacts/tmp/hammer-dev-media-security-proof-*.json text eol=lf
 artifacts/tmp/forge-physical-file-admission-proof-*.json text eol=lf
+artifacts/tmp/vite-private-alias-diagnostic-proof-*.json text eol=lf
 docs/security/FORGE_PHYSICAL_FILE_ADMISSION* text eol=lf
 
 # Generated artifacts/mirrors (do not hand edit)

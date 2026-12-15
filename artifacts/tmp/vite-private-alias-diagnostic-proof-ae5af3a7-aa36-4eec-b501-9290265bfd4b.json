@@ -1,0 +1,66 @@
+{
+  "schema": "forge.vite-private-component-alias-diagnostic.v1",
+  "runId": "ae5af3a7-aa36-4eec-b501-9290265bfd4b",
+  "startedAt": "2026-12-15T23:07:50.323Z",
+  "syntheticOnly": true,
+  "realProtectedPathsAccessed": false,
+  "nodeVersion": "v20.20.0",
+  "implementation": [
+    {
+      "path": "apps/nursery/scripts/mw-anvil-source.ts",
+      "sha256": "12d4df67daa9d6bd3efb22d68d6fdf90a6b26157d64a1e0d8feaf81b85b89c85"
+    },
+    {
+      "path": "apps/nursery/vite.config.ts",
+      "sha256": "8d9ad53e0e72f323e2198ec218ee7ebf5497ffd765ad9f336950962f80775dfd"
+    }
+  ],
+  "requests": [
+    {
+      "label": "direct-baseline",
+      "status": 403,
+      "bodyBytes": 690,
+      "bodySha256": "b61a43bf4ad788425a1894b847658e4ed9bed636c5052f3c305a354f64594366",
+      "syntheticCanaryPresent": false,
+      "lexicalFsDenyMatch": true
+    },
+    {
+      "label": "at-fs-trailing-dot",
+      "status": 404,
+      "bodyBytes": 0,
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "syntheticCanaryPresent": false,
+      "lexicalFsDenyMatch": false
+    },
+    {
+      "label": "at-fs-encoded-space",
+      "status": 404,
+      "bodyBytes": 0,
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "syntheticCanaryPresent": false,
+      "lexicalFsDenyMatch": false
+    },
+    {
+      "label": "direct-trailing-dot",
+      "status": 404,
+      "bodyBytes": 0,
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "syntheticCanaryPresent": false,
+      "lexicalFsDenyMatch": false
+    }
+  ],
+  "serverClosed": true,
+  "fixtureRemoved": true,
+  "fsDeny": [
+    ".env",
+    ".env.*",
+    "*.{crt,pem}",
+    "**/.git/**",
+    "D:/nursery/nursery/artifacts/tmp/vite-private-alias-diagnostic-ae5af3a7-aa36-4eec-b501-9290265bfd4b/anvil-assets",
+    "D:/nursery/nursery/artifacts/tmp/vite-private-alias-diagnostic-ae5af3a7-aa36-4eec-b501-9290265bfd4b/anvil-assets/**",
+    "D:/nursery*([. ])/nursery*([. ])/artifacts*([. ])/tmp*([. ])/vite-private-alias-diagnostic-ae5af3a7-aa36-4eec-b501-9290265bfd4b*([. ])/anvil-assets*([. ])",
+    "D:/nursery*([. ])/nursery*([. ])/artifacts*([. ])/tmp*([. ])/vite-private-alias-diagnostic-ae5af3a7-aa36-4eec-b501-9290265bfd4b*([. ])/anvil-assets*([. ])/**"
+  ],
+  "finishedAt": "2026-12-15T23:07:50.444Z",
+  "implementationUnchanged": true
+}
