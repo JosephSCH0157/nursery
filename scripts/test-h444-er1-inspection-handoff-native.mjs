@@ -192,7 +192,7 @@ export async function mainHandoff(argv=process.argv.slice(2)){
   try{return libs.protocol.sanitizeInspectionMetadataHelperResult(payload.action,r.output);}finally{r.output.fill(0);}}
  async function processSnapshot(ids,window){const r=await ps(['-NoLogo','-NoProfile','-NonInteractive','-Command',HANDOFF_PROCESS_SCRIPT],Buffer.from(JSON.stringify({ids})),window,'exact-process-metadata');
   try{const v=JSON.parse(r.output);assert.equal(v.schema,'forge.h444-er1-exact-process-metadata.v1');assert.ok(Array.isArray(v.rows));return v;}finally{r.output.fill(0);}}
- async function canonical(c,phase,packetSha){ctx.sourceCheck();const argv=[publicPath(LAUNCHER),phase==='prepare-slot'?'--prepare-slot':'--dispatch','--profile',PROFILE,'--operation-id',c.operationId,
+ async function runCanonicalPhase(c,phase,packetSha){ctx.sourceCheck();const argv=[publicPath(LAUNCHER),phase==='prepare-slot'?'--prepare-slot':'--dispatch','--profile',PROFILE,'--operation-id',c.operationId,
   '--packet',join(c.outputDirectory,phase==='prepare-slot'?'slot-preparation-packet.json':'operator-packet.json'),'--packet-sha256',packetSha,'--owner-approval-sha256',c.ownerApprovalSha256];
   const r=await runHandoffProcess(NODE,argv,Buffer.alloc(0),{window:c.window,timeoutMs:Math.max(1,validateHandoffWindow(c.window).expiry-Date.now()),requireHeadroom:libs.headroom.requireH444HostHeadroom,
    onSpawn:(pid,startedAt)=>{if(phase!=='dispatch')return;assert.ok(Number.isSafeInteger(pid)&&pid>0);
@@ -225,7 +225,7 @@ export async function mainHandoff(argv=process.argv.slice(2)){
     restorationAuthorized:false,productionAccessAuthorized:false,hostedChangesAuthorized:false,externalSpendingAuthorized:false,financialActivationAuthorized:false,deploymentAuthorized:false,certificationPassAuthorized:false};
    c.ownerApprovalSha256=writeCase(c,'owner-approval.json',owner).sha256;common.ownerApprovalSha256=c.ownerApprovalSha256;
    const prep=writeCase(c,'slot-preparation-packet.json',common);libs.protocol.validateInspectionOwnerApproval(owner,common);libs.protocol.validateInspectionOperatorPacket(common,{phase:'prepare-slot',profile:PROFILE,syntheticOperationId:c.operationId,ownerApprovalSha256:c.ownerApprovalSha256,operatorProgramSha256:launcherSha});
-   requireCleanHandoffChild(await canonical(c,'prepare-slot',prep.sha256));const slotRecord=caseJson(c,'publication-slot.json');c.slotRecordSha256=slotRecord.sha256;c.publicationSlot=slotRecord.value.slot;
+   requireCleanHandoffChild(await runCanonicalPhase(c,'prepare-slot',prep.sha256));const slotRecord=caseJson(c,'publication-slot.json');c.slotRecordSha256=slotRecord.sha256;c.publicationSlot=slotRecord.value.slot;
    const request={schema:libs.protocol.INSPECTION_SYNTHETIC_REQUEST_SCHEMA,evidenceKind:'synthetic-offline',candidate:'2205f33d080581bea019728b64e63358b2a769f3',operationId:c.operationId,
     maximumAttempts:1,automaticRetries:0,operator:'synthetic-native-operator',reviewer:'independent-native-reviewer',source:libs.protocol.INSPECTION_SYNTHETIC_SOURCE,inventoryProfile:'full-source-v2',inventoryRepresentation:'lossless-deflate-v1',
     publicationSlot:c.publicationSlot,window:c.window,programs:graph.programs};
@@ -274,7 +274,7 @@ export async function mainHandoff(argv=process.argv.slice(2)){
   assert.equal(pub.value.dispatchApprovalPublished,false);assert.ok(Number.isSafeInteger(pub.value.publisherPid)&&pub.value.publisherPid>0);
  }
  for(const c of plan.cases){validateHandoffWindow(c.window,now(),'dispatch');
-  const packet=caseJson(c,'operator-packet.json');const parent=await canonical(c,'dispatch',packet.sha256);assert.ok(parent.actualClose&&!parent.killRequested&&!parent.overflow&&!parent.spawnError&&parent.stderrBytes===0);
+  const packet=caseJson(c,'operator-packet.json');const parent=await runCanonicalPhase(c,'dispatch',packet.sha256);assert.ok(parent.actualClose&&!parent.killRequested&&!parent.overflow&&!parent.spawnError&&parent.stderrBytes===0);
   const publisherReady=caseJson(c,'publisher-ready.json');
   if(!caseJson(c,'parent-waiting.json',true)){
    writeCase(c,'driver-case-outcome.json',{schema:'forge.h444-er1-synthetic-handoff-driver-case.v1',status:'HOLD',reason:'CANONICAL_PARENT_CLOSED_BEFORE_WAIT',runId,caseName:c.name,operationId:c.operationId,window:c.window,actualParentClose:publicHandoffChild(parent),observedAt:now(),syntheticOnly:true});

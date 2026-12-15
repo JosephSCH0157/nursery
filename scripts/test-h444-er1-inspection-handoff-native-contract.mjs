@@ -4,6 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {resolve,join} from 'node:path';
+import {readFileSync} from 'node:fs';
+import ts from '../node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js';
 import {HANDOFF_CASES,HANDOFF_BASE,syntheticHandoffDirectory,handoffPrecise,validateHandoffWindow,planSyntheticEmptyFixtureCleanup} from './test-h444-er1-inspection-handoff-native.mjs';
 import {validateSyntheticHandoffDisposition,validateSyntheticHandoffTiming} from './lib/h444-er1-synthetic-handoff-observer.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex'),op='11111111-2222-4333-8444-555555555555';
@@ -14,6 +16,14 @@ function fixture(){return {scope:'SYNTHETIC_ONLY_NOT_AUTHORITY',operationId:op,o
  pidObservation:{pid:12345,observedAt:'2026-12-16T12:05:59.000Z',absent:true},jobMetadata:{launchBindingPresent:false,supervisorObservationPresent:false,attemptJournalPresent:false},
  pending:{state:'PRESENT',isFile:true,isSymbolicLink:false,deviceId:slot.deviceId,inodeId:slot.inodeId,bytes:'0',links:'1'},final:{state:'ABSENT'}};}
 const reject=change=>{const v=fixture();change(v);assert.throws(()=>planSyntheticEmptyFixtureCleanup(v,at));};
+test('preparation JSON serializer keeps its module binding through runtime scopes',()=>{
+ const file=ts.createSourceFile('driver.mjs',readFileSync(new URL('./test-h444-er1-inspection-handoff-native.mjs',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
+ const moduleBindings=[],nestedBindings=[];
+ function walk(node,depth=0){let next=depth;if(ts.isFunctionLike(node))next++;
+  if((ts.isVariableDeclaration(node)||ts.isFunctionDeclaration(node)||ts.isParameter(node))&&node.name?.getText(file)==='canonical')(depth===0?moduleBindings:nestedBindings).push(node);
+  ts.forEachChild(node,n=>walk(n,next));}
+ walk(file);assert.equal(moduleBindings.length,1);assert.equal(nestedBindings.length,0,'runtime controller must not shadow the metadata serializer');
+});
 test('exact four cases reuse existing modes and include the real late case',()=>{assert.deepEqual(HANDOFF_CASES.map(x=>x.name),['timely-large','timely-after-write','invalid-review','late-review']);assert.deepEqual([...new Set(HANDOFF_CASES.map(x=>x.syntheticMode))],['inspector-large','inspector-after-write']);});
 test('synthetic fixture cleanup returns only the captured pending name',()=>{const result=planSyntheticEmptyFixtureCleanup(fixture(),at);assert.equal(result.scope,'SYNTHETIC_ONLY_NOT_AUTHORITY');assert.equal(result.pendingName,slot.pendingName);assert.equal(result.inodeId,'9007199254740993');assert.equal(result.outputDirectory,directory);});
 test('fixture cleanup rejects every accepted/acquisition directory',()=>{for(const p of ['accepted-inspection-03','accepted-inspection-04','acquisition','offline-inspector-'+op+'/..'])reject(v=>v.outputDirectory=resolve(HANDOFF_BASE,p));reject(v=>v.scope='ACCEPTED');});
