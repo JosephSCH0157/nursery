@@ -76,7 +76,18 @@ async function runCase(caseDef: CaseDef): Promise<void> {
     delete process.env.HAMMER_OPENAI_TRANSCRIBE_TIMEOUT_MS;
   }
 
-  const middleware = createHammerPrepMiddleware();
+  // This suite verifies policy/financial preflight. Filesystem admission is
+  // exercised by the native generated-fixture suite, not bypassed in production.
+  let fixtureRoot: string | null = null;
+  const middleware = createHammerPrepMiddleware({
+    readLocalMedia: async (request) => {
+      assert.equal(request.root, fixtureRoot);
+      assert.equal(request.relativePath, "source.wav");
+      assert.ok(fixtureRoot);
+      return { bytes: Buffer.from("fake-audio-bytes"), root: fixtureRoot,
+        relativePath: "source.wav", absolutePath: path.join(fixtureRoot, "source.wav") };
+    },
+  });
   const server = await listenServer((req, res) => {
     middleware(req, res, (error) => {
       if (error) {
@@ -91,6 +102,7 @@ async function runCase(caseDef: CaseDef): Promise<void> {
   });
 
   const tempRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), "hammer-transcript-preflight-"));
+  fixtureRoot = tempRoot;
   try {
     const mediaName = "source.wav";
     await fsPromises.writeFile(path.join(tempRoot, mediaName), Buffer.from("fake-audio-bytes"));

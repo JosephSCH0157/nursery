@@ -1,10 +1,10 @@
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import type { IncomingMessage } from "node:http";
-import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import type { AdmittedLocalMediaReader } from "./hammer-dev-media-guard";
 import { detectHammerMediaRuntime } from "./hammer-media-runtime";
 import type {
   HammerStudioRackRenderRequest,
@@ -33,6 +33,7 @@ type HammerRenderRequestContext = {
   origin: string;
   authorization: string | null;
   userAuthorization: string | null;
+  readLocalMedia?: AdmittedLocalMediaReader;
   commitFinalAudioMaster?: (args: {
     request: NormalizedStudioRackRenderRequest;
     identity: HammerFinalAudioRenderIdentity;
@@ -205,27 +206,6 @@ function readErrorMessage(payload: unknown, fallback: string): string {
     ?? fallback;
 }
 
-function isSafeRelpath(value: string): boolean {
-  const normalized = value.replace(/\\/g, "/");
-  const parts = normalized.split("/").filter(Boolean);
-  return parts.length > 0 && parts.every((part) => part !== "." && part !== "..");
-}
-
-function resolveMediaFileAbs(localRootAbs: string, localRelpath: string): string | null {
-  if (!isSafeRelpath(localRelpath)) {
-    return null;
-  }
-
-  const rootAbs = path.resolve(localRootAbs);
-  const absolutePath = path.resolve(rootAbs, ...localRelpath.replace(/\\/g, "/").split("/").filter(Boolean));
-  const relative = path.relative(rootAbs, absolutePath);
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
-    return null;
-  }
-
-  return absolutePath;
-}
-
 function readHeaderString(value: string | string[] | undefined): string | null {
   if (Array.isArray(value)) {
     return readTrimmed(value[0]);
@@ -390,47 +370,6 @@ function buildArtifactRelpath(request: NormalizedStudioRackRenderRequest, source
     .slice(0, 12);
   const filename = `${sanitizeSlug(extensionless) || "source"}--${hash}.wav`;
   return ["hammer", "render", "studio-rack", sanitizeSlug(request.workpiece_id) || "workpiece", filename].join("/");
-}
-
-async function writeBestEffortLocalArtifact(args: {
-  localRootAbs: string | null;
-  relpath: string;
-  bytes: Buffer;
-}): Promise<{ outputLocalRelpath: string | null; writeFailed: boolean; writeFailureReason: string | null }> {
-  if (!args.localRootAbs || !path.isAbsolute(args.localRootAbs)) {
-    return {
-      outputLocalRelpath: null,
-      writeFailed: false,
-      writeFailureReason: null,
-    };
-  }
-
-  const absolutePath = resolveMediaFileAbs(args.localRootAbs, args.relpath);
-  if (!absolutePath) {
-    return {
-      outputLocalRelpath: null,
-      writeFailed: true,
-      writeFailureReason: "Hammer could not resolve the local Studio Rack output path.",
-    };
-  }
-
-  try {
-    await fsPromises.mkdir(path.dirname(absolutePath), { recursive: true });
-    await fsPromises.writeFile(absolutePath, args.bytes);
-    return {
-      outputLocalRelpath: args.relpath,
-      writeFailed: false,
-      writeFailureReason: null,
-    };
-  } catch (error) {
-    return {
-      outputLocalRelpath: null,
-      writeFailed: true,
-      writeFailureReason: error instanceof Error && error.message.trim()
-        ? error.message
-        : "Hammer could not write local Studio Rack output.",
-    };
-  }
 }
 
 async function renderWaveBufferWithFfmpeg(args: {
@@ -665,23 +604,32 @@ async function loadSourceMedia(
   request: NormalizedStudioRackRenderRequest,
   context?: HammerRenderRequestContext,
 ): Promise<LoadedSourceMedia> {
-  if (request.local_root_abs && request.local_relpath && path.isAbsolute(request.local_root_abs)) {
-    const absolutePath = resolveMediaFileAbs(request.local_root_abs, request.local_relpath);
-    if (absolutePath && fs.existsSync(absolutePath)) {
-      const stat = await fsPromises.stat(absolutePath);
-      if (stat.isFile()) {
-        if (stat.size > MAX_SOURCE_BYTES) {
-          throw new Error(`Hammer Studio Rack render supports source media up to ${Math.round(MAX_SOURCE_BYTES / (1024 * 1024))} MiB.`);
-        }
-        return {
-          sourceLabel: absolutePath,
-          sourceExtension: path.extname(absolutePath).toLowerCase(),
-          sourceBytes: await fsPromises.readFile(absolutePath),
-          canonicalWorkpiecePath: request.canonical_workpiece_path,
-          localRootAbs: request.local_root_abs,
-        };
+  if (request.local_root_abs || request.local_relpath) {
+    if (!context?.readLocalMedia) throw new Error("Hammer local media access is unavailable.");
+    let admitted;
+    try {
+      admitted = await context.readLocalMedia({
+        root: request.local_root_abs,
+        relativePath: request.local_relpath,
+        maximumBytes: MAX_SOURCE_BYTES,
+      });
+    } catch (error) {
+      if (error && typeof error === "object" && "status" in error && error.status === 413) {
+        throw new Error(`Hammer Studio Rack render supports source media up to ${Math.round(MAX_SOURCE_BYTES / (1024 * 1024))} MiB.`);
       }
+      throw new Error("Hammer local media access was denied.");
     }
+    if (!Buffer.isBuffer(admitted.bytes)) throw new Error("Hammer local media access was denied.");
+    if (admitted.bytes.byteLength > MAX_SOURCE_BYTES) {
+      throw new Error(`Hammer Studio Rack render supports source media up to ${Math.round(MAX_SOURCE_BYTES / (1024 * 1024))} MiB.`);
+    }
+    return {
+      sourceLabel: admitted.absolutePath,
+      sourceExtension: path.extname(admitted.absolutePath).toLowerCase(),
+      sourceBytes: admitted.bytes,
+      canonicalWorkpiecePath: request.canonical_workpiece_path,
+      localRootAbs: admitted.root,
+    };
   }
 
   if (!request.canonical_workpiece_path) {
@@ -701,13 +649,15 @@ async function loadSourceMedia(
     sourceExtension: path.extname(request.canonical_workpiece_path).toLowerCase(),
     sourceBytes: bytes,
     canonicalWorkpiecePath: request.canonical_workpiece_path,
-    localRootAbs: request.local_root_abs,
+    // Canonical cloud access does not authorize an optional local mirror.
+    localRootAbs: null,
   };
 }
 
 export function createHammerStudioRackRenderRequestContext(
   req: IncomingMessage,
   commitFinalAudioMaster?: HammerRenderRequestContext["commitFinalAudioMaster"],
+  readLocalMedia?: AdmittedLocalMediaReader,
 ): HammerRenderRequestContext {
   const forwardedProto = readHeaderString(req.headers["x-forwarded-proto"]);
   const host = readHeaderString(req.headers.host) ?? "localhost";
@@ -716,6 +666,7 @@ export function createHammerStudioRackRenderRequestContext(
     authorization: readHeaderString(req.headers.authorization),
     userAuthorization: readHeaderString(req.headers["x-forge-user-authorization"]),
     commitFinalAudioMaster,
+    readLocalMedia,
   };
 }
 
@@ -911,7 +862,9 @@ export async function handleHammerStudioRackRenderRequest(
       output: { canonicalAssetId: null, contentHash: outputContentHash, workpiecePath: outputWorkpiecePath, mimeType: OUTPUT_MIME_TYPE, durationMs: outputDurationMs ?? 0, sampleRate: 48000, channels: 2 },
     });
 
-    let commitError: string | null = null;
+    let commitError: string | null = canUseCanonicalTongsContext(context)
+      ? null
+      : "Canonical Studio Rack output authority is unavailable.";
     let canonicalAudioMaster: HammerFinalAudioMasterAuthority | null = null;
     if (canUseCanonicalTongsContext(context)) {
       try {
@@ -960,18 +913,20 @@ export async function handleHammerStudioRackRenderRequest(
       }
     }
 
-    const localArtifactWrite = await writeBestEffortLocalArtifact({
-      localRootAbs: sourceMedia.localRootAbs,
-      relpath: outputWorkpiecePath,
-      bytes: renderedWaveBytes,
-    });
+    // Read admission does not authorize a local output path. Tongs remains the
+    // canonical output and playback authority.
+    const localArtifactWrite: { outputLocalRelpath: string | null; writeFailed: boolean; writeFailureReason: string | null } = {
+      outputLocalRelpath: null,
+      writeFailed: false,
+      writeFailureReason: null,
+    };
 
     return {
       status: 200,
       payload: {
         ok: true,
         data: {
-          status: "processed",
+          status: commitError ? "failed" : "processed",
           requested_backend: request.requested_backend,
           resolved_backend: shouldApplyRack ? "ffmpeg" : "native",
           processed_at: new Date().toISOString(),

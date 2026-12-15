@@ -1,12 +1,12 @@
-import { defineConfig, type Connect } from "vite";
-import type { ServerResponse } from "node:http";
+import { defineConfig } from "vite";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
-import { resolve, join, dirname, isAbsolute, extname, sep } from "path";
+import { resolve, join, dirname, isAbsolute } from "path";
 import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import { createHammerDevMediaMiddleware } from "./scripts/mw-hammer-dev-media";
-import { parseHammerDevMediaRoots } from "./scripts/hammer-dev-media-guard";
+import { createRecordingGuard, parseHammerDevMediaRoots } from "./scripts/hammer-dev-media-guard";
+import { anvilAssetFsDenyPatterns, createAnvilSourceMiddleware } from "./scripts/mw-anvil-source";
 import { createHammerPrepMiddleware } from "./scripts/mw-hammer-prep";
 import { mwAnvilWhisperApi } from "./scripts/mw-anvil-whisper-api";
 import { mwHearthChatApi } from "./scripts/mw-hearth-chat-api";
@@ -22,127 +22,12 @@ const RETRYABLE_PUBLIC_COPY_CODES = new Set(["EPERM", "EBUSY", "ENOTEMPTY"]);
 const PUBLIC_COPY_RETRIES = 6;
 const PUBLIC_COPY_RETRY_DELAY_MS = 50;
 const EXTRA_FS_ALLOW_ENV_KEYS = ["FORGE_VITE_FS_ALLOW", "FORGE_MEDIA_ROOTS"] as const;
-const ANVIL_DEV_ROUTE_PREFIX = "/anvil/";
 const DEV_SERVER_HOST = process.env.FORGE_VITE_HOST?.trim() || "127.0.0.1";
 const DEV_SERVER_PORT = Number(process.env.FORGE_VITE_PORT || "5173");
 const DEV_HMR_HOST = process.env.FORGE_VITE_HMR_HOST?.trim() || DEV_SERVER_HOST;
 const DEV_HMR_PORT = Number(process.env.FORGE_VITE_HMR_PORT || String(DEV_SERVER_PORT));
 const OPENAI_BROWSER_CERTIFICATION = resolveOpenAiTextBrowserCertificationRuntime();
-
-function getMimeType(filePath: string): string {
-  switch (extname(filePath).toLowerCase()) {
-    case ".css":
-      return "text/css; charset=utf-8";
-    case ".html":
-      return "text/html; charset=utf-8";
-    case ".ico":
-      return "image/x-icon";
-    case ".jpeg":
-    case ".jpg":
-      return "image/jpeg";
-    case ".js":
-    case ".mjs":
-      return "text/javascript; charset=utf-8";
-    case ".json":
-    case ".map":
-      return "application/json; charset=utf-8";
-    case ".png":
-      return "image/png";
-    case ".svg":
-      return "image/svg+xml";
-    case ".txt":
-      return "text/plain; charset=utf-8";
-    case ".webm":
-      return "video/webm";
-    case ".webmanifest":
-      return "application/manifest+json; charset=utf-8";
-    case ".xml":
-      return "application/xml; charset=utf-8";
-    default:
-      return "application/octet-stream";
-  }
-}
-
-function normalizeAnvilAssetPath(url: string | undefined): string | null {
-  const rawUrl = typeof url === "string" ? url : "";
-  const pathname = rawUrl.split("?")[0]?.split("#")[0] ?? "";
-  if (pathname === "/anvil" || pathname === "/anvil/") {
-    return "teleprompter_pro.html";
-  }
-  if (!pathname.startsWith(ANVIL_DEV_ROUTE_PREFIX)) return null;
-  const encodedRelative = pathname.slice(ANVIL_DEV_ROUTE_PREFIX.length);
-  if (!encodedRelative) return null;
-  let decodedRelative: string;
-  try {
-    decodedRelative = decodeURIComponent(encodedRelative);
-  } catch {
-    return null;
-  }
-  const normalized = decodedRelative.replace(/\\/g, "/");
-  if (
-    normalized.length === 0
-    || normalized.startsWith("/")
-    || normalized.split("/").some((segment) => segment === ".." || segment.length === 0)
-  ) {
-    return null;
-  }
-  return normalized;
-}
-
-function resolveInside(rootDir: string, relativePath: string): string | null {
-  const candidate = resolve(rootDir, relativePath);
-  const normalizedRoot = `${rootDir}${sep}`;
-  if (candidate === rootDir || candidate.startsWith(normalizedRoot)) {
-    return candidate;
-  }
-  return null;
-}
-
-function createAnvilSourceMiddleware() {
-  return async (
-    req: Connect.IncomingMessage,
-    res: ServerResponse,
-    next: Connect.NextFunction,
-  ) => {
-    const relativePath = normalizeAnvilAssetPath(req.url);
-    if (!relativePath) {
-      next();
-      return;
-    }
-
-    const sourceRoot = resolve(__dirname, "../anvil");
-    const publicMirrorRoot = resolve(__dirname, "public", "anvil");
-    const candidatePaths = [
-      resolveInside(sourceRoot, relativePath),
-      resolveInside(publicMirrorRoot, relativePath),
-    ].filter((value): value is string => !!value);
-
-    for (const candidatePath of candidatePaths) {
-      try {
-        const stats = await fsPromises.stat(candidatePath);
-        if (!stats.isFile()) continue;
-        res.statusCode = 200;
-        res.setHeader("Content-Type", getMimeType(candidatePath));
-        if (candidatePath.toLowerCase().endsWith(".html")) {
-          res.setHeader("Cache-Control", "no-store");
-          if (DISPOSABLE_BROWSER) {
-            res.end(isolateDisposableHtml(await fsPromises.readFile(candidatePath, "utf8")));
-            return;
-          }
-        }
-        fs.createReadStream(candidatePath)
-          .on("error", (error) => next(error))
-          .pipe(res);
-        return;
-      } catch {
-        // Try the next candidate path. Locked or missing public mirror files
-        // should not stop dev from loading Anvil.
-      }
-    }
-
-    next();
-  };
-}
+const ANVIL_ASSET_ROOTS = [resolve(__dirname, "../anvil"), resolve(__dirname, "public", "anvil")];
 
 function isRetryableCopyError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -223,7 +108,11 @@ export default defineConfig({
       name: "nursery:tongs-commit-api",
       async configureServer(server) {
         if (DISPOSABLE_BROWSER) server.middlewares.use(disposableRuntimeMiddleware(DISPOSABLE_BROWSER));
-        server.middlewares.use(createAnvilSourceMiddleware());
+        const anvilAssets = createAnvilSourceMiddleware({
+          allowedRoots: ANVIL_ASSET_ROOTS,
+          transformHtml: DISPOSABLE_BROWSER ? isolateDisposableHtml : undefined,
+        });
+        server.middlewares.use(anvilAssets);
         const tongsMiddleware = await createNurseryTongsMiddleware({
           routePrefix: "/tongs",
           testOnlyOptionsOverride: OPENAI_BROWSER_CERTIFICATION?.tongs,
@@ -236,18 +125,19 @@ export default defineConfig({
         server.watcher.once("close", disposeTongsMiddleware);
         server.middlewares.use(mwHearthChatApi(OPENAI_BROWSER_CERTIFICATION?.hearth));
         server.middlewares.use(mwAnvilWhisperApi());
-        const recordingMedia = createHammerDevMediaMiddleware({
-          allowedRoots: parseHammerDevMediaRoots(process.env.FORGE_HAMMER_DEV_MEDIA_ROOTS),
-        });
+        const localMediaAdmission = createRecordingGuard(parseHammerDevMediaRoots(process.env.FORGE_HAMMER_DEV_MEDIA_ROOTS));
+        const recordingMedia = createHammerDevMediaMiddleware({ admission: localMediaAdmission });
         server.middlewares.use(recordingMedia);
         const closeRecordingMedia = () => {
-          void recordingMedia.dispose().catch(() => {
+          void Promise.all([recordingMedia.dispose(), anvilAssets.dispose()]).catch(() => {
             server.config.logger.error("Hammer recording guard shutdown could not be confirmed.");
           });
         };
         server.httpServer?.once("close", closeRecordingMedia);
         server.watcher.once("close", closeRecordingMedia);
-        server.middlewares.use(createHammerPrepMiddleware(OPENAI_BROWSER_CERTIFICATION?.hammer));
+        server.middlewares.use(createHammerPrepMiddleware({
+          ...OPENAI_BROWSER_CERTIFICATION?.hammer, readLocalMedia: localMediaAdmission.readMedia,
+        }));
       },
     },
   ],
@@ -271,6 +161,10 @@ export default defineConfig({
       protocol: "ws",
     },
     fs: {
+      strict: true,
+      // Preserve Vite 7.2.4's defaults (not exported by its public API) and close
+      // /@fs and root-relative aliases of the separately guarded asset roots.
+      deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", ...anvilAssetFsDenyPatterns(ANVIL_ASSET_ROOTS)],
       allow: [
         resolve(__dirname, ".."),
         resolve(__dirname, "../.."),

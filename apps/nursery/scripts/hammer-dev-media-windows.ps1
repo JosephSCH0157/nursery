@@ -12,7 +12,8 @@ $exitCode = 0
 # cancellation before READY. Do not close it in finally while this process runs.
 $compilerJob = [IntPtr]::Zero
 function Denied {
-  [Console]::Out.WriteLine('{"ok":false,"statusCode":403,"error":"media_access_denied"}')
+  param([int]$statusCode = 403)
+  [Console]::Out.WriteLine(('{"ok":false,"statusCode":' + $statusCode + ',"error":"media_access_denied"}'))
   [Console]::Out.Flush()
 }
 try {
@@ -98,6 +99,8 @@ namespace ForgeHammerDevMedia {
     public string contentType;
   }
   internal sealed class MissingDirectory : Exception { }
+  public sealed class MissingFile : Exception { }
+  public sealed class FileTooLarge : Exception { }
   internal sealed class Opened : IDisposable {
     internal SafeFileHandle handle;
     internal Native.Info info;
@@ -248,6 +251,7 @@ namespace ForgeHammerDevMedia {
       if (handle.IsInvalid) {
         int error = Marshal.GetLastWin32Error(); handle.Dispose();
         if (directory && (error == 2 || error == 3)) throw new MissingDirectory();
+        if (!directory && (error == 2 || error == 3)) throw new MissingFile();
         throw new UnauthorizedAccessException();
       }
       try {
@@ -278,7 +282,31 @@ namespace ForgeHammerDevMedia {
       long stamp = checked((long)(((ulong)file.info.modified.high << 32) | file.info.modified.low));
       return DateTime.FromFileTimeUtc(stamp).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
     }
-    private static string ContentType(string extension) {
+    private static string ContentType(string extension, bool asset) {
+      if (asset) {
+        switch (extension.ToLowerInvariant()) {
+          case ".html": return "text/html; charset=utf-8";
+          case ".css": return "text/css; charset=utf-8";
+          case ".js": case ".mjs": return "text/javascript; charset=utf-8";
+          case ".json": case ".map": return "application/json; charset=utf-8";
+          case ".ico": return "image/x-icon";
+          case ".jpeg": case ".jpg": return "image/jpeg";
+          case ".png": return "image/png";
+          case ".svg": return "image/svg+xml";
+          case ".gif": return "image/gif";
+          case ".webp": return "image/webp";
+          case ".avif": return "image/avif";
+          case ".txt": return "text/plain; charset=utf-8";
+          case ".webmanifest": return "application/manifest+json; charset=utf-8";
+          case ".xml": return "application/xml; charset=utf-8";
+          case ".wasm": return "application/wasm";
+          case ".woff": return "font/woff";
+          case ".woff2": return "font/woff2";
+          case ".ttf": return "font/ttf";
+          case ".otf": return "font/otf";
+          case ".ogg": case ".oga": return "audio/ogg";
+        }
+      }
       switch (extension.ToLowerInvariant()) {
         case ".mp4": return "video/mp4"; case ".webm": return "video/webm"; case ".mov": return "video/quicktime";
         case ".wav": return "audio/wav"; case ".mp3": return "audio/mpeg"; case ".m4a": return "audio/mp4";
@@ -352,10 +380,11 @@ namespace ForgeHammerDevMedia {
       }
       result.statusCode = 206; result.start = start; result.end = end; result.length = checked(end - start + 1); return result;
     }
-    public static StreamSession Stream(string requested, RootPin expected, string relativePath, string range, bool rangeProvided) {
+    public static StreamSession Stream(string requested, RootPin expected, string relativePath, string range, bool rangeProvided, bool asset, long maximumBytes) {
       string rootPath = Absolute(requested, false), relative = Relative(relativePath, false);
       string extension = Path.GetExtension(relative).ToLowerInvariant();
-      if (!Media.Contains(extension) || expected == null) throw new UnauthorizedAccessException();
+      string contentType = ContentType(extension, asset);
+      if ((!asset && !Media.Contains(extension)) || expected == null || maximumBytes < 0 || maximumBytes > 268435456) throw new UnauthorizedAccessException();
       RootContext root = null; Opened file = null;
       try {
         root = new RootContext(rootPath, expected);
@@ -364,7 +393,9 @@ namespace ForgeHammerDevMedia {
         string name = separator >= 0 ? relative.Substring(separator + 1) : relative;
         file = Open(Path.Combine(parent, name), false, true);
         root.Verify(); Verify(file, false); Under(root.root, file.path);
-        return new StreamSession(root, file, Range(range, rangeProvided, Size(file), ContentType(extension)));
+        long size = Size(file);
+        if (maximumBytes > 0 && size > maximumBytes) throw new FileTooLarge();
+        return new StreamSession(root, file, Range(range, rangeProvided, size, contentType));
       } catch { if (file != null) file.Dispose(); if (root != null) root.Dispose(); throw; }
     }
   }
@@ -396,7 +427,7 @@ namespace ForgeHammerDevMedia {
   }
   if ($null -eq $request -or $request -isnot [pscustomobject] -or $request -is [Array]) { throw 'request_shape' }
   $fields = @($request.PSObject.Properties.Name)
-  foreach ($field in $fields) { if ($field -cnotin @('action', 'root', 'pin', 'folder', 'relativePath', 'range')) { throw 'request_field' } }
+  foreach ($field in $fields) { if ($field -cnotin @('action', 'root', 'pin', 'folder', 'relativePath', 'range', 'policy', 'maximumBytes')) { throw 'request_field' } }
   if ($fields -cnotcontains 'action' -or $fields -cnotcontains 'root' -or $request.action -isnot [string] -or $request.root -isnot [string]) { throw 'request_field' }
   $pin = $null
   if ($fields -ccontains 'pin') {
@@ -412,19 +443,28 @@ namespace ForgeHammerDevMedia {
       [Console]::Out.WriteLine(($value | ConvertTo-Json -Compress -Depth 5)); [Console]::Out.Flush()
     }
     'list' {
-      if ($null -eq $pin -or $fields -ccontains 'range' -or $fields -ccontains 'relativePath') { throw 'list_shape' }
+      if ($null -eq $pin -or $fields -ccontains 'range' -or $fields -ccontains 'relativePath' -or $fields -ccontains 'policy' -or $fields -ccontains 'maximumBytes') { throw 'list_shape' }
       $folder = $null
       if ($fields -ccontains 'folder') { if ($null -ne $request.folder -and $request.folder -isnot [string]) { throw 'folder_shape' }; $folder = $request.folder }
       $value = [ForgeHammerDevMedia.Guard]::List($request.root, $pin, $folder)
       [Console]::Out.WriteLine(($value | ConvertTo-Json -Compress -Depth 6)); [Console]::Out.Flush()
     }
-    'stream' {
+    { $_ -ceq 'stream' -or $_ -ceq 'read' } {
       if ($null -eq $pin -or $fields -cnotcontains 'relativePath' -or $request.relativePath -isnot [string] -or $fields -ccontains 'folder') { throw 'stream_shape' }
       $range = $null
       if ($fields -ccontains 'range') { if ($null -ne $request.range -and $request.range -isnot [string]) { throw 'range_shape' }; $range = $request.range }
+      if ($request.action -ceq 'read' -and $fields -ccontains 'range') { throw 'read_range' }
+      $asset = $false
+      if ($fields -ccontains 'policy') { if ($request.policy -cne 'asset') { throw 'asset_policy' }; $asset = $true }
+      $maximumBytes = [long]0
+      if ($fields -ccontains 'maximumBytes') {
+        if ($request.maximumBytes -isnot [int] -and $request.maximumBytes -isnot [long]) { throw 'size_shape' }
+        $maximumBytes = [long]$request.maximumBytes
+        if ($maximumBytes -le 0 -or $maximumBytes -gt 268435456) { throw 'size_bound' }
+      } elseif ($request.action -ceq 'read' -or $asset) { throw 'size_required' }
       # PowerShell binds null to an empty C# string. Carry absence separately so
       # a genuinely supplied empty Range remains an invalid range.
-      $lease = [ForgeHammerDevMedia.Guard]::Stream($request.root, $pin, $request.relativePath, $range, ($null -ne $range))
+      $lease = [ForgeHammerDevMedia.Guard]::Stream($request.root, $pin, $request.relativePath, $range, ($null -ne $range), $asset, $maximumBytes)
       $headerSent = $true
       [Console]::Out.WriteLine(($lease.header | ConvertTo-Json -Compress -Depth 3)); [Console]::Out.Flush()
       $lease.CopyBytes()
@@ -433,7 +473,16 @@ namespace ForgeHammerDevMedia {
   }
 } catch {
   $exitCode = 1
-  if (-not $headerSent) { try { Denied } catch { } }
+  if (-not $headerSent) {
+    try {
+      $failure = $_.Exception
+      while ($null -ne $failure.InnerException) { $failure = $failure.InnerException }
+      $status = 403
+      if ($failure.GetType().FullName -ceq 'ForgeHammerDevMedia.FileTooLarge') { $status = 413 }
+      elseif ($failure.GetType().FullName -cin @('ForgeHammerDevMedia.MissingFile', 'ForgeHammerDevMedia.MissingDirectory')) { $status = 404 }
+      Denied $status
+    } catch { }
+  }
 } finally {
   if ($null -ne $lease) { try { $lease.Dispose() } catch { $exitCode = 1 } }
 }

@@ -1,0 +1,668 @@
+{
+  "schema": "forge.physical-file-admission-independent-review.v1",
+  "reviewer": "/root/final_stage_review",
+  "reviewedAt": "2026-12-15T22:59:45.2145630Z",
+  "verdict": "APPROVED_TARGETED_SOURCE_CANDIDATE",
+  "knownStructuralServingGap": "CLOSED_FOR_THE_BOUND_CONFIGURED_SURFACES",
+  "sourceBaseCommit": "5b8bd4535a027cf81db40d13505e39d127124bb0",
+  "candidateBinding": "Exact precommit source/test hashes below. The final integrated main commit and this record must be bound by the external replacement inspection decision after commit.",
+  "governanceContext": {
+    "effectiveOwnerAdoptedPolicy": "AGENTS.md",
+    "effectivePolicySha256": "001f46fbb637594cfeb47c307a1ba22bffbadf6432160d88cc44486e25a4489b",
+    "ownerPolicyBytesEditedByReviewer": false,
+    "sourceScopeClassification": "The verified serving paths are the configured local development/test surfaces and a private-custody inspection prerequisite. This proof does not establish current production exposure or automatically classify a workstation issue as a production vulnerability.",
+    "acceptedResidualRisksAndPrivateCustodyControlsPreserved": true,
+    "generalWorkstationHardeningAuthorizedByThisReview": false,
+    "finalMainMustBindAuthorizedOwnerPolicyWithoutClaimingThisPrecommitTreeClean": true
+  },
+  "scope": {
+    "configuredRoutes": [
+      "GET /api/hammer/dev-recordings",
+      "GET /api/hammer/dev-media",
+      "POST /api/hammer/prep/transcript",
+      "POST /api/hammer/prep/audio-polish",
+      "POST /api/hammer/render/studio-rack",
+      "GET/HEAD /anvil and /anvil/*"
+    ],
+    "alternateUrls": "Vite direct filesystem/root-relative aliases of the two fixed Anvil roots, including the tested encoded and Win32 trailing-dot/space spellings.",
+    "excludes": "No general host audit, unrelated remediation, acquisition/evidence access, authentic inspection, restoration, hosted change or release certification."
+  },
+  "productionSources": [
+    {
+      "path": "apps/nursery/scripts/hammer-dev-media-guard.ts",
+      "sha256": "5d2fbbe24c37c43e0bb643642156200fae875c4fe18774ddb35015e7a9dffc04"
+    },
+    {
+      "path": "apps/nursery/scripts/hammer-dev-media-windows.ps1",
+      "sha256": "5e591f753d8bfa13cc6b071535fa147fc01df062782f5e88e4a1033a24c519df"
+    },
+    {
+      "path": "apps/nursery/scripts/mw-anvil-source.ts",
+      "sha256": "12d4df67daa9d6bd3efb22d68d6fdf90a6b26157d64a1e0d8feaf81b85b89c85"
+    },
+    {
+      "path": "apps/nursery/scripts/mw-hammer-prep.ts",
+      "sha256": "16c41386d8e7afa5358d7b5c4bea2b97f618e48611dba5af6882430c547e50b6"
+    },
+    {
+      "path": "apps/nursery/scripts/hammer-audio-polish.ts",
+      "sha256": "3832394ffa3a1846134dcf2cdc381bc0cb603385e337dec0b6c2a6fd0c149c71"
+    },
+    {
+      "path": "apps/nursery/scripts/hammer-studio-rack-render.ts",
+      "sha256": "d1fc14bdcfbe9fe7e90cd701a121367d7bd2b91c3e073b83a3212aa6b2e2a61a"
+    },
+    {
+      "path": "apps/nursery/vite.config.ts",
+      "sha256": "8d9ad53e0e72f323e2198ec218ee7ebf5497ffd765ad9f336950962f80775dfd"
+    },
+    {
+      "path": "apps/nursery/scripts/mw-hammer-dev-media.ts",
+      "sha256": "700b7d9962b904d67222d7a56bd85344a9a56d3ff814b016a66f1a4b3abb0669"
+    }
+  ],
+  "testSources": [
+    {
+      "path": "apps/nursery/tests/forge-physical-file-admission.test.mts",
+      "sha256": "93d259acabc714abbde45b1b6e374a3752f970d60a8a65bf5e100457e07d3651"
+    },
+    {
+      "path": "apps/nursery/tests/hammer-dev-media-security.test.mts",
+      "sha256": "e5b120e3e3a8c4e4d28f875a9230016dae0251a72db4ecc621d75a4aac378c34"
+    },
+    {
+      "path": "apps/nursery/tests/hammer-audio-polish-route.test.mts",
+      "sha256": "476b289453620a06eca308f4c4e6d1ad3a1e456a165fb6b0a8b9e6845a7fa9be"
+    },
+    {
+      "path": "apps/nursery/tests/hammer-studio-rack-render-route.test.mts",
+      "sha256": "82d47a36f58f1b99308603af80904080b14cd1d333501f4bb173dd02a923f884"
+    },
+    {
+      "path": "apps/nursery/tests/hammer-transcript-policy-preflight.test.mts",
+      "sha256": "18e03a4ce6d3829a3190e33916fab5796f8d90059ff6a9f59f5954602a680149"
+    }
+  ],
+  "independentlyVerified": {
+    "bothFinalNativeProofSha256": true,
+    "productionAndTestSourceCount": 13,
+    "sourceHashesMatchFinalProofs": true,
+    "originalPublicRuntimeRowsChecked": 53,
+    "originalPublicRuntimeHashDifferences": 0,
+    "originalPublicAuthorizationAndBlockedBundleBindings": [
+      {
+        "path": "docs/database/proposals/h444-er1-inspection-04-decision-package.json",
+        "sha256": "330d3bdef73e0537c424fd1a31c33c91c198cdb8d8d29f806faa200cc0ab2297"
+      },
+      {
+        "path": "docs/database/proposals/h444-er1-inspection-04-issuance-procedure.json",
+        "sha256": "e552cc2d7705d9c204aae64f3a7b38e166269db1d7bdd72ab14fb64f0a860038"
+      },
+      {
+        "path": "docs/database/proposals/h444-er1-inspection-04-source-bindings.json",
+        "sha256": "926c36a1676a7ce90b59b223cc75e80a3b145c23362a1c037b706003f8b4b243"
+      },
+      {
+        "path": "C:/Users/Iam11/.codex/visualizations/2026/12/11/01a2664d-135c-7661-b437-4098433a12bc/inspection-04-decision-2026-12-15/inspection-04-serving-decision.json",
+        "sha256": "7a1af6f61549e8ac357a5bfc0369ff6bd61ffe9319a6d098b97674549705bf0d"
+      },
+      {
+        "path": "C:/Users/Iam11/.codex/visualizations/2026/12/11/01a2664d-135c-7661-b437-4098433a12bc/inspection-04-decision-2026-12-15/owner-decision.md",
+        "sha256": "2b874ea37fdcd59171764533988725b2a1460295642416c3bc2b088c9afbbdb4"
+      },
+      {
+        "path": "C:/Users/Iam11/.codex/visualizations/2026/12/11/01a2664d-135c-7661-b437-4098433a12bc/inspection-04-decision-2026-12-15/independent-review.json",
+        "sha256": "c652de81ce2d93386585f93221b766d2e64a0a673c7e9990be79f222d4265ce2"
+      }
+    ],
+    "exactGeneratedFixtureAbsenceObserved": {
+      "fourSurfaceFixture": true,
+      "recordingFixture": true,
+      "observedAt": "2026-12-15T22:58:55.0882905Z"
+    },
+    "noPrivateEvidenceFilesystemCalls": true
+  },
+  "sourceReview": {
+    "authority": "Operator-only startup root configuration is cloned; caller root/relative/absolute declarations must agree and select a previously approved root before filesystem access. No HTTP-controlled asset policy exists.",
+    "sameHandle": "Native ancestor/root identity and reparse checks, one-link leaf checks and retained no-delete directory handles precede content reads. Processing buffers and media/assets use the same verified handle, with no pathname reopen.",
+    "boundedRead": "The processing read cap is checked natively before FileStream content reads and independently in Node. Full-read headers must match complete size/start/end/length, buffers are returned only after actual clean helper closure, and rejected partial collections are cleared.",
+    "helperLifecycle": "Existing pre-Add-Type kill-on-close compiler containment and bounded startup/idle/close handling remain. Unresolved active children remain counted until actual close.",
+    "anvil": "The fixed asset namespace owns denial/missing responses and cannot fall through to Vite. Per-root startup approval failure stays failed, preserving valid-root fallback without later mirror autoapproval. Encoded and Win32 alias claims are deny-only; Vite defaults remain in force alongside fixed-root alias denies.",
+    "outputAuthority": "All optional caller-root output mirrors were removed. Tongs remains canonical; Studio Rack cannot return a usable output when canonical authority is absent or acknowledgement fails.",
+    "existingControls": "Transcript authentication/policy and AssemblyAI canonical-source-only rejection stay before local reads. Existing financial, persistence and lifecycle controls are preserved; no database or financial-path fork was introduced.",
+    "retentionInvariant": "There is no expiry/toggle that later permits protected paths. The same configured request rules cover new and replaced retained generations; serving protection must remain effective through custody."
+  },
+  "finalFourSurfaceProof": {
+    "path": "artifacts/tmp/forge-physical-file-admission-proof-5d4ad430-da8b-4b97-9782-45f85b4e03bd.json",
+    "sha256": "9d0792e6fcb34702b76f91601be2581380ce6b36af2eff4f21e1837ee54192d8",
+    "runId": "5d4ad430-da8b-4b97-9782-45f85b4e03bd",
+    "startedAt": "2026-12-15T22:56:49.637Z",
+    "finishedAt": "2026-12-15T22:57:27.35Z",
+    "platform": "win32",
+    "caseCount": 36,
+    "passed": 36,
+    "failed": 0,
+    "cases": [
+      {
+        "name": "bounded native read enforces caller cap, API ceiling and exact fixture size",
+        "passed": true
+      },
+      {
+        "name": "transcript authentication still rejects before the physical reader",
+        "passed": true
+      },
+      {
+        "name": "AssemblyAI transcript mode preserves canonical-source-only local rejection",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/prep/transcript admits the generated approved media before downstream work",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/prep/transcript denies protected before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/prep/transcript denies mixed-case protected before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/prep/transcript denies root spoof before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/prep/transcript denies traversal before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/prep/transcript denies junction before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/prep/transcript denies hardlink before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/prep/audio-polish admits the generated approved media before downstream work",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/prep/audio-polish denies protected before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/prep/audio-polish denies mixed-case protected before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/prep/audio-polish denies root spoof before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/prep/audio-polish denies traversal before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/prep/audio-polish denies junction before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/prep/audio-polish denies hardlink before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/render/studio-rack admits the generated approved media before downstream work",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/render/studio-rack denies protected before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/render/studio-rack denies mixed-case protected before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/render/studio-rack denies root spoof before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/render/studio-rack denies traversal before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/render/studio-rack denies junction before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "/api/hammer/render/studio-rack denies hardlink before provider or canonical fallback",
+        "passed": true
+      },
+      {
+        "name": "audio-polish absolute cannot bypass protected source admission",
+        "passed": true
+      },
+      {
+        "name": "audio-polish file-url cannot bypass protected source admission",
+        "passed": true
+      },
+      {
+        "name": "failed canonical audio URL cannot downgrade into an unadmitted local fallback",
+        "passed": true
+      },
+      {
+        "name": "mutating caller root configuration cannot grant new authority",
+        "passed": true
+      },
+      {
+        "name": "new and replaced protected generations remain denied on every POST",
+        "passed": true
+      },
+      {
+        "name": "concurrent actual junction replacement cannot admit outside bytes through POST routes",
+        "passed": true
+      },
+      {
+        "name": "Anvil serves actual allowed HTML, JavaScript, mirrored assets and seekable media",
+        "passed": true
+      },
+      {
+        "name": "Anvil fake protected and traversal requests are terminal before fallback",
+        "passed": true
+      },
+      {
+        "name": "Anvil rejects actual reparse and hardlinked source assets",
+        "passed": true
+      },
+      {
+        "name": "a missing optional Anvil mirror stays unapproved when it appears later",
+        "passed": true
+      },
+      {
+        "name": "actual Vite aliases cannot bypass the guarded Anvil namespace",
+        "passed": true
+      },
+      {
+        "name": "processing does not create optional caller-root mirrors through an output junction",
+        "passed": true
+      }
+    ],
+    "links": [
+      {
+        "kind": "junction",
+        "created": true,
+        "actualOsLink": true,
+        "links": "1"
+      },
+      {
+        "kind": "file",
+        "created": false,
+        "proofUnavailable": "EPERM"
+      },
+      {
+        "kind": "hardlink",
+        "created": true,
+        "actualOsLink": true,
+        "links": "2"
+      },
+      {
+        "kind": "anvil-junction",
+        "created": true,
+        "actualOsLink": true
+      },
+      {
+        "kind": "anvil-hardlink",
+        "created": true,
+        "actualOsLink": true
+      }
+    ],
+    "boundedRead": {
+      "tinyCap": 1,
+      "tinyCapRejectionStatus": 413,
+      "overApiCeilingRejectionStatus": 400,
+      "exactCapBytes": 96044,
+      "exactBytesReturnedUnchanged": true,
+      "hugeAllocationAttempted": false
+    },
+    "authGatePrecedesReader": true,
+    "assemblyAiCanonicalSourceGatePreserved": true,
+    "allowedOutcomes": [
+      {
+        "route": "/api/hammer/prep/transcript",
+        "status": 200,
+        "processingStatus": null
+      },
+      {
+        "route": "/api/hammer/prep/audio-polish",
+        "status": 200,
+        "processingStatus": "prepared"
+      },
+      {
+        "route": "/api/hammer/render/studio-rack",
+        "status": 200,
+        "processingStatus": "processed"
+      }
+    ],
+    "earlyLexicalTraversalRejected": true,
+    "protectedGenerations": {
+      "createdAfterServerStart": true,
+      "replacements": 1,
+      "deniedPostRequests": 6,
+      "clockOverridden": false
+    },
+    "race": {
+      "status": "VERIFIED",
+      "swaps": 219,
+      "lockDenials": 11,
+      "requests": 6,
+      "outsideBytesAdmitted": false
+    },
+    "anvilCompatibility": {
+      "publicInventory": [
+        {
+          "path": "apps/anvil/teleprompter_pro.html",
+          "sha256": "312e958bacc3ea46035e7b95a1c181871842452b7485280792ad91be9259db96",
+          "bytes": 57436,
+          "directAssetExtensions": [
+            ".css",
+            ".js",
+            ".png",
+            ".webmanifest"
+          ]
+        },
+        {
+          "path": "apps/anvil/index.html",
+          "sha256": "a6a4aa9d537be023a42fb97d5b79552d3c9641ea4bc522eac7e85137312b6312",
+          "bytes": 1459,
+          "directAssetExtensions": [
+            ".html"
+          ]
+        }
+      ],
+      "generatedReferencedAssetTypes": [
+        ".html",
+        ".js",
+        ".css",
+        ".webmanifest",
+        ".png",
+        ".wav"
+      ],
+      "actualPublicApplicationBootClaimed": false,
+      "generatedAssetsActuallyServed": true
+    },
+    "viteAliases": {
+      "actualViteServer": true,
+      "configFile": false,
+      "helperDenyPatternsApplied": true,
+      "guardedAssetStatus": 200,
+      "deniedAliases": 8,
+      "ancestorAliasMatchers": 24
+    },
+    "fixtureOnlySimulatedCalls": {
+      "admitted": 6,
+      "rejected": 30,
+      "providerCalls": 1,
+      "canonicalCalls": 1,
+      "commitCalls": 5,
+      "unknownCalls": 0
+    },
+    "simulatedCallMeaning": "Provider/canonical/commit counters are intercepted fixture calls, not external provider or hosted requests. Negative boundary cases separately assert no such downstream calls; one deliberate canonical-fetch failure exercises guarded fallback.",
+    "outputMirror": {
+      "actualJunctionCreated": true,
+      "sinkUnchanged": true,
+      "optionalLocalOutputPathsNull": true
+    },
+    "cleanup": {
+      "serverClosed": true,
+      "guardDisposed": true,
+      "anvilDisposed": true,
+      "fixtureRemoved": true,
+      "implementationUnchanged": true,
+      "testSourceUnchanged": true
+    },
+    "testRunnerReported": {
+      "passed": 37,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "finalRecordingRegressionProof": {
+    "path": "artifacts/tmp/hammer-dev-media-security-proof-3e8865e0-436e-41f3-ab64-55de6f136e21.json",
+    "sha256": "10ea55230e32a822fcb32990f39e8508ca7cb3c1e513e26c95b22fbbc1ee2673",
+    "runId": "3e8865e0-436e-41f3-ab64-55de6f136e21",
+    "startedAt": "2026-12-15T22:52:59.396Z",
+    "finishedAt": "2026-12-15T22:54:11.447Z",
+    "caseCount": 29,
+    "passed": 28,
+    "failed": 0,
+    "unavailable": 1,
+    "cases": [
+      {
+        "name": "configured recording listing and sidecar remain usable",
+        "passed": true
+      },
+      {
+        "name": "full playback returns exact generated bytes",
+        "passed": true
+      },
+      {
+        "name": "actual decodable WebM plays and seeks in a fresh headless browser",
+        "passed": true
+      },
+      {
+        "name": "immediate pre-READY disposal closes within the five-second shutdown bound",
+        "passed": true
+      },
+      {
+        "name": "actual Unicode filename listing and playback preserve UTF-8",
+        "passed": true
+      },
+      {
+        "name": "seeking bytes=2-7 preserves byte range",
+        "passed": true
+      },
+      {
+        "name": "seeking bytes=10- preserves byte range",
+        "passed": true
+      },
+      {
+        "name": "seeking bytes=-4 preserves byte range",
+        "passed": true
+      },
+      {
+        "name": "out-of-range seek returns 416",
+        "passed": true
+      },
+      {
+        "name": "malformed or unsafe ranges never return a media body",
+        "passed": true
+      },
+      {
+        "name": "zero-byte media and its unsatisfiable range close cleanly",
+        "passed": true
+      },
+      {
+        "name": "nested folder listing and explicitly mapped direct-root fallback remain usable",
+        "passed": true
+      },
+      {
+        "name": "unconfigured and prefix-sibling roots cannot authorize themselves",
+        "passed": true
+      },
+      {
+        "name": "caller mutation cannot enlarge the startup root allowlist",
+        "passed": true
+      },
+      {
+        "name": "empty server configuration denies all caller roots",
+        "passed": true
+      },
+      {
+        "name": "relative traversal and Windows path spellings are rejected",
+        "passed": true
+      },
+      {
+        "name": "fake administration segments are denied case insensitively",
+        "passed": true
+      },
+      {
+        "name": "new and replaced fake protected generations stay denied while the server is active",
+        "passed": true
+      },
+      {
+        "name": "JSON and arbitrary nonmedia playback are denied",
+        "passed": true
+      },
+      {
+        "name": "configured root Windows casing remains usable",
+        "passed": true
+      },
+      {
+        "name": "actual directory junction cannot escape mapped root",
+        "passed": true
+      },
+      {
+        "name": "actual file symlink cannot escape mapped root",
+        "passed": null,
+        "proofUnavailable": "EPERM"
+      },
+      {
+        "name": "actual internal junction follows the explicit no-link policy",
+        "passed": true
+      },
+      {
+        "name": "a configured root reached through an actual junction is rejected",
+        "passed": true
+      },
+      {
+        "name": "explicitly configuring a fake protected root still cannot expose it",
+        "passed": true
+      },
+      {
+        "name": "actual client abort releases native file handles and later seeking succeeds",
+        "passed": true
+      },
+      {
+        "name": "actual hardlink to an outside canary is rejected",
+        "passed": true
+      },
+      {
+        "name": "real concurrent junction replacement never serves outside bytes",
+        "passed": true
+      },
+      {
+        "name": "replacement of the configured physical root cannot change its pinned identity",
+        "passed": true
+      }
+    ],
+    "browser": {
+      "status": "VERIFIED",
+      "fixtureBytes": 12399,
+      "fixtureSha256": "b2ae8de86c34f29650d162c099a9cd6b3aacc63ea70cb21af05538387126726e",
+      "metadata": {
+        "duration": 2.528,
+        "width": 320,
+        "height": 180
+      },
+      "playbackAdvanced": true,
+      "seek": {
+        "target": 1,
+        "actual": 1
+      }
+    },
+    "preReadyDisposal": {
+      "actualDisposeResolved": true,
+      "elapsedMilliseconds": 8,
+      "freshPlaybackStatus": 200
+    },
+    "unicode": {
+      "name": "café-字幕.wav",
+      "listedExactly": true,
+      "playbackBytesVerified": true
+    },
+    "protectedGeneration": {
+      "createdAt": "2026-12-15T22:53:24.704Z",
+      "replacedAt": "2026-12-15T22:53:24.728Z",
+      "deniedRequests": 4,
+      "ownServerActiveThroughout": true,
+      "clockOverridden": false
+    },
+    "clientAbort": {
+      "firstChunkBytes": 65536,
+      "clientClosedAfterActualData": true,
+      "fileRenameAfterAbortMilliseconds": 36,
+      "subsequentSeekStatus": 206
+    },
+    "race": {
+      "name": "race-directory",
+      "type": "junction-replacement-race",
+      "created": true,
+      "actualOsLink": true,
+      "swaps": 528,
+      "lockDenials": 18,
+      "requests": 10,
+      "outsideBytesObserved": false
+    },
+    "cleanup": {
+      "fixtureRemoved": true,
+      "ownedServerClosed": true,
+      "browserClosed": true,
+      "middlewareDisposed": true,
+      "implementationUnchangedDuringRun": true
+    },
+    "testRunnerReported": {
+      "passed": 30,
+      "failed": 0,
+      "skipped": 1
+    }
+  },
+  "retainedFailedFixtureProofs": [
+    {
+      "sha256": "dec3cd3074173c319b785d83d952399d13e373ee5a02d7e1cba95ccdf1feb63c",
+      "disposition": "FAILED_RETAINED_NOT_PROMOTED",
+      "authorClassifiedCause": "The fixture expected reader rejection for audio traversal already rejected by the earlier pure normalizer. The revised test asserts that safe early outcome and no read."
+    },
+    {
+      "sha256": "e107d1fbf1ecde2b24dd16ccb73e6b402832c69ec4ea04584ed2d4c4b72e7a54",
+      "disposition": "FAILED_RETAINED_NOT_PROMOTED",
+      "authorClassifiedCause": "The fixture attacker could not immediately restore its own directory while correct no-delete handles remained open. Only bounded fixture restoration was corrected; no HTTP retry, application timeout or inspector limit was changed."
+    }
+  ],
+  "additionalChecksReportedByAuthors": {
+    "audioAndStudioDspSuites": "Actual exit0 with the Windows guarded reader. Original format/analysis/segmentation/waveform/DSP/loudness checks retained; Studio uses captured acknowledged canonical bytes and tests absent/rejected acknowledgements.",
+    "transcriptPolicyCases": 7,
+    "typesAndScripts": "Passed",
+    "nurseryLint": {
+      "errors": 0,
+      "existingWarnings": 4
+    },
+    "productionViteBuild": {
+      "passed": true,
+      "modules": 1198
+    },
+    "independentlyRerunByThisReviewer": false
+  },
+  "limitations": [
+    "Actual file-symlink creation remained unavailable with EPERM. Generic reparse rejection is source-reviewed and actual junctions/hardlinks are exercised; file-symlink runtime success is not claimed.",
+    "The native backend is Windows PowerShell5.1/x64. Other operating systems fail closed; the portable DSP fixtures are algorithm evidence, not native physical-boundary certification.",
+    "Anvil public entrypoint bytes/extensions were inventoried and representative generated assets were actually served. A full actual-public-application boot was not claimed by that fixture.",
+    "The proof covers the named configured surfaces and tested aliases. It is not a guarantee against arbitrary privileged processes or an unbounded audit of unrelated host services.",
+    "Canonical HTTP acknowledgements in these fixtures are synthetic. No hosted canonical persistence, authentic inventory, historical restoration or full-tail convergence was certified."
+  ],
+  "replacementInspectionDecision": {
+    "servingSourceCondition": "The known structural serving gap is closed for these exact sources/configuration and proofs.",
+    "finalCommitBinding": "After source integration, bind actual final main, the serving source/config vector and this exact review/proof evidence in a new external non-runnable decision bundle.",
+    "preserve": "Original330D/runtime53 and the old blocked7a1 decision bundle remain unchanged.",
+    "canonicalApprovedPackageSha256": "330d3bdef73e0537c424fd1a31c33c91c198cdb8d8d29f806faa200cc0ab2297",
+    "compositeAbi": "Bind the replacement supplement through exact raw owner text/reference plus independent precreation/static/configuration-evidence SHA chains. Do not substitute its SHA into the unchanged creator's canonical package field.",
+    "normalFreshDispatchObservations": "Fresh relevant loaded-code/configuration, exact candidate/program/binary pins, account/host, memory reserve, protected path/custody/slot identity and original-window independent review remain normal dispatch prerequisites. A stale unverified running Forge instance is HOLD; no implicit user-service restart is authorized.",
+    "noNewAuditOrApprovalLoop": "Reuse prior host/ACL/backup observations only with their original dates and limitations. Preserve the same182931 residual profile and unknown-sync/backup amendment; do not introduce blanket host-hardening or speculative listener gates.",
+    "newOwnerApprovalRequiredBeforeInspection": true,
+    "operationId": null,
+    "window": null,
+    "inspectionDecryptionDispatchResourcesRestorationHostedChangesSpendingDeploymentOrCertificationPassAuthorizedByThisReview": false,
+    "joeAnvilPhysicalAcceptance": "Preserved; recorder implementation and physical-device acceptance are not re-declared.",
+    "releaseRecommendation": "NO-GO_PENDING_AUTHENTIC_RECOVERY_CERTIFICATION_AND_OWNER_AUTHORITY"
+  }
+}

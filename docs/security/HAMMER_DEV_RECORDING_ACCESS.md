@@ -50,3 +50,40 @@ Run `pnpm --filter nursery test:hammer-dev-media-security` for generated-only
 HTTP/native filesystem regression evidence. It creates and removes only its
 exclusive disposable directory, never reads real inspection input/output, and
 records unavailable OS link capabilities separately from passed tests.
+
+## Processing and Anvil asset admission
+
+The same startup media allowlist and native reader also govern local source
+bytes for transcript prep, audio polish and Studio Rack rendering. Absolute
+paths and file URLs must map to a configured root; conflicting root/path
+declarations fail closed. A denied local read cannot fall back to a pathname
+read. Existing authentication, financial admission and canonical cloud-source
+contracts still apply. The native reader enforces each existing source-size
+limit before reading and returns complete bytes only after clean helper closure.
+
+Local source admission grants no output-write authority. Optional local polish
+and render mirrors are suppressed; canonical Tongs output and playback remain
+authoritative. A missing or failed canonical render acknowledgement cannot
+advertise a processed artifact or a playable output path.
+
+The Anvil development asset middleware has two fixed server roots:
+`apps/anvil` and `apps/nursery/public/anvil`. Its separate fixed public-asset
+policy supports HTML, scripts, styles, manifests, images, fonts, WASM and media;
+it does not make those types available through the media processing reader.
+Asset requests, including malformed/escaped Anvil namespace aliases, terminate
+inside that boundary on denial. Vite retains its default filesystem denials and
+additionally denies alternate filesystem addresses into the fixed Anvil roots,
+including Windows trailing-dot/space aliases. It cannot serve the same asset
+through a pathname fallback after native rejection.
+
+Missing startup roots remain unapproved until an intentional restart. One
+missing mirror does not disable another valid pinned root; a later-created or
+replaced directory is never silently adopted. These controls have no retention
+timer or evidence-specific path exception. Recheck actual loaded code and
+configuration before a separately authorized confidential operation, and retain
+the reviewed controls for the complete custody period.
+
+Run `pnpm --filter nursery test:physical-file-admission` for the four-surface
+generated-only native/HTTP/Vite proof. The Windows PowerShell 5.1/x64 backend
+fails closed on other platforms; the fixture record states unavailable runtime
+capabilities explicitly. No test certifies authentic inspection or restoration.

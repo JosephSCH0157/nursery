@@ -5,11 +5,13 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import fsPromises from "node:fs/promises";
 import { handleHammerAudioPolishRequest } from "../scripts/hammer-audio-polish";
+import { createRecordingGuard, type AdmittedLocalMediaReader } from "../scripts/hammer-dev-media-guard";
 
 type HammerAudioPolishRequestContext = {
   origin: string;
   authorization: string | null;
   userAuthorization: string | null;
+  readLocalMedia: AdmittedLocalMediaReader;
 };
 
 function runCommand(command: string, args: string[]): void {
@@ -383,11 +385,30 @@ async function main(): Promise<void> {
   const tempRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), "hammer-audio-polish-route-test-"));
   const originalFetch = globalThis.fetch;
   let fixtureTranscodes = 0;
+  let fixtureGuard: ReturnType<typeof createRecordingGuard> | undefined;
 
   try {
     for (const testCase of FORMAT_CASES) {
       testCase.build(path.join(tempRoot, testCase.fileName), testCase.channels);
     }
+    if (process.platform === "win32") fixtureGuard = createRecordingGuard([tempRoot]);
+    const fixtureNames = new Set([
+      ...FORMAT_CASES.map((entry) => entry.fileName),
+      "seg_silence_tone_silence.wav", "seg_mostly_silent.wav", "seg_dense_continuous.wav", "wave_long.wav",
+    ]);
+    // Portable algorithm fixtures are restricted to this test's generated input
+    // names. Physical admission is exercised by the real Windows guard above.
+    const readLocalMedia: AdmittedLocalMediaReader = fixtureGuard?.readMedia ?? (async (request) => {
+      assert.equal(request.root, tempRoot);
+      assert.equal(typeof request.relativePath, "string");
+      const absolutePath = path.resolve(tempRoot, request.relativePath!);
+      assert.equal(path.dirname(absolutePath), tempRoot);
+      assert.ok(fixtureNames.has(path.basename(absolutePath)));
+      if (request.absolutePath) assert.equal(path.resolve(request.absolutePath), absolutePath);
+      const bytes = await fsPromises.readFile(absolutePath);
+      assert.ok(bytes.length <= request.maximumBytes);
+      return { bytes, absolutePath, root: tempRoot, relativePath: path.basename(absolutePath) };
+    });
 
     const commitServer = await startCommitServer();
     // Exercise the real remote-client path without invoking a hosted service.
@@ -416,6 +437,7 @@ async function main(): Promise<void> {
       origin: commitServer.origin,
       authorization: "Bearer test_token",
       userAuthorization: null,
+      readLocalMedia,
     };
 
     try {
@@ -438,6 +460,7 @@ async function main(): Promise<void> {
       assert.equal(monoRunA.status, 200);
       assert.equal(monoRunA.payload.ok, true);
       assert.equal(monoRunA.payload.data?.status, "prepared");
+      assert.equal(monoRunA.payload.data?.output_local_relpath, null, "canonical output must not imply local write authority");
       assert.equal(monoRunA.payload.data?.settings_summary.channel_count, 1);
       assert.equal(monoRunA.payload.data?.settings_summary.sample_rate, 48000);
       assert.equal(monoRunA.payload.data?.settings_summary.bit_depth, 16);
@@ -838,12 +861,14 @@ async function main(): Promise<void> {
         true,
         "wave_long.wav waveform should have nonzero peaks for audio-present input",
       );
+      await assert.rejects(fsPromises.access(path.join(tempRoot, "hammer")), { code: "ENOENT" });
     } finally {
       globalThis.fetch = originalFetch;
       await commitServer.close();
     }
   } finally {
     globalThis.fetch = originalFetch;
+    await fixtureGuard?.dispose();
     await fsPromises.rm(tempRoot, { recursive: true, force: true });
   }
 

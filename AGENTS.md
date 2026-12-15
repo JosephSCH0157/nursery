@@ -1,14 +1,24 @@
-# Podcaster's Forge Agents
+# Podcaster's Forge — Agent Instructions
 
-This document defines the **canonical agent roles** inside the Podcaster's Forge workspace. Each agent has a clear scope, inputs/outputs, and guardrails so tools can cooperate without stepping on each other.
+This root document defines the canonical project-wide rules and agent roles
+inside the Podcaster's Forge workspace. Each agent has a clear scope,
+inputs/outputs, and guardrails so tools can cooperate without stepping on each
+other.
 
 Release baseline: **Forge v1.2.0 Fire Burning** (`forge-v1.2.0`).
 
 Canonical lifecycle constitution: `FORGE_SPARK_TO_ANVIL_LIFECYCLE_CANON.md`.
 
+Use the documentation routing below and the nearest scoped `AGENTS.md` for
+tool-specific rules. Read current-state evidence separately from architecture
+and policy. This document does not authorize production release or a previously
+held operation.
+
+Last updated: **2026-12-15**.
+
 ---
 
-## Documentation Routing (Canonical)
+## 1. Documentation Routing (Canonical)
 
 Start with `DOC_AUTHORITY.md` for document status, conflict handling, and
 current-state evidence requirements.
@@ -23,7 +33,7 @@ current-state evidence requirements.
 - Tool behavior: use the tool manifest or authority contract linked from the
   `README.md` canonical documentation index, plus the nearest scoped
   `AGENTS.md`.
-- Deployment policy: this file's Production Deployment Policy; verified
+- Deployment policy: this file's Production Deployment Policy (section 5); verified
   operational state: `docs/ops/PRODUCTION_CURRENT.md`.
 
 Architecture and policy documents do not prove current production state.
@@ -34,7 +44,142 @@ not require a current-state documentation update.
 
 ---
 
-## Production Deployment Policy (Canonical)
+## 2. Security Scope and Development Environment Priority
+
+Podcasters Forge is a commercially deployed, cloud-based application. The
+owner's Windows workstation is a development and testing environment, not the
+production hosting environment.
+
+This policy governs prioritization and the scope of remediation. It does not
+waive existing authorization, release, financial, certification, or private
+evidence-custody controls.
+
+### Security priorities
+
+Agents MUST prioritize:
+
+1. Production application security and customer data protection.
+2. Tenant isolation, authentication and authorization.
+3. Financial integrity, credential protection and prevention of unauthorized spending.
+4. Production service availability and publishing integrity.
+5. Proportionate development-environment security.
+
+### Environment-specific findings
+
+Before classifying a security finding as a production release blocker, agents MUST establish whether the affected implementation is deployed, reachable, or otherwise relevant to the production environment.
+
+Development-only middleware, localhost services, Docker, Windows filesystem behavior and workstation configuration MUST NOT automatically be treated as production vulnerabilities.
+
+Classify findings using their evidenced scope:
+
+- **Production-relevant:** the affected implementation is shipped, served,
+  reachable, or materially affects a production trust boundary. This includes
+  browser and local-device integrations that are part of the released product.
+- **Development-only:** evidence establishes that the affected implementation
+  is confined to the development/test environment.
+- **Certification or inspection limitation:** evidence or a prerequisite is
+  missing for a particular certification or inspection claim.
+- **Production relevance unknown:** available evidence does not establish
+  whether the finding affects production. Do not equate uncertainty with
+  either confirmed production exposure or confirmed local-only scope.
+
+For unknown relevance, perform a focused source, build, deployment and
+configuration assessment before proposing remediation. Separate verified
+source findings from verified current deployment exposure. A local-only
+implementation does not establish the security or insecurity of its production
+equivalent.
+
+### Proportionate remediation
+
+- Prefer narrowly scoped containment over architectural changes for development-only risks.
+- Do not initiate general Windows, Docker, backup, synchronization or workstation-hardening projects without explicit owner authorization.
+- Escalate local risks that materially threaten production credentials, customer data, source integrity or deployment infrastructure.
+- Respect previously accepted residual risks unless materially new evidence warrants reconsideration.
+- Do not confuse incomplete certification evidence with a demonstrated production vulnerability.
+- Do not silently weaken existing security controls or misrepresent incomplete verification as successful.
+- Preserve mandatory Git, serving, deployment, ACL and custody exclusions for
+  retained private evidence. A development-only classification is not a
+  blanket waiver or permission to access, decrypt, disclose or move that evidence.
+
+### Product development continuity
+
+An unresolved development-environment issue MUST NOT automatically suspend
+unrelated functional development. Where an issue prevents a specific inspection
+or certification from satisfying its adopted requirements, hold that operation
+or claim rather than unrelated development. Existing release holds remain in
+force until their prerequisites are met or the owner expressly adopts a
+documented revised decision.
+
+Security work must remain proportionate to demonstrated risk, production relevance and business impact.
+
+The objective is to deliver a secure, functional and commercially viable Podcasters Forge — not to achieve comprehensive security certification of the owner's personal Windows workstation.
+
+---
+
+## 3. Design Principles
+
+* **Single Source of Truth:** Tongs for storage decisions.
+* **Loose Coupling:** Agents communicate via contracts, not internals.
+* **Fail Fast:** Invalid contracts halt rendering by design.
+* **Creator First:** Tools adapt to the human, not the reverse.
+
+---
+
+## 4. Single-Checkout Workflow (Canonical)
+
+- `main` is the sole authoritative integration branch. Keep at most one active
+  development branch, complete and integrate it before starting another, and
+  preserve superseded candidates under recovery refs rather than ordinary
+  development branches. Recovery refs are evidence, not competing development
+  baselines.
+- Source integration does not authorize production release. Keep automatic
+  production builds stopped while the owner's release holds remain in effect;
+  reactivation requires separate release authorization and the canonical
+  Git-backed production workflow above.
+
+- Use only `D:\nursery\nursery` for Forge source work. Do not create additional
+  clones, worktrees, runnable source snapshots, or full-source backup archives.
+- Preserve unfinished work within this repository before integration, using
+  the active development branch or recovery refs as appropriate. Do not create
+  additional active development branches for preservation. Preservation does
+  not authorize merging old or unfinished work.
+- Coordinate shared-file writers and localhost watcher/HMR effects before a
+  checkout or source transition. Do not restart user-owned servers implicitly.
+- Store necessary private evidence/configuration in access-restricted local
+  storage excluded from Git, serving, and deployment. Never overwrite canonical
+  environment files with another checkout's configuration.
+- Removing historical copies requires an exact-path preservation manifest and
+  explicit approval. Unresolved files, archives, and active dependencies stay on
+  hold. Creator media and Supabase data are not duplicate-source cleanup targets.
+
+### Docker Desktop Ownership
+
+Docker Desktop is user-owned infrastructure.
+
+Agents MUST NOT:
+
+- launch Docker Desktop
+- restart Docker Desktop
+- quit Docker Desktop
+- kill Docker Desktop processes
+- reset Docker Desktop
+- alter Docker Desktop configuration
+
+Before performing Docker-dependent work, check availability with:
+
+```
+docker info
+```
+
+If Docker is unavailable, STOP and tell the user that Docker Desktop must be
+started manually. Do not attempt to start or repair Docker Desktop yourself.
+
+The agent may use `docker`, `docker compose`, and related CLI commands only
+after the Docker engine is already available.
+
+---
+
+## 5. Production Deployment Policy (Canonical)
 
 The Podcaster's Forge Netlify production site is released only by the Git-backed
 deployment triggered from `main`.
@@ -56,34 +201,9 @@ deployment triggered from `main`.
 Release records and runbooks must reference this section instead of defining a
 different production deployment path.
 
-## Single-checkout workflow (Canonical)
-
-- `main` is the sole authoritative integration branch. Keep at most one active
-  development branch, complete and integrate it before starting another, and
-  preserve superseded candidates under recovery refs rather than ordinary
-  development branches. Recovery refs are evidence, not competing development
-  baselines.
-- Source integration does not authorize production release. Keep automatic
-  production builds stopped while the owner's release holds remain in effect;
-  reactivation requires separate release authorization and the canonical
-  Git-backed production workflow above.
-
-- Use only `D:\nursery\nursery` for Forge source work. Do not create additional
-  clones, worktrees, runnable source snapshots, or full-source backup archives.
-- Preserve unfinished work in named Git branches within this repository before
-  integration. Preservation does not authorize merging old or unfinished work.
-- Coordinate shared-file writers and localhost watcher/HMR effects before a
-  checkout or source transition. Do not restart user-owned servers implicitly.
-- Store necessary private evidence/configuration in access-restricted local
-  storage excluded from Git, serving, and deployment. Never overwrite canonical
-  environment files with another checkout's configuration.
-- Removing historical copies requires an exact-path preservation manifest and
-  explicit approval. Unresolved files, archives, and active dependencies stay on
-  hold. Creator media and Supabase data are not duplicate-source cleanup targets.
-
 ---
 
-## SSOT / Persistence Policy (Canonical)
+## 6. SSOT / Persistence Policy (Canonical)
 
 The Supabase database (`tongs` schema) is the canonical single source of truth (SSOT) for all persisted state: workspaces, projects, sparks, episodes/workpieces, links, approvals, credits, and any user data that must survive refresh/reload/device changes.
 
@@ -106,7 +226,7 @@ Agent instructions must follow the canonical lifecycle defined in `FORGE_SPARK_T
 
 ---
 
-## Database Migration and Certification Policy (Canonical)
+## 7. Database Migration and Certification Policy (Canonical)
 
 `docs/database/DATABASE_ARCHITECTURE.md` defines why Forge has two permanent
 database lineages; `docs/database/DATABASE_OPERATIONS.md` is the only supported
@@ -144,7 +264,7 @@ operating runbook.
 
 ---
 
-## Test / Live Financial Parity — Non-Negotiable
+## 8. Test / Live Financial Parity — Non-Negotiable
 
 Forge has ONE customer financial system.
 
@@ -159,9 +279,11 @@ Canonical financial manifest: `docs/billing/FORGE_FINANCIAL_ARCHITECTURE.md`.
 
 ---
 
-## 🏗️ Core System Agents
+## 9. Canonical Agent Roles
 
-### **Podcaster's Forge** (Orchestrator)
+### 9.1 Core System Agents
+
+#### **Podcaster's Forge** (Orchestrator)
 
 **Role:** Workspace coordinator and contract enforcer.
 
@@ -172,9 +294,7 @@ Canonical financial manifest: `docs/billing/FORGE_FINANCIAL_ARCHITECTURE.md`.
 **Inputs:** Workspace config, feature flags, tool manifests  
 **Outputs:** Initialized tools, validated contracts
 
----
-
-### **Tongs** (Storage & Registry)
+#### **Tongs** (Storage & Registry)
 
 **Role:** Canonical storage brain and calendar.
 
@@ -187,11 +307,9 @@ Canonical financial manifest: `docs/billing/FORGE_FINANCIAL_ARCHITECTURE.md`.
 
 Canonical storage contract: `TONGS_PATH_CHARTER.md`.
 
----
+### 9.2 Creation Agents
 
-## 🔥 Creation Agents
-
-### **Bar‑Stock** (Idea Capture)
+#### **Bar‑Stock** (Idea Capture)
 
 **Role:** Fast idea intake.
 
@@ -202,9 +320,7 @@ Canonical storage contract: `TONGS_PATH_CHARTER.md`.
 **Inputs:** Raw ideas  
 **Outputs:** Sparks → Hearth
 
----
-
-### **Hearth** (Script & Research)
+#### **Hearth** (Script & Research)
 
 **Role:** Idea‑to‑script refinement.
 
@@ -215,11 +331,9 @@ Canonical storage contract: `TONGS_PATH_CHARTER.md`.
 **Inputs:** Sparks, references  
 **Outputs:** Scripts → Anvil / Tongs
 
----
+### 9.3 Production Agents
 
-## ⚒️ Production Agents
-
-### **Anvil** (Teleprompter & Recording)
+#### **Anvil** (Teleprompter & Recording)
 
 **Role:** Performance and capture.
 
@@ -230,9 +344,7 @@ Canonical storage contract: `TONGS_PATH_CHARTER.md`.
 **Inputs:** Scripts, settings  
 **Outputs:** Recordings → Hammer / Tongs
 
----
-
-### **Hammer** (Editing)
+#### **Hammer** (Editing)
 
 **Role:** Post‑production shaping.
 
@@ -242,11 +354,9 @@ Canonical storage contract: `TONGS_PATH_CHARTER.md`.
 **Inputs:** Raw recordings  
 **Outputs:** Finals → Quench
 
----
+### 9.4 Distribution & Insight Agents
 
-## 🚀 Distribution & Insight Agents
-
-### **Quench** (Publish & Distribute)
+#### **Quench** (Publish & Distribute)
 
 **Role:** Platform delivery.
 
@@ -256,9 +366,7 @@ Canonical storage contract: `TONGS_PATH_CHARTER.md`.
 **Inputs:** Final media  
 **Outputs:** Live publishes
 
----
-
-### **Ledger** (Analytics)
+#### **Ledger** (Analytics)
 
 **Role:** Feedback and metrics.
 
@@ -267,43 +375,3 @@ Canonical storage contract: `TONGS_PATH_CHARTER.md`.
 
 **Inputs:** Platform data  
 **Outputs:** Insights → Hearth / Strategy
-
----
-
-## 🧭 Design Principles
-
-* **Single Source of Truth:** Tongs for storage decisions.
-* **Loose Coupling:** Agents communicate via contracts, not internals.
-* **Fail Fast:** Invalid contracts halt rendering by design.
-* **Creator First:** Tools adapt to the human, not the reverse.
-
----
-
-## Docker Desktop ownership
-
-Docker Desktop is user-owned infrastructure.
-
-Agents MUST NOT:
-
-- launch Docker Desktop
-- restart Docker Desktop
-- quit Docker Desktop
-- kill Docker Desktop processes
-- reset Docker Desktop
-- alter Docker Desktop configuration
-
-Before performing Docker-dependent work, check availability with:
-
-```
-docker info
-```
-
-If Docker is unavailable, STOP and tell the user that Docker Desktop must be
-started manually. Do not attempt to start or repair Docker Desktop yourself.
-
-The agent may use `docker`, `docker compose`, and related CLI commands only
-after the Docker engine is already available.
-
----
-
-*Last updated: 2026-10-21*

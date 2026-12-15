@@ -1,0 +1,439 @@
+{
+  "schema": "forge.physical-file-admission-disposable-proof.v1",
+  "runId": "fc69bffa-a28b-4317-98d8-1c02d2e797d3",
+  "startedAt": "2026-12-15T22:52:19.387Z",
+  "platform": "win32",
+  "syntheticOnly": true,
+  "realProtectedPathsAccessed": false,
+  "cases": [
+    {
+      "name": "transcript authentication still rejects before the physical reader",
+      "passed": true
+    },
+    {
+      "name": "AssemblyAI transcript mode preserves canonical-source-only local rejection",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/prep/transcript admits the generated approved media before downstream work",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/prep/transcript denies protected before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/prep/transcript denies mixed-case protected before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/prep/transcript denies root spoof before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/prep/transcript denies traversal before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/prep/transcript denies junction before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/prep/transcript denies hardlink before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/prep/audio-polish admits the generated approved media before downstream work",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/prep/audio-polish denies protected before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/prep/audio-polish denies mixed-case protected before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/prep/audio-polish denies root spoof before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/prep/audio-polish denies traversal before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/prep/audio-polish denies junction before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/prep/audio-polish denies hardlink before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/render/studio-rack admits the generated approved media before downstream work",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/render/studio-rack denies protected before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/render/studio-rack denies mixed-case protected before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/render/studio-rack denies root spoof before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/render/studio-rack denies traversal before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/render/studio-rack denies junction before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "/api/hammer/render/studio-rack denies hardlink before provider or canonical fallback",
+      "passed": true
+    },
+    {
+      "name": "audio-polish absolute cannot bypass protected source admission",
+      "passed": true
+    },
+    {
+      "name": "audio-polish file-url cannot bypass protected source admission",
+      "passed": true
+    },
+    {
+      "name": "failed canonical audio URL cannot downgrade into an unadmitted local fallback",
+      "passed": true
+    },
+    {
+      "name": "mutating caller root configuration cannot grant new authority",
+      "passed": true
+    },
+    {
+      "name": "new and replaced protected generations remain denied on every POST",
+      "passed": true
+    },
+    {
+      "name": "concurrent actual junction replacement cannot admit outside bytes through POST routes",
+      "passed": true
+    },
+    {
+      "name": "Anvil serves actual allowed HTML, JavaScript, mirrored assets and seekable media",
+      "passed": true
+    },
+    {
+      "name": "Anvil fake protected and traversal requests are terminal before fallback",
+      "passed": true
+    },
+    {
+      "name": "Anvil rejects actual reparse and hardlinked source assets",
+      "passed": true
+    },
+    {
+      "name": "a missing optional Anvil mirror stays unapproved when it appears later",
+      "passed": true
+    },
+    {
+      "name": "actual Vite aliases cannot bypass the guarded Anvil namespace",
+      "passed": true
+    },
+    {
+      "name": "processing does not create optional caller-root mirrors through an output junction",
+      "passed": true
+    }
+  ],
+  "links": [
+    {
+      "kind": "junction",
+      "created": true,
+      "actualOsLink": true,
+      "device": "2491945741",
+      "inode": "9288674231814320",
+      "links": "1"
+    },
+    {
+      "kind": "file",
+      "created": false,
+      "proofUnavailable": "EPERM"
+    },
+    {
+      "kind": "hardlink",
+      "created": true,
+      "actualOsLink": true,
+      "device": "2491945741",
+      "inode": "1688849860626591",
+      "links": "2"
+    },
+    {
+      "kind": "anvil-junction",
+      "created": true,
+      "actualOsLink": true
+    },
+    {
+      "kind": "anvil-hardlink",
+      "created": true,
+      "actualOsLink": true
+    }
+  ],
+  "testSourceSha256": "f086303bf73955f59158ef4039903a1662dfa6040fd6474ab061c223ab3cb8a7",
+  "implementation": [
+    {
+      "path": "apps/nursery/scripts/hammer-dev-media-guard.ts",
+      "sha256": "5d2fbbe24c37c43e0bb643642156200fae875c4fe18774ddb35015e7a9dffc04"
+    },
+    {
+      "path": "apps/nursery/scripts/hammer-dev-media-windows.ps1",
+      "sha256": "5e591f753d8bfa13cc6b071535fa147fc01df062782f5e88e4a1033a24c519df"
+    },
+    {
+      "path": "apps/nursery/scripts/mw-anvil-source.ts",
+      "sha256": "12d4df67daa9d6bd3efb22d68d6fdf90a6b26157d64a1e0d8feaf81b85b89c85"
+    },
+    {
+      "path": "apps/nursery/scripts/mw-hammer-prep.ts",
+      "sha256": "16c41386d8e7afa5358d7b5c4bea2b97f618e48611dba5af6882430c547e50b6"
+    },
+    {
+      "path": "apps/nursery/scripts/hammer-audio-polish.ts",
+      "sha256": "3832394ffa3a1846134dcf2cdc381bc0cb603385e337dec0b6c2a6fd0c149c71"
+    },
+    {
+      "path": "apps/nursery/scripts/hammer-studio-rack-render.ts",
+      "sha256": "d1fc14bdcfbe9fe7e90cd701a121367d7bd2b91c3e073b83a3212aa6b2e2a61a"
+    },
+    {
+      "path": "apps/nursery/vite.config.ts",
+      "sha256": "8d9ad53e0e72f323e2198ec218ee7ebf5497ffd765ad9f336950962f80775dfd"
+    }
+  ],
+  "authGatePrecedesReader": true,
+  "assemblyAiCanonicalSourceGatePreserved": true,
+  "allowedOutcomes": [
+    {
+      "route": "/api/hammer/prep/transcript",
+      "status": 200,
+      "processingStatus": null
+    },
+    {
+      "route": "/api/hammer/prep/audio-polish",
+      "status": 200,
+      "processingStatus": "prepared"
+    },
+    {
+      "route": "/api/hammer/render/studio-rack",
+      "status": 200,
+      "processingStatus": "processed"
+    }
+  ],
+  "earlyLexicalTraversalRejected": true,
+  "protectedGenerations": {
+    "createdAfterServerStart": true,
+    "replacements": 1,
+    "deniedPostRequests": 6,
+    "clockOverridden": false
+  },
+  "race": {
+    "status": "VERIFIED",
+    "swaps": 244,
+    "lockDenials": 10,
+    "requests": 6,
+    "outsideBytesAdmitted": false
+  },
+  "anvilCompatibility": {
+    "publicInventory": [
+      {
+        "path": "apps/anvil/teleprompter_pro.html",
+        "sha256": "312e958bacc3ea46035e7b95a1c181871842452b7485280792ad91be9259db96",
+        "bytes": 57436,
+        "directAssetExtensions": [
+          "",
+          ".com",
+          ".css",
+          ".js",
+          ".png",
+          ".webmanifest"
+        ]
+      },
+      {
+        "path": "apps/anvil/index.html",
+        "sha256": "a6a4aa9d537be023a42fb97d5b79552d3c9641ea4bc522eac7e85137312b6312",
+        "bytes": 1459,
+        "directAssetExtensions": [
+          ".html"
+        ]
+      }
+    ],
+    "generatedReferencedAssetTypes": [
+      ".html",
+      ".js",
+      ".css",
+      ".webmanifest",
+      ".png",
+      ".wav"
+    ],
+    "actualPublicApplicationBootClaimed": false,
+    "generatedAssetsActuallyServed": true
+  },
+  "viteAliases": {
+    "actualViteServer": true,
+    "configFile": false,
+    "helperDenyPatternsApplied": true,
+    "guardedAssetStatus": 200,
+    "deniedAliases": 8,
+    "ancestorAliasMatchers": 24
+  },
+  "admissionCounters": {
+    "admitted": 6,
+    "rejected": 30,
+    "providerCalls": 2,
+    "canonicalCalls": 1,
+    "commitCalls": 4,
+    "unknownCalls": 0
+  },
+  "admissions": [
+    {
+      "admitted": true,
+      "relativePath": "recordings/source.wav",
+      "bytesSha256": "75230ab4b54bdf5433f55d823afa81bb2193224df0f4dbc62be64951980dd685",
+      "bytes": 96044
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": true,
+      "relativePath": "recordings/source.wav",
+      "bytesSha256": "75230ab4b54bdf5433f55d823afa81bb2193224df0f4dbc62be64951980dd685",
+      "bytes": 96044
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": true,
+      "relativePath": "recordings/source.wav",
+      "bytesSha256": "75230ab4b54bdf5433f55d823afa81bb2193224df0f4dbc62be64951980dd685",
+      "bytes": 96044
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": false
+    },
+    {
+      "admitted": true,
+      "relativePath": "race/source.wav",
+      "bytesSha256": "75230ab4b54bdf5433f55d823afa81bb2193224df0f4dbc62be64951980dd685",
+      "bytes": 96044
+    },
+    {
+      "admitted": true,
+      "relativePath": "race/source.wav",
+      "bytesSha256": "75230ab4b54bdf5433f55d823afa81bb2193224df0f4dbc62be64951980dd685",
+      "bytes": 96044
+    },
+    {
+      "admitted": true,
+      "relativePath": "race/source.wav",
+      "bytesSha256": "75230ab4b54bdf5433f55d823afa81bb2193224df0f4dbc62be64951980dd685",
+      "bytes": 96044
+    },
+    {
+      "admitted": false
+    }
+  ],
+  "outputMirror": {
+    "actualJunctionCreated": true,
+    "sinkUnchanged": true,
+    "optionalLocalOutputPathsNull": true
+  },
+  "serverClosed": true,
+  "guardDisposed": true,
+  "anvilDisposed": true,
+  "stageDiagnosticCount": 132,
+  "fixtureRemoved": true,
+  "finishedAt": "2026-12-15T22:52:58.558Z",
+  "implementationUnchanged": true,
+  "testSourceUnchanged": true
+}

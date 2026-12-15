@@ -14,8 +14,10 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
 }
 
 /** Callers select preapproved roots; they cannot grant filesystem authority. */
-export function createHammerDevMediaMiddleware(options: { allowedRoots?: readonly string[] } = {}) {
-  const guard = createRecordingGuard(options.allowedRoots ?? []);
+export function createHammerDevMediaMiddleware(options: {
+  allowedRoots?: readonly string[]; admission?: ReturnType<typeof createRecordingGuard>;
+} = {}) {
+  const guard = options.admission ?? createRecordingGuard(options.allowedRoots ?? []);
   const handler = async (req: IncomingMessage, res: ServerResponse, next: Next) => {
     try {
       const url = new URL(req.url || "", "http://localhost");

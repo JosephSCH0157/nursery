@@ -4,6 +4,8 @@ import type { IncomingMessage } from "node:http";
 import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { AdmittedLocalMediaReader } from "./hammer-dev-media-guard";
 import { detectHammerMediaRuntime } from "./hammer-media-runtime";
 import { resolveHammerAudioPolishExecutionPlan } from "../../hammer/src/media/hammerMediaBackbone";
 import {
@@ -45,6 +47,7 @@ type HammerAudioPolishRequestContext = {
   origin: string;
   authorization: string | null;
   userAuthorization: string | null;
+  readLocalMedia?: AdmittedLocalMediaReader;
 };
 
 type NormalizedHammerAudioPolishRequest = Omit<
@@ -360,24 +363,36 @@ async function loadSourceMedia(
 ): Promise<LoadedSourceMedia> {
   const attemptedSources: LoadedSourceMedia["attemptedSources"] = [];
 
-  const tryLocalPath = async (absolutePath: string): Promise<LoadedSourceMedia> => {
-    attemptedSources.push({ kind: "local_path", value: absolutePath });
-    const stat = await fsPromises.stat(absolutePath).catch(() => null);
-    if (!stat?.isFile()) {
-      throw new Error("Hammer could not locate the local source media file for audio prep.");
+  const tryLocalPath = async (absolutePath?: string): Promise<LoadedSourceMedia> => {
+    attemptedSources.push({ kind: "local_path", value: absolutePath ?? request.local_relpath ?? "" });
+    if (!context?.readLocalMedia) throw new Error("Hammer local media access is unavailable.");
+    let admitted;
+    try {
+      admitted = await context.readLocalMedia({
+        root: request.local_root_abs,
+        relativePath: request.local_relpath,
+        absolutePath,
+        maximumBytes: MAX_AUDIO_POLISH_SOURCE_BYTES,
+      });
+    } catch (error) {
+      if (error && typeof error === "object" && "status" in error && error.status === 413) {
+        throw new Error(`Hammer audio prep currently supports source media up to ${formatBytesAsMiB(MAX_AUDIO_POLISH_SOURCE_BYTES)} in this runtime.`);
+      }
+      throw new Error("Hammer local media access was denied.");
     }
-    if (stat.size > MAX_AUDIO_POLISH_SOURCE_BYTES) {
-      throw new Error(buildAudioPolishSourceTooLargeMessage(stat.size));
+    if (!Buffer.isBuffer(admitted.bytes)) throw new Error("Hammer local media access was denied.");
+    if (admitted.bytes.byteLength > MAX_AUDIO_POLISH_SOURCE_BYTES) {
+      throw new Error(buildAudioPolishSourceTooLargeMessage(admitted.bytes.byteLength));
     }
     return {
       sourceKind: "local_workspace_media",
-      sourceLabel: absolutePath,
-      sourceExtension: path.extname(absolutePath).toLowerCase(),
-      contentType: inferContentType(absolutePath, request.mime_type),
-      sourceBytes: await fsPromises.readFile(absolutePath),
-      canonicalWorkpiecePath: request.canonical_workpiece_path ?? request.local_relpath ?? absolutePath,
-      localRootAbs: request.local_root_abs,
-      localRelpath: request.local_relpath,
+      sourceLabel: admitted.absolutePath,
+      sourceExtension: path.extname(admitted.absolutePath).toLowerCase(),
+      contentType: inferContentType(admitted.absolutePath, request.mime_type),
+      sourceBytes: admitted.bytes,
+      canonicalWorkpiecePath: request.canonical_workpiece_path ?? admitted.relativePath,
+      localRootAbs: admitted.root,
+      localRelpath: admitted.relativePath,
       resolvedInputType: "local_path",
       attemptedSources,
     };
@@ -422,8 +437,9 @@ async function loadSourceMedia(
         contentType,
         sourceBytes: fileBytes,
         canonicalWorkpiecePath: request.canonical_workpiece_path ?? url,
-        localRootAbs: request.local_root_abs,
-        localRelpath: request.local_relpath,
+        // A successful cloud read does not grant local filesystem authority.
+        localRootAbs: null,
+        localRelpath: null,
         resolvedInputType: "url",
         attemptedSources,
       };
@@ -438,7 +454,9 @@ async function loadSourceMedia(
   };
 
   if (request.input?.type === "local_path") {
-    const candidate = request.input.value;
+    const candidate = /^file:/i.test(request.input.value)
+      ? fileURLToPath(new URL(request.input.value))
+      : request.input.value;
     if (!path.isAbsolute(candidate)) {
       throw new Error("Hammer audio prep requires an absolute local file path.");
     }
@@ -446,61 +464,20 @@ async function loadSourceMedia(
   }
 
   if (request.input?.type === "url") {
+    if (/^file:/i.test(request.input.value)) {
+      return await tryLocalPath(fileURLToPath(new URL(request.input.value)));
+    }
     try {
       return await tryUrl(request.input.value);
     } catch (error) {
       if (process.env.NODE_ENV !== "production" && request.local_root_abs && request.local_relpath && path.isAbsolute(request.local_root_abs)) {
-        const fallbackAbs = resolveMediaFileAbs(request.local_root_abs, request.local_relpath);
-        if (fallbackAbs) {
-          return await tryLocalPath(fallbackAbs);
-        }
+        return await tryLocalPath();
       }
       throw error;
     }
   }
 
   throw new Error("Hammer audio prep input is unresolvable. Provide a local_path or fetchable url.");
-}
-
-async function writeBestEffortLocalArtifact(args: {
-  localRootAbs: string | null;
-  relpath: string;
-  bytes: Buffer;
-}): Promise<{ outputLocalRelpath: string | null; writeFailed: boolean; writeFailureReason: string | null }> {
-  if (!args.localRootAbs || !path.isAbsolute(args.localRootAbs)) {
-    return {
-      outputLocalRelpath: null,
-      writeFailed: false,
-      writeFailureReason: null,
-    };
-  }
-
-  const absolutePath = resolveMediaFileAbs(args.localRootAbs, args.relpath);
-  if (!absolutePath) {
-    return {
-      outputLocalRelpath: null,
-      writeFailed: true,
-      writeFailureReason: "Hammer could not resolve the local output path for the prepared audio artifact.",
-    };
-  }
-
-  try {
-    await fsPromises.mkdir(path.dirname(absolutePath), { recursive: true });
-    await fsPromises.writeFile(absolutePath, args.bytes);
-    return {
-      outputLocalRelpath: args.relpath,
-      writeFailed: false,
-      writeFailureReason: null,
-    };
-  } catch (error) {
-    return {
-      outputLocalRelpath: null,
-      writeFailed: true,
-      writeFailureReason: error instanceof Error && error.message.trim()
-        ? error.message
-        : "Hammer could not write the prepared audio artifact into the local workspace mapping.",
-    };
-  }
 }
 
 async function renderWorkingAudioWaveBufferWithFfmpeg(args: {
@@ -1724,13 +1701,17 @@ function buildWaveformProxy(parsedWave: ParsedWave): HammerWaveformProxy {
   };
 }
 
-export function createHammerAudioPolishRequestContext(req: IncomingMessage): HammerAudioPolishRequestContext {
+export function createHammerAudioPolishRequestContext(
+  req: IncomingMessage,
+  readLocalMedia?: AdmittedLocalMediaReader,
+): HammerAudioPolishRequestContext {
   const forwardedProto = readHeaderString(req.headers["x-forwarded-proto"]);
   const host = readHeaderString(req.headers.host) ?? "localhost";
   return {
     origin: `${forwardedProto ?? "http"}://${host}`,
     authorization: readHeaderString(req.headers.authorization),
     userAuthorization: readHeaderString(req.headers["x-forge-user-authorization"]),
+    readLocalMedia,
   };
 }
 
@@ -2021,11 +2002,13 @@ export async function handleHammerAudioPolishRequest(
       },
     });
 
-    const localArtifactWrite = await writeBestEffortLocalArtifact({
-      localRootAbs: sourceMedia.localRootAbs,
-      relpath: outputWorkpiecePath,
-      bytes: polishedWaveBytes,
-    });
+    // Source admission grants read authority only. Canonical output is committed
+    // through Tongs; no caller-selected local mirror is written.
+    const localArtifactWrite: { outputLocalRelpath: string | null; writeFailed: boolean; writeFailureReason: string | null } = {
+      outputLocalRelpath: null,
+      writeFailed: false,
+      writeFailureReason: null,
+    };
 
     const preparedAt = new Date().toISOString();
     return {

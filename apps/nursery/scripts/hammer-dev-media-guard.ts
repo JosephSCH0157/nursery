@@ -5,9 +5,16 @@ import { fileURLToPath } from "node:url";
 
 type RecordingRoot = Readonly<{ path: string; volume: string; fileId: string }>;
 type Reply = Record<string, unknown> & { ok: boolean; statusCode?: number };
+export type AdmittedLocalMediaReader = (request: {
+  root?: string | null; relativePath?: string | null; absolutePath?: string | null; maximumBytes: number;
+}) => Promise<{ bytes: Buffer; absolutePath: string; root: string; relativePath: string }>;
 const helper = fileURLToPath(new URL("./hammer-dev-media-windows.ps1", import.meta.url));
 const protectedNames = new Set([".git", "forge-private-evidence", ".hg", ".svn"]);
 const contentTypes = new Set(["video/mp4", "video/webm", "video/quicktime", "audio/wav", "audio/mpeg", "audio/mp4"]);
+const assetContentTypes = new Set([...contentTypes, "text/html; charset=utf-8", "text/css; charset=utf-8",
+  "text/javascript; charset=utf-8", "application/json; charset=utf-8", "image/x-icon", "image/jpeg", "image/png",
+  "image/svg+xml", "image/gif", "image/webp", "image/avif", "text/plain; charset=utf-8", "application/manifest+json; charset=utf-8",
+  "application/xml; charset=utf-8", "application/wasm", "font/woff", "font/woff2", "font/ttf", "font/otf", "audio/ogg"]);
 
 export class RecordingAccessError extends Error {
   readonly status: number;
@@ -51,7 +58,7 @@ export function createRecordingGuard(allowedRoots: readonly string[]) {
   const active = new Map<ChildProcessWithoutNullStreams, { stop: () => void; done: Promise<void> }>();
   let disposed = false;
 
-  function run(payload: Record<string, unknown>, response?: ServerResponse): Promise<Reply> {
+  function run(payload: Record<string, unknown>, response?: ServerResponse, collectLimit?: number): Promise<Reply> {
     if (disposed || process.platform !== "win32" || active.size >= 4) return Promise.reject(new RecordingAccessError(503, "Recording guard unavailable."));
     const input = JSON.stringify(payload);
     if (Buffer.byteLength(input) > 16384) return Promise.reject(new RecordingAccessError(400));
@@ -66,9 +73,12 @@ export function createRecordingGuard(allowedRoots: readonly string[]) {
     return new Promise<Reply>((resolve, reject) => {
       let ready = false, abandoned = false, failed = false, diagnostic = false;
       let control = Buffer.alloc(0), header: Reply | undefined, received = 0, expected = 0;
+      const chunks: Buffer[] = [];
+      const binary = response !== undefined || collectLimit !== undefined;
+      const clearCollected = () => { for (const chunk of chunks) chunk.fill(0); chunks.length = 0; };
       let timer: ReturnType<typeof setTimeout>, closureTimer: ReturnType<typeof setTimeout> | undefined;
       const stop = () => {
-        abandoned = true; child.stdin.destroy(); child.kill();
+        abandoned = true; clearCollected(); child.stdin.destroy(); child.kill();
         // The native Job owns compiler children before compilation begins.
         // Retain the active entry if actual closure cannot be confirmed.
         closureTimer ??= setTimeout(() => reject(new RecordingAccessError(503, "Recording guard closure unresolved.")), 5000);
@@ -83,38 +93,43 @@ export function createRecordingGuard(allowedRoots: readonly string[]) {
       child.stderr.on("data", () => { diagnostic = true; });
       child.on("error", () => { failed = true; });
       function bytes(chunk: Buffer) {
-        if (!response || !header?.ok || header.statusCode === 416) { if (chunk.length) failed = true; return; }
+        if (!binary || !header?.ok || header.statusCode === 416) { if (chunk.length) failed = true; return; }
         received += chunk.length;
-        if (received > expected) { failed = true; child.kill(); return; }
-        if (!response.write(chunk)) { child.stdout.pause(); response.once("drain", () => child.stdout.resume()); }
+        if (received > expected) { failed = true; stop(); return; }
+        if (response) {
+          if (!response.write(chunk)) { child.stdout.pause(); response.once("drain", () => child.stdout.resume()); }
+        } else chunks.push(chunk);
       }
       child.stdout.on("data", (chunk: Buffer) => {
         if (abandoned || failed) return;
         arm(30000);
         if (header) { bytes(chunk); return; }
         control = Buffer.concat([control, chunk]);
-        if (control.length > 1024 * 1024) { failed = true; child.kill(); return; }
+        if (control.length > 1024 * 1024) { failed = true; stop(); return; }
         for (;;) {
           const newline = control.indexOf(10); if (newline < 0) return;
           let message: Reply & { ready?: boolean };
           try { message = JSON.parse(control.subarray(0, newline).toString("utf8")); }
-          catch { failed = true; child.kill(); return; }
+          catch { failed = true; stop(); return; }
           control = control.subarray(newline + 1);
           if (!ready) {
-            if (message.ready !== true) { failed = true; child.kill(); return; }
+            if (message.ready !== true) { failed = true; stop(); return; }
             ready = true; child.stdin.end(input + "\n"); arm(10000);
             if (!control.length) return;
             continue;
           }
           header = message;
-          if (typeof header.ok !== "boolean") { failed = true; child.kill(); return; }
-          if (response && header.ok) {
+          if (typeof header.ok !== "boolean") { failed = true; stop(); return; }
+          if (binary && header.ok) {
             const status = header.statusCode;
             const { size, start, end, length, contentType } = header;
             if (![200, 206, 416].includes(status ?? 0) || ![size, start, end, length].every(Number.isSafeInteger)
               || typeof size !== "number" || size < 0 || typeof length !== "number" || length < 0
-              || typeof contentType !== "string" || !contentTypes.has(contentType)) { failed = true; child.kill(); return; }
+              || typeof contentType !== "string" || !(payload.policy === "asset" ? assetContentTypes : contentTypes).has(contentType)
+              || (collectLimit !== undefined && (size > collectLimit || status !== 200
+                || length !== size || start !== 0 || end !== size - 1))) { failed = true; stop(); return; }
             expected = length;
+            if (!response) { bytes(control); control = Buffer.alloc(0); return; }
             response.statusCode = status!;
             response.setHeader("content-type", contentType); response.setHeader("cache-control", "no-store");
             response.setHeader("x-content-type-options", "nosniff"); response.setHeader("accept-ranges", "bytes");
@@ -128,23 +143,33 @@ export function createRecordingGuard(allowedRoots: readonly string[]) {
       child.once("close", (code) => {
         clearTimeout(timer); clearTimeout(closureTimer); active.delete(child); closeDone(); response?.off("close", abort);
         control = Buffer.alloc(0);
+        const body = collectLimit !== undefined && !failed && !diagnostic && !abandoned && header?.ok && code === 0 && received === expected
+          ? Buffer.concat(chunks, received) : undefined;
+        clearCollected();
         if (failed || diagnostic || abandoned || !header) { reject(new RecordingAccessError(503, "Recording guard unavailable.")); return; }
-        if (!header.ok) { reject(new RecordingAccessError([400, 403, 404].includes(header.statusCode ?? 0) ? header.statusCode! : 503)); return; }
-        if (code !== 0 || (response && received !== expected)) { reject(new RecordingAccessError(503)); return; }
-        if (response) response.end(); resolve(header);
+        if (!header.ok) { reject(new RecordingAccessError([400, 403, 404, 413].includes(header.statusCode ?? 0) ? header.statusCode! : 503)); return; }
+        if (code !== 0 || (binary && received !== expected)) { reject(new RecordingAccessError(503)); return; }
+        if (response) response.end();
+        resolve(collectLimit === undefined ? header : { ...header, body });
       });
     });
   }
 
   // Sequential initialization bounds compilation and supports all configured roots.
   const registry = (async () => {
-    const roots = new Map<string, RecordingRoot>();
+    const roots = new Map<string, RecordingRoot | RecordingAccessError>();
     for (const { root, selector } of configured) {
-      const reply = await run({ action: "approve", root });
-      const pin = reply.root as RecordingRoot | undefined;
-      if (!pin || typeof pin.path !== "string" || recordingSelector(pin.path) !== selector
-        || typeof pin.volume !== "string" || typeof pin.fileId !== "string") throw new RecordingAccessError(503);
-      roots.set(selector, Object.freeze({ ...pin }));
+      try {
+        const reply = await run({ action: "approve", root });
+        const pin = reply.root as RecordingRoot | undefined;
+        if (!pin || typeof pin.path !== "string" || recordingSelector(pin.path) !== selector
+          || typeof pin.volume !== "string" || typeof pin.fileId !== "string") throw new RecordingAccessError(503);
+        roots.set(selector, Object.freeze({ ...pin }));
+      } catch (error) {
+        // A failed startup approval stays failed. Never approve a later-created
+        // mirror or replacement implicitly, and don't disable another valid root.
+        roots.set(selector, error instanceof RecordingAccessError ? error : new RecordingAccessError(503));
+      }
     }
     return roots;
   })();
@@ -152,9 +177,49 @@ export function createRecordingGuard(allowedRoots: readonly string[]) {
   async function selected(value: string): Promise<RecordingRoot> {
     const selector = recordingSelector(value);
     if (!configured.some((entry) => entry.selector === selector)) throw new RecordingAccessError(403);
-    const pin = (await registry).get(selector); if (!pin || disposed) throw new RecordingAccessError(403); return pin;
+    const pin = (await registry).get(selector);
+    if (!pin || disposed) throw new RecordingAccessError(403);
+    if (pin instanceof RecordingAccessError) throw pin;
+    return pin;
   }
+  function bound(limit: number) {
+    if (!Number.isSafeInteger(limit) || limit <= 0 || limit > 256 * 1024 * 1024) throw new RecordingAccessError(400);
+    return limit;
+  }
+  const readMedia: AdmittedLocalMediaReader = async (request) => {
+    const limit = bound(request.maximumBytes);
+    let selector: string, relative: string;
+    if (request.absolutePath) {
+      const absolute = recordingSelector(request.absolutePath);
+      const selectedRoot = request.root ? recordingSelector(request.root) : configured
+        .map((entry) => entry.selector).filter((root) => absolute.startsWith(root + "\\"))
+        .sort((a, b) => b.length - a.length)[0];
+      if (!selectedRoot || !absolute.startsWith(selectedRoot + "\\")) throw new RecordingAccessError(403);
+      selector = selectedRoot; relative = path.win32.normalize(request.absolutePath.replace(/\//g, "\\")).slice(selectedRoot.length + 1);
+      if (request.relativePath && recordingRelativePath(request.relativePath).toLowerCase() !== relative.replace(/\\/g, "/").toLowerCase()) throw new RecordingAccessError(403);
+    } else {
+      if (!request.root || !request.relativePath) throw new RecordingAccessError(403);
+      selector = recordingSelector(request.root); relative = request.relativePath;
+    }
+    const pin = await selected(selector), relativePath = recordingRelativePath(relative);
+    const reply = await run({ action: "read", root: pin.path, pin, relativePath, maximumBytes: limit }, undefined, limit);
+    if (!Buffer.isBuffer(reply.body)) throw new RecordingAccessError(503);
+    return { bytes: reply.body, root: pin.path, relativePath, absolutePath: path.win32.join(pin.path, relativePath) };
+  };
   return {
+    readMedia,
+    async readAsset(root: string, relativePath: string, maximumBytes: number) {
+      const pin = await selected(root), limit = bound(maximumBytes);
+      const reply = await run({ action: "read", policy: "asset", root: pin.path, pin,
+        relativePath: recordingRelativePath(relativePath), maximumBytes: limit }, undefined, limit);
+      if (!Buffer.isBuffer(reply.body)) throw new RecordingAccessError(503);
+      return reply.body;
+    },
+    async streamAsset(root: string, relativePath: string, range: string | null, response: ServerResponse) {
+      const pin = await selected(root);
+      return run({ action: "stream", policy: "asset", root: pin.path, pin,
+        relativePath: recordingRelativePath(relativePath), range, maximumBytes: 256 * 1024 * 1024 }, response);
+    },
     async list(root: string, folder: string | null) {
       const pin = await selected(root);
       return run({ action: "list", root: pin.path, pin, folder: folder ? recordingRelativePath(folder) : null });

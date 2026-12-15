@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import crypto from "node:crypto";
-import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import type { AdmittedLocalMediaReader } from "./hammer-dev-media-guard";
 import { spawn } from "node:child_process";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@forge/tongs";
@@ -376,27 +376,6 @@ function readNumber(value: unknown): number | null {
     if (Number.isFinite(parsed)) return parsed;
   }
   return null;
-}
-
-function isSafeRelpath(value: string): boolean {
-  const normalized = value.replace(/\\/g, "/");
-  const parts = normalized.split("/").filter(Boolean);
-  return parts.length > 0 && parts.every((part) => part !== "." && part !== "..");
-}
-
-function resolveMediaFileAbs(localRootAbs: string, localRelpath: string): string | null {
-  if (!isSafeRelpath(localRelpath)) {
-    return null;
-  }
-
-  const rootAbs = path.resolve(localRootAbs);
-  const absolutePath = path.resolve(rootAbs, ...localRelpath.replace(/\\/g, "/").split("/").filter(Boolean));
-  const relative = path.relative(rootAbs, absolutePath);
-  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
-    return null;
-  }
-
-  return absolutePath;
 }
 
 function inferContentType(absolutePath: string, mimeType?: string | null): string {
@@ -2427,6 +2406,8 @@ function normalizeSegments(payload: unknown): HammerTranscriptPrepSegment[] {
 }
 
 export type HammerPrepMiddlewareOptions = {
+  /** Local input authority is supplied by the server's admitted media registry. */
+  readLocalMedia?: AdmittedLocalMediaReader;
   /** Server-only seams for isolated execution-boundary certification. */
   runtimeConfig?: HearthRuntimeConfig;
   openAiTextGate?: OpenAiTextGateClient;
@@ -2823,7 +2804,7 @@ export function createHammerPrepMiddleware(options: HammerPrepMiddlewareOptions 
         try {
           result = await handleHammerAudioPolishRequest(
             body,
-            createHammerAudioPolishRequestContext(req),
+            createHammerAudioPolishRequestContext(req, options.readLocalMedia),
             (phase) => {
               if (!progressKey || !workspaceId || !workpieceId) return;
               hammerAudioPolishProgressByKey.set(progressKey, {
@@ -2934,7 +2915,7 @@ export function createHammerPrepMiddleware(options: HammerPrepMiddlewareOptions 
             duration_ms: commitArgs.durationMs,
             readiness: "ready" as const,
           };
-        } : undefined));
+        } : undefined, options.readLocalMedia));
         sendJson(res, result.status, result.payload);
         return;
       }
@@ -3797,13 +3778,26 @@ export function createHammerPrepMiddleware(options: HammerPrepMiddlewareOptions 
 
       stageTimer.mark("media:load:start");
       if ("local_root_abs" in request && "local_relpath" in request) {
-        if (!path.isAbsolute(request.local_root_abs) || !fs.existsSync(request.local_root_abs)) {
-          stageTimer.mark("media:load:failed", { reason: "mapped_media_root_missing", local_root_abs: request.local_root_abs }, "warn");
+        let admitted: Awaited<ReturnType<AdmittedLocalMediaReader>>;
+        try {
+          if (!options.readLocalMedia) throw new Error("Local media authority unavailable.");
+          admitted = await options.readLocalMedia({
+            root: request.local_root_abs,
+            relativePath: request.local_relpath,
+            maximumBytes: MAX_TRANSCRIBE_SOURCE_BYTES,
+          });
+          if (!Buffer.isBuffer(admitted.bytes)) throw new Error("Local media authority unavailable.");
+        } catch (error) {
+          const tooLarge = !!error && typeof error === "object" && "status" in error && error.status === 413;
+          stageTimer.mark("media:load:failed", { reason: tooLarge ? "file_too_large" : "local_media_admission_denied" }, "warn");
           sendTranscriptPrepError(res, {
-            status: 404,
-            code: "MEDIA_READ_FAILED",
-            message: "Mapped media root was not found on this machine.",
+            status: tooLarge ? 413 : 403,
+            code: tooLarge ? "SOURCE_TOO_LARGE" : "MEDIA_READ_FORBIDDEN",
+            message: tooLarge
+              ? `Hammer transcript prep currently supports source media up to ${formatBytesAsMiB(MAX_TRANSCRIBE_SOURCE_BYTES)} in this runtime.`
+              : "Local media access was denied.",
             retryable: false,
+            ...(tooLarge ? { detail: { max_source_bytes: MAX_TRANSCRIBE_SOURCE_BYTES } } : {}),
             meta: {
               workspace_id: request.workspace_id,
               workpiece_id: request.workpiece_id,
@@ -3812,63 +3806,20 @@ export function createHammerPrepMiddleware(options: HammerPrepMiddlewareOptions 
           });
           return;
         }
-
-        const absolutePath = resolveMediaFileAbs(request.local_root_abs, request.local_relpath);
-        if (!absolutePath) {
-          stageTimer.mark("media:load:failed", { reason: "invalid_local_relpath", local_relpath: request.local_relpath }, "warn");
-          sendTranscriptPrepError(res, {
-            status: 400,
-            code: "INVALID_REQUEST",
-            message: "local_relpath is invalid for this media root.",
-            retryable: false,
-            meta: {
-              workspace_id: request.workspace_id,
-              workpiece_id: request.workpiece_id,
-              client_request_id: request.client_request_id ?? null,
-            },
-          });
-          return;
-        }
-
-        const stat = await fsPromises.stat(absolutePath).catch(() => null);
-        if (!stat || !stat.isFile()) {
-          stageTimer.mark("media:load:failed", { reason: "local_file_missing", absolute_path: absolutePath }, "warn");
-          sendTranscriptPrepError(res, {
-            status: 404,
-            code: "MEDIA_READ_FAILED",
-            message: "Requested media file was not found.",
-            retryable: false,
-            meta: {
-              workspace_id: request.workspace_id,
-              workpiece_id: request.workpiece_id,
-              client_request_id: request.client_request_id ?? null,
-            },
-          });
-          return;
-        }
-        if (stat.size > MAX_TRANSCRIBE_SOURCE_BYTES) {
-          stageTimer.mark("media:load:failed", { reason: "file_too_large", byte_count: stat.size }, "warn");
+        if (admitted.bytes.byteLength > MAX_TRANSCRIBE_SOURCE_BYTES) {
           sendTranscriptPrepError(res, {
             status: 413,
             code: "SOURCE_TOO_LARGE",
-            message: buildSourceTooLargeMessage(stat.size),
+            message: buildSourceTooLargeMessage(admitted.bytes.byteLength),
             retryable: false,
-            detail: {
-              max_source_bytes: MAX_TRANSCRIBE_SOURCE_BYTES,
-              observed_bytes: stat.size,
-            },
-            meta: {
-              workspace_id: request.workspace_id,
-              workpiece_id: request.workpiece_id,
-              client_request_id: request.client_request_id ?? null,
-            },
+            detail: { max_source_bytes: MAX_TRANSCRIBE_SOURCE_BYTES, observed_bytes: admitted.bytes.byteLength },
+            meta: readPrepMetaFromBody(body),
           });
           return;
         }
-
-        fileBytes = await fsPromises.readFile(absolutePath);
-        sourceLabel = absolutePath;
-        contentType = inferContentType(absolutePath, request.mime_type);
+        fileBytes = admitted.bytes;
+        sourceLabel = admitted.absolutePath;
+        contentType = inferContentType(admitted.absolutePath, request.mime_type);
       } else {
         stageTimer.mark("media:load:canonical:start", { canonical_workpiece_path: request.canonical_workpiece_path });
         const canonicalMedia = await loadCanonicalWorkpieceMediaFile(req, request);

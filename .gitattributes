@@ -139,14 +139,25 @@ docs/database/proposals/h444-er1-inspection-04-decision-package.json text eol=lf
 docs/database/proposals/h444-er1-inspection-04-owner-decision.md text eol=lf
 
 # Preserve the reviewed development recording boundary's exact Windows bytes.
+AGENTS.md text eol=lf
 apps/nursery/scripts/hammer-dev-media-guard.ts text eol=lf
 apps/nursery/scripts/hammer-dev-media-windows.ps1 text eol=lf
 apps/nursery/scripts/mw-hammer-dev-media.ts text eol=lf
 apps/nursery/tests/hammer-dev-media-security.test.mts text eol=lf
 apps/nursery/vite.config.ts text eol=crlf
+apps/nursery/scripts/mw-anvil-source.ts text eol=lf
+apps/nursery/scripts/mw-hammer-prep.ts text eol=lf
+apps/nursery/scripts/hammer-audio-polish.ts text eol=crlf
+apps/nursery/scripts/hammer-studio-rack-render.ts text eol=crlf
+apps/nursery/tests/forge-physical-file-admission.test.mts text eol=lf
+apps/nursery/tests/hammer-transcript-policy-preflight.test.mts text eol=lf
+apps/nursery/tests/hammer-audio-polish-route.test.mts text eol=crlf
+apps/nursery/tests/hammer-studio-rack-render-route.test.mts text eol=crlf
 docs/security/HAMMER_DEV_MEDIA_BOUNDARY* text eol=lf
 docs/security/HAMMER_DEV_RECORDING_ACCESS.md text eol=lf
 artifacts/tmp/hammer-dev-media-security-proof-*.json text eol=lf
+artifacts/tmp/forge-physical-file-admission-proof-*.json text eol=lf
+docs/security/FORGE_PHYSICAL_FILE_ADMISSION* text eol=lf
 
 # Generated artifacts/mirrors (do not hand edit)
 apps/anvil/dist/** linguist-generated=true
