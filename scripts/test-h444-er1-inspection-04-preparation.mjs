@@ -1,6 +1,6 @@
 // Public-source parser/ABI probes only. The creator's main body is NEVER run;
 // no 03/04 path is observed, created, read, cleaned or otherwise touched.
-import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {createHash} from 'node:crypto';import {spawnSync} from 'node:child_process';
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import {createHash} from 'node:crypto';import {spawn,spawnSync} from 'node:child_process';import {EventEmitter} from 'node:events';
 import {runInNewContext} from 'node:vm';
 import {requireH444HostHeadroom} from './lib/h444-er1-host-headroom.mjs';
 const file='scripts/prepare-h444-er1-inspection-04.ps1',source=readFileSync(file,'utf8').replaceAll('\r\n','\n'),sha=b=>createHash('sha256').update(b).digest('hex');
@@ -36,6 +36,20 @@ test('actual writer guard refuses early04 or late metadata both before preparati
  guard();context.clock=1999;assert.throws(guard,/all04_preparation_inside_original/);context.clock=24999;guard();context.clock=25000;assert.throws(guard,/all04_preparation_inside_original/);
  context.area='base';context.name='inspection04-directory-created.json';context.clock=29999;guard();context.clock=30000;assert.throws(guard,/directory_outcome_inside_original/);
  context.name='inspection04-risk-preparation.json';context.clock=1500;guard();context.clock=25000;assert.throws(guard,/base_preparation_before/);context.clock=999;assert.throws(guard,/actual_owner_record_precedes_write/);
+});
+function inputFunction(){const writer=JSON.parse(readFileSync('docs/database/proposals/h444-er1-inspection-04-issuance-procedure.json','utf8')).metadataWriter.source,a=writer.indexOf('async function readMetadataInput()'),b=writer.indexOf('\nconst raw=await readMetadataInput();',a);assert.ok(a>=0&&b>a);return writer.slice(a,b);}
+test('actual bounded input function clears listeners/buffers and destroys stdin on timeout or overflow',async()=>{
+ for(const mode of ['timeout','overflow','success']){const stdin=new EventEmitter();let destroyed=0,cleared=0,timerCallback;stdin.destroy=()=>{destroyed++;};stdin.resume=()=>{};
+ const context={process:{stdin},Buffer,setTimeout:(f,ms)=>{assert.equal(ms,10000);timerCallback=f;return 1;},clearTimeout:id=>{assert.equal(id,1);cleared++;}};runInNewContext(inputFunction()+'\nglobalThis.reader=readMetadataInput;',context);const pending=context.reader();
+ if(mode==='timeout'){timerCallback();await assert.rejects(pending,/METADATA_INPUT_REJECTED/);}else if(mode==='overflow'){const b=Buffer.alloc(1048577,1);stdin.emit('data',b);await assert.rejects(pending,/METADATA_INPUT_REJECTED/);assert.equal(b.every(x=>x===0),true);}else{const b=Buffer.from('{}');stdin.emit('data',b);stdin.emit('end');const result=await pending;assert.equal(result.toString(),'{}');assert.equal(b.every(x=>x===0),true);}
+ assert.equal(destroyed,1);assert.equal(cleared,1);for(const name of ['data','end','error'])assert.equal(stdin.listenerCount(name),0);}
+});
+test('actual fixed10-second public input timeout closes its Node child while caller keeps stdin open',async()=>{
+ const body=inputFunction()+"\ntry{await readMetadataInput();process.exitCode=2;}catch{process.stdout.write('PUBLIC_INPUT_HOLD_ONLY\\n');process.exitCode=1;}\n";assert.doesNotMatch(body,/fs\.|import|publish|accepted-inspection|\.h444enc/);
+ const env=Object.fromEntries(['SystemRoot','WINDIR','USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','TMP'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));env.PATH='C:/WINDOWS/System32';if(process.platform==='win32')requireH444HostHeadroom();const started=Date.now();
+ const actual=await new Promise((yes,no)=>{const child=spawn(process.execPath,['--input-type=module','--eval',body],{windowsHide:true,env,stdio:['pipe','pipe','pipe']});let stdout='',stderr='',killed=false;const timer=setTimeout(()=>{killed=true;child.kill();},13000);
+ child.stdout.on('data',b=>{stdout+=b;assert.ok(stdout.length<=1024);});child.stderr.on('data',b=>{stderr+=b;});child.stdin.on('error',()=>{});child.on('error',no);child.on('close',(code,signal)=>{clearTimeout(timer);yes({code,signal,stdout,stderr,killed,actualClose:true});});});
+ assert.equal(actual.actualClose,true);assert.equal(actual.killed,false);assert.equal(actual.signal,null);assert.equal(actual.code,1);assert.equal(actual.stderr,'');assert.equal(actual.stdout,'PUBLIC_INPUT_HOLD_ONLY\n');assert.ok(Date.now()-started>=10000);
 });
 test('actual PS5 parser and actual MEMORYSTATUSEX ABI succeed without running directory creation', {skip:process.platform!=='win32'?'Windows public parser/ABI probe':false},()=>{
  const ps='C:/WINDOWS/System32/WindowsPowerShell/v1.0/powershell.exe';assert.equal(sha(readFileSync(ps)),'95ce2acbc6cd9d7f4a22759d39a8d40fc2a53ceeecf068ef856849f0d2076961');
