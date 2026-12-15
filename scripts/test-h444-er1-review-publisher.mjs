@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {resolve} from 'node:path';
-import {runInspectionReviewPublisher,validatePublisherConfig,validatePublisherProgramBytes,PUBLISHER_PROGRAM_PATHS,PUBLISHER_FILES} from './lib/h444-er1-review-publisher.mjs';
+import {runInspectionReviewPublisher,validatePublisherConfig,validatePublisherProgramBytes,validatePublisherParentPrograms,PUBLISHER_PROGRAM_PATHS,PUBLISHER_FILES} from './lib/h444-er1-review-publisher.mjs';
 import {HANDOFF_FILES,inspectionPacketCoreSha256,createInspectionWaitingReceipt,validateInspectionLiveReview} from './lib/h444-er1-inspection-handoff.mjs';
 import {parsePublisherArguments,PUBLISHER_PROGRAM_PATHS as BOOTSTRAP_PATHS} from './run-h444-er1-review-publisher.mjs';
 import {requireH444HostHeadroom} from './lib/h444-er1-host-headroom.mjs';
@@ -70,6 +70,16 @@ test('actual bytes, missing rows, changed declared hashes and extra source bytes
  const rows=structuredClone(f.config.publisherPrograms);rows[0].sha256=h(9);assert.throws(()=>validatePublisherProgramBytes(rows,f.programBytes));
 });
 test('Root operator cannot self-issue the independent gate',()=>{const f=fixture();f.gate.reviewAgent='/root';assert.throws(()=>validatePublisherConfig(f.config,f.packet,f.gate,{now:new Date(f.start+1000)}),/independent/);});
+test('actual governed synthetic worker and parent source declarations fit the publisher inventory without opening fixture authority in live04',()=>{
+ const compiler=readFileSync('scripts/lib/h444-er1-confidential-supervisor.mjs','utf8'),match=/const REVIEWED_RESOURCES=new Set\(\[([\s\S]*?)\]\);/.exec(compiler);assert.ok(match);
+ const resourcePaths=[...match[1].matchAll(/'([^']+)'/g)].map(m=>m[1]).filter(p=>p!=='TYPESCRIPT_TOOL');resourcePaths.push('node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js');
+ const visited=new Set(),pending=['scripts/lib/h444-er1-confidential-inspection-worker.mjs','scripts/lib/h444-er1-confidential-synthetic-worker.mjs','scripts/lib/h444-er1-inventory-slot.mjs','scripts/lib/h444-er1-confidential-worker.mjs','scripts/lib/h444-er1-confidential-supervisor.mjs','scripts/lib/h444-er1-inspection-handoff.mjs','scripts/lib/h444-er1-native-evidence-publication.mjs','scripts/lib/h444-er1-host-headroom.mjs'];
+ while(pending.length){const path=pending.pop();if(visited.has(path))continue;visited.add(path);const source=readFileSync(path,'utf8');for(const m of source.matchAll(/^import[^\n]*from\s*['"](\.[^'"]+)['"]/gm)){const url=new URL(m[1],new URL(path,'file:///D:/nursery/nursery/'));pending.push(decodeURIComponent(url.pathname).slice('/D:/nursery/nursery/'.length));}}
+ const paths=[...new Set([...visited,...resourcePaths,'scripts/lib/h444-er1-confidential-supervisor.ps1','scripts/lib/h444-er1-confidential-source-parser.ps1','scripts/lib/h444-er1-confidential-host-observation.ps1','scripts/lib/storage-h444-windows.ps1','scripts/run-h444-er1-inspection-dispatch.mjs'])];
+ const rows=paths.map(path=>({path,sha256:sha(readFileSync(path))}));assert.ok(rows.length>=45);assert.equal(validatePublisherParentPrograms(rows,'synthetic-handoff-v1'),true);
+ for(const path of ['scripts/fixtures/h444-er1-expanded-dependency.mjs','scripts/fixtures/h444-er1-inspection-request.mjs']){assert.ok(paths.includes(path));assert.throws(()=>validatePublisherParentPrograms([{path,sha256:h(1)}],'accepted-inspection04-v1'));}
+ for(const path of ['scripts/fixtures/arbitrary.mjs','scripts/fixtures/h444-er1-expanded-dependency.mjs/other','../evidence.h444enc','node_modules/.pnpm/typescript@5.9.3/unreviewed.mjs'])assert.throws(()=>validatePublisherParentPrograms([{path,sha256:h(1)}],'synthetic-handoff-v1'));
+});
 test('live profile forbids synthetic fault policy and UNISSUED operation',()=>{
  const f=fixture('synthetic-invalid-review','accepted-inspection04-v1');assert.throws(()=>validatePublisherConfig(f.config,f.packet,f.gate,{now:new Date(f.start+1000)}),/forbidden_in_live/);
  const a=fixture();a.config.operationId='UNISSUED';assert.throws(()=>validatePublisherConfig(a.config,a.packet,a.gate,{now:new Date(a.start+1000)}));

@@ -53,6 +53,13 @@ export function validatePublisherConfig(config,packet,gate,{now=new Date()}={}){
  assert.equal(sha(canonical(config.publisherPrograms)),packet.handoffPublisher.programClosureSha256);assert.equal(gate.publisherProgramClosureSha256,packet.handoffPublisher.programClosureSha256);
  validateInspectionPrecheckedReview(gate,packet,{now});windowGuard(packet,now);return snapshot(config);
 }
+export function validatePublisherParentPrograms(programs,profile){
+ assert.ok(['accepted-inspection04-v1','synthetic-handoff-v1'].includes(profile));assert.ok(Array.isArray(programs)&&programs.length>0&&programs.length<=128,'bounded_publisher_parent_programs');const names=new Set();
+ for(const row of programs){exact(row,['path','sha256']);hash(row.sha256);const path=row.path;assert.ok(typeof path==='string'&&!path.includes('..')&&!/[\\\r\n\0]/.test(path)&&!names.has(path),'publisher_unique_public_source');names.add(path);
+  const fixedSynthetic=profile==='synthetic-handoff-v1'&&['scripts/fixtures/h444-er1-expanded-dependency.mjs','scripts/fixtures/h444-er1-inspection-request.mjs'].includes(path);
+  assert.ok(fixedSynthetic||/^scripts\/lib\/[a-z0-9._-]+[.](?:mjs|ps1)$/.test(path)||path==='scripts/run-h444-er1-inspection-dispatch.mjs'||/^docs\/database\/[a-zA-Z0-9_./-]+[.](?:json|sql)$/.test(path)||/^supabase\/tests\/[a-zA-Z0-9_./-]+[.]sql$/.test(path)||['node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js','node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json'].includes(path),'publisher_public_source_inventory');
+ }return true;
+}
 export function validatePublisherProgramBytes(programs,programBytes){
  assert.deepEqual(programs.map(p=>p.path),PUBLISHER_PROGRAM_PATHS,'exact_publisher_required_source_closure');assert.ok(programBytes instanceof Map);
  assert.deepEqual([...programBytes.keys()].sort(),[...PUBLISHER_PROGRAM_PATHS].sort());

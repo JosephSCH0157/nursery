@@ -144,7 +144,7 @@ const LAUNCHER='scripts/run-h444-er1-inspection-dispatch.mjs',OBSERVER='scripts/
 const HOST='scripts/lib/h444-er1-confidential-host-observation.ps1',DIRECTORY='scripts/lib/storage-h444-windows.ps1';
 const PROFILE='synthetic-handoff-v1';
 const MODULE_PATHS={protocol:LAUNCHER,handoff:'scripts/lib/h444-er1-inspection-handoff.mjs',publisher:'scripts/lib/h444-er1-native-evidence-publication.mjs',
- headroom:'scripts/lib/h444-er1-host-headroom.mjs',prior:'scripts/test-h444-er1-inspector-native.mjs',compiler:'scripts/lib/h444-er1-confidential-supervisor.mjs'};
+ headroom:'scripts/lib/h444-er1-host-headroom.mjs',prior:'scripts/test-h444-er1-inspector-native.mjs',compiler:'scripts/lib/h444-er1-confidential-supervisor.mjs',publisherPolicy:'scripts/lib/h444-er1-review-publisher.mjs'};
 const publicPath=p=>{assert.ok(typeof p==='string'&&!p.includes('..')&&/^(?:scripts\/[a-zA-Z0-9_./-]+\.(?:mjs|ps1)|docs\/database\/[a-zA-Z0-9_./-]+\.(?:sql|json)|supabase\/tests\/[a-zA-Z0-9_./-]+\.sql)$/.test(p)||
  ['node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js','node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json'].includes(p),'public_reviewed_source_only');return resolve(HANDOFF_ROOT,p);};
 const jsonBytes=v=>Buffer.from(JSON.stringify(v,null,2)+'\n');
@@ -212,6 +212,8 @@ export async function mainHandoff(argv=process.argv.slice(2)){
   publish(HANDOFF_BASE,basename(baseFile(runId,'preparation-intent')),{schema:'forge.h444-er1-synthetic-handoff-preparation-intent.v1',runId,cases,reviewSha256:ctx.reviewSha256,syntheticOnly:true},initial);
   const launcherSha=review.sourcePrograms.find(p=>p.path===LAUNCHER).sha256;
   const operatorPrograms=[...new Map([...graph.programs,...libs.protocol.INSPECTION_PARENT_PROGRAMS.map(path=>({path,sha256:review.sourcePrograms.find(p=>p.path===path)?.sha256}))].map(p=>[p.path,p])).values()].sort((a,b)=>a.path.localeCompare(b.path));operatorPrograms.forEach(p=>hash(p.sha256));
+  // Same pure parent-inventory policy as the reviewer adapter, before mkdir.
+  libs.publisherPolicy.validatePublisherParentPrograms([...operatorPrograms,{path:LAUNCHER,sha256:launcherSha}],PROFILE);
   for(const c of cases){c.outputDirectory=syntheticHandoffDirectory(c.operationId);const created=await ps(['-NoLogo','-NoProfile','-NonInteractive','-Command',CREATE_DIRECTORY],Buffer.from(JSON.stringify({root:HANDOFF_BASE,operationId:c.operationId})),c.window,'exclusive-protected-fixture-directory');
    try{assert.deepEqual(JSON.parse(created.output),{created:true,verified:true});}finally{created.output.fill(0);}await directoryVerify(c.outputDirectory,c.window);
    const context={accountContextSha256:identity.accountContextSha256,hostContextSha256:identity.hostContextSha256};
@@ -261,6 +263,7 @@ export async function mainHandoff(argv=process.argv.slice(2)){
  }
  if(options['--phase']==='finalize'){
   for(const c of plan.cases){const gate=caseJson(c,'prechecked-review.json'),packet=caseJson(c,'operator-packet-core.json').value;packet.precheckedReviewSha256=gate.sha256;
+   libs.publisherPolicy.validatePublisherParentPrograms([...packet.operatorPrograms,{path:LAUNCHER,sha256:packet.operatorProgramSha256}],PROFILE);
    libs.protocol.validateInspectionOperatorPacket(packet,{phase:'dispatch',profile:PROFILE,syntheticOperationId:c.operationId,ownerApprovalSha256:c.ownerApprovalSha256,operatorProgramSha256:packet.operatorProgramSha256});libs.handoff.validateInspectionPrecheckedReview(gate.value,packet);
    const stored=writeCase(c,'operator-packet.json',packet);writeCase(c,'publisher-config.json',{schema:'forge.h444-er1-inspection-review-publisher-config.v1',profile:PROFILE,operationId:c.operationId,outputDirectory:c.outputDirectory,
     packetSha256:stored.sha256,precheckedReviewSha256:gate.sha256,publisherPrograms:review.publisherPrograms,publisherScenario:gate.value.publisherScenario});
