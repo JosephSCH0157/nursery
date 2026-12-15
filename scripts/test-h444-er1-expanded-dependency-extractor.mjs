@@ -127,6 +127,24 @@ test('shared builder returns independent generated buffers without acquiring sou
   a.auxiliary.get(member)[0]^=1;assert.equal(sha256(b.auxiliary.get(member)),original);
   assert.notEqual(sha256(a.auxiliary.get(member)),original);
 });
+test('explicit synthetic-offline receipt requires fake source, false acquisition flags and matching provenance',()=>{
+  function synthetic(){const b=fixture(),source=JSON.parse(b.sourceObservationBytes);
+    source.observation.provenance.evidenceKind='synthetic-offline';b.sourceObservationBytes=j(source);reseal(b);
+    Object.assign(b.receipt,{schema:'forge.h444-synthetic-export-receipt.v1',evidenceKind:'synthetic-offline',acquisitionApproved:false,confidentialityVerified:false});return b;}
+  const b=synthetic(),r=run(b,{evidenceKind:'synthetic-offline',representation:'lossless-deflate-v1'});
+  assert.deepEqual(r.exportReceipt,b.receipt);assert.equal(r.certified,false);
+  assert.throws(()=>run(b),/logical_export_receipt_required/);
+  for(const mutate of [x=>x.receipt.sourceProject='wtvdjndyxegudufrompx',x=>x.receipt.acquisitionApproved=true,
+    x=>x.receipt.confidentialityVerified=true,x=>x.receipt.evidenceKind='accepted-read-only']){
+    const bad=synthetic();mutate(bad);assert.throws(()=>run(bad,{evidenceKind:'synthetic-offline'}));}
+});
+test('only the explicitly versioned derived representation enables bounded expanded construction',()=>{
+  assert.throws(()=>run(fixture(),{representation:'arbitrary-larger-cap'}),/inventory_representation/);
+  const raw=run(fixture()),encoded=run(fixture(),{representation:'lossless-deflate-v1'});
+  assert.equal(Object.hasOwn(raw,'inventoryRepresentation'),false);
+  assert.equal(Object.hasOwn(raw,'sourceFieldCoverage'),false);
+  assert.equal(encoded.inventoryRepresentation,'lossless-deflate-v1');assert.equal(encoded.sourceFieldCoverage.requiredFieldCount,44);
+});
 test('valid large auxiliary metadata uses the combined container ceiling, not an invented 4MiB partition',()=>{
   const b=fixture(),approval=JSON.parse(b.auxiliary.get('acquisition-approval.json'));
   approval.syntheticPadding='x'.repeat(4*1024*1024+1024);const bytes=j(approval),approvalSha=sha256(bytes);

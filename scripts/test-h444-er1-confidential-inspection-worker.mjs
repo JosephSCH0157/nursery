@@ -12,7 +12,7 @@ test('real cipher worker rejects synthetic relabeling and missing job assignment
 test('worker calls only existing envelope/publisher APIs and never publishes plaintext diagnostics',()=>{
   const s=readFileSync('scripts/lib/h444-er1-confidential-inspection-worker.mjs','utf8');
   assert.match(s,/authenticateEnvelope:decryptExportBundle,clearEnvelope:clearExportBundle/);
-  assert.match(s,/await writeEncryptedMetadataEvidence/);assert.match(s,/await verifyOutputDirectory/);
+  assert.match(s,/return createEncryptedInventoryPublication/);assert.match(s,/await verifyOutputDirectory/);
   assert.doesNotMatch(s,/\b(?:createCipheriv|createDecipheriv|spawn|fetch|writeFile|readFile|console\.log|process\.exit)\s*\(/);
   assert.doesNotMatch(s,/plaintextSha256\s*:/);assert.match(s,/\.\.\.bridge.adapters/);
 });

@@ -8,8 +8,8 @@ const sha=x=>createHash('sha256').update(x).digest('hex');
 const canonical=x=>JSON.stringify(x,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
 function fixture(){
  const paths=[CONFIDENTIAL_WORKER,CONFIDENTIAL_SUPERVISOR,'scripts/lib/h444-er1-confidential-synthetic-worker.mjs'];
- const bytes=new Map(paths.map(p=>[p,readFileSync(p)])),programs=[...bytes].map(([path,b])=>({path,sha256:sha(b)}));
- const executables=Object.fromEntries(['bootstrap','supervisor','processor'].map((k,i)=>[k,{path:paths[i],absolutePath:'D:/nursery/nursery/'+paths[i],sha256:programs[i].sha256}]));executables.node={absolutePath:'C:/synthetic/node.exe',sha256:CONFIDENTIAL_NODE_SHA256};
+ const bytes=new Map(paths.map(p=>[p,readFileSync(p)])),programs=[...bytes].map(([path,b])=>({path,sha256:sha(b)})).sort((a,b)=>a.path.localeCompare(b.path));
+ const executables=Object.fromEntries(['bootstrap','supervisor','processor'].map((k,i)=>[k,{path:paths[i],absolutePath:'D:/nursery/nursery/'+paths[i],sha256:programs.find(p=>p.path===paths[i]).sha256}]));executables.node={absolutePath:'C:/synthetic/node.exe',sha256:CONFIDENTIAL_NODE_SHA256};
  return {bytes,binding:{candidate:CONFIDENTIAL_CANDIDATE,operationId:'00000000-0000-4000-8000-000000000001',sourceRoot:'D:/nursery/nursery',maximumAttempts:1,automaticRetries:0,evidenceKind:'synthetic-offline',
  packageSha256:'b'.repeat(64),independentReviewSha256:'c'.repeat(64),moduleGraphProofSha256:'d'.repeat(64),programClosureSha256:sha(canonical([...programs].sort((a,b)=>a.path.localeCompare(b.path)))),programs,executables,
  window:{notBefore:'2026-12-14T12:00:00Z',dispatchBefore:'2026-12-14T12:25:00Z',expiresAt:'2026-12-14T12:30:00Z'},limits:{memoryBytes:1073741824,activeProcesses:4,maximumLogicalCpus:3},payload:{synthetic:true,mode:'success'}}};
@@ -33,12 +33,27 @@ test('full accepted inspection launch admits its exact reviewed resource closure
  const f=fixture(),old=f.binding.executables.processor.path,path='scripts/lib/h444-er1-confidential-inspection-worker.mjs';
  f.bytes.delete(old);f.bytes.set(path,readFileSync(path));f.binding.executables.processor={path,absolutePath:'D:/nursery/nursery/'+path,sha256:sha(f.bytes.get(path))};f.binding.evidenceKind='accepted-read-only';
  const resource='node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js';f.bytes.set(resource,Buffer.alloc(2*1024*1024+1));
- const refresh=()=>{f.binding.programs=[...f.bytes].map(([path,b])=>({path,sha256:sha(b)}));f.binding.programClosureSha256=sha(canonical([...f.binding.programs].sort((a,b)=>a.path.localeCompare(b.path))));};refresh();
+ const refresh=()=>{f.binding.programs=[...f.bytes].map(([path,b])=>({path,sha256:sha(b)})).sort((a,b)=>a.path.localeCompare(b.path));f.binding.programClosureSha256=sha(canonical([...f.binding.programs].sort((a,b)=>a.path.localeCompare(b.path))));};refresh();
  assert.doesNotThrow(()=>compileConfidentialWorkerRequest(f.binding,f.bytes,now));
  for(const p of ['docs/database/certification/storage-full-tail-446.json','supabase/tests/storage_authentic_predecessor.sql'])assert.equal(validateConfidentialLaunchProgramPath(p),p);
  for(const p of ['.env','docs/private.json','supabase/migrations/anything.sql','node_modules/typescript/lib/typescript.js','scripts/lib/../escape.mjs'])assert.throws(()=>validateConfidentialLaunchProgramPath(p));
  f.bytes.set(resource,Buffer.alloc(16*1024*1024+1));refresh();assert.throws(()=>compileConfidentialWorkerRequest(f.binding,f.bytes,now),/bounded_program_file/);
  f.bytes.set(resource,Buffer.from('public fixture'));f.bytes.set(CONFIDENTIAL_WORKER,Buffer.alloc(2*1024*1024+1));refresh();assert.throws(()=>compileConfidentialWorkerRequest(f.binding,f.bytes,now),/bounded_program_file/);
+});
+test('canonical source wire order is mandatory even when reversed or rotated rows have the same canonical hash',()=>{
+ const f=fixture(),expected=f.binding.programClosureSha256;
+ for(const programs of [[...f.binding.programs].reverse(),[...f.binding.programs.slice(1),f.binding.programs[0]]]){
+  assert.equal(sha(canonical([...programs].sort((a,b)=>a.path.localeCompare(b.path)))),expected);
+  assert.throws(()=>compileConfidentialWorkerRequest({...f.binding,programs},f.bytes,now),/canonical_program_wire_order/);
+ }
+});
+test('slot-policy prefix rows preserve the exact Node canonical sequence and PowerShell hashes verified wire rows without culture sorting',()=>{
+ const f=fixture();for(const path of ['scripts/lib/h444-er1-inventory-slot.mjs','scripts/lib/h444-er1-inventory-slot-policy.mjs'])f.bytes.set(path,Buffer.from('PUBLIC SYNTHETIC SOURCE ONLY'));
+ f.binding.programs=[...f.bytes].map(([path,b])=>({path,sha256:sha(b)})).sort((a,b)=>a.path.localeCompare(b.path));f.binding.programClosureSha256=sha(canonical(f.binding.programs));
+ const compiled=compileConfidentialWorkerRequest(f.binding,f.bytes,now),paths=compiled.request.programs.map(p=>p.path);
+ assert.ok(paths.indexOf('scripts/lib/h444-er1-inventory-slot-policy.mjs')<paths.indexOf('scripts/lib/h444-er1-inventory-slot.mjs'));assert.deepEqual(JSON.parse(compiled.bytes).programs,f.binding.programs);
+ const ps=readFileSync(CONFIDENTIAL_SUPERVISOR,'utf8'),producer=ps.slice(ps.indexOf('  $closureEntries='),ps.indexOf('  foreach($key in',ps.indexOf('  $closureEntries=')));
+ assert.match(producer,/\$config\.programs\|ForEach-Object/);assert.doesNotMatch(producer,/Sort-Object/);assert.match(producer,/Ensure \(\$actualClosure -ceq \$config\.programClosureSha256\)/);
 });
 test('drain handshake requires actual only-worker job accounting, not kill flags or a zero guess',()=>{
  assert.equal(actualConfidentialChildrenClosed({jobAssigned:true,activeProcesses:1,processIds:[42]},42),true);

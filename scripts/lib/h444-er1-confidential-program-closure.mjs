@@ -30,10 +30,19 @@ export const CONFIDENTIAL_GRAPH_ENTRIES=Object.freeze([
   CONFIDENTIAL_PARSER_HELPER,
   'scripts/lib/h444-er1-confidential-host-observation.ps1',
 ]);
+export const CONFIDENTIAL_SYNTHETIC_GRAPH_EVIDENCE_KIND='synthetic-offline-source-graph';
+export const CONFIDENTIAL_SYNTHETIC_GRAPH_ENTRIES=Object.freeze([
+  ...CONFIDENTIAL_GRAPH_ENTRIES,
+  'scripts/lib/h444-er1-confidential-synthetic-worker.mjs',
+  'scripts/lib/h444-er1-inventory-slot.mjs',
+]);
+const AUTHENTIC_PROCESSOR_TARGETS=Object.freeze(['scripts/lib/h444-er1-confidential-inspection-worker.mjs']);
+const SYNTHETIC_PROCESSOR_TARGETS=Object.freeze([...AUTHENTIC_PROCESSOR_TARGETS,'scripts/lib/h444-er1-confidential-synthetic-worker.mjs']);
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const canonical=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
 const sortedPrograms=programs=>[...programs].sort((a,b)=>a.path.localeCompare(b.path));
-const allowed=p=>/^scripts\/lib\/[a-z0-9][a-z0-9._-]*\.(?:mjs|ps1)$/.test(p)||CONFIDENTIAL_PUBLIC_RESOURCES.includes(p)||[CONFIDENTIAL_PARSER_TOOL.path,CONFIDENTIAL_PARSER_TOOL.packagePath].includes(p);
+const allowed=p=>/^scripts\/lib\/[a-z0-9][a-z0-9._-]*\.(?:mjs|ps1)$/.test(p)||CONFIDENTIAL_PUBLIC_RESOURCES.includes(p)||
+  ['scripts/fixtures/h444-er1-expanded-dependency.mjs','scripts/fixtures/h444-er1-inspection-request.mjs',CONFIDENTIAL_PARSER_TOOL.path,CONFIDENTIAL_PARSER_TOOL.packagePath].includes(p);
 const checkedPath=p=>{assert.ok(typeof p==='string'&&allowed(p)&&posix.normalize(p)===p&&!p.includes('\\'),'closed_public_source_member');return p;};
 const exactKeys=(v,keys,label)=>{assert.ok(v&&Object.getPrototypeOf(v)===Object.prototype,label);assert.deepEqual(Object.keys(v).sort(),[...keys].sort(),label);};
 const readActual=(root,path)=>{
@@ -67,7 +76,7 @@ function relativeTarget(from,specifier){
 /** This is an AST extraction result, never an execution or confidentiality
  * certificate. Computed imports are held except the exact reviewed bootstrap
  * gate shape, whose finite target is separately in the closed source graph. */
-export async function collectConfidentialJavaScriptEdges(root,relativePath,bytes){
+async function collectJavaScriptEdges(root,relativePath,bytes,processorTargets){
   const ts=await loadParser(root),text=bytes.toString('utf8');
   const source=ts.createSourceFile(relativePath,text,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
   assert.equal(source.parseDiagnostics.length,0,'JavaScript_source_parse_rejected');
@@ -88,9 +97,8 @@ export async function collectConfidentialJavaScriptEdges(root,relativePath,bytes
         const shape=node.getText(source).replace(/\s/g,'');
         assert.equal(relativePath,'scripts/lib/h444-er1-confidential-worker.mjs','unreviewed_computed_import');
         assert.equal(shape,'import(pathToFileURL(processor.absolutePath).href)','unreviewed_computed_import');
-        const to='scripts/lib/h444-er1-confidential-inspection-worker.mjs';
-        edges.push({from:relativePath,to,kind:'reviewed-gated-processor'});
-        witnesses.push({from:relativePath,expressionSha256:sha(node.getText(source)),targets:[to],authority:'fixed-reviewed-supervisor-gate'});
+        for(const to of processorTargets)edges.push({from:relativePath,to,kind:'reviewed-gated-processor'});
+        witnesses.push({from:relativePath,expressionSha256:sha(node.getText(source)),targets:[...processorTargets],authority:'fixed-reviewed-supervisor-gate'});
       }
     }
     if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&['eval','require','createRequire'].includes(node.expression.text))throw Error('unreviewed_runtime_code_loader');
@@ -109,8 +117,11 @@ export async function collectConfidentialJavaScriptEdges(root,relativePath,bytes
   };
   walk(source);return{edges,builtins,witnesses};
 }
+export async function collectConfidentialJavaScriptEdges(root,relativePath,bytes){
+  return collectJavaScriptEdges(root,relativePath,bytes,AUTHENTIC_PROCESSOR_TARGETS);
+}
 
-async function observeGraph({sourceRoot,programs,programBytes,terminationReceipt,parserHelperSha256,publicSourcePreparation}){
+async function observeGraph({sourceRoot,programs,programBytes,terminationReceipt,parserHelperSha256,publicSourcePreparation,syntheticProfile=false}){
   const root=assertConfidentialSourceRoot(sourceRoot),actual=new Map(),edges=[],builtins=[],witnesses=[],psVersions=new Set();
   assert.equal(process.version,'v20.20.0','pinned_graph_Node_runtime');
   const nodeSha256=sha(readFileSync(process.execPath));assert.equal(nodeSha256,CONFIDENTIAL_NODE_SHA256,'pinned_graph_Node_binary');
@@ -122,7 +133,7 @@ async function observeGraph({sourceRoot,programs,programBytes,terminationReceipt
   assert.match(helperDigest??'',/^[a-f0-9]{64}$/,'independently_reviewed_parser_helper_required');assert.equal(sha(helperBytes),helperDigest);
   const helperPrograms=[{path:CONFIDENTIAL_PARSER_HELPER,sha256:helperDigest}];
   const call=payload=>runConfidentialObservationHelper(CONFIDENTIAL_PARSER_HELPER,payload,{sourceRoot,programs:helperPrograms,terminationReceipt,publicSourcePreparation});
-  const todo=[...CONFIDENTIAL_GRAPH_ENTRIES,CONFIDENTIAL_PARSER_TOOL.path,CONFIDENTIAL_PARSER_TOOL.packagePath];let total=0;
+  const todo=[...(syntheticProfile?CONFIDENTIAL_SYNTHETIC_GRAPH_ENTRIES:CONFIDENTIAL_GRAPH_ENTRIES),CONFIDENTIAL_PARSER_TOOL.path,CONFIDENTIAL_PARSER_TOOL.packagePath];let total=0;
   while(todo.length){
     const path=todo.shift();if(actual.has(path))continue;assert.ok(actual.size<100,'bounded_program_membership');
     const bytes=readActual(root,path);total+=bytes.length;assert.ok(total<=32*1024*1024,'bounded_source_graph_bytes');
@@ -132,7 +143,7 @@ async function observeGraph({sourceRoot,programs,programBytes,terminationReceipt
     if(path===CONFIDENTIAL_PARSER_TOOL.path){assert.equal(digest,CONFIDENTIAL_PARSER_TOOL.sha256);continue;}
     if(path===CONFIDENTIAL_PARSER_TOOL.packagePath){assert.equal(digest,CONFIDENTIAL_PARSER_TOOL.packageSha256);continue;}
     if(path.endsWith('.mjs')){
-      const found=await collectConfidentialJavaScriptEdges(root,path,bytes);edges.push(...found.edges);builtins.push(...found.builtins);witnesses.push(...found.witnesses);
+      const found=await collectJavaScriptEdges(root,path,bytes,syntheticProfile?SYNTHETIC_PROCESSOR_TARGETS:AUTHENTIC_PROCESSOR_TARGETS);edges.push(...found.edges);builtins.push(...found.builtins);witnesses.push(...found.witnesses);
       for(const edge of found.edges)if(edge.kind!=='fixed-directory-anchor')todo.push(edge.to);
     }else if(path.endsWith('.ps1')){
       assert.ok(bytes.length<=262144,'bounded_PowerShell_source');
@@ -148,7 +159,7 @@ async function observeGraph({sourceRoot,programs,programBytes,terminationReceipt
   validateConfidentialSourceInventoryObservation(observation,inventory);
   assert.equal(psVersions.size,1,'consistent_actual_PowerShell_AST_version');
   const unique=values=>[...new Map(values.map(v=>[canonical(v),v])).values()].sort((a,b)=>canonical(a).localeCompare(canonical(b)));
-  const graph={schema:CONFIDENTIAL_GRAPH_SCHEMA,reviewer:'independent-native-reviewer',verdict:'CLOSED_STATIC_LOCAL_DEPENDENCY_GRAPH',
+  const graph={schema:CONFIDENTIAL_GRAPH_SCHEMA,...(syntheticProfile?{evidenceKind:CONFIDENTIAL_SYNTHETIC_GRAPH_EVIDENCE_KIND}:{}),reviewer:'independent-native-reviewer',verdict:'CLOSED_STATIC_LOCAL_DEPENDENCY_GRAPH',
     scope:'actual-local-source-imports-and-literal-module-resources-only',sourceRoot:'D:/nursery/nursery',
     programClosureSha256:sha(canonical(inventory)),programs:inventory,
     bootstrapProgramPath:'scripts/lib/h444-er1-confidential-worker.mjs',supervisorProgramPath:'scripts/lib/h444-er1-confidential-supervisor.ps1',
@@ -166,14 +177,25 @@ async function observeGraph({sourceRoot,programs,programBytes,terminationReceipt
 export async function prepareConfidentialProgramGraph({sourceRoot,parserHelperSha256}){
   return observeGraph({sourceRoot,parserHelperSha256,publicSourcePreparation:true});
 }
-export async function verifyConfidentialProgramClosure({sourceRoot,programs,programBytes,expectedClosureSha256,graphProof,graphProofBytes,expectedGraphProofSha256,terminationReceipt}){
+export async function prepareSyntheticConfidentialProgramGraph({sourceRoot,parserHelperSha256}){
+  return observeGraph({sourceRoot,parserHelperSha256,publicSourcePreparation:true,syntheticProfile:true});
+}
+async function verifyProgramClosure({sourceRoot,programs,programBytes,expectedClosureSha256,graphProof,graphProofBytes,expectedGraphProofSha256,terminationReceipt},syntheticProfile){
   assert.equal(typeof terminationReceipt,'function','actual_Job_drain_handshake_required');
   assert.ok(Buffer.isBuffer(graphProofBytes)&&graphProofBytes.length>0&&graphProofBytes.length<=1024*1024,'bounded_actual_graph_proof_bytes');
   assert.match(expectedGraphProofSha256??'',/^[a-f0-9]{64}$/);assert.equal(sha(graphProofBytes),expectedGraphProofSha256,'reviewed_graph_proof_file_changed');
   const parsed=JSON.parse(graphProofBytes.toString('utf8'));assert.deepEqual(parsed,graphProof,'actual_graph_proof_bytes_required');
-  const observed=await observeGraph({sourceRoot,programs,programBytes,terminationReceipt,publicSourcePreparation:false});
+  if(syntheticProfile)assert.equal(parsed.evidenceKind,CONFIDENTIAL_SYNTHETIC_GRAPH_EVIDENCE_KIND,'synthetic_source_graph_required');
+  else assert.notEqual(parsed.evidenceKind,CONFIDENTIAL_SYNTHETIC_GRAPH_EVIDENCE_KIND,'authentic_source_graph_cannot_use_synthetic_roots');
+  const observed=await observeGraph({sourceRoot,programs,programBytes,terminationReceipt,publicSourcePreparation:false,syntheticProfile});
   assert.equal(observed.programClosureSha256,expectedClosureSha256,'actual_program_closure_changed');
   assert.deepEqual(observed.graph,graphProof,'actual_AST_graph_does_not_match_reviewed_proof');
-  return{verified:true,programClosureSha256:observed.programClosureSha256,moduleGraphProofSha256:expectedGraphProofSha256,
+  return{verified:true,...(syntheticProfile?{evidenceKind:CONFIDENTIAL_SYNTHETIC_GRAPH_EVIDENCE_KIND}:{}),programClosureSha256:observed.programClosureSha256,moduleGraphProofSha256:expectedGraphProofSha256,
     actualSourceFiles:observed.programs.length,scope:observed.graph.scope,authenticInputRead:false,certified:false};
+}
+export async function verifyConfidentialProgramClosure({sourceRoot,programs,programBytes,expectedClosureSha256,graphProof,graphProofBytes,expectedGraphProofSha256,terminationReceipt}){
+  return verifyProgramClosure({sourceRoot,programs,programBytes,expectedClosureSha256,graphProof,graphProofBytes,expectedGraphProofSha256,terminationReceipt},false);
+}
+export async function verifySyntheticConfidentialProgramClosure({sourceRoot,programs,programBytes,expectedClosureSha256,graphProof,graphProofBytes,expectedGraphProofSha256,terminationReceipt}){
+  return verifyProgramClosure({sourceRoot,programs,programBytes,expectedClosureSha256,graphProof,graphProofBytes,expectedGraphProofSha256,terminationReceipt},true);
 }

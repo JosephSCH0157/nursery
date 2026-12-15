@@ -1,7 +1,8 @@
-// Pure expanded dependency preparation. No IO, crypto/decryption, processes,
+// Pure expanded dependency preparation. No IO, decryption, processes,
 // network, publisher or execution authority. The caller supplies only an
 // independently reviewed synchronous SHA-256 byte-commitment function.
 import assert from 'node:assert/strict';
+import {buildRecoverySourceFieldCoverage,measureRecoveryInventoryJson,MAX_DECODED_INVENTORY_BYTES} from './h444-er1-inventory-encoding.mjs';
 export const EXPANDED_DEPENDENCY_SCHEMA = 'forge.h444-er1-expanded-dependency-inventory.v2';
 export const EXPANDED_METADATA_LIMIT = 32 * 1024 * 1024;
 const LOGICAL_LIMIT = 128 * 1024 * 1024, PACKED_LIMIT = LOGICAL_LIMIT + 4 * 1024 * 1024;
@@ -112,7 +113,12 @@ export function measureExpandedContainerFraming(bundle,{sha256}={}) {
 /** The bundle must ALREADY be authenticated by the separately reviewed caller.
  * This extractor cannot authenticate the envelope or approve its own evidence.
  * Retained SQL/rows are confidential; no returned value is public-output-safe. */
-export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory=null}={}) {
+export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory=null,evidenceKind='accepted-read-only',representation='raw-json-v2'}={}) {
+  assert.ok(['accepted-read-only','synthetic-offline'].includes(evidenceKind),'inventory_evidence_kind');
+  assert.ok(['raw-json-v2','lossless-deflate-v1'].includes(representation),'inventory_representation');
+  const compressedProfile=representation==='lossless-deflate-v1';
+  const constructionLimit=compressedProfile?MAX_DECODED_INVENTORY_BYTES:EXPANDED_METADATA_LIMIT;
+  const constructionError=compressedProfile?'decoded_inventory_132MiB_limit':'metadata_32MiB_limit';
   assert.equal(typeof sha256,'function','reviewed_hash_only_adapter_required');
   const commit = bytes => {assert.ok(Buffer.isBuffer(bytes));const result=sha256(bytes);hash(result,'byte_commitment');return result;};
   assert.ok(bundle?.files instanceof Map,'authenticated_bundle_files');
@@ -120,7 +126,7 @@ export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory
   assert.ok(bundle.auxiliary instanceof Map,'preserved_auxiliary_required');
   assert.equal(bundle.auxiliary.size,478,'preserved_auxiliary_members');
   let logicalBytes=0,accounted=0;
-  const account = value => {accounted+=Buffer.byteLength(JSON.stringify(value));assert.ok(accounted<=EXPANDED_METADATA_LIMIT,'metadata_32MiB_limit');return value;};
+  const account = value => {accounted+=Buffer.byteLength(JSON.stringify(value));assert.ok(accounted<=constructionLimit,constructionError);return value;};
   for(const [name,b]of bundle.files){assert.ok(Buffer.isBuffer(b)&&b.length>0,'logical_artifact_bytes');logicalBytes+=b.length;screen(b);}
   assert.ok(logicalBytes<=LOGICAL_LIMIT,'logical_input_limit');
   assert.ok(Buffer.isBuffer(bundle.sourceObservationBytes),'source_observation_bytes');
@@ -128,7 +134,11 @@ export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory
   for(const [name,b]of bundle.auxiliary){assert.equal(typeof name,'string');assert.ok(Buffer.isBuffer(b),'auxiliary_bytes');}
   const receipt=bundle.receipt;object(receipt,'export_receipt_required');
   const inputFraming=measureExpandedContainerFraming(bundle,{sha256});
-  assert.equal(receipt.schema,'forge.storage-h444-logical-export-receipt.v1','logical_export_receipt_required');
+  if(evidenceKind==='synthetic-offline'){
+    assert.equal(receipt.schema,'forge.h444-synthetic-export-receipt.v1','synthetic_export_receipt_required');
+    assert.equal(receipt.evidenceKind,'synthetic-offline');assert.equal(receipt.sourceProject,'syntheticfixtureonly','synthetic_project_required');
+    assert.equal(receipt.acquisitionApproved,false);assert.equal(receipt.confidentialityVerified,false);
+  }else assert.equal(receipt.schema,'forge.storage-h444-logical-export-receipt.v1','logical_export_receipt_required');
   assert.ok(Array.isArray(receipt.artifacts),'receipt_artifacts_required');
   assert.deepEqual(receipt.artifacts.map(a=>a.name).sort(),[...REQUIRED].sort(),'receipt_artifact_membership');
   const artifactCommitments=[...bundle.files].map(([name,b])=>{
@@ -139,6 +149,10 @@ export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory
   assert.equal(commit(bundle.sourceObservationBytes),receipt.sourceObservationSha256,'source_observation_commitment');
   const sourceObservation=parse(bundle.sourceObservationBytes),snapshotConsistency=parse(bundle.files.get('snapshot-consistency.json'));
   object(sourceObservation,'source_observation');object(snapshotConsistency,'snapshot_consistency');
+  if(evidenceKind==='synthetic-offline'){
+    assert.equal(sourceObservation.sourceProject,'syntheticfixtureonly','synthetic_source_project_required');
+    assert.equal(sourceObservation.observation?.provenance?.evidenceKind,'synthetic-offline','synthetic_source_provenance_required');
+  }
   assert.equal(sourceObservation.snapshotId,receipt.snapshotId,'source_snapshot_binding');
   assert.equal(snapshotConsistency.snapshotId,receipt.snapshotId,'proof_snapshot_binding');
   assert.equal(snapshotConsistency.sourceObservationSha256,receipt.sourceObservationSha256,'proof_source_binding');
@@ -160,7 +174,7 @@ export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory
     assert.equal(new Set(p.columns).size,p.columns.length,'duplicate_column');
     for(const c of p.columns)assert.match(c,/^[a-z_][a-z0-9_]*$/,'column_name');
     declarations.set(p.name,p);rows.set(p.name,[]);}
-  if(baseInventory!==null){object(baseInventory,'base_inventory');assert.equal(baseInventory.schema,'forge.h444-er1-confidential-dependency-inventory.v1','base_inventory_schema');assert.equal(baseInventory.sourceSnapshotId,receipt.snapshotId,'base_inventory_snapshot');assert.ok(Buffer.byteLength(JSON.stringify(baseInventory))<=EXPANDED_METADATA_LIMIT,'base_inventory_32MiB_limit');}
+  if(baseInventory!==null){object(baseInventory,'base_inventory');assert.equal(baseInventory.schema,'forge.h444-er1-confidential-dependency-inventory.v1','base_inventory_schema');assert.equal(baseInventory.sourceSnapshotId,receipt.snapshotId,'base_inventory_snapshot');assert.ok(Buffer.byteLength(JSON.stringify(baseInventory))<=constructionLimit,constructionError);}
   const holds=new Set([...(baseInventory?.holds??[]),'SQL_DEFINITIONS_REQUIRE_INDEPENDENT_COMPLETENESS_REVIEW','SOURCE_POLICY_REQUIRES_NATIVE_VALIDATION',
     'EXTERNAL_EFFECT_COVERAGE_REQUIRES_INDEPENDENT_REVIEW','CANONICAL_REFERENCE_CLOSURE_REQUIRES_REVIEW']);
   const schemaStatements=[],unsupportedStatements=[];
@@ -249,6 +263,12 @@ export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory
     externalEffects:{requiredKinds:EXTERNAL_KINDS,inventoryCertified:false},
     holds:[...holds].sort(),independentCompletenessReview:null,
     complete:false,restored:false,certified:false,executionAuthorized:false};
-  const output=json(result);assert.ok(output.length<=EXPANDED_METADATA_LIMIT,'metadata_32MiB_limit');screen(result);
+  if(compressedProfile){
+    result.inventoryRepresentation='lossless-deflate-v1';
+    result.sourceFieldCoverage=buildRecoverySourceFieldCoverage(result);
+    result.holds=[...new Set([...result.holds,'SOURCE_FIELD_COVERAGE_REQUIRES_REVIEW','SOURCE_FIELD_COVERAGE_INCOMPLETE'])].sort();
+  }
+  if(compressedProfile){measureRecoveryInventoryJson(result);screen(result);}
+  else {const output=json(result);try{assert.ok(output.length<=constructionLimit,constructionError);screen(result);}finally{output.fill(0);}}
   return result;
 }

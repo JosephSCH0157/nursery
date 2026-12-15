@@ -12,9 +12,20 @@ function RequireHostReserve {
   $available=[H444HostMemory]::Available();Ensure ($available -ge [uint64]2147483648)
   $available
 }
+function ValidateInspectionStageReceipts($value) {
+  Ensure ($null -ne $value -and $value -is [System.Management.Automation.PSCustomObject] -and $value -isnot [Array])
+  $keys=@('schema','authentication','inventory','publication','cleanup')
+  $names=@($value.PSObject.Properties.Name);Ensure ($names.Count -eq 5)
+  foreach($key in $names){Ensure ($key -cin $keys)}
+  Ensure ($value.schema -is [string] -and $value.schema -ceq 'forge.h444-er1-inspection-stage-receipts.v1')
+  foreach($key in @('authentication','inventory','publication')){Ensure ($value.$key -is [string] -and $value.$key -cin @('NOT_STARTED','STARTED','COMPLETED','REJECTED'))}
+  Ensure ($value.cleanup -is [string] -and $value.cleanup -cin @('NOT_REQUIRED','VERIFIED','UNVERIFIED'))
+  Ensure ($value.inventory -ceq 'NOT_STARTED' -or $value.authentication -ceq 'COMPLETED')
+  Ensure ($value.publication -ceq 'NOT_STARTED' -or $value.inventory -ceq 'COMPLETED')
+}
 function ValidatePublicResult($value) {
-  Ensure ($null -ne $value)
-  $allowed=@('schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication')
+  Ensure ($null -ne $value -and $value -is [System.Management.Automation.PSCustomObject] -and $value -isnot [Array])
+  $allowed=@('schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication','stageReceipts')
   foreach($p in $value.PSObject.Properties){Ensure ($p.Name -cin $allowed)}
   Ensure ($value.schema -is [string] -and $value.schema -cin @('forge.h444-er1-accepted-dependency-inspection.v1','forge.h444-er1-synthetic-confidential-worker.v1','forge.h444-er1-confidential-worker.v1'))
   Ensure ($value.status -is [string] -and $value.status -cin @('INSPECTED_WITH_EXPLICIT_HOLDS','HOLD','SYNTHETIC_ONLY'))
@@ -29,9 +40,41 @@ function ValidatePublicResult($value) {
       {$_ -cin @('complete','plaintextPublished')} {Ensure ($p.Value -is [bool] -and $p.Value -eq $false)}
       'terminationVerified' {Ensure ($p.Value -is [bool])}
       'encryptedPublication' {Ensure ($p.Value -is [string] -and $p.Value -cin @('MAY_HAVE_OCCURRED','NOT_STARTED'))}
+      'stageReceipts' {ValidateInspectionStageReceipts $p.Value}
     }
   }
+  $hasStages=@($value.PSObject.Properties.Name) -ccontains 'stageReceipts'
+  if($value.schema -cin @('forge.h444-er1-accepted-dependency-inspection.v1','forge.h444-er1-confidential-worker.v1')){Ensure $hasStages}
+  if($value.status -ceq 'INSPECTED_WITH_EXPLICIT_HOLDS'){
+    Ensure ($value.schema -ceq 'forge.h444-er1-accepted-dependency-inspection.v1' -and $hasStages)
+    foreach($key in @('authentication','inventory','publication')){Ensure ($value.stageReceipts.$key -ceq 'COMPLETED')}
+    Ensure ($value.stageReceipts.cleanup -ceq 'VERIFIED' -and (@($value.PSObject.Properties.Name) -ccontains 'encryptedInventorySha256'))
+  }
+  if($value.status -ceq 'HOLD'){
+    if($hasStages){Ensure ($value.stageReceipts.publication -cne 'COMPLETED')}
+    foreach($key in @('encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes')){Ensure (-not (@($value.PSObject.Properties.Name) -ccontains $key))}
+  }
   Ensure ([Text.Encoding]::UTF8.GetByteCount(($value|ConvertTo-Json -Depth 6 -Compress)) -le 4096)
+}
+function ValidateInspectionStageFrame($value,$previous) {
+  Ensure ($null -ne $value -and $value -is [pscustomobject] -and $value -isnot [Array])
+  $keys=@('schema','sequence','final','stageReceipts');$names=@($value.PSObject.Properties.Name)
+  Ensure ($names.Count -eq 4 -and @($names | Where-Object {$_ -cnotin $keys}).Count -eq 0)
+  Ensure ($value.schema -is [string] -and $value.schema -ceq 'forge.h444-er1-inspection-stage-frame.v1')
+  Ensure (($value.sequence -is [int] -or $value.sequence -is [long]) -and $value.sequence -ge 1 -and $value.sequence -le 8 -and $value.final -is [bool])
+  ValidateInspectionStageReceipts $value.stageReceipts
+  $prior=0;if($null -ne $previous){Ensure (-not $previous.final);$prior=$previous.sequence}
+  Ensure ($value.sequence -eq $prior+1)
+  $milestones=@('STARTED|NOT_STARTED|NOT_STARTED','COMPLETED|NOT_STARTED|NOT_STARTED','COMPLETED|STARTED|NOT_STARTED','COMPLETED|COMPLETED|NOT_STARTED','COMPLETED|COMPLETED|STARTED')
+  $s=$value.stageReceipts;$tuple=$s.authentication+'|'+$s.inventory+'|'+$s.publication
+  if(-not $value.final){Ensure ($value.sequence -le 5 -and $s.cleanup -ceq 'UNVERIFIED' -and $tuple -ceq $milestones[$value.sequence-1])}
+  elseif($prior -eq 0){Ensure ($tuple -ceq 'NOT_STARTED|NOT_STARTED|NOT_STARTED')}
+  else{
+    Ensure ($prior -le 5 -and $s.cleanup -cne 'NOT_REQUIRED')
+    $expected=@('REJECTED|NOT_STARTED|NOT_STARTED','COMPLETED|NOT_STARTED|NOT_STARTED','COMPLETED|REJECTED|NOT_STARTED','COMPLETED|COMPLETED|NOT_STARTED','COMPLETED|COMPLETED|REJECTED')
+    $success=($prior -eq 5 -and $tuple -ceq 'COMPLETED|COMPLETED|COMPLETED' -and $s.cleanup -ceq 'VERIFIED')
+    Ensure ($success -or $tuple -ceq $expected[$prior-1])
+  }
 }
 function FileHash([string]$path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
 function SafeFile([string]$path) {
@@ -73,14 +116,16 @@ public static class H444HostMemory {
   Ensure (Test-Path -LiteralPath $root -PathType Container)
   $receipt.phase='SOURCE_VERIFICATION'
   $typescriptTool='node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js'
-  $resources=@($typescriptTool,'node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json','docs/database/certification/storage-full-tail-446.json','docs/database/proposals/h444-quench-public-execute-observation.sql','docs/database/proposals/h444-temporary-role-create.sql','docs/database/proposals/h444-temporary-role-cleanup.sql','supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql','supabase/tests/storage_authentic_predecessor.sql','supabase/tests/storage_successor_hosted_release_contract.sql')
+  $resources=@($typescriptTool,'node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json','docs/database/certification/storage-full-tail-446.json','docs/database/proposals/h444-quench-public-execute-observation.sql','docs/database/proposals/h444-temporary-role-create.sql','docs/database/proposals/h444-temporary-role-cleanup.sql','supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql','supabase/tests/storage_authentic_predecessor.sql','supabase/tests/storage_successor_hosted_release_contract.sql','scripts/fixtures/h444-er1-expanded-dependency.mjs','scripts/fixtures/h444-er1-inspection-request.mjs')
   $programs=@{};$programBytes=0;foreach($p in $config.programs){
     Ensure ($p.path -is [string] -and ($p.path -cmatch '^scripts/lib/[a-z0-9][a-z0-9._-]*\.(?:mjs|ps1)$' -or $p.path -cin $resources) -and $p.sha256 -cmatch '^[a-f0-9]{64}$' -and -not $programs.ContainsKey($p.path))
     $full=SafeFile ([IO.Path]::Combine($root,$p.path.Replace('/','\')));Ensure ($full.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase))
     $size=(Get-Item -LiteralPath $full -Force).Length;$maximum=if($p.path -ceq $typescriptTool){16777216}else{2097152};Ensure ($size -gt 0 -and $size -le $maximum);$programBytes+=$size;Ensure ($programBytes -le 33554432)
     Ensure ((FileHash $full) -ceq $p.sha256);$programs[$p.path]=$full
   }
-  $closureEntries=@($config.programs|Sort-Object -Property path|ForEach-Object {([ordered]@{path=$_.path;sha256=$_.sha256}|ConvertTo-Json -Compress)})
+  # The reviewed Node compiler admits only its canonical wire sequence. Hash
+  # those actually verified rows verbatim; culture sorting changes the digest.
+  $closureEntries=@($config.programs|ForEach-Object {([ordered]@{path=$_.path;sha256=$_.sha256}|ConvertTo-Json -Compress)})
   $closureBytes=[Text.Encoding]::UTF8.GetBytes('['+($closureEntries -join ',')+']');$closureHasher=[Security.Cryptography.SHA256]::Create()
   try{$actualClosure=([BitConverter]::ToString($closureHasher.ComputeHash($closureBytes))).Replace('-','').ToLowerInvariant()}finally{$closureHasher.Dispose()}
   Ensure ($actualClosure -ceq $config.programClosureSha256)
@@ -220,7 +265,7 @@ public sealed class H444SuspendedWorker:IDisposable {
   if($config.evidenceKind -eq 'accepted-read-only'){$gateBinding.outputDirectory=$config.payload.outputDirectory}
   $packet=@{type='OPEN_GATE';schema=$receipt.schema;processor=$config.executables.processor;payload=$config.payload;binding=$gateBinding}|ConvertTo-Json -Depth 60 -Compress
   SendPrivate $packet;$receipt.gateOpened=$true;$receipt.phase='GATED'
-  $lastSequence=0
+  $lastSequence=0;$lastStageFrame=$null
   while($true){
     if([DateTimeOffset]::UtcNow -ge $cutoff){$receipt.deadlineReached=$true;throw 'DISPATCH_DEADLINE_REACHED'}
     Ensure (-not $outPump.Overflow -and -not $errPump.Overflow -and $errPump.Count -eq 0)
@@ -236,7 +281,23 @@ public sealed class H444SuspendedWorker:IDisposable {
         $bytes=[Text.Encoding]::UTF8.GetBytes(($observation|ConvertTo-Json -Compress));$hasher=[Security.Cryptography.SHA256]::Create();try{$digest=([BitConverter]::ToString($hasher.ComputeHash($bytes))).Replace('-','').ToLowerInvariant()}finally{$hasher.Dispose();[Array]::Clear($bytes,0,$bytes.Length)}
         $reply=@{type='DRAIN_RECEIPT';sequence=$lastSequence;receipt=@{scope='all-owned-confidential-children';allClosed=$true;observation='actual-close';sha256=$digest}}|ConvertTo-Json -Depth 10 -Compress
         SendPrivate $reply
-      }elseif($event.type -ceq 'RESULT'){Ensure ($null -eq $result);try{ValidatePublicResult $event.result}catch{$receipt.publicResultRejected=$true;throw};$result=$event.result;$receipt.phase='PUBLIC_RESULT'}
+      }elseif($event.type -ceq 'STAGE_RECEIPT'){
+        Ensure ($null -eq $result)
+        Ensure ($event -is [pscustomobject] -and $event -isnot [Array] -and $event.type -is [string])
+        $eventNames=@($event.PSObject.Properties.Name);Ensure ($eventNames.Count -eq 2 -and @($eventNames|Where-Object {$_ -cnotin @('type','frame')}).Count -eq 0)
+        try{ValidateInspectionStageFrame $event.frame $lastStageFrame}catch{$receipt.publicResultRejected=$true;throw}
+        $lastStageFrame=$event.frame;$receipt.stageReceipts=$lastStageFrame.stageReceipts;$receipt.stageReceiptCount=$lastStageFrame.sequence;$receipt.stageReceiptFinal=$lastStageFrame.final
+      }elseif($event.type -ceq 'RESULT'){
+        Ensure ($null -eq $result)
+        try{
+          ValidatePublicResult $event.result
+          if(@($event.result.PSObject.Properties.Name) -ccontains 'stageReceipts'){
+            Ensure ($null -ne $lastStageFrame -and $lastStageFrame.final)
+            foreach($key in @('schema','authentication','inventory','publication','cleanup')){Ensure ($event.result.stageReceipts.$key -ceq $lastStageFrame.stageReceipts.$key)}
+          }else{Ensure ($null -eq $lastStageFrame)}
+        }catch{$receipt.publicResultRejected=$true;throw}
+        $result=$event.result;$receipt.phase='PUBLIC_RESULT'
+      }
       else {throw 'PRIVATE_PROTOCOL_REJECTED'}
     }elseif($child.HasExited -and $outPump.Ended){break}else{Start-Sleep -Milliseconds 10}
   }

@@ -46,14 +46,17 @@ try{
    $full=[IO.Path]::GetFullPath($path);Require ($full.StartsWith($base+'\',[StringComparison]::OrdinalIgnoreCase))
    $relative=$full.Substring($base.Length+1).Replace('\','/');$parts=$relative.Split('/')
    $allowedLegacy=$full.Equals($legacy,[StringComparison]::OrdinalIgnoreCase)
+   $inventoryName=$false
    $custodyRoot=if($allowedLegacy){[IO.Path]::GetDirectoryName($legacy)}else{$base+'\'+$parts[0]}
    if(-not $allowedLegacy){
-    Require ($parts.Length -ge 2 -and $parts[0] -cmatch '^h444-er1-[A-Za-z0-9._-]{1,100}$' -and $parts[-1] -cmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.json$')
+    $inventoryName=$parts[-1] -cmatch '^(?:h444-er1-inspection|partial)-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.h444enc$'
+    Require ($parts.Length -ge 2 -and $parts[0] -cmatch '^h444-er1-[A-Za-z0-9._-]{1,100}$' -and ($parts[-1] -cmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,150}\.json$' -or $inventoryName))
     foreach($part in $parts){Require ($part -cmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,155}$' -and $part -cne '.' -and $part -cne '..')}
    }
    $key=$full.ToLowerInvariant();Require (-not $seen.ContainsKey($key));$seen[$key]=$true
    $item=Get-Item -LiteralPath $full -Force;Require (-not $item.PSIsContainer);NoReparse $item
-   Require ($item.Length -gt 0 -and $item.Length -le $(if($allowedLegacy){139460608}else{4194304}))
+   $emptyInventorySlot=$inventoryName -and $parts[-1] -cmatch '^partial-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.h444enc$'
+   Require ($item.Length -ge $(if($emptyInventorySlot){0}else{1}) -and $item.Length -le $(if($allowedLegacy){139460608}elseif($inventoryName){33619968}else{4194304}))
    # The selected custody root has owner/SYSTEM-only ACLs. Ancestors outside
    # that root remain subject to no-reparse checks, never a new ACL policy.
    for($dir=$item.Directory;$null -ne $dir -and $dir.FullName.Length -ge $custodyRoot.Length;$dir=$dir.Parent){[void](PrivateAcl $dir.FullName $sid)}

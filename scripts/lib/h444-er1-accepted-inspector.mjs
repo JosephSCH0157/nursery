@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {screenExportValue} from './storage-h444-secret-screen.mjs';
 import {extractExpandedRecoveryDependencies,stripDependencySqlPrefix} from './h444-er1-expanded-dependency-extractor.mjs';
+import {encodeRecoveryInventory} from './h444-er1-inventory-encoding.mjs';
+import {validateInspectionStageReceipts,INSPECTION_STAGE_RECEIPTS_SCHEMA} from './h444-er1-inspection-stage-receipts.mjs';
+import {validateInventorySlot} from './h444-er1-inventory-slot-policy.mjs';
 
 export const ACCEPTED_INSPECTOR_SCHEMA='forge.h444-er1-accepted-dependency-inspection.v1';
 export const ACCEPTED_INSPECTOR_CIPHER_SHA256='9a5e730d9365b44dbc9e28664d4e5d4737acfc67233e3c974c5097085e8913ea';
@@ -17,6 +20,9 @@ export const ACCEPTED_INSPECTOR_MINIMUM_PROGRAMS=Object.freeze([
   'scripts/lib/storage-h444-exporter.mjs','scripts/lib/storage-h444-preserved-bodies.mjs',
   'scripts/lib/storage-h444-secret-screen.mjs','scripts/lib/storage-logical-restoration-certification.mjs',
   'scripts/lib/h444-er1-expanded-dependency-extractor.mjs',
+  'scripts/lib/h444-er1-inventory-encoding.mjs','scripts/lib/h444-er1-inventory-publication.mjs',
+  'scripts/lib/h444-er1-inspection-stage-receipts.mjs',
+  'scripts/lib/h444-er1-inventory-slot-policy.mjs',
 ]);
 const REQUIRED=['schema.sql','supabase-migrations-schema.sql','data.sql','supabase-migrations-data.sql','role-and-acl-manifest.json','snapshot-consistency.json'];
 const RISKS=['paging','hibernation','crash-dumps','volume-protection-unknown','host-logging-telemetry','same-account-elevated-access','incomplete-memory-erasure','sync-backup-exposure'];
@@ -123,20 +129,27 @@ export function inventoryAuthenticatedBundle(bundle){
 /** Adapters: verifySafeguards (actual current custody/account/output checks),
  * beginAttempt (create-only fsynced journal), authenticateEnvelope (existing
  * decryptExportBundle), clearEnvelope (existing clearExportBundle), and
- * publishEncryptedInventory (existing writeEncryptedMetadataEvidence ONLY).
+ * createEncryptedInventoryPublication (reviewed prepare/commit/abort using the
+ * existing metadata envelope ONLY). No fallback one-phase publisher is allowed.
  * Adapter source and every crypto dependency must be in reviewed programBytes. */
 export async function inspectAcceptedRecoveryDependencies({request,expected,records,programBytes,ciphertext},adapters){
-  let bundle,payload,ownedCiphertext,publicationStarted=false,ownedOperations=false;const now=adapters?.now??(()=>new Date());
+  let bundle,payload,ownedCiphertext,publication,ownedOperations=false,cleanupFailed=false,result,clearAttempted=false,sourceReleased=false,closureFresh=false;
+  const stages={schema:INSPECTION_STAGE_RECEIPTS_SCHEMA,authentication:'NOT_STARTED',inventory:'NOT_STARTED',publication:'NOT_STARTED',cleanup:'NOT_REQUIRED'};
+  const reject=()=>{for(const key of ['authentication','inventory','publication'])if(stages[key]==='STARTED')stages[key]='REJECTED';};
+  const holdResult=(reason='INSPECTION_OR_SAFEGUARD_REJECTED')=>({schema:ACCEPTED_INSPECTOR_SCHEMA,status:'HOLD',reason,restored:false,certified:false,plaintextPublished:false,automaticRetries:0});
+  const now=adapters?.now??(()=>new Date());
+  const recordStage=()=>{if(typeof adapters?.recordStageReceipt==='function')adapters.recordStageReceipt(validateInspectionStageReceipts({...stages}),{final:false});};
   const clock=()=>{const at=+new Date(now());assert.ok(at>=Date.parse(request.window.notBefore)&&at<Date.parse(request.window.dispatchBefore),'inspection_window_closed');};
-  const invoke=async(name,...args)=>{clock();ownedOperations=true;const r=await adapters[name](...args);clock();return r;};
-  const closed=async()=>{const receipt=await adapters.terminationReceipt();assert.equal(receipt?.scope,'all-owned-confidential-children');assert.equal(receipt.allClosed,true);assert.equal(receipt.observation,'actual-close');hash(receipt.sha256,'actual_close_receipt');return receipt;};
+  const invoke=async(name,...args)=>{clock();ownedOperations=true;closureFresh=false;stages.cleanup='UNVERIFIED';const r=await adapters[name](...args);clock();return r;};
+  const validateClose=receipt=>{assert.equal(receipt?.scope,'all-owned-confidential-children');assert.equal(receipt.allClosed,true);assert.equal(receipt.observation,'actual-close');hash(receipt.sha256,'actual_close_receipt');return receipt;};
+  const closed=async()=>{closureFresh=false;const receipt=validateClose(await adapters.terminationReceipt());closureFresh=true;return receipt;};
   try{
     object(request,'inspection_request');object(expected,'independent_bindings');
     screenExportValue(request);
     assert.equal(request.schema,ACCEPTED_INSPECTOR_SCHEMA);assert.ok(['accepted-read-only','synthetic-offline'].includes(request.evidenceKind));
     assert.equal(request.candidate,ACCEPTED_INSPECTOR_CANDIDATE);uuid(request.operationId);
     assert.equal(request.maximumAttempts,1);assert.equal(request.automaticRetries,0);
-    for(const name of ['verifySafeguards','beginAttempt','authenticateEnvelope','clearEnvelope','publishEncryptedInventory','terminationReceipt'])assert.equal(typeof adapters?.[name],'function','reviewed_'+name);
+    for(const name of ['verifySafeguards','beginAttempt','authenticateEnvelope','clearEnvelope','createEncryptedInventoryPublication','terminationReceipt'])assert.equal(typeof adapters?.[name],'function','reviewed_'+name);
     assert.equal(request.operator,expected.operator);assert.equal(request.reviewer,expected.reviewer);assert.notEqual(request.operator,request.reviewer);
     assert.ok(typeof expected.owner==='string'&&expected.owner.trim().length>=3,'named_owner_required');
     assert.ok(typeof expected.ownerApprovalReference==='string'&&expected.ownerApprovalReference.trim().length>=3,'owner_approval_reference_required');
@@ -148,6 +161,7 @@ export async function inspectAcceptedRecoveryDependencies({request,expected,reco
     const checkCipher=bytes=>{assert.ok(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=133*1024*1024,'bounded_ciphertext');assert.equal(sha(bytes),request.source.ciphertextSha256,'accepted_ciphertext_changed');};
     if(ciphertext!==undefined)checkCipher(ciphertext);else assert.equal(typeof adapters.readAcceptedCiphertext,'function','reviewed_lazy_cipher_reader_required');
     validateInspectionSourceScope(request.source,request.evidenceKind,request.inventoryProfile);
+    if(request.inventoryProfile==='full-source-v2')assert.equal(request.inventoryRepresentation,'lossless-deflate-v1','explicit_derived_inventory_representation_required');
     if(request.evidenceKind==='accepted-read-only'){
       assert.equal(request.source.ciphertextSha256,ACCEPTED_INSPECTOR_CIPHER_SHA256);assert.equal(request.source.acquisitionReviewSha256,ACCEPTED_INSPECTOR_REVIEW_SHA256);
       assert.equal(request.source.project,'wtvdjndyxegudufrompx');assert.equal(request.source.snapshotId,'00000008-000097FC-1');
@@ -159,6 +173,7 @@ export async function inspectAcceptedRecoveryDependencies({request,expected,reco
       assert.ok(Buffer.isBuffer(records?.[name]),'review_record_bytes');hash(expected[name+'Sha256'],'review_record_digest');assert.equal(sha(records[name]),expected[name+'Sha256'],'review_record_changed');
     }
     const parent=parse(records.parentCustody),custody=parse(records.custody),risk=parse(records.riskRenewal),review=parse(records.independentReview),graph=parse(records.moduleGraphProof);
+    if(request.inventoryProfile==='full-source-v2')validateInventorySlot(request.publicationSlot,{operationId:request.operationId,outputDirectorySha256:custody.outputDirectorySha256});
     for(const record of [parent,custody,risk,review,graph])screenExportValue(record);
     assert.equal(parent.schema,'forge.h444-er1-custody-renewal.v1');assert.equal(parent.candidate,request.candidate);
     assert.equal(parent.ciphertextSha256,request.source.ciphertextSha256);assert.equal(parent.reuseApproved,true);
@@ -221,33 +236,55 @@ export async function inspectAcceptedRecoveryDependencies({request,expected,reco
     if(ciphertext===undefined){clock();ownedOperations=true;ownedCiphertext=await adapters.readAcceptedCiphertext();clock();checkCipher(ownedCiphertext);ciphertext=ownedCiphertext;}
     // Assign returned plaintext ownership before any post-call deadline check.
     // A callback that crosses the cutoff must still reach finally/clearEnvelope.
-    clock();ownedOperations=true;bundle=await adapters.authenticateEnvelope(ciphertext);clock();
-    await closed();clock();
+    clock();ownedOperations=true;closureFresh=false;stages.cleanup='UNVERIFIED';stages.authentication='STARTED';recordStage();clock();bundle=await adapters.authenticateEnvelope(ciphertext);clock();
     assert.equal(bundle.receipt?.snapshotId,request.source.snapshotId,'authenticated_snapshot_changed');
     if(request.evidenceKind==='accepted-read-only')assert.equal(bundle.receipt?.schema,'forge.storage-h444-logical-export-receipt.v1');
+    await closed();clock();stages.authentication='COMPLETED';recordStage();clock();stages.inventory='STARTED';recordStage();clock();
     const baseInventory=inventoryAuthenticatedBundle(bundle);
     const inventory=request.inventoryProfile==='full-source-v2'
-      ?extractExpandedRecoveryDependencies(bundle,{sha256:sha,baseInventory})
+      ?extractExpandedRecoveryDependencies(bundle,{sha256:sha,baseInventory,evidenceKind:request.evidenceKind,representation:request.inventoryRepresentation})
       :baseInventory;
-    payload=Buffer.from(JSON.stringify({...inventory,inspection:{candidate:request.candidate,operationId:request.operationId,packageSha256:expected.packageSha256,
-      custodySha256:expected.custodySha256,riskRenewalSha256:expected.riskRenewalSha256,journalSha256:journal.sha256,evidenceKind:request.evidenceKind}}));
+    const completeInventory={...inventory,inspection:{candidate:request.candidate,operationId:request.operationId,packageSha256:expected.packageSha256,
+      custodySha256:expected.custodySha256,riskRenewalSha256:expected.riskRenewalSha256,journalSha256:journal.sha256,evidenceKind:request.evidenceKind}};
+    screenExportValue(completeInventory);
+    payload=request.inventoryProfile==='full-source-v2'?encodeRecoveryInventory(completeInventory):Buffer.from(JSON.stringify(completeInventory));
     assert.ok(payload.length<=32*1024*1024,'existing_metadata_cipher_output_limit');screenExportValue(payload);
-    publicationStarted=true;
-    const published=await invoke('publishEncryptedInventory',payload,{operationId:request.operationId,outputDirectorySha256:custody.outputDirectorySha256});
+    clock();stages.inventory='COMPLETED';recordStage();clock();stages.publication='STARTED';recordStage();clock();
+    publication=adapters.createEncryptedInventoryPublication(payload,{operationId:request.operationId,outputDirectorySha256:custody.outputDirectorySha256});
+    for(const name of ['prepare','commit','abort'])assert.equal(typeof publication?.[name],'function','reviewed_inventory_transaction_'+name);
+    const closureChallenge=sha(canonical({operationId:request.operationId,packageSha256:expected.packageSha256,stage:'encrypted-inventory-readback'}));
+    closureFresh=false;const prepared=await publication.prepare({closureChallenge});
+    assert.equal(prepared?.preparedClose?.operationId,request.operationId);assert.equal(prepared.preparedClose.closureChallenge,closureChallenge);
+    validateClose(prepared.preparedClose.receipt);closureFresh=true;clock();
+    // The reviewed clearer is memory-only. Release source BEFORE commit;
+    // the actual postcommit DRAIN also serves as the final DRAIN.
+    clearAttempted=true;closureFresh=false;await adapters.clearEnvelope(bundle);sourceReleased=true;
+    payload.fill(0);ownedCiphertext?.fill(0);clock();closureFresh=false;
+    const published=await publication.commit();
     await closed();clock();
     assert.equal(published?.format,'H444ENC1/AES-256-GCM/DPAPI-CurrentUser');
     for(const k of ['durable','readbackVerified','restrictedAclVerified','noPlaintextPublished'])assert.equal(published[k],true,'encrypted_publication_'+k);
     hash(published.sha256,'encrypted_inventory_digest');
-    return {schema:ACCEPTED_INSPECTOR_SCHEMA,status:'INSPECTED_WITH_EXPLICIT_HOLDS',evidenceKind:request.evidenceKind,encryptedInventorySha256:published.sha256,
+    stages.publication='COMPLETED';
+    result={schema:ACCEPTED_INSPECTOR_SCHEMA,status:'INSPECTED_WITH_EXPLICIT_HOLDS',evidenceKind:request.evidenceKind,encryptedInventorySha256:published.sha256,
       foreignKeyCount:inventory.foreignKeys.length,projectionCount:inventory.projections.length,holdCodes:inventory.holds,
       complete:false,restored:false,certified:false,plaintextPublished:false,automaticRetries:0};
-  }catch{return {schema:ACCEPTED_INSPECTOR_SCHEMA,status:'HOLD',reason:'INSPECTION_OR_SAFEGUARD_REJECTED',restored:false,certified:false,plaintextPublished:false,automaticRetries:0};}
+  }catch{reject();result=holdResult();}
   finally{
     payload?.fill(0);ownedCiphertext?.fill(0);
     try{
-      if(bundle)await adapters.clearEnvelope(bundle);
-      if(ownedOperations)await closed();
-    }catch{return {schema:ACCEPTED_INSPECTOR_SCHEMA,status:'HOLD',reason:'CONFIDENTIAL_PROCESS_CLOSURE_UNVERIFIED',terminationVerified:false,
-      encryptedPublication:publicationStarted?'MAY_HAVE_OCCURRED':'NOT_STARTED',automaticRetries:0,restored:false,certified:false};}
+      if(bundle&&!clearAttempted){clearAttempted=true;closureFresh=false;await adapters.clearEnvelope(bundle);sourceReleased=true;}
+      if(ownedOperations&&!closureFresh)await closed();
+    }catch{result={...holdResult('CONFIDENTIAL_PROCESS_CLOSURE_UNVERIFIED'),terminationVerified:false};cleanupFailed=true;}
+    if(result?.status==='HOLD'&&publication){
+      stages.publication='REJECTED';closureFresh=false;
+      try{const cleanup=await publication.abort();assert.equal(cleanup?.ownedInventoryAbsent,true);assert.equal(cleanup.cleanupVerified,true);}
+      catch{cleanupFailed=true;result={...holdResult(),encryptedPublication:'MAY_HAVE_OCCURRED'};}
+      try{await closed();}catch{cleanupFailed=true;result={...holdResult('CONFIDENTIAL_PROCESS_CLOSURE_UNVERIFIED'),terminationVerified:false};}
+    }
+    if(bundle&&!sourceReleased){cleanupFailed=true;result={...result,reason:'CONFIDENTIAL_PROCESS_CLOSURE_UNVERIFIED',terminationVerified:false};}
+    stages.cleanup=ownedOperations?(cleanupFailed?'UNVERIFIED':'VERIFIED'):'NOT_REQUIRED';
   }
+  validateInspectionStageReceipts(stages);
+  return {...result,stageReceipts:{...stages}};
 }

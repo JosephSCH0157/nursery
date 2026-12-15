@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import {readFileSync,realpathSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
-import {collectConfidentialJavaScriptEdges,CONFIDENTIAL_PARSER_TOOL,verifyConfidentialProgramClosure,validateConfidentialSourceInventoryObservation} from './lib/h444-er1-confidential-program-closure.mjs';
+import {collectConfidentialJavaScriptEdges,CONFIDENTIAL_PARSER_TOOL,verifyConfidentialProgramClosure,validateConfidentialSourceInventoryObservation,
+  CONFIDENTIAL_GRAPH_ENTRIES,CONFIDENTIAL_SYNTHETIC_GRAPH_ENTRIES,CONFIDENTIAL_SYNTHETIC_GRAPH_EVIDENCE_KIND,
+  prepareSyntheticConfidentialProgramGraph,verifySyntheticConfidentialProgramClosure} from './lib/h444-er1-confidential-program-closure.mjs';
 import {assertConfidentialSourceRoot,runConfidentialObservationHelper} from './lib/h444-er1-confidential-host-identity.mjs';
 const root=process.cwd(),sha=b=>createHash('sha256').update(b).digest('hex');
 const parse=(source,path='scripts/lib/synthetic-graph-unit.mjs')=>collectConfidentialJavaScriptEdges(root,path,Buffer.from(source));
@@ -48,11 +50,47 @@ test('identity transport cannot invoke arbitrary helpers or use public-preparati
   await assert.rejects(runConfidentialObservationHelper('scripts/lib/h444-er1-confidential-host-observation.ps1',{action:'identity'},{publicSourcePreparation:true}),/only_public_source/);
 });
 test('Windows inventory order and canonical row digest must agree without corrective re-sorting',()=>{
-  const programs=[{path:'scripts/lib/a.mjs',sha256:'a'.repeat(64)},{path:'scripts/lib/b.mjs',sha256:'b'.repeat(64)}];
+  const programs=[{path:'scripts/lib/h444-er1-inventory-slot.mjs',sha256:'a'.repeat(64)},{path:'scripts/lib/h444-er1-inventory-slot-policy.mjs',sha256:'b'.repeat(64)}].sort((a,b)=>a.path.localeCompare(b.path));
   const valid={schema:'forge.h444-er1-source-file-observation.v1',verified:true,fileCount:2,programs,sourceInventorySha256:sha(JSON.stringify(programs))};
   assert.equal(validateConfidentialSourceInventoryObservation(valid,programs).verified,true);
   assert.throws(()=>validateConfidentialSourceInventoryObservation({...valid,programs:[...programs].reverse()},programs),/inventory_or_order/);
   assert.throws(()=>validateConfidentialSourceInventoryObservation({...valid,sourceInventorySha256:'c'.repeat(64)},programs),/inventory_serialization/);
   const helper=readFileSync('scripts/lib/h444-er1-confidential-source-parser.ps1','utf8');
-  assert.match(helper,/Sort-Object -Property @\{Expression=\{\$_\.path\}\}/);
+  assert.match(helper,/foreach\(\$p in \$request\.programs\)/);assert.match(helper,/\$ordered=@\(\$observed\)/);
+  assert.doesNotMatch(helper,/\$observed\s*\|\s*Sort-Object/);
+});
+test('synthetic source preparation has exactly authentic roots plus the two fixed task modules',()=>{
+  assert.equal(typeof prepareSyntheticConfidentialProgramGraph,'function');
+  assert.equal(Object.isFrozen(CONFIDENTIAL_SYNTHETIC_GRAPH_ENTRIES),true);
+  assert.deepEqual(CONFIDENTIAL_SYNTHETIC_GRAPH_ENTRIES,[...CONFIDENTIAL_GRAPH_ENTRIES,
+    'scripts/lib/h444-er1-confidential-synthetic-worker.mjs','scripts/lib/h444-er1-inventory-slot.mjs']);
+  assert.ok(!CONFIDENTIAL_GRAPH_ENTRIES.includes('scripts/lib/h444-er1-confidential-synthetic-worker.mjs'));
+  assert.ok(!CONFIDENTIAL_GRAPH_ENTRIES.includes('scripts/lib/h444-er1-inventory-slot.mjs'));
+});
+test('authentic AST collector cannot be caller-toggled into synthetic bootstrap targets',async()=>{
+  const v=await collectConfidentialJavaScriptEdges(root,'scripts/lib/h444-er1-confidential-worker.mjs',
+    Buffer.from('await import(pathToFileURL(processor.absolutePath).href);'),{syntheticProfile:true});
+  assert.deepEqual(v.witnesses[0].targets,['scripts/lib/h444-er1-confidential-inspection-worker.mjs']);
+});
+test('authentic and synthetic verification reject each other profile before source helpers or fake handshakes',async()=>{
+  let calls=0;const terminationReceipt=async()=>{calls++;return{allClosed:true};};
+  for(const [verify,graphProof,message]of [[verifyConfidentialProgramClosure,{evidenceKind:CONFIDENTIAL_SYNTHETIC_GRAPH_EVIDENCE_KIND},/cannot_use_synthetic_roots/],
+    [verifySyntheticConfidentialProgramClosure,{schema:'forge.h444-er1-confidential-module-graph.v2'},/synthetic_source_graph_required/]]){
+    const graphProofBytes=Buffer.from(JSON.stringify(graphProof));
+    await assert.rejects(verify({graphProof,graphProofBytes,expectedGraphProofSha256:sha(graphProofBytes),terminationReceipt}),message);
+  }
+  assert.equal(calls,0);
+  await assert.rejects(verifySyntheticConfidentialProgramClosure({}),/Job_drain/);
+});
+test('synthetic graph verification still rejects changed proof bytes before observing source',async()=>{
+  await assert.rejects(verifySyntheticConfidentialProgramClosure({terminationReceipt:async()=>({allClosed:true}),
+    graphProofBytes:Buffer.from('{}'),expectedGraphProofSha256:'0'.repeat(64)}),/graph_proof_file_changed/);
+});
+test('both parsers allow only the exact two current fixture paths, not arbitrary fixture source',async()=>{
+  const paths=['scripts/fixtures/h444-er1-expanded-dependency.mjs','scripts/fixtures/h444-er1-inspection-request.mjs'];
+  const helper=readFileSync('scripts/lib/h444-er1-confidential-source-parser.ps1','utf8');
+  for(const path of paths){assert.ok(helper.includes("'"+path+"'"));
+    const v=await parse("import '../fixtures/"+path.split('/').at(-1)+"';");assert.equal(v.edges[0].to,path);}
+  await assert.rejects(parse("import '../fixtures/unreviewed-other-fixture.mjs';"),/closed_public_source_member/);
+  assert.doesNotMatch(helper,/\^scripts\/fixtures|scripts\/fixtures\/\*/);
 });

@@ -1,6 +1,7 @@
 // Pure launch compiler and observed-receipt policy. No process or secret IO.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {validateInspectionStageReceipts,validateInspectionStageReceiptSummary} from './h444-er1-inspection-stage-receipts.mjs';
 export const CONFIDENTIAL_SUPERVISOR_SCHEMA='forge.h444-er1-confidential-job.v1';
 export const CONFIDENTIAL_CANDIDATE='2205f33d080581bea019728b64e63358b2a769f3';
 export const CONFIDENTIAL_WORKER='scripts/lib/h444-er1-confidential-worker.mjs';
@@ -16,7 +17,7 @@ const TYPESCRIPT_TOOL='node_modules/.pnpm/typescript@5.9.3/node_modules/typescri
 const REVIEWED_RESOURCES=new Set([TYPESCRIPT_TOOL,'node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json',
   'docs/database/certification/storage-full-tail-446.json','docs/database/proposals/h444-quench-public-execute-observation.sql',
   'docs/database/proposals/h444-temporary-role-create.sql','docs/database/proposals/h444-temporary-role-cleanup.sql',
-  'supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql','supabase/tests/storage_authentic_predecessor.sql','supabase/tests/storage_successor_hosted_release_contract.sql']);
+  'supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql','supabase/tests/storage_authentic_predecessor.sql','supabase/tests/storage_successor_hosted_release_contract.sql','scripts/fixtures/h444-er1-expanded-dependency.mjs','scripts/fixtures/h444-er1-inspection-request.mjs']);
 export function validateConfidentialLaunchProgramPath(value){
   assert.ok(typeof value==='string'&&(/^scripts\/lib\/[a-z0-9][a-z0-9._-]*\.(?:mjs|ps1)$/.test(value)||REVIEWED_RESOURCES.has(value)),'closed_local_source_or_reviewed_resource_path');
   return value;
@@ -34,6 +35,7 @@ export function compileConfidentialWorkerRequest(binding,programBytes,now=new Da
   assert.ok(+now>=start&&+now<cutoff,'dispatch_window_closed');
   assert.ok(programBytes instanceof Map);assert.ok(Array.isArray(binding.programs));
   assert.equal(new Set(binding.programs.map(p=>p.path)).size,binding.programs.length,'unique_programs');
+  assert.deepEqual(binding.programs,[...binding.programs].sort((a,b)=>a.path.localeCompare(b.path)),'canonical_program_wire_order');
   assert.deepEqual([...programBytes.keys()].sort(),binding.programs.map(p=>p.path).sort(),'closed_program_membership');
   let total=0;
   for(const p of binding.programs){validateConfidentialLaunchProgramPath(p.path);sha(p.sha256,p.path);const bytes=programBytes.get(p.path);assert.ok(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=(p.path===TYPESCRIPT_TOOL?16*1024*1024:2*1024*1024),'bounded_program_file');total+=bytes.length;assert.ok(total<=32*1024*1024,'bounded_program_closure');assert.equal(digest(bytes),p.sha256,'program_bytes_changed');}
@@ -75,15 +77,42 @@ export function actualConfidentialChildrenClosed(observation,workerPid) {
   return observation?.jobAssigned===true&&observation.activeProcesses===1&&Array.isArray(observation.processIds)&&
     observation.processIds.length===1&&observation.processIds[0]===workerPid;
 }
+// Same fixed public-result policy as the gated bootstrap and PowerShell parent.
+function validatePublicResult(value){
+ const allowed=new Set(['schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication','stageReceipts']);
+ assert.ok(value&&Object.getPrototypeOf(value)===Object.prototype&&Reflect.ownKeys(value).every(k=>typeof k==='string'&&allowed.has(k)),'public_result_shape');
+ assert.ok(Object.values(Object.getOwnPropertyDescriptors(value)).every(p=>p.enumerable&&Object.hasOwn(p,'value')),'public_result_data_properties');
+ assert.ok(['forge.h444-er1-accepted-dependency-inspection.v1','forge.h444-er1-synthetic-confidential-worker.v1','forge.h444-er1-confidential-worker.v1'].includes(value.schema));
+ assert.ok(['INSPECTED_WITH_EXPLICIT_HOLDS','HOLD','SYNTHETIC_ONLY'].includes(value.status));
+ assert.equal(value.restored,false);assert.equal(value.certified,false);assert.equal(value.automaticRetries,0);
+ if(value.reason!==undefined)assert.ok(['INSPECTION_OR_SAFEGUARD_REJECTED','CONFIDENTIAL_PROCESS_CLOSURE_UNVERIFIED','WORKER_BINDING_OR_PREREQUISITE_REJECTED'].includes(value.reason));
+ if(value.evidenceKind!==undefined)assert.ok(['accepted-read-only','synthetic-offline'].includes(value.evidenceKind));
+ if(value.encryptedInventorySha256!==undefined)sha(value.encryptedInventorySha256,'public_encrypted_inventory');
+ for(const key of ['foreignKeyCount','projectionCount'])if(value[key]!==undefined)assert.ok(Number.isSafeInteger(value[key])&&value[key]>=0&&value[key]<=1000000);
+ if(value.holdCodes!==undefined)assert.ok(Array.isArray(value.holdCodes)&&value.holdCodes.length<=64&&value.holdCodes.every(k=>typeof k==='string'&&/^[-A-Z0-9_]{1,100}$/.test(k)));
+ for(const key of ['complete','plaintextPublished'])if(value[key]!==undefined)assert.equal(value[key],false);
+ if(value.terminationVerified!==undefined)assert.equal(typeof value.terminationVerified,'boolean');
+ if(value.encryptedPublication!==undefined)assert.ok(['MAY_HAVE_OCCURRED','NOT_STARTED'].includes(value.encryptedPublication));
+ if(['forge.h444-er1-accepted-dependency-inspection.v1','forge.h444-er1-confidential-worker.v1'].includes(value.schema))assert.ok(Object.hasOwn(value,'stageReceipts'));
+ const stages=Object.hasOwn(value,'stageReceipts')?validateInspectionStageReceipts(value.stageReceipts):null;
+ if(value.status==='INSPECTED_WITH_EXPLICIT_HOLDS'){assert.equal(value.schema,'forge.h444-er1-accepted-dependency-inspection.v1');assert.ok(stages&&['authentication','inventory','publication'].every(k=>stages[k]==='COMPLETED')&&stages.cleanup==='VERIFIED');sha(value.encryptedInventorySha256,'successful_encrypted_inventory');}
+ if(value.status==='HOLD'){assert.notEqual(stages?.publication,'COMPLETED');for(const key of ['encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes'])assert.equal(Object.hasOwn(value,key),false);}
+ assert.ok(Buffer.byteLength(JSON.stringify(value))<=4096);
+}
 // Sanitize observations before expected-policy validation; failed facts survive.
 export function sanitizeConfidentialSupervisorReceipt(v){
- const keys=new Set(['schema','status','reason','phase','workerCreated','jobAssigned','gateOpened','workerExitObserved','activeProcessesAtClose','terminationVerified','restored','certified','automaticRetries','operationId','candidate','programClosureSha256','logicalProcessors','cpuRate','jobFlags','jobMemoryLimit','jobProcessLimit','workerPid','workerExitCode','noWorkerCreated','result','deadlineReached','stdoutOverflowObserved','stdoutBytesObserved','stderrBytesObserved','drainCheckCount','maximumDrainActiveProcessesObserved','orphanActiveProcessesObserved','publicResultRejected','jobKillRequested','hostReserveBytes','initialHostAvailableBytes','precreationHostAvailableBytes','preworkerHostAvailableBytes']);
- assert.ok(v&&Object.getPrototypeOf(v)===Object.prototype&&Object.keys(v).every(k=>keys.has(k)));assert.equal(v.schema,CONFIDENTIAL_SUPERVISOR_SCHEMA);
+ const keys=new Set(['schema','status','reason','phase','workerCreated','jobAssigned','gateOpened','workerExitObserved','activeProcessesAtClose','terminationVerified','restored','certified','automaticRetries','operationId','candidate','programClosureSha256','logicalProcessors','cpuRate','jobFlags','jobMemoryLimit','jobProcessLimit','workerPid','workerExitCode','noWorkerCreated','result','deadlineReached','stdoutOverflowObserved','stdoutBytesObserved','stderrBytesObserved','drainCheckCount','maximumDrainActiveProcessesObserved','orphanActiveProcessesObserved','publicResultRejected','jobKillRequested','hostReserveBytes','initialHostAvailableBytes','precreationHostAvailableBytes','preworkerHostAvailableBytes','stageReceipts','stageReceiptCount','stageReceiptFinal']);
+ assert.ok(v&&Object.getPrototypeOf(v)===Object.prototype&&Reflect.ownKeys(v).every(k=>typeof k==='string'&&keys.has(k)));assert.ok(Object.values(Object.getOwnPropertyDescriptors(v)).every(p=>p.enumerable&&Object.hasOwn(p,'value')));assert.equal(v.schema,CONFIDENTIAL_SUPERVISOR_SCHEMA);
  const strings={status:['HOLD','COMPLETED_WITH_HOLDS'],reason:['PRE_GATE_REJECTED','NATURAL_CLOSE','CONFIDENTIAL_EXECUTION_REJECTED','CONFIDENTIAL_PROCESS_CLOSURE_UNVERIFIED'],phase:['INPUT','CONFIG','SOURCE_VERIFICATION','PUBLIC_JOB_COMPILATION','JOB_CREATED','WORKER_STARTING','WORKER_STARTED','JOB_ASSIGNED','READY','GATED','PUBLIC_RESULT','NATURAL_CLOSE']};
  for(const [key,allowed] of Object.entries(strings))assert.ok(allowed.includes(v[key]));
- for(const [key,value] of Object.entries(v))if(!['schema','status','reason','phase','operationId','candidate','programClosureSha256','result'].includes(key))assert.ok(value===null||typeof value==='boolean'||Number.isSafeInteger(value));
+ for(const [key,value] of Object.entries(v))if(!['schema','status','reason','phase','operationId','candidate','programClosureSha256','result','stageReceipts'].includes(key))assert.ok(value===null||typeof value==='boolean'||Number.isSafeInteger(value));
  if(v.operationId!==undefined)assert.match(v.operationId,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);if(v.candidate!==undefined)assert.equal(v.candidate,CONFIDENTIAL_CANDIDATE);if(v.programClosureSha256!==undefined)sha(v.programClosureSha256,'observed_closure');
- if(v.result!==undefined)assert.deepEqual(v.result,{schema:'forge.h444-er1-synthetic-confidential-worker.v1',status:'SYNTHETIC_ONLY',evidenceKind:'synthetic-offline',restored:false,certified:false,automaticRetries:0});
+ if(v.result!==undefined)validatePublicResult(v.result);
+ if(v.result?.stageReceipts)assert.equal(Object.hasOwn(v,'stageReceipts'),true,'actual_final_stage_observation_required');
+ if(Object.hasOwn(v,'stageReceipts')){
+  validateInspectionStageReceiptSummary(v.stageReceipts,v.stageReceiptCount,v.stageReceiptFinal);
+  if(v.result?.stageReceipts){assert.equal(v.stageReceiptFinal,true);assert.deepEqual(v.stageReceipts,v.result.stageReceipts);}
+ }else{assert.equal(Object.hasOwn(v,'stageReceiptCount'),false);assert.equal(Object.hasOwn(v,'stageReceiptFinal'),false);}
  assert.ok(Buffer.byteLength(JSON.stringify(v))<=8192);return structuredClone(v);
 }
 /** This asserts actual supervisor observations, never a generic HOLD. */

@@ -6,6 +6,8 @@ import {readFileSync} from 'node:fs';
 import {buildExpandedDependencyFixture,resealSyntheticExpandedBundle} from './fixtures/h444-er1-expanded-dependency.mjs';
 import {ACCEPTED_INSPECTOR_SCHEMA,ACCEPTED_INSPECTOR_CANDIDATE,ACCEPTED_INSPECTOR_MINIMUM_PROGRAMS,
   splitInspectionSql,inventoryAuthenticatedBundle,inspectAcceptedRecoveryDependencies,validateInspectionSourceScope,ACCEPTED_INSPECTOR_CIPHER_SHA256} from './lib/h444-er1-accepted-inspector.mjs';
+import {buildSyntheticInspectionFixture as fixture,sealSyntheticCryptoBundle} from './fixtures/h444-er1-inspection-request.mjs';
+import {decodeRecoveryInventory} from './lib/h444-er1-inventory-encoding.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex'),h=n=>String(n).repeat(64);
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
 const op='00000000-0000-4000-8000-000000000001',now=new Date('2026-12-13T12:01:00Z');
@@ -22,42 +24,93 @@ function bundle(){
     sourceObservationBytes:Buffer.from('{}'),receipt:{snapshotId:'SYNTHETIC-SNAPSHOT',schema:'forge.h444-synthetic-export-receipt.v1'},
     auxiliary:new Map([['storage-snapshot-identities.json',Buffer.from(JSON.stringify({objects:[object]}))]])};
 }
-function fixture(){
-  const ciphertext=Buffer.from('SYNTHETIC-CIPHER-NOT-AN-ENVELOPE'),cipherSha=sha(ciphertext),calls=[];
-  const programBytes=new Map([...ACCEPTED_INSPECTOR_MINIMUM_PROGRAMS,'scripts/lib/synthetic-inspector-adapter.mjs','scripts/lib/synthetic-inspector-bootstrap.mjs','scripts/lib/synthetic-inspector-supervisor.ps1'].map(p=>[p,Buffer.from('SYNTHETIC REVIEWED PROGRAM ONLY')]));
-  const request={schema:ACCEPTED_INSPECTOR_SCHEMA,evidenceKind:'synthetic-offline',candidate:ACCEPTED_INSPECTOR_CANDIDATE,operationId:op,
-    maximumAttempts:1,automaticRetries:0,operator:'synthetic-operator',reviewer:'synthetic-independent',adapterProgramPath:'scripts/lib/synthetic-inspector-adapter.mjs',
-    source:{ciphertextSha256:cipherSha,snapshotId:'SYNTHETIC-SNAPSHOT',project:'syntheticfixtureonly'},
-    window:{notBefore:'2026-12-13T12:00:00Z',dispatchBefore:'2026-12-13T12:25:00Z',expiresAt:'2026-12-13T12:30:00Z'},
-    programs:[...programBytes].map(([path,b])=>({path,sha256:sha(b)}))};
-  const parent={schema:'forge.h444-er1-custody-renewal.v1',candidate:request.candidate,ciphertextSha256:cipherSha,reuseApproved:true,reviewRetentionDeadline:'2026-12-21T02:23:21.0365844+00:00'};
-  const parentBytes=Buffer.from(canonical(parent));
-  const custody={operationId:op,ciphertextSha256:cipherSha,acceptedAcquisitionAttempt:'02',retentionDeadline:'2026-12-14T12:30:00Z',parentCustodySha256:sha(parentBytes),operator:request.operator,hostContextSha256:h(6),
-    pathControlMode:'verified-exclusions',syncExcluded:true,backupExcluded:true,syncExclusionProofSha256:h(7),backupExclusionProofSha256:h(8),
-    restrictedAclVerified:true,reparseFree:true,gitExcluded:true,servingExcluded:true,deploymentExcluded:true,noPlaintextFiles:true,noRawDiagnostics:true,
-    accountContextSha256:h(1),outputDirectorySha256:h(2)};
-  const custodyBytes=Buffer.from(canonical(custody));
-  const risk={schema:'forge.h444-er1-current-scope-risk-renewal.v1',operationId:op,candidate:request.candidate,scope:'read-only-dependency-inspection',custodyRecordSha256:sha(custodyBytes),
-    owner:'Joe Synthetic',ownerApprovalReference:'synthetic-current-risk-renewal',operator:request.operator,approvedAt:'2026-12-13T11:59:00Z',notBefore:request.window.notBefore,expiresAt:request.window.expiresAt,accountContextSha256:h(1),hostContextSha256:h(6),
-    payloadAccepted:true,decryptionKeyAccepted:true,sameAccountMemoryAccepted:true,residualClasses:['paging','hibernation','crash-dumps','volume-protection-unknown','host-logging-telemetry','same-account-elevated-access','incomplete-memory-erasure','sync-backup-exposure'],
-    sourceCredentialsAuthorized:false,credentialRetrievalAuthorized:false,acquisitionAuthorized:false,restorationAuthorized:false};
-  const riskBytes=Buffer.from(canonical(risk)),packageSha=sha(canonical(request)),programClosureSha256=sha(canonical([...request.programs].sort((a,b)=>a.path.localeCompare(b.path))));
-  const graph={programClosureSha256,reviewer:request.reviewer,verdict:'CLOSED_STATIC_LOCAL_DEPENDENCY_GRAPH',localImportsComplete:true,powerShellDotSourcesComplete:true,dynamicImportsClosed:true,bootstrapProgramPath:'scripts/lib/synthetic-inspector-bootstrap.mjs',supervisorProgramPath:'scripts/lib/synthetic-inspector-supervisor.ps1'};
-  const graphBytes=Buffer.from(canonical(graph));
-  const review={packageSha256:packageSha,reviewer:request.reviewer,verdict:'APPROVED_READ_ONLY_DEPENDENCY_INSPECTION',riskRenewalSha256:sha(riskBytes),custodySha256:sha(custodyBytes),parentCustodySha256:sha(parentBytes),programClosureSha256,moduleGraphProofSha256:sha(graphBytes),pathControlMode:'verified-exclusions',syncExclusionProofSha256:h(7),backupExclusionProofSha256:h(8)};
-  const records={parentCustody:parentBytes,custody:custodyBytes,riskRenewal:riskBytes,moduleGraphProof:graphBytes,independentReview:Buffer.from(canonical(review))};
-  const expected={owner:risk.owner,ownerApprovalReference:risk.ownerApprovalReference,operator:request.operator,reviewer:request.reviewer,accountContextSha256:h(1),hostContextSha256:h(6),programClosureSha256,moduleGraphProofSha256:sha(graphBytes),parentCustodySha256:sha(parentBytes),packageSha256:packageSha,custodySha256:sha(records.custody),riskRenewalSha256:sha(records.riskRenewal),independentReviewSha256:sha(records.independentReview),pathControlMode:'verified-exclusions',syncExclusionProofSha256:h(7),backupExclusionProofSha256:h(8)};
-  let published;
-  const adapters={now:()=>now,syntheticFixtureOnly:true,syntheticCiphertextSha256:cipherSha,
-    verifySafeguards:async()=>{calls.push('safeguards');return {verified:true,accountContextSha256:h(1),hostContextSha256:h(6),outputDirectorySha256:h(2),moduleGraphVerified:true,moduleGraphProofSha256:expected.moduleGraphProofSha256,programClosureSha256,gitExcluded:true,servingExcluded:true,deploymentExcluded:true,restrictedAclVerified:true,reparseFree:true,pathControlMode:expected.pathControlMode,syncExcluded:true,backupExcluded:true,syncExclusionProofSha256:h(7),backupExclusionProofSha256:h(8),pathControlAmendmentVerified:true,pathControlAmendmentSha256:expected.pathControlAmendmentSha256};},
-    beginAttempt:async()=>{calls.push('journal');return {durable:true,createOnly:true,sha256:h(3)};},
-    authenticateEnvelope:async()=>{calls.push('authenticate');return bundle();},
-    clearEnvelope:async b=>{calls.push('clear');for(const bytes of b.files.values())bytes.fill(0);b.sourceObservationBytes.fill(0);},
-    publishEncryptedInventory:async bytes=>{calls.push('publish-encrypted');published=Buffer.from(bytes);return {format:'H444ENC1/AES-256-GCM/DPAPI-CurrentUser',durable:true,readbackVerified:true,restrictedAclVerified:true,noPlaintextPublished:true,sha256:h(4),plaintextSha256:h(9)};},
-    terminationReceipt:async()=>{calls.push('actual-close');return {scope:'all-owned-confidential-children',allClosed:true,observation:'actual-close',sha256:h(5)};}};
-  return {input:{request,expected,records,programBytes,ciphertext},adapters,calls,published:()=>published};
-}
 const run=f=>inspectAcceptedRecoveryDependencies(f.input,f.adapters);
+const preparedFake=async(f,{closureChallenge})=>({preparedClose:{operationId:f.input.request.operationId,closureChallenge,receipt:await f.adapters.terminationReceipt()}});
+
+test('prepared closure must bind this operation and challenge to an actual-close observation',async()=>{
+  for(const corruption of ['missing','stale','not-closed']){
+    const f=fixture(),factory=f.adapters.createEncryptedInventoryPublication;let commits=0;
+    f.adapters.createEncryptedInventoryPublication=bytes=>{const t=factory(bytes);return {...t,prepare:async args=>{
+      const p=await t.prepare(args);
+      if(corruption==='missing')delete p.preparedClose;
+      if(corruption==='stale')p.preparedClose.closureChallenge=h(9);
+      if(corruption==='not-closed')p.preparedClose.receipt.allClosed=false;
+      return p;
+    },commit:async()=>{commits++;return t.commit();}};};
+    const r=await run(f);assert.equal(r.status,'HOLD');assert.equal(commits,0);
+    assert.equal(r.stageReceipts.publication,'REJECTED');assert.equal(f.published(),undefined);
+  }
+});
+
+test('coalesced real-path observation budget stays at fifteen drains, sixteen after a late-commit rollback',async()=>{
+  for(const late of [false,true]){
+    const f=fixture(),originalSafe=f.adapters.verifySafeguards,originalJournal=f.adapters.beginAttempt,factory=f.adapters.createEncryptedInventoryPublication;
+    let drains=0,time=now;const cipher=Buffer.from(f.input.ciphertext);delete f.input.ciphertext;
+    f.adapters.now=()=>time;
+    f.adapters.terminationReceipt=async()=>{assert.ok(++drains<=16,'unchanged_drain_limit');return {scope:'all-owned-confidential-children',allClosed:true,observation:'actual-close',sha256:h(5)};};
+    f.adapters.verifySafeguards=async args=>{for(let i=0;i<8;i++)await f.adapters.terminationReceipt();return originalSafe(args);};
+    f.adapters.beginAttempt=async args=>{await f.adapters.terminationReceipt();return originalJournal(args);};
+    f.adapters.readAcceptedCiphertext=async()=>{await f.adapters.terminationReceipt();return cipher;};
+    f.adapters.createEncryptedInventoryPublication=bytes=>{const t=factory(bytes);return {...t,
+      prepare:async args=>{await f.adapters.terminationReceipt();return t.prepare(args);},
+      commit:async()=>{await f.adapters.terminationReceipt();const r=await t.commit();if(late)time=new Date('2026-12-13T12:25:00Z');return r;},
+    };};
+    const r=await run(f);assert.equal(r.status,late?'HOLD':'INSPECTED_WITH_EXPLICIT_HOLDS');assert.equal(drains,late?16:15);
+    assert.equal(r.stageReceipts.cleanup,'VERIFIED');if(late)assert.equal(f.published(),undefined);
+  }
+});
+
+test('live receipts record only five fixed milestones and retain unverified cleanup until finally completes',async()=>{
+  const f=fixture(),frames=[];
+  f.adapters.recordStageReceipt=(snapshot,options)=>{assert.equal(options.final,false);frames.push(snapshot);};
+  const r=await run(f);assert.equal(r.status,'INSPECTED_WITH_EXPLICIT_HOLDS');
+  assert.deepEqual(frames.map(s=>[s.authentication,s.inventory,s.publication,s.cleanup]),[
+    ['STARTED','NOT_STARTED','NOT_STARTED','UNVERIFIED'],['COMPLETED','NOT_STARTED','NOT_STARTED','UNVERIFIED'],
+    ['COMPLETED','STARTED','NOT_STARTED','UNVERIFIED'],['COMPLETED','COMPLETED','NOT_STARTED','UNVERIFIED'],
+    ['COMPLETED','COMPLETED','STARTED','UNVERIFIED'],
+  ]);
+  assert.equal(r.stageReceipts.publication,'COMPLETED');assert.equal(r.stageReceipts.cleanup,'VERIFIED');
+  assert.ok(frames.every(s=>s.publication!=='COMPLETED'));
+});
+
+test('allowlisted stage receipts distinguish authentication, construction and publication rejection without diagnostics',async()=>{
+  for(const failure of ['authentication','inventory','prepare','commit']){
+    const f=fixture();let aborted=false;
+    if(failure==='authentication')f.adapters.authenticateEnvelope=async()=>{throw Error('SOURCE_CANARY');};
+    if(failure==='inventory')f.adapters.authenticateEnvelope=async()=>({receipt:{snapshotId:'SYNTHETIC-SNAPSHOT'},files:new Map(),sourceObservationBytes:Buffer.from('{}')});
+    if(['prepare','commit'].includes(failure))f.adapters.createEncryptedInventoryPublication=()=>({
+      prepare:async args=>{if(failure==='prepare')throw Error('SOURCE_CANARY');return preparedFake(f,args);},
+      commit:async()=>{throw Error('SOURCE_CANARY');},abort:async()=>{aborted=true;return {ownedInventoryAbsent:true,cleanupVerified:true};},
+    });
+    const r=await run(f),s=r.stageReceipts;
+    assert.equal(r.status,'HOLD');assert.equal(s.cleanup,'VERIFIED');assert.ok(!JSON.stringify(r).includes('SOURCE_CANARY'));
+    assert.equal(s.authentication,failure==='authentication'?'REJECTED':'COMPLETED');
+    assert.equal(s.inventory,failure==='authentication'?'NOT_STARTED':failure==='inventory'?'REJECTED':'COMPLETED');
+    assert.equal(s.publication,['prepare','commit'].includes(failure)?'REJECTED':'NOT_STARTED');
+    assert.equal(aborted,['prepare','commit'].includes(failure));assert.equal(r.encryptedInventorySha256,undefined);
+  }
+});
+
+test('late commit and post-publication clearing failure roll back the owned inventory and cannot retain success receipts',async()=>{
+  for(const fault of ['late-commit','clear']){
+    const f=fixture();let time=now,owned=false,aborts=0;
+    f.adapters.now=()=>time;
+    if(fault==='clear')f.adapters.clearEnvelope=async()=>{throw Error('SOURCE_CANARY');};
+    f.adapters.createEncryptedInventoryPublication=()=>({prepare:args=>preparedFake(f,args),commit:async()=>{
+      owned=true;if(fault==='late-commit')time=new Date('2026-12-13T12:25:00Z');
+      return {format:'H444ENC1/AES-256-GCM/DPAPI-CurrentUser',durable:true,readbackVerified:true,restrictedAclVerified:true,noPlaintextPublished:true,sha256:h(4)};
+    },abort:async()=>{aborts++;owned=false;return {ownedInventoryAbsent:true,cleanupVerified:true};}});
+    const r=await run(f);assert.equal(r.status,'HOLD');assert.equal(owned,false);assert.equal(aborts,1);
+    assert.equal(r.stageReceipts.publication,'REJECTED');assert.equal(r.encryptedInventorySha256,undefined);
+    assert.equal(r.stageReceipts.cleanup,fault==='clear'?'UNVERIFIED':'VERIFIED');
+  }
+});
+
+test('cleanup uncertainty remains explicit and never fabricates absence',async()=>{
+  const f=fixture();f.adapters.createEncryptedInventoryPublication=()=>({prepare:async()=>{throw Error();},commit:async()=>{},abort:async()=>{throw Error('SOURCE_CANARY');}});
+  const r=await run(f);assert.equal(r.status,'HOLD');assert.equal(r.stageReceipts.cleanup,'UNVERIFIED');
+  assert.equal(r.encryptedPublication,'MAY_HAVE_OCCURRED');assert.ok(!JSON.stringify(r).includes('SOURCE_CANARY'));
+});
 function rewriteRecord(f,name,mutate){
   const value=JSON.parse(f.input.records[name]);mutate(value);f.input.records[name]=Buffer.from(canonical(value));f.input.expected[name+'Sha256']=sha(f.input.records[name]);
   if(name==='custody'){
@@ -120,10 +173,11 @@ test('accepted inspection requires the complete source profile while legacy synt
 test('full source profile reaches the encrypted publisher with roles, complete schema and all projection commitments',async()=>{
   const f=fixture(),b=buildExpandedDependencyFixture({sha256:sha});
   f.input.request.inventoryProfile='full-source-v2';
+  f.input.request.inventoryRepresentation='lossless-deflate-v1';
   f.input.expected.packageSha256=sha(canonical(f.input.request));
   rewriteRecord(f,'independentReview',r=>r.packageSha256=f.input.expected.packageSha256);
-  f.adapters.authenticateEnvelope=async()=>{f.calls.push('authenticate');return b;};
-  const result=await run(f),inventory=JSON.parse(f.published());
+  f.adapters.authenticateEnvelope=async()=>{f.calls.push('authenticate');return sealSyntheticCryptoBundle(b);};
+  const result=await run(f),inventory=decodeRecoveryInventory(f.published());
   assert.equal(result.status,'INSPECTED_WITH_EXPLICIT_HOLDS');
   assert.equal(inventory.schema,'forge.h444-er1-expanded-dependency-inventory.v2');
   assert.ok(inventory.schemaStatements.some(s=>s.sql.includes('CREATE POLICY')));
@@ -142,9 +196,10 @@ test('full source profile refuses incomplete role evidence before encrypted publ
   b.files.set('role-and-acl-manifest.json',Buffer.from(JSON.stringify(role)));
   resealSyntheticExpandedBundle(b,{sha256:sha});
   f.input.request.inventoryProfile='full-source-v2';
+  f.input.request.inventoryRepresentation='lossless-deflate-v1';
   f.input.expected.packageSha256=sha(canonical(f.input.request));
   rewriteRecord(f,'independentReview',r=>r.packageSha256=f.input.expected.packageSha256);
-  f.adapters.authenticateEnvelope=async()=>{f.calls.push('authenticate');return b;};
+  f.adapters.authenticateEnvelope=async()=>{f.calls.push('authenticate');return sealSyntheticCryptoBundle(b);};
   assert.equal((await run(f)).status,'HOLD');
   assert.ok(!f.calls.includes('publish-encrypted'));assert.ok(f.calls.includes('clear'));
   assert.ok([...b.files.values()].every(bytes=>bytes.every(value=>value===0)));
@@ -202,7 +257,7 @@ test('additional Storage objects without accepted body membership remain unresol
   const result=inventoryAuthenticatedBundle(b);assert.ok(result.holds.includes('ADDITIONAL_STORAGE_BODY_REQUIREMENTS_UNRESOLVED'));
 });
 test('plaintext publisher, secret values and cleanup failures never produce inspected success',async()=>{
-  const f=fixture();f.adapters.publishEncryptedInventory=async()=>({format:'plaintext'});assert.equal((await run(f)).status,'HOLD');
+  const f=fixture();f.adapters.createEncryptedInventoryPublication=()=>({prepare:args=>preparedFake(f,args),commit:async()=>({format:'plaintext'}),abort:async()=>({ownedInventoryAbsent:true,cleanupVerified:true})});assert.equal((await run(f)).status,'HOLD');
   const secret=fixture();secret.adapters.authenticateEnvelope=async()=>{const b=bundle();b.files.set('data.sql',Buffer.from('"api_key":"SYNTHETIC_API_KEY_NOT_A_CREDENTIAL"'));return b;};assert.equal((await run(secret)).status,'HOLD');assert.ok(!secret.calls.includes('publish-encrypted'));
   const cleanup=fixture();cleanup.adapters.clearEnvelope=async()=>{throw Error('SECRET');};const result=await run(cleanup);assert.equal(result.status,'HOLD');assert.equal(result.reason,'CONFIDENTIAL_PROCESS_CLOSURE_UNVERIFIED');
 });

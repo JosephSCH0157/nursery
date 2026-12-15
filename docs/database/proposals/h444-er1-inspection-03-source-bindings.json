@@ -1,0 +1,1164 @@
+{
+  "schema": "forge.h444-er1-inspection-03-source-bindings.v1",
+  "status": "OFFLINE_PREPARATION_ONLY",
+  "observedAt": "2026-12-15T02:04:24.809Z",
+  "worker": {
+    "graph": {
+      "schema": "forge.h444-er1-confidential-module-graph.v2",
+      "reviewer": "independent-native-reviewer",
+      "verdict": "CLOSED_STATIC_LOCAL_DEPENDENCY_GRAPH",
+      "scope": "actual-local-source-imports-and-literal-module-resources-only",
+      "sourceRoot": "D:/nursery/nursery",
+      "programClosureSha256": "49fe2cb60890c28495f0db7698fd2766bb9ba29b8a92b191b6698de4494d4b8d",
+      "programs": [
+        {
+          "path": "docs/database/certification/storage-full-tail-446.json",
+          "sha256": "92f9b6a3295d0ac88a0696852c61f7e4aa15dde9f98a35e4e337b0697225a86e"
+        },
+        {
+          "path": "docs/database/proposals/h444-quench-public-execute-observation.sql",
+          "sha256": "b88ede734880193f8d8904ed28963b76d6ced53fb7bdb3bddec2cd94cb727d96"
+        },
+        {
+          "path": "docs/database/proposals/h444-temporary-role-cleanup.sql",
+          "sha256": "15ff8484a2ff50a02109958803db9b36ffeabd69db1f40c1bd12248769beafb3"
+        },
+        {
+          "path": "docs/database/proposals/h444-temporary-role-create.sql",
+          "sha256": "03e025a039b6a041600b0efa3357a23c688647bb1134e7ff1dca84cfa01dc2e1"
+        },
+        {
+          "path": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js",
+          "sha256": "3ae902c92cc44dace175c0e69e13a4b0899f6983c6121d76b9ab8dd5795e7675"
+        },
+        {
+          "path": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json",
+          "sha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6"
+        },
+        {
+          "path": "scripts/lib/forge-storage-full-tail.mjs",
+          "sha256": "f6355e454ed496b0db7506d9bbdb999849aa74d41da79b0f2fec855ced85f8a2"
+        },
+        {
+          "path": "scripts/lib/h444-er1-accepted-inspector.mjs",
+          "sha256": "fe1a6177cddba85ae0682d06418640841d70c851b40e7bb7897a9e094bf1c067"
+        },
+        {
+          "path": "scripts/lib/h444-er1-authentic-executor-package.mjs",
+          "sha256": "91270bff8f98af19e05f4841a2ac56fbab783457ea05564ef787d8d0547a12d8"
+        },
+        {
+          "path": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+          "sha256": "5c43681d6867570648aaf941f39c32536f459be004b6463b6778450341722fcc"
+        },
+        {
+          "path": "scripts/lib/h444-er1-confidential-host-observation.ps1",
+          "sha256": "ce354ee22d56a00a60252affd996ae8255c72e2cbeca6d31307bc71587eb3e41"
+        },
+        {
+          "path": "scripts/lib/h444-er1-confidential-inspection-bridge.mjs",
+          "sha256": "43a1f5af5f537953b7e0344310c3a1844cca89aaa0aba09014f4963dfe98277e"
+        },
+        {
+          "path": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+          "sha256": "6ea1666e679c99bbf44c5871c67f92b9d17c0e32987d670400428727e0cc181f"
+        },
+        {
+          "path": "scripts/lib/h444-er1-confidential-program-closure.mjs",
+          "sha256": "a9d6ef9e64e5d1086f53a351d6db8c4b80faa137a997a1a4c17075fc3c3d31a1"
+        },
+        {
+          "path": "scripts/lib/h444-er1-confidential-source-parser.ps1",
+          "sha256": "b0031bd1a39d9cd69d9f6752a8d3018159973d4d3e463f116b990f966c65c9c9"
+        },
+        {
+          "path": "scripts/lib/h444-er1-confidential-supervisor.ps1",
+          "sha256": "bb3a574070dd80dde7e93212fd1c11293f4c624074cd02dbd252a928da1bbb0a"
+        },
+        {
+          "path": "scripts/lib/h444-er1-confidential-worker.mjs",
+          "sha256": "49226fc899cc1535219c9cb2c3646481ae3ba6a7ddd4e571b2f69b3429c8ee39"
+        },
+        {
+          "path": "scripts/lib/h444-er1-expanded-dependency-extractor.mjs",
+          "sha256": "a1e3449e95d57f3307ae45317f2d6032817549e8ad7dce67c94fc41dfa0cba43"
+        },
+        {
+          "path": "scripts/lib/h444-er1-host-headroom.mjs",
+          "sha256": "e9a867e75ce8c6215785f74a42fa2aeba53a3798e5bd111f2d1b303a4c254f6c"
+        },
+        {
+          "path": "scripts/lib/h444-er1-inspection-stage-receipts.mjs",
+          "sha256": "8ea5d6ca460b3a53072823dd65227a13c7f7a9d24473f5abfae1340eab2c2de9"
+        },
+        {
+          "path": "scripts/lib/h444-er1-inventory-encoding.mjs",
+          "sha256": "fbc791462e2c904b5a07595caad279450993f35da8f5f5eea785e92eb5c9ef1f"
+        },
+        {
+          "path": "scripts/lib/h444-er1-inventory-publication.mjs",
+          "sha256": "8f2b802ac285b08d65a28b88f0a43a15df7e49147d20ddc1f1af3168d92732e0"
+        },
+        {
+          "path": "scripts/lib/h444-er1-inventory-slot-policy.mjs",
+          "sha256": "639b45209a51e5d79eb1f209d4121e4a0e3651cf973d9fa6a816107f71e59b1e"
+        },
+        {
+          "path": "scripts/lib/hosted-recovery-readiness-policy.mjs",
+          "sha256": "753a235140a77e3c3e85f2eb3a6ca74957430e1848f1ec8be01770c3b0eb45d3"
+        },
+        {
+          "path": "scripts/lib/storage-admission-successor.mjs",
+          "sha256": "19a92df3f04760095a466341870c7f26e8043fed60f636533d26ea1e4ca47a5e"
+        },
+        {
+          "path": "scripts/lib/storage-authentic-certification.mjs",
+          "sha256": "e5b017010a7c8ad9a2e3fea05e26710e6ecfc48819f2ce5478dd69d0b179bad4"
+        },
+        {
+          "path": "scripts/lib/storage-h444-authorization.mjs",
+          "sha256": "c0cd43f8550cf425aab0d62395646a45b2fd0886e43334681c83707172dd9f55"
+        },
+        {
+          "path": "scripts/lib/storage-h444-exporter.mjs",
+          "sha256": "ec642fa4d9191a1da3864bf0cabd4221edcb9837cf3282f5924c4e868cf0c114"
+        },
+        {
+          "path": "scripts/lib/storage-h444-managed.mjs",
+          "sha256": "751defb6136e5fae800abf8ad4de5f3496d15b75f25e6a388287dd1494bae1bf"
+        },
+        {
+          "path": "scripts/lib/storage-h444-output.mjs",
+          "sha256": "e7db108488a93595d7466b3498e5d3cda0cefb0cc951201d77ebb7cb29bd1968"
+        },
+        {
+          "path": "scripts/lib/storage-h444-preserved-bodies.mjs",
+          "sha256": "29683413db846b777e1091de9a95b8ddc5f72cf3b155f7ff6f66c4ca00aa5ef7"
+        },
+        {
+          "path": "scripts/lib/storage-h444-principal.mjs",
+          "sha256": "63fcaffa712e1269c4f950f876135ca87a778f1914583bbeb47d9d4ad8b20ea8"
+        },
+        {
+          "path": "scripts/lib/storage-h444-process.mjs",
+          "sha256": "b9b4719312f397f47bc63c07c766568eed66d63693f1426dcd37d3642be64f32"
+        },
+        {
+          "path": "scripts/lib/storage-h444-secret-screen.mjs",
+          "sha256": "febb55db3e1d086e518038a5f6bec63657111697dc49dcec6107215ad700d6ae"
+        },
+        {
+          "path": "scripts/lib/storage-h444-windows.ps1",
+          "sha256": "e1010d7195e54facc5905548ce24ac5784f17bcd6ea7f0385a9ec8980d48a709"
+        },
+        {
+          "path": "scripts/lib/storage-hosted-release-contract.mjs",
+          "sha256": "b6117a7093253208a01d4da0b11d7437f376d07e338de4fb498f7f4c2a196610"
+        },
+        {
+          "path": "scripts/lib/storage-logical-restoration-certification.mjs",
+          "sha256": "03fe4b8dbfd8351b1c7e0de237eb398d6e72a2d8c75a8e649fb4e557635662a9"
+        },
+        {
+          "path": "scripts/lib/storage-quench-intervention.mjs",
+          "sha256": "a8bb09ed65074e28aca920f6f958b04366a61fbe3b1c71cd28b3b2d70aebb82f"
+        },
+        {
+          "path": "scripts/lib/storage-quench-successor.mjs",
+          "sha256": "d1c695b530ae1f9a24470e45dc2fd29acb18946694c5e54a1893c7dad3222bc2"
+        },
+        {
+          "path": "scripts/lib/storage-repository-snapshot.mjs",
+          "sha256": "31750807b3b593989fa7479b2e37788d59b945593ca41be9f8a5b1ae805035fd"
+        },
+        {
+          "path": "scripts/lib/storage-successor-release-contract.mjs",
+          "sha256": "f1463f42533191d95638dd6db18aff708391bd4c0e538d6d1963c567d3f972b4"
+        },
+        {
+          "path": "supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql",
+          "sha256": "80525c5dbaf1f40fb3c0f88370f4a361075b8c7d0a36f397c4fad339899a3f7f"
+        },
+        {
+          "path": "supabase/tests/storage_authentic_predecessor.sql",
+          "sha256": "711f59ec75b92feef7a2b17258e36d4d9019f3ec7e209a15b33fc6e369d550f3"
+        },
+        {
+          "path": "supabase/tests/storage_successor_hosted_release_contract.sql",
+          "sha256": "5b6045de79421e87f85fddc3ea0281ba5f7f0de894f9cc6178b1709312e1f171"
+        }
+      ],
+      "bootstrapProgramPath": "scripts/lib/h444-er1-confidential-worker.mjs",
+      "supervisorProgramPath": "scripts/lib/h444-er1-confidential-supervisor.ps1",
+      "localImportsComplete": true,
+      "powerShellDotSourcesComplete": true,
+      "dynamicImportsClosed": true,
+      "literalModuleResourcesComplete": true,
+      "edges": [
+        {
+          "from": "scripts/lib/forge-storage-full-tail.mjs",
+          "to": "scripts/lib/storage-admission-successor.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/forge-storage-full-tail.mjs",
+          "to": "scripts/lib/storage-quench-intervention.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/forge-storage-full-tail.mjs",
+          "to": "scripts/lib/storage-quench-successor.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/forge-storage-full-tail.mjs",
+          "to": "scripts/lib/storage-repository-snapshot.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-accepted-inspector.mjs",
+          "to": "scripts/lib/h444-er1-expanded-dependency-extractor.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-accepted-inspector.mjs",
+          "to": "scripts/lib/h444-er1-inspection-stage-receipts.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-accepted-inspector.mjs",
+          "to": "scripts/lib/h444-er1-inventory-encoding.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-accepted-inspector.mjs",
+          "to": "scripts/lib/h444-er1-inventory-slot-policy.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-accepted-inspector.mjs",
+          "to": "scripts/lib/storage-h444-secret-screen.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+          "to": "scripts/lib/h444-er1-host-headroom.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-bridge.mjs",
+          "to": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+          "kind": "literal-dynamic-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-bridge.mjs",
+          "to": "scripts/lib/h444-er1-confidential-program-closure.mjs",
+          "kind": "literal-dynamic-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-bridge.mjs",
+          "to": "scripts/lib/storage-h444-output.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+          "to": "scripts/lib/h444-er1-accepted-inspector.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+          "to": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+          "to": "scripts/lib/h444-er1-confidential-inspection-bridge.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+          "to": "scripts/lib/h444-er1-inspection-stage-receipts.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+          "to": "scripts/lib/h444-er1-inventory-publication.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+          "to": "scripts/lib/storage-h444-output.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-program-closure.mjs",
+          "to": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js",
+          "kind": "literal-dynamic-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-program-closure.mjs",
+          "to": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-worker.mjs",
+          "to": "scripts/lib/h444-er1-inspection-stage-receipts.mjs",
+          "kind": "literal-dynamic-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-worker.mjs",
+          "to": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+          "kind": "reviewed-gated-processor"
+        },
+        {
+          "from": "scripts/lib/h444-er1-expanded-dependency-extractor.mjs",
+          "to": "scripts/lib/h444-er1-inventory-encoding.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-inventory-encoding.mjs",
+          "to": "scripts/lib/h444-er1-authentic-executor-package.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-inventory-publication.mjs",
+          "to": "scripts/lib/h444-er1-inventory-slot-policy.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/h444-er1-inventory-publication.mjs",
+          "to": "scripts/lib/storage-h444-output.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-authentic-certification.mjs",
+          "to": "scripts/lib/storage-successor-release-contract.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-authorization.mjs",
+          "to": ".",
+          "kind": "fixed-directory-anchor"
+        },
+        {
+          "from": "scripts/lib/storage-h444-authorization.mjs",
+          "to": "supabase/tests/storage_authentic_predecessor.sql",
+          "kind": "literal-module-resource"
+        },
+        {
+          "from": "scripts/lib/storage-h444-authorization.mjs",
+          "to": "supabase/tests/storage_successor_hosted_release_contract.sql",
+          "kind": "literal-module-resource"
+        },
+        {
+          "from": "scripts/lib/storage-h444-authorization.mjs",
+          "to": "scripts/lib/storage-h444-exporter.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-authorization.mjs",
+          "to": "scripts/lib/storage-h444-managed.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-authorization.mjs",
+          "to": "scripts/lib/storage-h444-principal.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-authorization.mjs",
+          "to": "scripts/lib/storage-quench-intervention.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-authorization.mjs",
+          "to": "scripts/lib/storage-successor-release-contract.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-exporter.mjs",
+          "to": "scripts/lib/storage-h444-exporter.mjs",
+          "kind": "self-resource"
+        },
+        {
+          "from": "scripts/lib/storage-h444-exporter.mjs",
+          "to": "scripts/lib/storage-authentic-certification.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-exporter.mjs",
+          "to": "scripts/lib/storage-h444-authorization.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-exporter.mjs",
+          "to": "scripts/lib/storage-h444-managed.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-exporter.mjs",
+          "to": "scripts/lib/storage-h444-preserved-bodies.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-exporter.mjs",
+          "to": "scripts/lib/storage-h444-principal.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-exporter.mjs",
+          "to": "scripts/lib/storage-h444-secret-screen.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-exporter.mjs",
+          "to": "scripts/lib/storage-logical-restoration-certification.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-exporter.mjs",
+          "to": "scripts/lib/storage-quench-intervention.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-managed.mjs",
+          "to": ".",
+          "kind": "fixed-directory-anchor"
+        },
+        {
+          "from": "scripts/lib/storage-h444-managed.mjs",
+          "to": "scripts/lib/hosted-recovery-readiness-policy.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-managed.mjs",
+          "to": "scripts/lib/storage-h444-exporter.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-output.mjs",
+          "to": "scripts/lib/storage-h444-windows.ps1",
+          "kind": "literal-module-resource"
+        },
+        {
+          "from": "scripts/lib/storage-h444-output.mjs",
+          "to": "scripts/lib/storage-h444-exporter.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-output.mjs",
+          "to": "scripts/lib/storage-h444-preserved-bodies.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-output.mjs",
+          "to": "scripts/lib/storage-h444-process.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-output.mjs",
+          "to": "scripts/lib/storage-h444-secret-screen.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-output.mjs",
+          "to": "scripts/lib/storage-logical-restoration-certification.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-preserved-bodies.mjs",
+          "to": "scripts/lib/storage-h444-exporter.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-preserved-bodies.mjs",
+          "to": "scripts/lib/storage-h444-secret-screen.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-principal.mjs",
+          "to": "docs/database/proposals/h444-temporary-role-cleanup.sql",
+          "kind": "literal-module-resource"
+        },
+        {
+          "from": "scripts/lib/storage-h444-principal.mjs",
+          "to": "docs/database/proposals/h444-temporary-role-create.sql",
+          "kind": "literal-module-resource"
+        },
+        {
+          "from": "scripts/lib/storage-h444-principal.mjs",
+          "to": "scripts/lib/storage-h444-exporter.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-process.mjs",
+          "to": "scripts/lib/storage-h444-exporter.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-h444-secret-screen.mjs",
+          "to": "scripts/lib/storage-h444-exporter.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-hosted-release-contract.mjs",
+          "to": "scripts/lib/hosted-recovery-readiness-policy.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-logical-restoration-certification.mjs",
+          "to": "scripts/lib/forge-storage-full-tail.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-logical-restoration-certification.mjs",
+          "to": "scripts/lib/storage-authentic-certification.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-logical-restoration-certification.mjs",
+          "to": "scripts/lib/storage-quench-intervention.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-logical-restoration-certification.mjs",
+          "to": "scripts/lib/storage-successor-release-contract.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-quench-intervention.mjs",
+          "to": "docs/database/certification/storage-full-tail-446.json",
+          "kind": "literal-module-resource"
+        },
+        {
+          "from": "scripts/lib/storage-quench-intervention.mjs",
+          "to": "docs/database/proposals/h444-quench-public-execute-observation.sql",
+          "kind": "literal-module-resource"
+        },
+        {
+          "from": "scripts/lib/storage-quench-intervention.mjs",
+          "to": "supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql",
+          "kind": "literal-module-resource"
+        },
+        {
+          "from": "scripts/lib/storage-quench-intervention.mjs",
+          "to": "scripts/lib/storage-quench-successor.mjs",
+          "kind": "static-import"
+        },
+        {
+          "from": "scripts/lib/storage-successor-release-contract.mjs",
+          "to": "scripts/lib/storage-hosted-release-contract.mjs",
+          "kind": "static-import"
+        }
+      ],
+      "nodeBuiltinImports": [
+        {
+          "from": "scripts/lib/forge-storage-full-tail.mjs",
+          "specifier": "node:child_process"
+        },
+        {
+          "from": "scripts/lib/forge-storage-full-tail.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/forge-storage-full-tail.mjs",
+          "specifier": "node:fs"
+        },
+        {
+          "from": "scripts/lib/forge-storage-full-tail.mjs",
+          "specifier": "node:os"
+        },
+        {
+          "from": "scripts/lib/forge-storage-full-tail.mjs",
+          "specifier": "node:path"
+        },
+        {
+          "from": "scripts/lib/forge-storage-full-tail.mjs",
+          "specifier": "node:url"
+        },
+        {
+          "from": "scripts/lib/h444-er1-accepted-inspector.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/h444-er1-accepted-inspector.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/h444-er1-authentic-executor-package.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/h444-er1-authentic-executor-package.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+          "specifier": "node:child_process"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+          "specifier": "node:fs"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+          "specifier": "node:path"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-bridge.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-bridge.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-bridge.mjs",
+          "specifier": "node:fs/promises"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-bridge.mjs",
+          "specifier": "node:path"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-program-closure.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-program-closure.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-program-closure.mjs",
+          "specifier": "node:fs"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-program-closure.mjs",
+          "specifier": "node:module"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-program-closure.mjs",
+          "specifier": "node:path"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-worker.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-worker.mjs",
+          "specifier": "node:fs/promises"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-worker.mjs",
+          "specifier": "node:readline"
+        },
+        {
+          "from": "scripts/lib/h444-er1-confidential-worker.mjs",
+          "specifier": "node:url"
+        },
+        {
+          "from": "scripts/lib/h444-er1-expanded-dependency-extractor.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/h444-er1-host-headroom.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/h444-er1-host-headroom.mjs",
+          "specifier": "node:os"
+        },
+        {
+          "from": "scripts/lib/h444-er1-inventory-encoding.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/h444-er1-inventory-encoding.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/h444-er1-inventory-encoding.mjs",
+          "specifier": "node:zlib"
+        },
+        {
+          "from": "scripts/lib/h444-er1-inventory-publication.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/h444-er1-inventory-publication.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/h444-er1-inventory-publication.mjs",
+          "specifier": "node:fs/promises"
+        },
+        {
+          "from": "scripts/lib/h444-er1-inventory-publication.mjs",
+          "specifier": "node:path"
+        },
+        {
+          "from": "scripts/lib/h444-er1-inventory-slot-policy.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/hosted-recovery-readiness-policy.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/storage-admission-successor.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/storage-admission-successor.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/storage-admission-successor.mjs",
+          "specifier": "node:fs"
+        },
+        {
+          "from": "scripts/lib/storage-admission-successor.mjs",
+          "specifier": "node:path"
+        },
+        {
+          "from": "scripts/lib/storage-authentic-certification.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/storage-authentic-certification.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/storage-h444-authorization.mjs",
+          "specifier": "node:fs"
+        },
+        {
+          "from": "scripts/lib/storage-h444-authorization.mjs",
+          "specifier": "node:path"
+        },
+        {
+          "from": "scripts/lib/storage-h444-authorization.mjs",
+          "specifier": "node:url"
+        },
+        {
+          "from": "scripts/lib/storage-h444-exporter.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/storage-h444-exporter.mjs",
+          "specifier": "node:fs"
+        },
+        {
+          "from": "scripts/lib/storage-h444-managed.mjs",
+          "specifier": "node:fs"
+        },
+        {
+          "from": "scripts/lib/storage-h444-managed.mjs",
+          "specifier": "node:path"
+        },
+        {
+          "from": "scripts/lib/storage-h444-managed.mjs",
+          "specifier": "node:url"
+        },
+        {
+          "from": "scripts/lib/storage-h444-output.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/storage-h444-output.mjs",
+          "specifier": "node:fs/promises"
+        },
+        {
+          "from": "scripts/lib/storage-h444-output.mjs",
+          "specifier": "node:path"
+        },
+        {
+          "from": "scripts/lib/storage-h444-output.mjs",
+          "specifier": "node:url"
+        },
+        {
+          "from": "scripts/lib/storage-h444-preserved-bodies.mjs",
+          "specifier": "node:fs/promises"
+        },
+        {
+          "from": "scripts/lib/storage-h444-preserved-bodies.mjs",
+          "specifier": "node:path"
+        },
+        {
+          "from": "scripts/lib/storage-h444-principal.mjs",
+          "specifier": "node:fs"
+        },
+        {
+          "from": "scripts/lib/storage-h444-process.mjs",
+          "specifier": "node:child_process"
+        },
+        {
+          "from": "scripts/lib/storage-hosted-release-contract.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/storage-hosted-release-contract.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/storage-logical-restoration-certification.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/storage-logical-restoration-certification.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/storage-logical-restoration-certification.mjs",
+          "specifier": "node:fs"
+        },
+        {
+          "from": "scripts/lib/storage-logical-restoration-certification.mjs",
+          "specifier": "node:fs/promises"
+        },
+        {
+          "from": "scripts/lib/storage-logical-restoration-certification.mjs",
+          "specifier": "node:path"
+        },
+        {
+          "from": "scripts/lib/storage-logical-restoration-certification.mjs",
+          "specifier": "node:url"
+        },
+        {
+          "from": "scripts/lib/storage-quench-intervention.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/storage-quench-intervention.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/storage-quench-intervention.mjs",
+          "specifier": "node:fs"
+        },
+        {
+          "from": "scripts/lib/storage-quench-successor.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/storage-quench-successor.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/storage-quench-successor.mjs",
+          "specifier": "node:fs"
+        },
+        {
+          "from": "scripts/lib/storage-quench-successor.mjs",
+          "specifier": "node:path"
+        },
+        {
+          "from": "scripts/lib/storage-repository-snapshot.mjs",
+          "specifier": "node:assert/strict"
+        },
+        {
+          "from": "scripts/lib/storage-repository-snapshot.mjs",
+          "specifier": "node:child_process"
+        },
+        {
+          "from": "scripts/lib/storage-repository-snapshot.mjs",
+          "specifier": "node:crypto"
+        },
+        {
+          "from": "scripts/lib/storage-repository-snapshot.mjs",
+          "specifier": "node:fs"
+        },
+        {
+          "from": "scripts/lib/storage-repository-snapshot.mjs",
+          "specifier": "node:path"
+        },
+        {
+          "from": "scripts/lib/storage-successor-release-contract.mjs",
+          "specifier": "node:assert/strict"
+        }
+      ],
+      "dynamicWitnesses": [
+        {
+          "from": "scripts/lib/h444-er1-confidential-worker.mjs",
+          "expressionSha256": "4997e7c425db2e8de1057b68b722d1aa6035b484919714a6fcc17f95dbeece48",
+          "targets": [
+            "scripts/lib/h444-er1-confidential-inspection-worker.mjs"
+          ],
+          "authority": "fixed-reviewed-supervisor-gate"
+        }
+      ],
+      "fixedHelperDispatch": {
+        "from": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+        "targets": [
+          "scripts/lib/h444-er1-confidential-source-parser.ps1",
+          "scripts/lib/h444-er1-confidential-host-observation.ps1"
+        ]
+      },
+      "tools": {
+        "node": {
+          "version": "v20.20.0",
+          "sha256": "fda2b2a8857735f7958ba9771a2b24734ff36434e85ae606bcf7744d41d7adc0"
+        },
+        "typescript": {
+          "version": "5.9.3",
+          "path": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js",
+          "sha256": "3ae902c92cc44dace175c0e69e13a4b0899f6983c6121d76b9ab8dd5795e7675",
+          "packagePath": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json",
+          "packageSha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6"
+        },
+        "powerShell": {
+          "binarySha256": "95ce2acbc6cd9d7f4a22759d39a8d40fc2a53ceeecf068ef856849f0d2076961",
+          "helperPath": "scripts/lib/h444-er1-confidential-source-parser.ps1",
+          "helperSha256": "b0031bd1a39d9cd69d9f6752a8d3018159973d4d3e463f116b990f966c65c9c9",
+          "version": "5.1.26100.10248"
+        }
+      },
+      "WindowsSourceMetadata": {
+        "allRegularNoReparseAncestors": true,
+        "inventorySha256": "49fe2cb60890c28495f0db7698fd2766bb9ba29b8a92b191b6698de4494d4b8d"
+      },
+      "authenticInputRead": false,
+      "restored": false,
+      "certified": false
+    },
+    "programClosureSha256": "49fe2cb60890c28495f0db7698fd2766bb9ba29b8a92b191b6698de4494d4b8d",
+    "programs": [
+      {
+        "path": "docs/database/certification/storage-full-tail-446.json",
+        "sha256": "92f9b6a3295d0ac88a0696852c61f7e4aa15dde9f98a35e4e337b0697225a86e"
+      },
+      {
+        "path": "docs/database/proposals/h444-quench-public-execute-observation.sql",
+        "sha256": "b88ede734880193f8d8904ed28963b76d6ced53fb7bdb3bddec2cd94cb727d96"
+      },
+      {
+        "path": "docs/database/proposals/h444-temporary-role-cleanup.sql",
+        "sha256": "15ff8484a2ff50a02109958803db9b36ffeabd69db1f40c1bd12248769beafb3"
+      },
+      {
+        "path": "docs/database/proposals/h444-temporary-role-create.sql",
+        "sha256": "03e025a039b6a041600b0efa3357a23c688647bb1134e7ff1dca84cfa01dc2e1"
+      },
+      {
+        "path": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js",
+        "sha256": "3ae902c92cc44dace175c0e69e13a4b0899f6983c6121d76b9ab8dd5795e7675"
+      },
+      {
+        "path": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json",
+        "sha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6"
+      },
+      {
+        "path": "scripts/lib/forge-storage-full-tail.mjs",
+        "sha256": "f6355e454ed496b0db7506d9bbdb999849aa74d41da79b0f2fec855ced85f8a2"
+      },
+      {
+        "path": "scripts/lib/h444-er1-accepted-inspector.mjs",
+        "sha256": "fe1a6177cddba85ae0682d06418640841d70c851b40e7bb7897a9e094bf1c067"
+      },
+      {
+        "path": "scripts/lib/h444-er1-authentic-executor-package.mjs",
+        "sha256": "91270bff8f98af19e05f4841a2ac56fbab783457ea05564ef787d8d0547a12d8"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+        "sha256": "5c43681d6867570648aaf941f39c32536f459be004b6463b6778450341722fcc"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-host-observation.ps1",
+        "sha256": "ce354ee22d56a00a60252affd996ae8255c72e2cbeca6d31307bc71587eb3e41"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-inspection-bridge.mjs",
+        "sha256": "43a1f5af5f537953b7e0344310c3a1844cca89aaa0aba09014f4963dfe98277e"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+        "sha256": "6ea1666e679c99bbf44c5871c67f92b9d17c0e32987d670400428727e0cc181f"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-program-closure.mjs",
+        "sha256": "a9d6ef9e64e5d1086f53a351d6db8c4b80faa137a997a1a4c17075fc3c3d31a1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-source-parser.ps1",
+        "sha256": "b0031bd1a39d9cd69d9f6752a8d3018159973d4d3e463f116b990f966c65c9c9"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-supervisor.ps1",
+        "sha256": "bb3a574070dd80dde7e93212fd1c11293f4c624074cd02dbd252a928da1bbb0a"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-worker.mjs",
+        "sha256": "49226fc899cc1535219c9cb2c3646481ae3ba6a7ddd4e571b2f69b3429c8ee39"
+      },
+      {
+        "path": "scripts/lib/h444-er1-expanded-dependency-extractor.mjs",
+        "sha256": "a1e3449e95d57f3307ae45317f2d6032817549e8ad7dce67c94fc41dfa0cba43"
+      },
+      {
+        "path": "scripts/lib/h444-er1-host-headroom.mjs",
+        "sha256": "e9a867e75ce8c6215785f74a42fa2aeba53a3798e5bd111f2d1b303a4c254f6c"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection-stage-receipts.mjs",
+        "sha256": "8ea5d6ca460b3a53072823dd65227a13c7f7a9d24473f5abfae1340eab2c2de9"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-encoding.mjs",
+        "sha256": "fbc791462e2c904b5a07595caad279450993f35da8f5f5eea785e92eb5c9ef1f"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-publication.mjs",
+        "sha256": "8f2b802ac285b08d65a28b88f0a43a15df7e49147d20ddc1f1af3168d92732e0"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-slot-policy.mjs",
+        "sha256": "639b45209a51e5d79eb1f209d4121e4a0e3651cf973d9fa6a816107f71e59b1e"
+      },
+      {
+        "path": "scripts/lib/hosted-recovery-readiness-policy.mjs",
+        "sha256": "753a235140a77e3c3e85f2eb3a6ca74957430e1848f1ec8be01770c3b0eb45d3"
+      },
+      {
+        "path": "scripts/lib/storage-admission-successor.mjs",
+        "sha256": "19a92df3f04760095a466341870c7f26e8043fed60f636533d26ea1e4ca47a5e"
+      },
+      {
+        "path": "scripts/lib/storage-authentic-certification.mjs",
+        "sha256": "e5b017010a7c8ad9a2e3fea05e26710e6ecfc48819f2ce5478dd69d0b179bad4"
+      },
+      {
+        "path": "scripts/lib/storage-h444-authorization.mjs",
+        "sha256": "c0cd43f8550cf425aab0d62395646a45b2fd0886e43334681c83707172dd9f55"
+      },
+      {
+        "path": "scripts/lib/storage-h444-exporter.mjs",
+        "sha256": "ec642fa4d9191a1da3864bf0cabd4221edcb9837cf3282f5924c4e868cf0c114"
+      },
+      {
+        "path": "scripts/lib/storage-h444-managed.mjs",
+        "sha256": "751defb6136e5fae800abf8ad4de5f3496d15b75f25e6a388287dd1494bae1bf"
+      },
+      {
+        "path": "scripts/lib/storage-h444-output.mjs",
+        "sha256": "e7db108488a93595d7466b3498e5d3cda0cefb0cc951201d77ebb7cb29bd1968"
+      },
+      {
+        "path": "scripts/lib/storage-h444-preserved-bodies.mjs",
+        "sha256": "29683413db846b777e1091de9a95b8ddc5f72cf3b155f7ff6f66c4ca00aa5ef7"
+      },
+      {
+        "path": "scripts/lib/storage-h444-principal.mjs",
+        "sha256": "63fcaffa712e1269c4f950f876135ca87a778f1914583bbeb47d9d4ad8b20ea8"
+      },
+      {
+        "path": "scripts/lib/storage-h444-process.mjs",
+        "sha256": "b9b4719312f397f47bc63c07c766568eed66d63693f1426dcd37d3642be64f32"
+      },
+      {
+        "path": "scripts/lib/storage-h444-secret-screen.mjs",
+        "sha256": "febb55db3e1d086e518038a5f6bec63657111697dc49dcec6107215ad700d6ae"
+      },
+      {
+        "path": "scripts/lib/storage-h444-windows.ps1",
+        "sha256": "e1010d7195e54facc5905548ce24ac5784f17bcd6ea7f0385a9ec8980d48a709"
+      },
+      {
+        "path": "scripts/lib/storage-hosted-release-contract.mjs",
+        "sha256": "b6117a7093253208a01d4da0b11d7437f376d07e338de4fb498f7f4c2a196610"
+      },
+      {
+        "path": "scripts/lib/storage-logical-restoration-certification.mjs",
+        "sha256": "03fe4b8dbfd8351b1c7e0de237eb398d6e72a2d8c75a8e649fb4e557635662a9"
+      },
+      {
+        "path": "scripts/lib/storage-quench-intervention.mjs",
+        "sha256": "a8bb09ed65074e28aca920f6f958b04366a61fbe3b1c71cd28b3b2d70aebb82f"
+      },
+      {
+        "path": "scripts/lib/storage-quench-successor.mjs",
+        "sha256": "d1c695b530ae1f9a24470e45dc2fd29acb18946694c5e54a1893c7dad3222bc2"
+      },
+      {
+        "path": "scripts/lib/storage-repository-snapshot.mjs",
+        "sha256": "31750807b3b593989fa7479b2e37788d59b945593ca41be9f8a5b1ae805035fd"
+      },
+      {
+        "path": "scripts/lib/storage-successor-release-contract.mjs",
+        "sha256": "f1463f42533191d95638dd6db18aff708391bd4c0e538d6d1963c567d3f972b4"
+      },
+      {
+        "path": "supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql",
+        "sha256": "80525c5dbaf1f40fb3c0f88370f4a361075b8c7d0a36f397c4fad339899a3f7f"
+      },
+      {
+        "path": "supabase/tests/storage_authentic_predecessor.sql",
+        "sha256": "711f59ec75b92feef7a2b17258e36d4d9019f3ec7e209a15b33fc6e369d550f3"
+      },
+      {
+        "path": "supabase/tests/storage_successor_hosted_release_contract.sql",
+        "sha256": "5b6045de79421e87f85fddc3ea0281ba5f7f0de894f9cc6178b1709312e1f171"
+      }
+    ]
+  },
+  "parent": {
+    "programs": [
+      {
+        "path": "scripts/lib/h444-er1-confidential-host-observation.ps1",
+        "sha256": "ce354ee22d56a00a60252affd996ae8255c72e2cbeca6d31307bc71587eb3e41"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-supervisor.mjs",
+        "sha256": "a1fa7fb0f4727d1cc395fb6e5ff92dafb190c943988d6d28f47106166f1cf164"
+      },
+      {
+        "path": "scripts/lib/h444-er1-host-headroom.mjs",
+        "sha256": "e9a867e75ce8c6215785f74a42fa2aeba53a3798e5bd111f2d1b303a4c254f6c"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection-stage-receipts.mjs",
+        "sha256": "8ea5d6ca460b3a53072823dd65227a13c7f7a9d24473f5abfae1340eab2c2de9"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-slot-policy.mjs",
+        "sha256": "639b45209a51e5d79eb1f209d4121e4a0e3651cf973d9fa6a816107f71e59b1e"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-slot.mjs",
+        "sha256": "547176654bd40ec70243d827e27eca2dbd7115878d41df39dc4633f3a09d8d10"
+      },
+      {
+        "path": "scripts/lib/h444-er1-native-evidence-publication.mjs",
+        "sha256": "9d666b4bb37ac9b922e0cfed77a13645d197e8aa0c170cb3dcde45077dfb5607"
+      },
+      {
+        "path": "scripts/lib/storage-h444-windows.ps1",
+        "sha256": "e1010d7195e54facc5905548ce24ac5784f17bcd6ea7f0385a9ec8980d48a709"
+      },
+      {
+        "path": "scripts/run-h444-er1-inspection-dispatch.mjs",
+        "sha256": "bb2916148315e933ce6977bcd79233bd36bf108ecc30ceb91da5ed0f4e89eff8"
+      }
+    ],
+    "programClosureSha256": "e2745c7a6419df5a0314be7c04017955cf638d830d0e2918554ed8644a8dd3e2"
+  },
+  "authenticInputRead": false,
+  "dispatchAuthorized": false,
+  "certified": false
+}

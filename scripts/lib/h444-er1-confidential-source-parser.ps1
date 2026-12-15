@@ -13,7 +13,7 @@ try{
  if($request.action -ceq 'verifySources'){
   Require ($request.sourceRoot -is [string] -and $request.sourceRoot -cmatch '^[A-Za-z]:[\\/][^:\r\n\x00]+$')
   $root=[IO.Path]::GetFullPath($request.sourceRoot).TrimEnd('\','/');Require ($root.Equals('D:\nursery\nursery',[StringComparison]::OrdinalIgnoreCase))
-  $extra=@('node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js','node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json','docs/database/certification/storage-full-tail-446.json','docs/database/proposals/h444-quench-public-execute-observation.sql','docs/database/proposals/h444-temporary-role-create.sql','docs/database/proposals/h444-temporary-role-cleanup.sql','supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql','supabase/tests/storage_authentic_predecessor.sql','supabase/tests/storage_successor_hosted_release_contract.sql')
+  $extra=@('node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js','node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json','docs/database/certification/storage-full-tail-446.json','docs/database/proposals/h444-quench-public-execute-observation.sql','docs/database/proposals/h444-temporary-role-create.sql','docs/database/proposals/h444-temporary-role-cleanup.sql','supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql','supabase/tests/storage_authentic_predecessor.sql','supabase/tests/storage_successor_hosted_release_contract.sql','scripts/fixtures/h444-er1-expanded-dependency.mjs','scripts/fixtures/h444-er1-inspection-request.mjs')
   Require ($request.programs -is [Array] -and $request.programs.Count -ge 1 -and $request.programs.Count -le 100)
   $seen=@{};$observed=@();$total=[int64]0
   foreach($p in $request.programs){
@@ -27,10 +27,11 @@ try{
    $actual=(Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant();Require ($actual -ceq $p.sha256)
    $observed+=,[ordered]@{path=$p.path;sha256=$actual}
   }
-  # PS5.1 does not resolve OrderedDictionary keys through Sort-Object's named
-  # property adapter. A language expression reads the actual path key.
-  $sorted=@($observed|Sort-Object -Property @{Expression={$_.path}})
-  $result=[ordered]@{schema='forge.h444-er1-source-file-observation.v1';verified=$true;fileCount=$sorted.Count;sourceInventorySha256=(HashText (ConvertTo-Json -InputObject $sorted -Depth 6 -Compress));programs=$sorted}
+  # Report the actual verification sequence. The pinned Node caller already
+  # supplies its canonical order; PS cultural sorting differs for punctuation.
+  # The consumer still rejects any membership, order or byte-hash discrepancy.
+  $ordered=@($observed)
+  $result=[ordered]@{schema='forge.h444-er1-source-file-observation.v1';verified=$true;fileCount=$ordered.Count;sourceInventorySha256=(HashText (ConvertTo-Json -InputObject $ordered -Depth 6 -Compress));programs=$ordered}
  }else{
  Require ($request.relativePath -is [string] -and $request.relativePath -cmatch '^scripts/lib/[a-z0-9][a-z0-9._-]*\.ps1$')
  Require ($request.sourceText -is [string] -and [Text.Encoding]::UTF8.GetByteCount($request.sourceText) -le 262144)
