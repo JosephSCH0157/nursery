@@ -113,6 +113,31 @@ supabase/tests/public_slice_a_security_behavior.sql text eol=lf
 docs/database/proposals/h444-temporary-role-create.sql text eol=lf
 docs/database/proposals/h444-temporary-role-cleanup.sql text eol=lf
 
+# Inspection 04 binds these new/revised handoff bytes by SHA256 on Windows.
+# Keep this successor's files stable without changing historical artifacts.
+scripts/fixtures/h444-er1-inspection-observer-rehearsal.mjs text eol=lf
+scripts/lib/h444-er1-inspection-handoff.mjs text eol=lf
+scripts/lib/h444-er1-review-publisher-observation.ps1 text eol=lf
+scripts/lib/h444-er1-review-publisher.mjs text eol=lf
+scripts/lib/h444-er1-synthetic-handoff-observer.mjs text eol=lf
+scripts/run-h444-er1-inspection-dispatch.mjs text eol=lf
+scripts/run-h444-er1-inspection-observer.mjs text eol=lf
+scripts/run-h444-er1-review-publisher.mjs text eol=lf
+scripts/prepare-h444-er1-inspection-04.ps1 text eol=lf
+scripts/test-h444-er1-inspection-dispatch.mjs text eol=lf
+scripts/test-h444-er1-inspection-handoff-native-contract.mjs text eol=lf
+scripts/test-h444-er1-inspection-handoff-native.mjs text eol=lf
+scripts/test-h444-er1-inspection-handoff.mjs text eol=lf
+scripts/test-h444-er1-inspection-observer-native.mjs text eol=lf
+scripts/test-h444-er1-inspection-observer-rehearsal.mjs text eol=lf
+scripts/test-h444-er1-inspection-observer.mjs text eol=lf
+scripts/test-h444-er1-inspection-04-preparation.mjs text eol=lf
+scripts/test-h444-er1-review-publisher.mjs text eol=lf
+docs/database/proposals/h444-er1-inspection-04-source-bindings.json text eol=lf
+docs/database/proposals/h444-er1-inspection-04-issuance-procedure.json text eol=lf
+docs/database/proposals/h444-er1-inspection-04-decision-package.json text eol=lf
+docs/database/proposals/h444-er1-inspection-04-owner-decision.md text eol=lf
+
 # Generated artifacts/mirrors (do not hand edit)
 apps/anvil/dist/** linguist-generated=true
 apps/nursery/public/anvil/** linguist-generated=true
