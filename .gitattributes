@@ -138,6 +138,16 @@ docs/database/proposals/h444-er1-inspection-04-issuance-procedure.json text eol=
 docs/database/proposals/h444-er1-inspection-04-decision-package.json text eol=lf
 docs/database/proposals/h444-er1-inspection-04-owner-decision.md text eol=lf
 
+# Preserve the reviewed development recording boundary's exact Windows bytes.
+apps/nursery/scripts/hammer-dev-media-guard.ts text eol=lf
+apps/nursery/scripts/hammer-dev-media-windows.ps1 text eol=lf
+apps/nursery/scripts/mw-hammer-dev-media.ts text eol=lf
+apps/nursery/tests/hammer-dev-media-security.test.mts text eol=lf
+apps/nursery/vite.config.ts text eol=crlf
+docs/security/HAMMER_DEV_MEDIA_BOUNDARY* text eol=lf
+docs/security/HAMMER_DEV_RECORDING_ACCESS.md text eol=lf
+artifacts/tmp/hammer-dev-media-security-proof-*.json text eol=lf
+
 # Generated artifacts/mirrors (do not hand edit)
 apps/anvil/dist/** linguist-generated=true
 apps/nursery/public/anvil/** linguist-generated=true

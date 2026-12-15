@@ -1,0 +1,385 @@
+{
+  "schema": "forge.hammer-dev-media-independent-review.v1",
+  "reviewer": "/root/final_stage_review",
+  "reviewScope": "PUBLIC_SOURCE_AND_GENERATED_DISPOSABLE_PROOF_ONLY",
+  "reviewedAt": "2026-12-15 12:05:35 UTC",
+  "verdict": "APPROVED_TARGETED_SOURCE_INTEGRATION_WITH_EXPLICIT_LIMITATIONS",
+  "releaseCertification": "NOT_GRANTED",
+  "sourceBaseCommit": "686b3d6fc0735cd7b37cf70c2582ab5d72208212",
+  "candidateBinding": "This review binds the exact working-tree file hashes below. The final integrated commit must be sealed and checked separately after commit.",
+  "implementationAndTest": [
+    {
+      "path": "apps/nursery/scripts/mw-hammer-dev-media.ts",
+      "sha256": "d23054ad7af1e34aebf18d6e8fab938c80f8862a9c60db55be9f34f848b058a5"
+    },
+    {
+      "path": "apps/nursery/scripts/hammer-dev-media-guard.ts",
+      "sha256": "23441b67ff885f4df4baf2582e68229090e1822acbc5666838594adbe8c23e62"
+    },
+    {
+      "path": "apps/nursery/scripts/hammer-dev-media-windows.ps1",
+      "sha256": "93eed925c115bb244c67817a4274cfba36b0a8c1dc695fe99b311d91981812ed"
+    },
+    {
+      "path": "apps/nursery/vite.config.ts",
+      "sha256": "5a117fd57c33077c2ffe33e0599dad5f0d3cf3e5b2761e4e2adc597ae13f9d6b"
+    },
+    {
+      "path": "apps/nursery/tests/hammer-dev-media-security.test.mts",
+      "sha256": "e5b120e3e3a8c4e4d28f875a9230016dae0251a72db4ecc621d75a4aac378c34"
+    }
+  ],
+  "reviewedDocumentation": [
+    {
+      "path": ".gitattributes",
+      "sha256": "c0ee3f55bd3bc819d64ff6e9119f92cd29ed789892c94249decf98265b885680"
+    },
+    {
+      "path": "docs/security/HAMMER_DEV_MEDIA_BOUNDARY_VERIFICATION_2026_12_15.md",
+      "sha256": "09877d36ce6f9d3e69e5dd1bb2a0f9ebd2b76e9b215c3f8bb243e41cc17324fd"
+    },
+    {
+      "path": "docs/security/HAMMER_DEV_RECORDING_ACCESS.md",
+      "sha256": "8e54e418b8850483fa9f253c4cb5f925f860e86b6fa0bcbfd75d65f68bcc80c4"
+    }
+  ],
+  "originalPublicAuthorizationArtifacts": [
+    {
+      "path": "docs/database/proposals/h444-er1-inspection-04-decision-package.json",
+      "sha256": "330d3bdef73e0537c424fd1a31c33c91c198cdb8d8d29f806faa200cc0ab2297"
+    },
+    {
+      "path": "docs/database/proposals/h444-er1-inspection-04-owner-decision.md",
+      "sha256": "f43693c1a9a53f22d40cb1fd70ebd72bb768f11981641bb482f73705e1d966aa"
+    },
+    {
+      "path": "docs/database/proposals/h444-er1-inspection-04-issuance-procedure.json",
+      "sha256": "e552cc2d7705d9c204aae64f3a7b38e166269db1d7bdd72ab14fb64f0a860038"
+    },
+    {
+      "path": "docs/database/proposals/h444-er1-inspection-04-source-bindings.json",
+      "sha256": "926c36a1676a7ce90b59b223cc75e80a3b145c23362a1c037b706003f8b4b243"
+    }
+  ],
+  "originalPublicAuthorizationArtifactsUnchanged": true,
+  "reviewedControls": [
+    {
+      "control": "Startup authority",
+      "evidence": "Server-owned JSON startup allowlist, cloned on construction and empty by default. Browser mappings and caller local_root_abs cannot add roots. Unknown selectors reject before filesystem access.",
+      "source": "apps/nursery/scripts/hammer-dev-media-guard.ts",
+      "line": 49
+    },
+    {
+      "control": "Physical root authority",
+      "evidence": "Startup volume/file identity is pinned. Each request opens and retains drive, root and descendant component handles without delete sharing; normalized final handle paths and identities are checked.",
+      "source": "apps/nursery/scripts/hammer-dev-media-windows.ps1",
+      "line": 111
+    },
+    {
+      "control": "Reparse, alias and hardlink rejection",
+      "evidence": "Protected components, traversal, alternate streams and device/UNC spellings reject before content reads. Every opened component rejects reparse attributes; file handles require one link and exact final path.",
+      "source": "apps/nursery/scripts/hammer-dev-media-windows.ps1",
+      "line": 235
+    },
+    {
+      "control": "Same-handle media read",
+      "evidence": "Only the six supported media extensions can be streamed. Byte ranges and content are served from the verified SafeFileHandle, without a Node pathname reopen. Safe transcript-sidecar metadata remains listing-only.",
+      "source": "apps/nursery/scripts/hammer-dev-media-windows.ps1",
+      "line": 355
+    },
+    {
+      "control": "Bounded helper lifecycle",
+      "evidence": "At most four PowerShell helpers run concurrently. A fixed Reflection.Emit bootstrap assigns each helper to an unnamed non-inheritable kill-on-close Job before Add-Type, containing compiler descendants. Startup/header and output-idle timers stop helpers; a five-second closure deadline rejects uncertainty while retaining unresolved active entries.",
+      "source": "apps/nursery/scripts/hammer-dev-media-guard.ts",
+      "line": 70
+    },
+    {
+      "control": "Retention behavior",
+      "evidence": "No retention timer or temporary path exception is used. The same request checks govern newly created and replaced files; four live fake-protected-generation denials were observed.",
+      "source": "apps/nursery/tests/hammer-dev-media-security.test.mts",
+      "line": null
+    }
+  ],
+  "finalNativeProof": {
+    "artifact": "artifacts/tmp/hammer-dev-media-security-proof-5057f0fc-7d38-4e43-b8f7-1778246ae55b.json",
+    "sha256": "dd648aef38a2dd6554af2e1e386e775676b9ad77c431de01e560b1e3730b9b97",
+    "runId": "5057f0fc-7d38-4e43-b8f7-1778246ae55b",
+    "startedAt": "2026-12-15T12:00:53.959Z",
+    "finishedAt": "2026-12-15T12:01:29.574Z",
+    "platform": "win32",
+    "nodeVersion": "v20.20.0",
+    "architecture": "x64",
+    "nativeCaseCount": 29,
+    "passed": 28,
+    "failed": 0,
+    "unavailable": 1,
+    "testRunnerReportedSummary": {
+      "passed": 30,
+      "failed": 0,
+      "skipped": 1,
+      "reportedBy": "/root/native_checkpoint_runner"
+    },
+    "cases": [
+      {
+        "name": "configured recording listing and sidecar remain usable",
+        "passed": true
+      },
+      {
+        "name": "full playback returns exact generated bytes",
+        "passed": true
+      },
+      {
+        "name": "actual decodable WebM plays and seeks in a fresh headless browser",
+        "passed": true
+      },
+      {
+        "name": "immediate pre-READY disposal closes within the five-second shutdown bound",
+        "passed": true
+      },
+      {
+        "name": "actual Unicode filename listing and playback preserve UTF-8",
+        "passed": true
+      },
+      {
+        "name": "seeking bytes=2-7 preserves byte range",
+        "passed": true
+      },
+      {
+        "name": "seeking bytes=10- preserves byte range",
+        "passed": true
+      },
+      {
+        "name": "seeking bytes=-4 preserves byte range",
+        "passed": true
+      },
+      {
+        "name": "out-of-range seek returns 416",
+        "passed": true
+      },
+      {
+        "name": "malformed or unsafe ranges never return a media body",
+        "passed": true
+      },
+      {
+        "name": "zero-byte media and its unsatisfiable range close cleanly",
+        "passed": true
+      },
+      {
+        "name": "nested folder listing and explicitly mapped direct-root fallback remain usable",
+        "passed": true
+      },
+      {
+        "name": "unconfigured and prefix-sibling roots cannot authorize themselves",
+        "passed": true
+      },
+      {
+        "name": "caller mutation cannot enlarge the startup root allowlist",
+        "passed": true
+      },
+      {
+        "name": "empty server configuration denies all caller roots",
+        "passed": true
+      },
+      {
+        "name": "relative traversal and Windows path spellings are rejected",
+        "passed": true
+      },
+      {
+        "name": "fake administration segments are denied case insensitively",
+        "passed": true
+      },
+      {
+        "name": "new and replaced fake protected generations stay denied while the server is active",
+        "passed": true
+      },
+      {
+        "name": "JSON and arbitrary nonmedia playback are denied",
+        "passed": true
+      },
+      {
+        "name": "configured root Windows casing remains usable",
+        "passed": true
+      },
+      {
+        "name": "actual directory junction cannot escape mapped root",
+        "passed": true
+      },
+      {
+        "name": "actual file symlink cannot escape mapped root",
+        "passed": null,
+        "proofUnavailable": "EPERM"
+      },
+      {
+        "name": "actual internal junction follows the explicit no-link policy",
+        "passed": true
+      },
+      {
+        "name": "a configured root reached through an actual junction is rejected",
+        "passed": true
+      },
+      {
+        "name": "explicitly configuring a fake protected root still cannot expose it",
+        "passed": true
+      },
+      {
+        "name": "actual client abort releases native file handles and later seeking succeeds",
+        "passed": true
+      },
+      {
+        "name": "actual hardlink to an outside canary is rejected",
+        "passed": true
+      },
+      {
+        "name": "real concurrent junction replacement never serves outside bytes",
+        "passed": true
+      },
+      {
+        "name": "replacement of the configured physical root cannot change its pinned identity",
+        "passed": true
+      }
+    ],
+    "measuredResults": {
+      "browser": {
+        "status": "VERIFIED",
+        "fixtureBytes": 12399,
+        "fixtureSha256": "b2ae8de86c34f29650d162c099a9cd6b3aacc63ea70cb21af05538387126726e",
+        "metadata": {
+          "duration": 2.528,
+          "width": 320,
+          "height": 180
+        },
+        "playbackAdvanced": true,
+        "seek": {
+          "target": 1,
+          "actual": 1
+        }
+      },
+      "preReadyDisposal": {
+        "actualDisposeResolved": true,
+        "elapsedMilliseconds": 4,
+        "freshPlaybackStatus": 200
+      },
+      "unicode": {
+        "name": "café-字幕.wav",
+        "listedExactly": true,
+        "playbackBytesVerified": true
+      },
+      "protectedGeneration": {
+        "createdAt": "2026-12-15T12:01:12.122Z",
+        "replacedAt": "2026-12-15T12:01:12.126Z",
+        "deniedRequests": 4,
+        "ownServerActiveThroughout": true,
+        "clockOverridden": false
+      },
+      "clientAbort": {
+        "firstChunkBytes": 65536,
+        "clientClosedAfterActualData": true,
+        "fileRenameAfterAbortMilliseconds": 13,
+        "subsequentSeekStatus": 206
+      },
+      "actualOsLinks": [
+        {
+          "name": "escape-junction",
+          "type": "junction",
+          "created": true,
+          "actualOsLink": true,
+          "resolvedTargetInsideFixture": true
+        },
+        {
+          "name": "escape-symlink.mp4",
+          "type": "file",
+          "created": false,
+          "permissionBlocked": "EPERM"
+        },
+        {
+          "name": "internal-junction",
+          "type": "junction",
+          "created": true,
+          "actualOsLink": true,
+          "resolvedTargetInsideFixture": true
+        },
+        {
+          "name": "root-ancestor-junction",
+          "type": "junction",
+          "created": true,
+          "actualOsLink": true,
+          "resolvedTargetInsideFixture": true
+        },
+        {
+          "name": "hardlink.mp4",
+          "type": "hardlink",
+          "created": true,
+          "actualOsLink": true,
+          "links": "2"
+        },
+        {
+          "name": "race-probe",
+          "type": "junction",
+          "created": true,
+          "actualOsLink": true,
+          "resolvedTargetInsideFixture": true
+        },
+        {
+          "name": "race-directory",
+          "type": "junction-replacement-race",
+          "created": true,
+          "actualOsLink": true,
+          "swaps": 275,
+          "lockDenials": 12,
+          "requests": 10,
+          "outsideBytesObserved": false
+        }
+      ]
+    },
+    "cleanup": {
+      "fixtureRemoved": true,
+      "ownedServerClosed": true,
+      "browserClosed": true,
+      "middlewareDisposed": true,
+      "implementationUnchangedDuringRun": true,
+      "independentExactFixtureAbsenceObserved": true,
+      "independentExactFixtureAbsenceObservedAt": "2026-12-15T12:02:51.5645206Z"
+    }
+  },
+  "retainedFailedNativeProof": {
+    "artifact": "artifacts/tmp/hammer-dev-media-security-proof-aecc5f1c-e820-4286-96c7-2c7abb875352.json",
+    "sha256": "6356193cc2975783811cd4dd4d93c37cd4496a56b3e9f85efed9ef41051569bc",
+    "status": "FAILED_NOT_PROMOTED_TO_PASS",
+    "nativeCaseCount": 27,
+    "failed": 7,
+    "unavailable": 1,
+    "defect": "PowerShell converted an absent Range null string into an empty C# string, causing full playback to return416. The corrected helper carries an explicit rangeProvided boolean; a supplied empty Range remains invalid.",
+    "correctedHelperSha256": "93eed925c115bb244c67817a4274cfba36b0a8c1dc695fe99b311d91981812ed",
+    "fixtureRemoved": true,
+    "ownedServerClosed": true,
+    "middlewareDisposed": true,
+    "implementationUnchangedDuringRun": true
+  },
+  "checkoutBytePolicy": {
+    "reviewedAttributes": true,
+    "scope": "New recording guard/helper/middleware/test and owned public documentation/proofs use LF; the existing Vite configuration retains its reviewed CRLF checkout bytes.",
+    "gitBlobCaveat": "text attributes normalize Git blobs; checkout byte commitments above are distinct from a claim that every Git blob has identical raw bytes.",
+    "frozenArtifactAttributeRulesChanged": false
+  },
+  "limitations": [
+    "Actual file-symlink creation was unavailable with EPERM. Generic reparse rejection is source-reviewed and actual directory junctions are exercised; file-symlink runtime certification is not claimed.",
+    "The native backend is Windows PowerShell5.1/x64 only. Other operating systems fail closed; cross-platform local recording playback is not certified.",
+    "These remain development endpoints serving explicitly shared operator-approved roots. Tenant authentication and canonical cloud persistence are separate controls.",
+    "This review closes the confirmed recording listing/playback root-authority defect within the tested scope. It does not certify all custom middleware, authenticated local processing routes, fixed static roots, host ACLs, backup/sync services or unknown servers.",
+    "No observation here proves that an already-running user-owned server loaded the corrected source.",
+    "Long-term authentic custody, historical restoration, full-tail convergence and integrated release certification are not performed by this disposable proof."
+  ],
+  "authorizationBoundary": {
+    "inspection04DispatchAuthorizedByThisWork": false,
+    "liveInspectionOperationOrWindowIssuedByReviewer": false,
+    "authenticAcquisitionOrInspectionAssetsAccessedByReviewer": false,
+    "acceptedHistoricalEvidenceReopenedOrModifiedByReviewer": false,
+    "restoredData": false,
+    "hostedChanges": false,
+    "spending": false,
+    "deployment": false,
+    "certificationPass": false,
+    "recommendation": "Preserve the original330D public package in place. Any future inspection decision must freshly bind the corrected serving sources, final integrated main revision, this independent proof and the actual whole-environment serving/retention controls. A separately approved supplement or composite decision is required before dispatch; this source fix is not that approval.",
+    "joeAnvilPhysicalAcceptance": "No recording implementation or physical acceptance claim is changed."
+  }
+}

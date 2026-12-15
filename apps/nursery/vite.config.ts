@@ -6,6 +6,7 @@ import { resolve, join, dirname, isAbsolute, extname, sep } from "path";
 import fs from "node:fs";
 import fsPromises from "node:fs/promises";
 import { createHammerDevMediaMiddleware } from "./scripts/mw-hammer-dev-media";
+import { parseHammerDevMediaRoots } from "./scripts/hammer-dev-media-guard";
 import { createHammerPrepMiddleware } from "./scripts/mw-hammer-prep";
 import { mwAnvilWhisperApi } from "./scripts/mw-anvil-whisper-api";
 import { mwHearthChatApi } from "./scripts/mw-hearth-chat-api";
@@ -235,7 +236,17 @@ export default defineConfig({
         server.watcher.once("close", disposeTongsMiddleware);
         server.middlewares.use(mwHearthChatApi(OPENAI_BROWSER_CERTIFICATION?.hearth));
         server.middlewares.use(mwAnvilWhisperApi());
-        server.middlewares.use(createHammerDevMediaMiddleware());
+        const recordingMedia = createHammerDevMediaMiddleware({
+          allowedRoots: parseHammerDevMediaRoots(process.env.FORGE_HAMMER_DEV_MEDIA_ROOTS),
+        });
+        server.middlewares.use(recordingMedia);
+        const closeRecordingMedia = () => {
+          void recordingMedia.dispose().catch(() => {
+            server.config.logger.error("Hammer recording guard shutdown could not be confirmed.");
+          });
+        };
+        server.httpServer?.once("close", closeRecordingMedia);
+        server.watcher.once("close", closeRecordingMedia);
         server.middlewares.use(createHammerPrepMiddleware(OPENAI_BROWSER_CERTIFICATION?.hammer));
       },
     },
