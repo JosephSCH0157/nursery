@@ -36,6 +36,96 @@ export function inspectionPacketCoreSha256(packet){data(packet);assert.ok(Object
 export function parseInspectionHandoffRecord(bytes){assert.ok(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=1048576,'bounded_handoff_record');
  const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),value=JSON.parse(text);data(value);
  assert.equal(text,JSON.stringify(value,null,2)+'\n','unambiguous_complete_handoff_JSON');return value;}
+const recordBytes=v=>Buffer.from(JSON.stringify(v,null,2)+'\n');
+export const INSPECTION_OPERATOR_COORDINATION_KINDS=Object.freeze(['operator-packet-core','operator-packet','publisher-config']);
+export function isInspectionOperatorCoordinationTemplate(packet){
+ data(packet);const observer=packet.handoffObserver;
+ return packet.expected?.independentReviewSha256===null&&packet.precheckedReviewSha256===null&&
+  (observer===null||(observer&&Object.getPrototypeOf(observer)===Object.prototype&&Object.keys(observer).length===2&&observer.pid===null&&observer.birthAt===null));
+}
+function operatorTemplate(packet,now){
+ data(packet);assert.ok(['synthetic-handoff-v1','accepted-inspection-standing-v1'].includes(packet.profile),'closed_operator_coordination_profile');
+ assert.ok(isInspectionOperatorCoordinationTemplate(packet),'exact_unissued_future_bindings');originalWindow(packet.window,now);
+ assert.match(packet.operationId??'',/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);assert.equal(packet.request.operationId,packet.operationId);
+ assert.deepEqual(packet.request.window,packet.window);assert.equal(packet.publicationPolicy,'normal');
+ exact(packet.context,['accountContextSha256','hostContextSha256']);for(const[k,v]of Object.entries(packet.context)){hash(v);assert.equal(packet.expected[k],v);}
+ for(const k of ['ownerApprovalSha256','slotRecordSha256','requestFileSha256','operatorProgramSha256','programClosureSha256','moduleGraphProofSha256'])hash(packet[k]);
+ for(const k of ['programClosureSha256','moduleGraphProofSha256'])assert.equal(packet.expected[k],packet[k]);
+ assert.equal(packet.requestFileSha256,sha(recordBytes(packet.request)));assert.equal(packet.expected.packageSha256,sha(canonical(packet.request)));
+ const sources=new Map();for(const rows of [packet.request.programs,packet.operatorPrograms,packet.handoffPublisher.programs]){
+  assert.ok(Array.isArray(rows)&&rows.length>0&&rows.length<=128);const seen=new Set();for(const row of rows){exact(row,['path','sha256']);hash(row.sha256);assert.equal(typeof row.path,'string');assert.ok(!seen.has(row.path));seen.add(row.path);
+   if(sources.has(row.path))assert.equal(sources.get(row.path),row.sha256,'coordinator_conflicting_source');sources.set(row.path,row.sha256);}
+  assert.deepEqual(rows,[...rows].sort((a,b)=>a.path.localeCompare(b.path)));
+ }
+ assert.equal(sha(canonical(packet.request.programs)),packet.programClosureSha256);assert.equal(sha(canonical(packet.handoffPublisher.programs)),packet.handoffPublisher.programClosureSha256);
+ assert.notEqual(packet.request.operator,packet.request.reviewer);assert.equal(typeof packet.outputDirectory,'string');hash(packet.executables.node.sha256);assert.equal(typeof packet.executables.node.absolutePath,'string');
+ return frozen(packet);
+}
+function coreReview(bytes,packet,now){
+ const r=parseInspectionHandoffRecord(bytes),required=['operationId','reviewer','reviewAgent','reviewedAt','verdict','packageSha256','riskRenewalSha256','custodySha256','parentCustodySha256','programClosureSha256','moduleGraphProofSha256','pathControlMode','pathControlAmendmentSha256'];
+ exact(r,[...required,...['syntheticOnly','authenticInputRead','certified'].filter(k=>Object.hasOwn(r,k))]);
+ assert.equal(r.operationId,packet.operationId);assert.equal(r.reviewer,packet.request.reviewer);assert.equal(r.reviewAgent,'/root/final_stage_review');assert.equal(r.verdict,'APPROVED_READ_ONLY_DEPENDENCY_INSPECTION');
+ for(const k of ['packageSha256','riskRenewalSha256','custodySha256','parentCustodySha256','programClosureSha256','moduleGraphProofSha256','pathControlMode','pathControlAmendmentSha256'])assert.equal(r[k],packet.expected[k],'actual_core_'+k);
+ if(Object.hasOwn(r,'syntheticOnly'))assert.equal(r.syntheticOnly,packet.profile==='synthetic-handoff-v1');for(const k of ['authenticInputRead','certified'])if(Object.hasOwn(r,k))assert.equal(r[k],false);
+ assert.ok(time(r.reviewedAt)>=time(packet.window.notBefore)&&time(r.reviewedAt)<=time(actual(now)),'actual_core_timestamp');return r;
+}
+/** Bind only observed reviewer/actor metadata. This never issues an approval. */
+export function bindInspectionOperatorCore(packetTemplate,{coreReviewBytes,observerArmedBytes,observerConfigBytes,observerObservation,now=new Date()}={}){
+ const packet=operatorTemplate(packetTemplate,now);coreReview(coreReviewBytes,packet,now);
+ const config=parseInspectionHandoffRecord(observerConfigBytes),armed=parseInspectionHandoffRecord(observerArmedBytes);
+ assert.equal(config.schema,'forge.h444-er1-inspection-observer-config.v1');
+ for(const k of ['profile','operationId','outputDirectory','window','context','slotRecordSha256','ownerApprovalSha256','repositoryCandidate','operatorProgramSha256','programClosureSha256','moduleGraphProofSha256','requestFileSha256','operatorPrograms'])assert.deepEqual(config[k],packet[k],'actual_observer_config_'+k);
+ assert.deepEqual(config.publicationSlot,packet.request.publicationSlot);assert.deepEqual(config.publisherPrograms,packet.handoffPublisher.programs);
+ assert.ok(Array.isArray(config.observerPrograms)&&config.observerPrograms.length>0);assert.equal(sha(canonical(config.observerPrograms)),config.observerProgramClosureSha256);
+ if(packet.profile==='accepted-inspection-standing-v1')assert.deepEqual(config.standingAuthority,packet.standingAuthority);
+ exact(armed,['schema','profile','operationId','observerPid','observerBirthAt','observedAt','configSha256','observerProgramClosureSha256','slotRecordSha256','sourcePinsVerified','acceptedSourceOpened','inventoryContentRead','certified']);
+ assert.equal(armed.schema,'forge.h444-er1-inspection-observer-armed.v1');for(const k of ['profile','operationId','slotRecordSha256'])assert.equal(armed[k],packet[k]);
+ assert.equal(armed.configSha256,sha(observerConfigBytes));assert.equal(armed.observerProgramClosureSha256,config.observerProgramClosureSha256);assert.equal(armed.sourcePinsVerified,true);
+ for(const k of ['acceptedSourceOpened','inventoryContentRead','certified'])assert.equal(armed[k],false);pid(armed.observerPid);
+ assert.ok(time(armed.observerBirthAt)>=time(packet.window.notBefore)&&time(armed.observerBirthAt)<=time(armed.observedAt)&&time(armed.observedAt)<=time(actual(now)));
+ exact(observerObservation,['schema','observedAt','rows']);assert.equal(observerObservation.schema,'forge.h444-er1-observer-exact-processes.v1');assert.equal(observerObservation.rows.length,1);
+ const row=observerObservation.rows[0];exact(row,['pid','birthAt','imagePath']);assert.equal(row.pid,armed.observerPid);assert.equal(time(row.birthAt),time(armed.observerBirthAt));
+ const path=v=>v.replaceAll('\\','/').toLowerCase();assert.equal(path(row.imagePath),path(packet.executables.node.absolutePath));
+ assert.ok(time(observerObservation.observedAt)>=time(armed.observedAt)&&time(observerObservation.observedAt)<=time(actual(now))&&time(actual(now))-time(observerObservation.observedAt)<30000000000n,'fresh_actual_operator_observer');
+ return frozen({...packet,expected:{...packet.expected,independentReviewSha256:sha(coreReviewBytes)},handoffObserver:{pid:armed.observerPid,birthAt:armed.observerBirthAt}});
+}
+/** A supplied immutable gate can finish metadata; it cannot launch an actor. */
+export function finalizeInspectionOperatorPacket(corePacket,{precheckedReviewBytes,now=new Date()}={}){
+ data(corePacket);assert.ok(['synthetic-handoff-v1','accepted-inspection-standing-v1'].includes(corePacket.profile));originalWindow(corePacket.window,now);assert.equal(corePacket.precheckedReviewSha256,null);
+ hash(corePacket.expected.independentReviewSha256);exact(corePacket.handoffObserver,['pid','birthAt']);pid(corePacket.handoffObserver.pid);time(corePacket.handoffObserver.birthAt);
+ const gate=parseInspectionHandoffRecord(precheckedReviewBytes),packet=frozen({...corePacket,precheckedReviewSha256:sha(precheckedReviewBytes)});validateInspectionPrecheckedReview(gate,packet,{now});assert.equal(gate.publisherScenario,'normal');
+ const record=value=>frozen({value,sha256:sha(recordBytes(value)),bytes:recordBytes(value).length});
+ const operatorPacket=record(packet),publisherConfig=record({schema:'forge.h444-er1-inspection-review-publisher-config.v1',profile:packet.profile,operationId:packet.operationId,outputDirectory:packet.outputDirectory,
+  packetSha256:operatorPacket.sha256,precheckedReviewSha256:packet.precheckedReviewSha256,publisherPrograms:packet.handoffPublisher.programs,publisherScenario:'normal'});
+ return frozen({operatorPacket,publisherConfig});
+}
+/** Operator-only adapter: no reviewer records, actor start, source data or retry.
+ * Each IO adapter is pinned, create-only and bounded; guards run again at link. */
+export async function coordinateInspectionOperatorMetadata({packetTemplate,io,now=()=>new Date(),sleep}){
+ const events=[],published=[];let phase='VALIDATE_TEMPLATE',template=null;
+ const guard=()=>originalWindow(template.window,now());
+ try{
+  template=operatorTemplate(packetTemplate,now());for(const k of ['read','assertBindings','observeObserver','publish'])assert.equal(typeof io?.[k],'function');assert.equal(typeof sleep,'function');
+  await io.assertBindings(template);guard();for(const k of INSPECTION_OPERATOR_COORDINATION_KINDS){assert.equal(await io.read(k+'.json'),null,'coordinator_create_only');guard();}
+  const wait=async names=>{while(true){guard();const found=[];for(const name of names){found.push(await io.read(name));guard();}if(found.every(b=>b!==null))return found;await sleep(50);guard();}};
+  phase='WAIT_CORE_AND_ARMED';events.push({phase,observedAt:actual(now())});const [coreReviewBytes,observerArmedBytes,observerConfigBytes]=await wait(['core-independent-review.json','observer-armed.json','observer-config.json']);
+  const armed=parseInspectionHandoffRecord(observerArmedBytes),observation=await io.observeObserver(armed);guard();await io.assertBindings(template);guard();
+  const core=bindInspectionOperatorCore(template,{coreReviewBytes,observerArmedBytes,observerConfigBytes,observerObservation:observation,now:now()});
+  const publish=async(kind,value)=>{phase='PUBLISH_'+kind.toUpperCase().replaceAll('-','_');guard();await io.assertBindings(value.request?value:core);guard();assert.equal(await io.read(kind+'.json'),null,'coordinator_create_only');guard();
+   const expected=sha(recordBytes(value)),r=await io.publish(kind,value,{beforePublish:guard});
+   assert.equal(r.sha256,expected,'actual_operator_publication_digest');assert.equal(r.createOnly,true);assert.equal(r.dataFsyncCompletedBeforeVisibility,true);
+   published.push({kind,sha256:expected,publicationState:'METADATA_CREATED'});events.push({phase,observedAt:actual(now()),sha256:expected,actualChildCloses:r.actualChildCloses??[]});guard();
+   assert.equal(sha(await io.read(kind+'.json')),expected,'actual_operator_publication_readback');guard();};
+  await publish('operator-packet-core',core);phase='WAIT_PRECHECKED_GATE';events.push({phase,observedAt:actual(now())});const [precheckedReviewBytes]=await wait(['prechecked-review.json']);
+  assert.equal(sha(await io.read('core-independent-review.json')),sha(coreReviewBytes),'immutable_actual_core');assert.equal(sha(await io.read('observer-armed.json')),sha(observerArmedBytes),'immutable_actual_armed');guard();
+  const freshObservation=await io.observeObserver(armed);guard();bindInspectionOperatorCore(template,{coreReviewBytes,observerArmedBytes,observerConfigBytes,observerObservation:freshObservation,now:now()});
+  const final=finalizeInspectionOperatorPacket(core,{precheckedReviewBytes,now:now()});await publish('operator-packet',final.operatorPacket.value);await publish('publisher-config',final.publisherConfig.value);
+  return frozen({schema:'forge.h444-er1-operator-metadata-coordination.v1',status:'OPERATOR_METADATA_PREPARED',templateInputSha256:sha(recordBytes(template)),operationId:template.operationId,published,events,automaticRetries:0,acceptedInputRead:false,processingActorLaunched:false,certified:false});
+ }catch{
+  events.push({phase,observedAt:actual(now()),status:'HOLD',publicationState:phase.startsWith('PUBLISH_')?'UNOBSERVED':'NOT_ATTEMPTED'});
+  return frozen({schema:'forge.h444-er1-operator-metadata-coordination.v1',status:'HOLD',templateInputSha256:template?sha(recordBytes(template)):null,operationId:template?.operationId??null,published,events,automaticRetries:0,acceptedInputRead:false,processingActorLaunched:false,certified:false});
+ }
+}
 function bindings(packet){return{profile:packet.profile,operationId:packet.operationId,packetCoreSha256:inspectionPacketCoreSha256(packet),
  precheckedReviewSha256:packet.precheckedReviewSha256,operatorProgramSha256:packet.operatorProgramSha256,programClosureSha256:packet.programClosureSha256,
  moduleGraphProofSha256:packet.moduleGraphProofSha256,ownerApprovalSha256:packet.ownerApprovalSha256,slotRecordSha256:packet.slotRecordSha256,

@@ -98,9 +98,11 @@ export const HANDOFF_PROCESS_SCRIPT=[
  "Set-StrictMode -Version Latest", "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'",
  "$r=([Console]::In.ReadToEnd()|ConvertFrom-Json)",
  "if($r.ids -isnot [Array] -or $r.ids.Count -lt 1 -or $r.ids.Count -gt 100){throw 'metadata'}",
- "$rows=@();foreach($n in $r.ids){if(($n -isnot [int] -and $n -isnot [long]) -or $n -lt 1 -or $n -gt 2147483647){throw 'metadata'}",
- "foreach($p in @(Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId = '+[int]$n))){",
- "$rows += [ordered]@{pid=[int]$p.ProcessId;parentPid=[int]$p.ParentProcessId;birthAt=$p.CreationDate.ToUniversalTime().ToString('o');imagePath=[string]$p.ExecutablePath}","}}",
+ "$terms=@();foreach($n in $r.ids){if(($n -isnot [int] -and $n -isnot [long]) -or $n -lt 1 -or $n -gt 2147483647){throw 'metadata'};$terms+=('ProcessId = '+[int]$n)}",
+ // One exact-ID query retains the same fields and ten-second caller bound.
+ // Sequential CIM round trips exhausted that bound for the 21-PID close audit.
+ "$rows=@();foreach($p in @(Get-CimInstance -ClassName Win32_Process -Filter ($terms -join ' OR '))){",
+ "$rows += [ordered]@{pid=[int]$p.ProcessId;parentPid=[int]$p.ParentProcessId;birthAt=$p.CreationDate.ToUniversalTime().ToString('o');imagePath=[string]$p.ExecutablePath}","}",
  "[Console]::Out.Write((ConvertTo-Json -InputObject ([ordered]@{schema='forge.h444-er1-exact-process-metadata.v1';observedAt=[DateTime]::UtcNow.ToString('o');rows=@($rows)}) -Compress -Depth 5))",
 ].join('\n');
 

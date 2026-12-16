@@ -23,14 +23,14 @@ function readJson(path){const b=readBytes(path);return {value:JSON.parse(b),sha2
 function publicPath(p){assert.ok(typeof p==='string'&&!p.includes('..')&&(/^(?:scripts\/[a-zA-Z0-9_./-]+\.(?:mjs|ps1)|docs\/database\/[a-zA-Z0-9_./-]+\.(?:sql|json)|supabase\/tests\/[a-zA-Z0-9_./-]+\.sql)$/.test(p)||
  ['node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js','node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json'].includes(p)));return resolve(ROOT,p);}
 function parse(argv){const o={};for(let i=0;i<argv.length;i++){const k=argv[i];assert.ok(['--synthetic-only','--phase','--run-id','--review-file','--review-sha256'].includes(k)&&!Object.hasOwn(o,k));o[k]=k==='--synthetic-only'?true:argv[++i];}
- assert.equal(Object.keys(o).length,5);assert.equal(o['--synthetic-only'],true);assert.ok(['prepare','bind','finalize','run'].includes(o['--phase']));uuid(o['--run-id']);hash(o['--review-sha256']);assert.match(o['--review-file'],/^[a-zA-Z0-9-]+[.]json$/);return o;}
+ assert.equal(Object.keys(o).length,5);assert.equal(o['--synthetic-only'],true);assert.ok(['prepare','bind','finalize','run','auto'].includes(o['--phase']));uuid(o['--run-id']);hash(o['--review-sha256']);assert.match(o['--review-file'],/^[a-zA-Z0-9-]+[.]json$/);return o;}
 function globalPath(run,kind){uuid(run);return join(BASE,'offline-generic-observer-'+kind+'-'+run+'.json');}
 function syntheticHandoffDirectory(op){uuid(op);return join(BASE,'offline-inspector-'+op);}
 function local(c,name){assert.match(name,/^[a-zA-Z0-9-]+[.]json$/);assert.equal(c.outputDirectory,syntheticHandoffDirectory(c.operationId));return join(c.outputDirectory,name);}
 async function loadReview(o){const r=readJson(join(BASE,o['--review-file']));assert.equal(r.sha256,o['--review-sha256']);const v=r.value;
  assert.equal(v.schema,'forge.h444-er1-generic-observer-native-code-review.v1');assert.equal(v.runId,o['--run-id']);assert.equal(v.scope,'CODE_ONLY');assert.equal(v.status,'APPROVED_SYNTHETIC_ONLY');assert.equal(v.reviewAgent,'/root/final_stage_review');assert.equal(v.acceptedSourceReadAuthorized,false);
  assert.deepEqual(v.modes,MODES);assert.deepEqual(v.limits,LIMITS);assert.equal(v.runnerSha256,sha(readBytes(publicPath(SELF))));
- if(o['--phase']==='prepare')assert.ok(Date.now()>=Date.parse(v.reviewedAt)&&Date.now()-Date.parse(v.reviewedAt)<300000);
+ if(['prepare','auto'].includes(o['--phase']))assert.ok(Date.now()>=Date.parse(v.reviewedAt)&&Date.now()-Date.parse(v.reviewedAt)<300000);
  assert.ok(Array.isArray(v.sourcePrograms)&&v.sourcePrograms.length>0&&v.sourcePrograms.length<=150);const seen=new Set();
  for(const p of v.sourcePrograms){assert.deepEqual(Object.keys(p).sort(),['path','sha256']);hash(p.sha256);assert.ok(!seen.has(p.path));seen.add(p.path);}
  for(const p of [SELF,'scripts/test-h444-er1-inspection-handoff-native.mjs',...Object.values(MODULES)])assert.ok(seen.has(p));
@@ -78,17 +78,17 @@ export async function mainGenericObserverNative(argv=process.argv.slice(2)){
  assert.equal(sha(readBytes(NODE,128*1024*1024)),'fda2b2a8857735f7958ba9771a2b24734ff36434e85ae606bcf7744d41d7adc0');assert.equal(sha(readBytes(PS,4*1024*1024)),'95ce2acbc6cd9d7f4a22759d39a8d40fc2a53ceeecf068ef856849f0d2076961');
  const ctx=await loadReview(o),v=ctx.value,L=ctx.libs,audits=[];
  const {runHandoffProcess,publicHandoffChild,requireCleanHandoffChild,validateHandoffWindow,HANDOFF_PROCESS_SCRIPT}=L.helpers;
- const start=Date.now(),setup={notBefore:new Date(start).toISOString(),dispatchBefore:new Date(start+25*60000).toISOString(),expiresAt:new Date(start+30*60000).toISOString()};
+ const start=Date.now(),setup=['prepare','auto'].includes(o['--phase'])?{notBefore:new Date(start).toISOString(),dispatchBefore:new Date(start+25*60000).toISOString(),expiresAt:new Date(start+30*60000).toISOString()}:readJson(globalPath(runId,'plan')).value.cases[0].window;
  let baseVerified=false;
- const write=(out,name,value,window)=>{assert.ok(out===BASE||dirname(out)===BASE&&/^offline-inspector-[a-f0-9-]{36}$/.test(basename(out)));assert.match(name,/^[a-zA-Z0-9-]+[.]json$/);ctx.sourceCheck();validateHandoffWindow(window);
-  return L.publisher.publishNativeEvidenceJson(out,join(out,name),value,{beforePublish:()=>{ctx.sourceCheck();validateHandoffWindow(window);}});};
- const writeCase=(c,name,value)=>write(c.outputDirectory,name,value,c.window);
+ const write=(out,name,value,window,{beforePublish=()=>{}}={})=>{assert.ok(out===BASE||dirname(out)===BASE&&/^offline-inspector-[a-f0-9-]{36}$/.test(basename(out)));assert.match(name,/^[a-zA-Z0-9-]+[.]json$/);ctx.sourceCheck();validateHandoffWindow(window);
+  return L.publisher.publishNativeEvidenceJson(out,join(out,name),value,{beforePublish:()=>{ctx.sourceCheck();validateHandoffWindow(window);beforePublish();}});};
+ const writeCase=(c,name,value,options)=>write(c.outputDirectory,name,value,c.window,options);
  async function ps(args,input,window,label){ctx.sourceCheck();const r=await runHandoffProcess(PS,args,input,{window,requireHeadroom:L.headroom.requireH444HostHeadroom});const fact={schema:'forge.h444-er1-generic-rehearsal-helper-close.v1',runId,label,...publicHandoffChild(r)};
   if(baseVerified)fact.evidenceSha256=write(BASE,'offline-generic-observer-helper-'+runId+'-'+randomUUID()+'.json',fact,window).sha256;audits.push(fact);requireCleanHandoffChild(r);validateHandoffWindow(window);return r;}
  async function verifyDirectory(out,window){assert.ok(out===BASE||dirname(out)===BASE&&/^offline-inspector-[a-f0-9-]{36}$/.test(basename(out)));const r=await ps(['-NoLogo','-NoProfile','-NonInteractive','-File',resolve(ROOT,'scripts/lib/storage-h444-windows.ps1'),'-Action','Verify','-Directory',out],Buffer.alloc(0),window,'directory-verify');try{assert.equal(r.output.toString(),'VERIFIED');}finally{r.output.fill(0);}}
  async function getIdentity(window){const r=await ps(['-NoLogo','-NoProfile','-NonInteractive','-File',resolve(ROOT,'scripts/lib/h444-er1-confidential-host-observation.ps1')],Buffer.from(JSON.stringify({action:'identity'})),window,'actual-identity');try{return L.protocol.sanitizeInspectionMetadataHelperResult('identity',r.output);}finally{r.output.fill(0);}}
  async function snapshot(ids,window){const r=await ps(['-NoLogo','-NoProfile','-NonInteractive','-Command',HANDOFF_PROCESS_SCRIPT],Buffer.from(JSON.stringify({ids})),window,'exact-processes');try{const x=JSON.parse(r.output);assert.equal(x.schema,'forge.h444-er1-exact-process-metadata.v1');assert.ok(Array.isArray(x.rows));return x;}finally{r.output.fill(0);}}
- async function waitJson(file,window){while(true){validateHandoffWindow(window);try{return readJson(file);}catch(e){if(e.code!=='ENOENT')throw e;}
+ async function waitJson(file,window,phase='retention'){while(true){validateHandoffWindow(window,now(),phase);try{const s=fs.lstatSync(file);assert.ok(s.isFile()&&!s.isSymbolicLink());if(s.nlink===2){await delay(50);continue;}assert.equal(s.nlink,1);return readJson(file);}catch(e){if(e.code!=='ENOENT')throw e;}
   const failure=basename(file)==='independent-inspection-observer-review.json'?'independent-inspection-observer-hold.json':basename(file)==='publisher-result.json'?'publisher-refused.json':null;
   if(failure&&fs.existsSync(join(dirname(file),failure)))throw Error('independent_actor_held');await delay(50);}}
  async function runParent(c,phase,packetSha){ctx.sourceCheck();const ownerSha=c.prepared.owner.sha256;
@@ -98,6 +98,47 @@ export async function mainGenericObserverNative(argv=process.argv.slice(2)){
   writeCase(c,phase==='prepare-slot'?'rehearsal-preparation-closed.json':'rehearsal-parent-closed.json',{schema:'forge.h444-er1-generic-rehearsal-parent-close.v1',runId,operationId:c.operationId,phase,...publicHandoffChild(r),syntheticOnly:true});r.output.fill(0);return r;
  }
  await verifyDirectory(BASE,setup);baseVerified=true;
+ if(o['--phase']==='auto'){
+  const phaseArgs=phase=>argv.map((x,n)=>n===argv.indexOf('--phase')+1?phase:x);
+  await mainGenericObserverNative(phaseArgs('prepare'));
+  const actualPlan=readJson(globalPath(runId,'plan')),plan=actualPlan.value;
+  assert.equal(plan.runId,runId);assert.equal(plan.sourceReviewSha256,ctx.sha256);assert.deepEqual(plan.cases.map(c=>c.syntheticMode),MODES);
+  const window=plan.cases[0].window;for(const c of plan.cases)assert.deepEqual(c.window,window);
+  const self=await snapshot([process.pid],window);assert.equal(self.rows.length,1);assert.equal(self.rows[0].pid,process.pid);
+  write(BASE,basename(globalPath(runId,'auto-start')),{schema:'forge.h444-er1-generic-observer-auto-start.v1',runId,rootPid:process.pid,rootBirthAt:self.rows[0].birthAt,observedAt:now(),planSha256:actualPlan.sha256,window,syntheticOnly:true,acceptedSourceOpened:false},window);
+  const kinds=['operator-packet-core','operator-packet','publisher-config'];
+  const reads=new Set([...kinds.map(k=>k+'.json'),'core-independent-review.json','observer-armed.json','observer-config.json','prechecked-review.json']);
+  const results=await Promise.all(plan.cases.map(async c=>{
+   const template=c.candidate.packetTemplate;
+   const assertBindings=async packet=>{ctx.sourceCheck();validateHandoffWindow(c.window,now(),'dispatch');await verifyDirectory(c.outputDirectory,c.window);
+    const base=structuredClone(packet);base.expected.independentReviewSha256=null;base.handoffObserver=structuredClone(template.handoffObserver);base.precheckedReviewSha256=null;assert.deepEqual(base,template,'immutable_synthetic_operator_template');
+    assert.equal(sha(readBytes(local(c,'owner-approval.json'))),packet.ownerApprovalSha256);assert.equal(sha(readBytes(local(c,'request.json'))),packet.requestFileSha256);assert.equal(sha(readBytes(local(c,'module-graph-proof.json'))),packet.moduleGraphProofSha256);
+    for(const[k,name]of Object.entries({parentCustody:'parent-custody.json',custody:'custody.json',riskRenewal:'risk-renewal.json'}))assert.equal(sha(readBytes(local(c,name))),packet.expected[k+'Sha256']);
+   };
+   const incoming=new Set(['core-independent-review.json','observer-armed.json','observer-config.json','prechecked-review.json']);
+   const result=await L.handoff.coordinateInspectionOperatorMetadata({packetTemplate:template,sleep:delay,io:{assertBindings,
+    read:async name=>{assert.ok(reads.has(name));ctx.sourceCheck();validateHandoffWindow(c.window,now(),'dispatch');try{const file=local(c,name),s=fs.lstatSync(file);assert.ok(s.isFile()&&!s.isSymbolicLink());if(s.nlink===2&&incoming.has(name))return null;assert.equal(s.nlink,1);return readBytes(file);}catch(e){if(e.code==='ENOENT')return null;throw e;}},
+    observeObserver:async armed=>{const actual=await snapshot([armed.observerPid],c.window);return{schema:'forge.h444-er1-observer-exact-processes.v1',observedAt:actual.observedAt,rows:actual.rows.map(({pid,birthAt,imagePath})=>({pid,birthAt,imagePath}))};},
+    publish:async(kind,value,options)=>{assert.ok(kinds.includes(kind));return writeCase(c,kind+'.json',value,options);}}});
+   writeCase(c,'operator-metadata-coordination.json',result);assert.equal(result.status,'OPERATOR_METADATA_PREPARED','actual_synthetic_operator_coordination');
+   return{operationId:c.operationId,templateInputSha256:result.templateInputSha256,published:result.published};
+  }));
+  for(const c of plan.cases)await waitJson(local(c,'publisher-ready.json'),c.window,'dispatch');
+  const reviewerReady=await waitJson(join(BASE,'offline-synthetic-reviewer-ready-'+runId+'.json'),window,'dispatch'),marker=reviewerReady.value;
+  assert.deepEqual(Object.keys(marker).sort(),['schema','runId','sourceCodeReviewSha256','planSha256','recordedAt','reviewerPid','cases','authenticInputRead','certified'].sort());
+  assert.equal(marker.schema,'forge.h444-er1-synthetic-reviewer-orchestration-ready.v1');assert.equal(marker.runId,runId);assert.equal(marker.sourceCodeReviewSha256,ctx.sha256);assert.equal(marker.planSha256,actualPlan.sha256);assert.equal(marker.authenticInputRead,false);assert.equal(marker.certified,false);assert.ok(Number.isSafeInteger(marker.reviewerPid)&&marker.reviewerPid>0);
+  assert.ok(Date.parse(marker.recordedAt)>=Date.parse(window.notBefore)&&Date.parse(marker.recordedAt)<=Date.now());assert.equal(marker.cases.length,plan.cases.length);
+  for(let n=0;n<plan.cases.length;n++){const c=plan.cases[n],m=marker.cases[n];assert.deepEqual(Object.keys(m).sort(),['operationId','coreSha256','gateSha256','operatorPacketSha256','observerPid','publisherPid','readySha256'].sort());assert.equal(m.operationId,c.operationId);
+   for(const[key,name]of [['coreSha256','core-independent-review.json'],['gateSha256','prechecked-review.json'],['operatorPacketSha256','operator-packet.json'],['readySha256','publisher-ready.json']])assert.equal(m[key],sha(readBytes(local(c,name))));
+   assert.equal(m.observerPid,readJson(local(c,'observer-armed.json')).value.observerPid);assert.equal(m.publisherPid,readJson(local(c,'publisher-ready.json')).value.publisherPid);
+  }
+  const readyAt=now();assert.ok(Date.parse(readyAt)-Date.parse(window.notBefore)<300000,'all_static_preparation_within_five_minutes');
+  await mainGenericObserverNative(phaseArgs('run'));
+  const native=readJson(globalPath(runId,'native-proof'));
+  const r=write(BASE,basename(globalPath(runId,'auto-proof')),{schema:'forge.h444-er1-generic-observer-auto-proof.v1',runId,repositoryCandidate:v.repositoryCandidate,planSha256:actualPlan.sha256,nativeProofSha256:native.sha256,reviewerReadySha256:reviewerReady.sha256,window,allPublishersReadyAt:readyAt,preparationElapsedMs:Date.parse(readyAt)-Date.parse(window.notBefore),finishedAt:now(),results,audits,syntheticOnly:true,acceptedSourceOpened:false,automaticRetries:0,certified:false},window);
+  process.stdout.write(JSON.stringify({status:'GENERATED_AUTOMATIC_PREPARATION_AND_THREE_NATIVE_CASES_OBSERVED',runId,sha256:r.sha256})+'\n');
+  return;
+ }
  if(o['--phase']==='prepare'){
   const actual=await L.prior.collectSyntheticInspectorPrograms(ROOT);ctx.sourceCheck();assert.deepEqual(actual.programs,v.workerPrograms);assert.equal(actual.programClosureSha256,v.programClosureSha256);
   const identity=await getIdentity(setup),context={accountContextSha256:identity.accountContextSha256,hostContextSha256:identity.hostContextSha256};
@@ -134,7 +175,7 @@ export async function mainGenericObserverNative(argv=process.argv.slice(2)){
    assert.equal(writeCase(c,'operator-packet.json',made.operatorPacket.value).sha256,made.operatorPacket.sha256);assert.equal(writeCase(c,'publisher-config.json',made.publisherConfig.value).sha256,made.publisherConfig.sha256);
   }process.stdout.write(JSON.stringify({status:'GENERIC_OBSERVER_SYNTHETIC_FINALIZED',runId})+'\n');return;
  }
- for(const c of plan.cases){await waitJson(local(c,'observer-armed.json'),c.window);await waitJson(local(c,'publisher-ready.json'),c.window);}
+ for(const c of plan.cases){await waitJson(local(c,'observer-armed.json'),c.window,'dispatch');await waitJson(local(c,'publisher-ready.json'),c.window,'dispatch');}
  const completed=[];
  for(const c of plan.cases){const packet=readJson(local(c,'operator-packet.json'));const parent=await runParent(c,'dispatch',packet.sha256);assert.ok(parent.actualClose&&!parent.killRequested&&!parent.overflow&&!parent.spawnError&&parent.stderrBytes===0);
   const observer=await waitJson(local(c,'independent-inspection-observer-review.json'),c.window),post=await waitJson(local(c,'independent-inspection-observer-post-acl.json'),c.window);

@@ -186,6 +186,9 @@ scripts/test-h444-er1-standing-metadata.mjs text eol=lf
 scripts/test-h444-er1-inspection-stage-receipts.mjs text eol=lf
 scripts/test-h444-er1-inspector-native.mjs text eol=lf
 scripts/test-h444-er1-inspector-native-contract.mjs text eol=lf
+scripts/test-h444-er1-accepted-inspector.mjs text eol=lf
+scripts/fixtures/h444-er1-inspection04-historical-public-blobs.json text eol=lf
+scripts/test-h444-er1-exact-process-metadata.mjs text eol=lf
 
 apps/anvil/dist/** linguist-generated=true
 apps/nursery/public/anvil/** linguist-generated=true
