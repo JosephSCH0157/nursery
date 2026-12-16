@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,lstatSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {buildExpandedDependencyFixture,buildLargeExpandedDependencyFixture,verifySyntheticSuppliedCommitments} from '../fixtures/h444-er1-expanded-dependency.mjs';
+import {buildExpandedDependencyFixture,buildLargeProjectionDependencyFixture,verifySyntheticSuppliedCommitments} from '../fixtures/h444-er1-expanded-dependency.mjs';
 import {buildSyntheticInspectionFixture,sealSyntheticCryptoBundle} from '../fixtures/h444-er1-inspection-request.mjs';
 import {inspectAcceptedRecoveryDependencies} from './h444-er1-accepted-inspector.mjs';
 import {encryptExportBundle,decryptExportBundle,clearExportBundle,decryptMetadataEvidence,verifyOutputDirectory} from './storage-h444-output.mjs';
@@ -34,7 +34,7 @@ export async function runSyntheticInspectorProof(payload,context){
     const a=await verifyConfidentialFileAcl([file],{...helperOptions,terminationReceipt:async()=>{currentClose=await context.terminationReceipt();return currentClose;}});
     assert.equal(a.verified,true);assert.equal(a.accountContextSha256,identity.accountContextSha256);return {...a,terminationReceipt:currentClose};};
   const programBytes=new Map(payload.programs.map(p=>{const full=resolve(root,p.path);assert.ok(full.toLowerCase().startsWith(root.toLowerCase()+'\\'));const b=readFileSync(full);assert.equal(sha(b),p.sha256);return [p.path,b];}));
-  const source=sealSyntheticCryptoBundle((payload.mode==='inspector-large'?buildLargeExpandedDependencyFixture:buildExpandedDependencyFixture)({sha256:sha}));
+  const source=sealSyntheticCryptoBundle((payload.mode==='inspector-large'?buildLargeProjectionDependencyFixture:buildExpandedDependencyFixture)({sha256:sha}));
   const manifestBytes=source.files.get('role-and-acl-manifest.json').length;
   let cipher,ownedResult,metrics,readbackVerified=false,coverageVerified=false,decodedInventoryBytes,faultReached=false,publicationForCleanup,proofRecorded=false,actualSourceGraphVerified=false,suppliedCommitmentCoverage=null;
   try{
@@ -105,13 +105,14 @@ export async function runSyntheticInspectorProof(payload,context){
     for(const n of partialFiles){assert.equal(n,payload.publicationSlot.pendingName);const s=lstatSync(join(directory,n),{bigint:true});
       assert.ok(s.isFile()&&!s.isSymbolicLink()&&s.size===0n&&s.dev.toString()===payload.publicationSlot.deviceId&&s.ino.toString()===payload.publicationSlot.inodeId,'synthetic_partial_inventory_remained');}
     const ownedFinalPresent=names.includes('h444-er1-inspection-'+payload.operationId+'.h444enc');
-    if(payload.mode==='inspector-large'){assert.equal(ownedResult.status,'INSPECTED_WITH_EXPLICIT_HOLDS');assert.ok(manifestBytes>=49882640);assert.equal(readbackVerified,true);assert.equal(coverageVerified,true);assert.deepEqual(suppliedCommitmentCoverage,{groups:8,fields:44,verified:true});faultReached=true;}
+    if(payload.mode==='inspector-large'){assert.equal(ownedResult.status,'INSPECTED_WITH_EXPLICIT_HOLDS');assert.equal(ownedResult.legacyProjectionDiagnostic,'RANGE_ERROR_REPRODUCED');assert.ok(manifestBytes>=49882640);assert.equal(readbackVerified,true);assert.equal(coverageVerified,true);assert.deepEqual(suppliedCommitmentCoverage,{groups:8,fields:44,verified:true});faultReached=true;}
     else{assert.equal(ownedResult.status,'HOLD');assert.equal(ownedFinalPresent,false);
       const stage=ownedResult.stageReceipts;
       assert.equal(stage.authentication,payload.mode==='inspector-authentication-rejected'?'REJECTED':'COMPLETED');
       assert.equal(stage.inventory,payload.mode==='inspector-authentication-rejected'?'NOT_STARTED':payload.mode==='inspector-inventory-rejected'?'REJECTED':'COMPLETED');
       assert.equal(stage.publication,['inspector-authentication-rejected','inspector-inventory-rejected'].includes(payload.mode)?'NOT_STARTED':'REJECTED');
       assert.equal(stage.cleanup,'VERIFIED');
+      if(payload.mode==='inspector-inventory-rejected')assert.equal(ownedResult.inventoryRejectionCode,'EXPANDED_EXTRACTION_ARTIFACT_RECEIPT_HASH');
     }
     assert.equal(faultReached,true,'intended_synthetic_boundary_not_reached');
     await context.terminationReceipt();

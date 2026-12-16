@@ -2,7 +2,8 @@
 // its no-compression contract are unchanged. No IO, DPAPI, process or network.
 // One complete encoded payload <=32MiB; expanded canonical JSON <=132MiB is a
 // separate new representation resource bound, not a claim every source fits.
-import assert from 'node:assert/strict';
+import {inventoryAssertions,markInventoryAssertion} from './h444-er1-inventory-rejection.mjs';
+const assert=inventoryAssertions();
 import {createHash} from 'node:crypto';
 import {deflateRawSync,inflateRawSync} from 'node:zlib';
 import {SOURCE_READBACK_FIELDS} from './h444-er1-authentic-executor-package.mjs';
@@ -30,7 +31,7 @@ function stringBytes(v){
     else if(c>=0xd800&&c<=0xdbff&&i+1<v.length&&v.charCodeAt(i+1)>=0xdc00&&v.charCodeAt(i+1)<=0xdfff){n+=4;i++;}
     else if(c>=0xd800&&c<=0xdfff)n+=6;
     else n+=3;
-    if(n>MAX_DECODED_INVENTORY_BYTES)throw new Error('decoded_inventory_132MiB_limit');
+    if(n>MAX_DECODED_INVENTORY_BYTES)throw markInventoryAssertion(new Error('decoded_inventory_132MiB_limit'),'decoded_inventory_132MiB_limit');
   }
   return n;
 }
@@ -219,7 +220,7 @@ function inflateBounded(compressed,limit){
   const result=inflateRawSync(compressed,{info:true,maxOutputLength:limit,chunkSize:65536});
   // Pinned Node20.20.0 lib/zlib.js processChunkSync assigns bytesWritten from
   // inputRead. Reject trailing bytes/second streams, rather than ignoring them.
-  if(result.engine.bytesWritten!==compressed.length){result.buffer.fill(0);throw new Error('single_deflate_stream_required');}
+  if(result.engine.bytesWritten!==compressed.length){result.buffer.fill(0);throw markInventoryAssertion(new Error('single_deflate_stream_required'),'single_deflate_stream_required');}
   return result.buffer;
 }
 export function encodeRecoveryInventory(value){
@@ -228,7 +229,7 @@ export function encodeRecoveryInventory(value){
     const size=measureRecoveryInventoryJson(value);validateInventory(value);screenRecoveryInventory(value);
     const text=canonical(value);assert.ok(Buffer.byteLength(text)===size,'lossless_inventory_measurement');raw=Buffer.from(text);
     try{compressed=deflateRawSync(raw,{level:9,windowBits:15,memLevel:8,chunkSize:65536,maxOutputLength:MAX_COMPRESSED_BYTES});}
-    catch(e){if(e?.code==='ERR_BUFFER_TOO_LARGE')throw new Error('encoded_inventory_32MiB_limit');throw e;}
+    catch(e){if(e?.code==='ERR_BUFFER_TOO_LARGE')throw markInventoryAssertion(new Error('encoded_inventory_32MiB_limit'),'encoded_inventory_32MiB_limit');throw e;}
     roundtrip=inflateBounded(compressed,size);
     assert.ok(roundtrip.length===size&&roundtrip.equals(raw),'lossless_inventory_roundtrip');
     encoded=Buffer.from(canonical({schema:RECOVERY_INVENTORY_ENCODING_SCHEMA,codec:'deflate-raw/base64',

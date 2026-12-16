@@ -18,7 +18,8 @@ export const INSPECTION_OWNER_SCHEMA='forge.h444-er1-inspection-operator-approva
 export const INSPECTION_SYNTHETIC_REQUEST_SCHEMA='forge.h444-er1-synthetic-handoff-request.v1';
 export const INSPECTION_SYNTHETIC_SOURCE=Object.freeze({schema:'forge.h444-er1-generated-synthetic-source.v1',project:'syntheticfixtureonly',snapshotId:'SYNTHETIC-SNAPSHOT',generation:'inside-reviewed-Job'});
 const PRIVATE_BASE=dirname(INSPECTION_OPERATOR_OUTPUT);
-const REAL_PROFILE='accepted-inspection04-v1',SYNTHETIC_PROFILE='synthetic-handoff-v1';
+const REAL_PROFILE='accepted-inspection04-v1',SYNTHETIC_PROFILE='synthetic-handoff-v1',STANDING_PROFILE='accepted-inspection-standing-v1';
+const STANDING_ORDER='33b9dfa4b31ea27aa25dd19259ed45c5e7bf2fbdba0f6a42cff93248154a25ca';
 const SOURCE_PATH=resolve(INSPECTION_OPERATOR_ROOT,'.git/forge-private-evidence/h444-acquisition/managed-owner-supervised-7b72ae06-attempt-02/evidence.h444enc');
 const SOURCE_SHA='9a5e730d9365b44dbc9e28664d4e5d4737acfc67233e3c974c5097085e8913ea';
 const DEADLINE='2026-12-21T02:23:21.0365844Z';
@@ -30,14 +31,14 @@ const SELF=resolve(INSPECTION_OPERATOR_ROOT,'scripts/run-h444-er1-inspection-dis
 const HOST='scripts/lib/h444-er1-confidential-host-observation.ps1';
 const DIRECTORY_HELPER='scripts/lib/storage-h444-windows.ps1';
 const MODULES=Object.freeze({
- compiler:'scripts/lib/h444-er1-confidential-supervisor.mjs',slot:'scripts/lib/h444-er1-inventory-slot.mjs',
+ standing:'scripts/lib/h444-er1-standing-inspection-authority.mjs',compiler:'scripts/lib/h444-er1-confidential-supervisor.mjs',slot:'scripts/lib/h444-er1-inventory-slot.mjs',
  slotPolicy:'scripts/lib/h444-er1-inventory-slot-policy.mjs',
  handoff:'scripts/lib/h444-er1-inspection-handoff.mjs',publisher:'scripts/lib/h444-er1-native-evidence-publication.mjs',headroom:'scripts/lib/h444-er1-host-headroom.mjs',
 });
 // Exact direct imports plus their local transitive imports. These are verified
 // as public source bytes before the first dynamic parent import executes.
 export const INSPECTION_PARENT_PROGRAMS=Object.freeze([...Object.values(MODULES),
- 'scripts/lib/h444-er1-inspection-stage-receipts.mjs',HOST,DIRECTORY_HELPER]);
+ 'scripts/lib/h444-er1-inspection-stage-receipts.mjs','scripts/lib/h444-er1-inventory-rejection.mjs',HOST,DIRECTORY_HELPER]);
 const RESOURCES=Object.freeze(['node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js',
  'node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json','docs/database/certification/storage-full-tail-446.json',
  'docs/database/proposals/h444-quench-public-execute-observation.sql','docs/database/proposals/h444-temporary-role-create.sql',
@@ -76,34 +77,37 @@ function clock(window,phase,now=new Date()){
  assert.ok(end<=precise(DEADLINE),'parent_custody_deadline');return{start:Number(start/1000000n),cutoff:Number(cutoff/1000000n),end:Number(end/1000000n)};
 }
 function programPath(path){assert.ok(typeof path==='string'&&(/^scripts\/lib\/[a-z0-9][a-z0-9._-]*\.(?:mjs|ps1)$/.test(path)||RESOURCES.includes(path)),'operator_public_program_path');}
-export function inspectionProfileOutput(profile,operationId){
- assert.ok([REAL_PROFILE,SYNTHETIC_PROFILE].includes(profile),'closed_inspection_profile');
+export function inspectionProfileOutput(profile,operationId,attemptOrdinal){
+ assert.ok([REAL_PROFILE,SYNTHETIC_PROFILE,STANDING_PROFILE].includes(profile),'closed_inspection_profile');
  if(profile===REAL_PROFILE)return INSPECTION_OPERATOR_OUTPUT;
+ if(profile===STANDING_PROFILE){assert.ok(Number.isSafeInteger(attemptOrdinal)&&attemptOrdinal>=1&&attemptOrdinal<=6,'standing_finite_attempt');return join(PRIVATE_BASE,'accepted-inspection-'+String(attemptOrdinal+4).padStart(2,'0'));}
  uuid(operationId);return join(PRIVATE_BASE,'offline-inspector-'+operationId);
 }
 export function parseInspectionDispatchArgs(argv){
  assert.ok(Array.isArray(argv));const flags=argv.filter(v=>['--prepare-slot','--dispatch'].includes(v));assert.equal(flags.length,1,'one_operator_phase');
  const phase=flags[0]==='--prepare-slot'?'prepare-slot':'dispatch',values={};let i=0;
  while(i<argv.length){const k=argv[i++];if(k===flags[0])continue;
-  assert.ok(['--profile','--operation-id','--packet','--packet-sha256','--owner-approval-sha256'].includes(k)&&!Object.hasOwn(values,k)&&i<argv.length,'operator_cli');values[k]=argv[i++];}
- const profile=values['--profile'];assert.ok([REAL_PROFILE,SYNTHETIC_PROFILE].includes(profile),'explicit_closed_profile');
- if(profile===REAL_PROFILE)assert.equal(Object.hasOwn(values,'--operation-id'),false,'real_operation_in_bound_packet_only');else uuid(values['--operation-id']);
+  assert.ok(['--profile','--operation-id','--attempt-ordinal','--packet','--packet-sha256','--owner-approval-sha256'].includes(k)&&!Object.hasOwn(values,k)&&i<argv.length,'operator_cli');values[k]=argv[i++];}
+ const profile=values['--profile'];assert.ok([REAL_PROFILE,SYNTHETIC_PROFILE,STANDING_PROFILE].includes(profile),'explicit_closed_profile');
+ if(profile!==SYNTHETIC_PROFILE)assert.equal(Object.hasOwn(values,'--operation-id'),false,'real_operation_in_bound_packet_only');else uuid(values['--operation-id']);
+ const attemptOrdinal=profile===STANDING_PROFILE?Number(values['--attempt-ordinal']):null;if(profile===STANDING_PROFILE)assert.match(values['--attempt-ordinal']??'',/^[1-6]$/);else assert.equal(Object.hasOwn(values,'--attempt-ordinal'),false);
  hash(values['--packet-sha256']);hash(values['--owner-approval-sha256']);
- const outputDirectory=inspectionProfileOutput(profile,values['--operation-id']);
+ const outputDirectory=inspectionProfileOutput(profile,values['--operation-id'],attemptOrdinal);
  const wanted=join(outputDirectory,phase==='prepare-slot'?'slot-preparation-packet.json':'operator-packet.json');
  assert.ok(typeof values['--packet']==='string'&&resolve(values['--packet'])===wanted,'exact_profile_packet_path');
- return Object.freeze({phase,profile,syntheticOperationId:values['--operation-id']??null,outputDirectory,packetPath:wanted,packetSha256:values['--packet-sha256'],ownerApprovalSha256:values['--owner-approval-sha256']});
+ return Object.freeze({phase,profile,attemptOrdinal,syntheticOperationId:values['--operation-id']??null,outputDirectory,packetPath:wanted,packetSha256:values['--packet-sha256'],ownerApprovalSha256:values['--owner-approval-sha256']});
 }
-export function validateInspectionOperatorPacket(packet,{phase,profile,syntheticOperationId=null,ownerApprovalSha256,operatorProgramSha256,now=new Date()}={}){
- data(packet);assert.ok([REAL_PROFILE,SYNTHETIC_PROFILE].includes(profile),'explicit_closed_profile');assert.equal(packet.profile,profile);
+export function validateInspectionOperatorPacket(packet,{phase,profile,syntheticOperationId=null,attemptOrdinal=null,ownerApprovalSha256,operatorProgramSha256,now=new Date()}={}){
+ data(packet);assert.ok([REAL_PROFILE,SYNTHETIC_PROFILE,STANDING_PROFILE].includes(profile),'explicit_closed_profile');assert.equal(packet.profile,profile);
  const synthetic=profile===SYNTHETIC_PROFILE;
  const common=['schema','profile','operationId','repositoryCandidate','operatorProgramSha256','ownerApprovalSha256','sourceRoot','outputDirectory',
-  'window','operatorPrograms','programClosureSha256','moduleGraphProofSha256','context','limits',...(synthetic?['syntheticSource']:['sourceCipherPath','sourceCiphertextSha256'])];
+  'window','operatorPrograms','programClosureSha256','moduleGraphProofSha256','context','limits',...(synthetic?['syntheticSource']:['sourceCipherPath','sourceCiphertextSha256']),...(profile===STANDING_PROFILE?['standingAuthority']:[])];
  const extra=phase==='dispatch'?['request','expected','recordPaths','executables','slotRecordSha256','requestFileSha256','precheckedReviewSha256','handoffObserver','handoffPublisher','publicationPolicy',...(synthetic?['syntheticMode']:[])]:[];
  exact(packet,[...common,...extra]);assert.ok(['prepare-slot','dispatch'].includes(phase));uuid(packet.operationId);
  if(synthetic)assert.equal(packet.operationId,syntheticOperationId,'synthetic_CLI_operation_binding');
- assert.equal(packet.outputDirectory,inspectionProfileOutput(profile,packet.operationId));assert.equal(packet.sourceRoot,INSPECTION_OPERATOR_ROOT);
+ assert.equal(packet.outputDirectory,inspectionProfileOutput(profile,packet.operationId,attemptOrdinal??packet.standingAuthority?.attemptOrdinal));assert.equal(packet.sourceRoot,INSPECTION_OPERATOR_ROOT);
  assert.equal(packet.schema,phase==='dispatch'?INSPECTION_OPERATOR_SCHEMA:INSPECTION_SLOT_PREPARATION_SCHEMA);
+ if(profile===STANDING_PROFILE){exact(packet.standingAuthority,['orderSha256','sessionSha256','attemptOrdinal','reservationSha256','revisionOrdinal','revisionSha256']);const a=packet.standingAuthority;assert.equal(a.orderSha256,STANDING_ORDER);for(const k of ['sessionSha256','reservationSha256','revisionSha256'])hash(a[k]);assert.ok(Number.isSafeInteger(a.revisionOrdinal)&&a.revisionOrdinal>=1&&a.revisionOrdinal<=12);assert.equal(a.attemptOrdinal,attemptOrdinal??a.attemptOrdinal);inspectionProfileOutput(profile,packet.operationId,a.attemptOrdinal);}
  assert.match(packet.repositoryCandidate,/^[a-f0-9]{40}$/);hash(operatorProgramSha256);hash(ownerApprovalSha256);
  assert.equal(packet.operatorProgramSha256,operatorProgramSha256);assert.equal(packet.ownerApprovalSha256,ownerApprovalSha256);
  if(synthetic)assert.deepEqual(packet.syntheticSource,INSPECTION_SYNTHETIC_SOURCE);
@@ -120,7 +124,7 @@ export function validateInspectionOperatorPacket(packet,{phase,profile,synthetic
   assert.equal(r.evidenceKind,synthetic?'synthetic-offline':'accepted-read-only');
   assert.equal(r.inventoryProfile,'full-source-v2');assert.equal(r.inventoryRepresentation,'lossless-deflate-v1');
   assert.equal(r.operationId,packet.operationId);assert.equal(r.maximumAttempts,1);assert.equal(r.automaticRetries,0);assert.equal(canonical(r.window),canonical(packet.window));
-  if(synthetic){assert.deepEqual(r.source,INSPECTION_SYNTHETIC_SOURCE);assert.ok(['inspector-large','inspector-after-write'].includes(packet.syntheticMode),'fixed_synthetic_mode');}
+  if(synthetic){assert.deepEqual(r.source,INSPECTION_SYNTHETIC_SOURCE);assert.ok(['inspector-large','inspector-after-write','inspector-inventory-rejected'].includes(packet.syntheticMode),'fixed_synthetic_mode');}
   else{assert.equal(r.source.ciphertextSha256,SOURCE_SHA);assert.equal(r.source.project,'wtvdjndyxegudufrompx');assert.equal(r.source.snapshotId,'00000008-000097FC-1');
    assert.equal(r.source.acquisitionReviewSha256,'60ecc84992da862918b5fad6aae0f9e6e59112956648a45b3909c8932a46aed4');}
   assert.equal(r.candidate,'2205f33d080581bea019728b64e63358b2a769f3');
@@ -155,9 +159,10 @@ export function validateInspectionOperatorPacket(packet,{phase,profile,synthetic
  }
  return structuredClone(packet);
 }
-export function validateInspectionOwnerApproval(owner,packet,{now=new Date()}={}){
+export function validateInspectionOwnerApproval(owner,packet,{now=new Date(),standingReservation=null,standingSession=null,standingRevision=null}={}){
  data(owner);assert.equal(owner.schema,INSPECTION_OWNER_SCHEMA);assert.equal(owner.profile,packet.profile);
  const synthetic=packet.profile===SYNTHETIC_PROFILE;
+ if(packet.profile===STANDING_PROFILE){assert.deepEqual(owner.standingAuthority,packet.standingAuthority);assert.equal(owner.standingOwnerT0,'2026-12-16T00:26:58Z');assert.equal(owner.standingOrderSha256,STANDING_ORDER);hash(owner.approvedPackageSha256);}
  assert.equal(owner.scope,synthetic?'synthetic-offline-handoff':'read-only-dependency-inspection');
  for(const k of ['operationId','operatorProgramSha256','programClosureSha256','moduleGraphProofSha256'])assert.equal(owner[k],packet[k]);
  assert.equal(owner.outputDirectorySha256,sha(packet.outputDirectory));
@@ -165,7 +170,7 @@ export function validateInspectionOwnerApproval(owner,packet,{now=new Date()}={}
  else{assert.equal(Object.hasOwn(owner,'syntheticSourceDescriptorSha256'),false);assert.equal(owner.sourceCiphertextSha256,SOURCE_SHA);}
  assert.equal(owner.inventoryProfile,'full-source-v2');assert.equal(owner.inventoryRepresentation,'lossless-deflate-v1');
  assert.equal(owner.maximumAttempts,1);assert.equal(owner.automaticRetries,0);assert.equal(owner.abandonedSlotDisposalApproved,true);
- assert.equal(canonical(owner.window),canonical(packet.window));assert.ok(utc(owner.recordedAt)<=utc(packet.window.notBefore)&&utc(owner.recordedAt)<=+now);
+ assert.equal(canonical(owner.window),canonical(packet.window));if(packet.profile===STANDING_PROFILE){assert.equal(owner.ownerApprovalObservedAt,'2026-12-16T00:26:58Z');assert.equal(typeof owner.rawOwnerApprovalText,'string');assert.equal(sha(Buffer.from(owner.rawOwnerApprovalText,'utf8')),STANDING_ORDER);assert.ok(standingReservation&&standingSession&&standingRevision,'standing_owner_requires_bound_ledger');assert.equal(owner.approvedPackageSha256,standingRevision.packageSha256);assert.equal(owner.rawOwnerApprovalText,standingSession.rawOwnerOrderText);assert.equal(owner.ownerApprovalReference,standingSession.ownerApprovalReference);assert.equal(standingReservation.operationId,packet.operationId);assert.equal(canonical(standingReservation.window),canonical(packet.window));assert.ok(utc(owner.recordedAt)>=utc(standingReservation.reservedAt)&&utc(owner.recordedAt)<=+now&&+now<utc(packet.window.dispatchBefore));}else assert.ok(utc(owner.recordedAt)<=utc(packet.window.notBefore)&&utc(owner.recordedAt)<=+now);
  assert.ok(typeof owner.ownerApprovalReference==='string'&&owner.ownerApprovalReference.length>0&&owner.ownerApprovalReference.length<=512);
  for(const k of ['accountContextSha256','hostContextSha256'])assert.equal(owner[k],packet.context[k]);
  if(packet.request){assert.equal(owner.owner,packet.expected.owner);assert.equal(owner.ownerApprovalReference,packet.expected.ownerApprovalReference);}
@@ -224,9 +229,9 @@ async function libraries(packet){
  return{...loaded,programBytes:actual};
 }
 function record(libs,packet,name,value,{beforePublish=()=>{}}={}){
- clock(packet.window,'retention');
+ clock(packet.window,'retention');if(packet.profile===STANDING_PROFILE)libs.standing.assertStandingPacket(packet,{phase:'retention'});
  return libs.publisher.publishNativeEvidenceJson(packet.outputDirectory,join(packet.outputDirectory,name),value,
-  {beforePublish:()=>{clock(packet.window,'retention');beforePublish();}});
+  {beforePublish:()=>{clock(packet.window,'retention');if(packet.profile===STANDING_PROFILE)libs.standing.assertStandingPacket(packet,{phase:'retention'});beforePublish();}});
 }
 export function sanitizeInspectionMetadataHelperResult(kind,bytes){
  assert.ok(Buffer.isBuffer(bytes)&&bytes.length<=131072,'bounded_parent_helper_output');
@@ -343,7 +348,7 @@ async function dispatch(packet,libs,packetSha256){
  const compiled=libs.compiler.compileConfidentialWorkerRequest(binding,programBytes);
  record(libs,packet,'launch-binding.json',{schema:'forge.h444-er1-inspection-launch-binding.v2',operationId:packet.operationId,recordedAt:new Date().toISOString(),
   requestSha256:compiled.sha256,operatorPacketSha256:packetSha256,independentReviewSha256:expected.independentReviewSha256,publicationSlotRecordSha256:packet.slotRecordSha256,liveReviewSha256:handoff.reviewSha256,reviewPublicationSha256:handoff.publicationSha256,parentAcceptanceReceiptSha256:handoff.acceptedReceiptSha256,parentWaitingAt:handoff.waiting.parentWaitingAt,parentAcceptedAt:handoff.parentAcceptedAt,reviewPublishedAt:handoff.publication.linkCompletedAt,binding,acceptedInputRead:false,certified:false});
- clock(packet.window,'dispatch');libs.handoff.validateInspectionLiveReview(handoff.review,handoff.publication,handoff.waiting,{packet,gate,waitingReceiptSha256:handoff.waitingReceiptSha256,reviewSha256:handoff.reviewSha256,now:new Date()});libs.headroom.requireH444HostHeadroom();
+ clock(packet.window,'dispatch');if(packet.profile===STANDING_PROFILE)libs.standing.assertStandingPacket(packet);libs.handoff.validateInspectionLiveReview(handoff.review,handoff.publication,handoff.waiting,{packet,gate,waitingReceiptSha256:handoff.waitingReceiptSha256,reviewSha256:handoff.reviewSha256,now:new Date()});libs.headroom.requireH444HostHeadroom();
  let outcome;
  try{outcome=await child(PS,compiled.powershellArguments,compiled.bytes,{timeoutMs:utc(packet.window.expiresAt)-Date.now(),maxBytes:16384});}
  finally{compiled.bytes.fill(0);}
@@ -397,8 +402,9 @@ export async function mainInspectionDispatch(argv=process.argv.slice(2)){
  assert.equal(resolve(fileURLToPath(import.meta.url)),SELF);const operatorProgramSha256=sha(boundedFile(SELF,2*1024*1024));
  const packet=validateInspectionOperatorPacket(JSON.parse(raw),{...args,operatorProgramSha256});
  const ownerBytes=metadata(args.outputDirectory,'owner-approval.json');assert.equal(sha(ownerBytes),args.ownerApprovalSha256);
- validateInspectionOwnerApproval(JSON.parse(ownerBytes),packet);
+ if(packet.profile!==STANDING_PROFILE)validateInspectionOwnerApproval(JSON.parse(ownerBytes),packet);
  const libs=await libraries(packet);
+ if(packet.profile===STANDING_PROFILE){const observed=libs.standing.assertStandingPacket(packet);const approvedOwner=JSON.parse(ownerBytes);validateInspectionOwnerApproval(approvedOwner,packet,{standingReservation:observed.reservation,standingSession:observed.session,standingRevision:observed.revision});assert.equal(approvedOwner.approvedPackageSha256,observed.revision.packageSha256);assert.equal(approvedOwner.rawOwnerApprovalText,observed.session.rawOwnerOrderText);assert.ok(utc(approvedOwner.recordedAt)>=utc(observed.reservation.reservedAt));}
  // The first successful fixed-helper directory verification establishes the
  // private metadata writer precondition. Later failure records are best effort
  // within the unchanged original expiry; failures never trigger a second Job.

@@ -213,3 +213,15 @@ export function buildLargeExpandedDependencyFixture({sha256}={}){
   bundle.files.set('role-and-acl-manifest.json',bytes);
   return resealSyntheticExpandedBundle(bundle,{sha256});
 }
+
+// The same retained large role/ACL source, plus two legal exporter-shaped
+// history rows whose JSON literals each exceed the original regex stack limit.
+// This is generated source material, never accepted acquisition content.
+export function buildLargeProjectionDependencyFixture({sha256}={}){
+  const bundle=buildLargeExpandedDependencyFixture({sha256});
+  const rows=[0,1].map(i=>({version:'synthetic-large-history-'+i,
+    statements:['-- generated retained migration body\n'+String(i).repeat(16*1024*1024)]}));
+  bundle.files.set('supabase-migrations-data.sql',Buffer.from('SET standard_conforming_strings = on;\n'+
+    rows.map(row=>syntheticProjectionInsert('supabase_migrations.schema_migrations',['version','statements'],row)).join('')));
+  return resealSyntheticExpandedBundle(bundle,{sha256});
+}

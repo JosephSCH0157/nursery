@@ -1,4 +1,4 @@
-// Two opt-in generated cases exercise the exact future observer adapter.
+// Three opt-in generated cases exercise the exact future observer adapter.
 // No accepted source/input/directory is a CLI option. The reviewer alone issues
 // core reviews and static gates; normal publisher/observer actors prestart.
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ const LIMITS=Object.freeze({memoryBytes:1073741824,activeProcesses:4,maximumLogi
 const SELF='scripts/test-h444-er1-inspection-observer-native.mjs',LAUNCHER='scripts/run-h444-er1-inspection-dispatch.mjs';
 const OBSERVER='scripts/run-h444-er1-inspection-observer.mjs',BUILDER='scripts/fixtures/h444-er1-inspection-observer-rehearsal.mjs';
 const NODE=resolve('C:/Users/Iam11/AppData/Local/Volta/tools/image/node/20.20.0/node.exe'),PS=resolve('C:/WINDOWS/System32/WindowsPowerShell/v1.0/powershell.exe');
-const PROFILE='synthetic-handoff-v1',MODES=['inspector-large','inspector-after-write'];
+const PROFILE='synthetic-handoff-v1',MODES=['inspector-large','inspector-after-write','inspector-inventory-rejected'];
 const sha=b=>createHash('sha256').update(b).digest('hex'),now=()=>new Date().toISOString();
 const hash=v=>assert.match(v??'',/^[a-f0-9]{64}$/),uuid=v=>assert.match(v??'',/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
 const MODULES={builder:BUILDER,observer:OBSERVER,protocol:LAUNCHER,handoff:'scripts/lib/h444-er1-inspection-handoff.mjs',
@@ -154,7 +154,7 @@ export async function mainGenericObserverNative(argv=process.argv.slice(2)){
   const r=writeCase(c,'generic-observer-native-case-review.json',actual);completed.push({operationId:c.operationId,syntheticMode:c.syntheticMode,caseReviewSha256:r.sha256});
   process.stdout.write(JSON.stringify({status:actual.status,runId,operationId:c.operationId,sha256:r.sha256})+'\n');
  }
- const r=write(BASE,basename(globalPath(runId,'native-proof')),{schema:'forge.h444-er1-generic-observer-native-proof.v1',status:'GENERATED_TWO_OBSERVER_CASES_OBSERVED',runId,observedAt:now(),completed,audits,syntheticOnly:true,acceptedSourceOpened:false,certified:false},plan.cases[0].window);
- process.stdout.write(JSON.stringify({status:'GENERATED_TWO_OBSERVER_CASES_OBSERVED',runId,sha256:r.sha256})+'\n');
+ const r=write(BASE,basename(globalPath(runId,'native-proof')),{schema:'forge.h444-er1-generic-observer-native-proof.v2',status:'GENERATED_THREE_OBSERVER_CASES_OBSERVED',runId,observedAt:now(),completed,audits,syntheticOnly:true,acceptedSourceOpened:false,certified:false},plan.cases[0].window);
+ process.stdout.write(JSON.stringify({status:'GENERATED_THREE_OBSERVER_CASES_OBSERVED',runId,sha256:r.sha256})+'\n');
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))mainGenericObserverNative().catch(()=>{process.stdout.write(JSON.stringify({status:'HOLD',scope:'GENERATED_OBSERVER_REHEARSAL_ONLY',observedAt:now(),noAutomaticRetry:true})+'\n');process.exitCode=1;});

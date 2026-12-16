@@ -161,6 +161,32 @@ artifacts/tmp/vite-private-alias-diagnostic-proof-*.json text eol=lf
 docs/security/FORGE_PHYSICAL_FILE_ADMISSION* text eol=lf
 
 # Generated artifacts/mirrors (do not hand edit)
+# Standing H444 technical revisions bind these successor executable bytes.
+# Preserve reviewed LF materialization without rewriting frozen evidence.
+package.json text eol=lf
+.github/workflows/pr-smoke.yml text eol=lf
+scripts/fixtures/h444-er1-expanded-dependency.mjs text eol=lf
+scripts/lib/h444-er1-accepted-inspector.mjs text eol=lf
+scripts/lib/h444-er1-confidential-supervisor.mjs text eol=lf
+scripts/lib/h444-er1-confidential-supervisor.ps1 text eol=lf
+scripts/lib/h444-er1-confidential-worker.mjs text eol=lf
+scripts/lib/h444-er1-expanded-dependency-extractor.mjs text eol=lf
+scripts/lib/h444-er1-inventory-encoding.mjs text eol=lf
+scripts/lib/h444-er1-inventory-rejection.mjs text eol=lf
+scripts/lib/h444-er1-projection-sql.mjs text eol=lf
+scripts/lib/h444-er1-standing-inspection-authority.mjs text eol=lf
+scripts/lib/h444-er1-standing-directory-creation.ps1 text eol=lf
+scripts/lib/h444-er1-synthetic-inspector-proof.mjs text eol=lf
+scripts/prepare-h444-er1-standing-inspection.mjs text eol=lf
+scripts/prepare-h444-er1-standing-metadata.mjs text eol=lf
+scripts/test-h444-er1-inventory-diagnostics.mjs text eol=lf
+scripts/test-h444-er1-projection-sql.mjs text eol=lf
+scripts/test-h444-er1-standing-inspection-authority.mjs text eol=lf
+scripts/test-h444-er1-standing-metadata.mjs text eol=lf
+scripts/test-h444-er1-inspection-stage-receipts.mjs text eol=lf
+scripts/test-h444-er1-inspector-native.mjs text eol=lf
+scripts/test-h444-er1-inspector-native-contract.mjs text eol=lf
+
 apps/anvil/dist/** linguist-generated=true
 apps/nursery/public/anvil/** linguist-generated=true
 apps/nursery/dist/anvil/** linguist-generated=true

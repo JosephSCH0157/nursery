@@ -29,6 +29,7 @@ try{
   const terminationReceipt=()=>new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});send({type:'DRAIN_CHECK',sequence:id});});
   if(config.binding?.jobAssignedBeforeImport!==true||config.binding?.nonBreakawayJob!==true)throw Error();
   const {validateInspectionStageReceipts,validateInspectionStageReceiptFrame,INSPECTION_STAGE_FRAME_SCHEMA}=await import('./h444-er1-inspection-stage-receipts.mjs');
+  const {validateInventoryDiagnosticFields}=await import('./h444-er1-inventory-rejection.mjs');
   let lastStageFrame=null;
   const recordStageReceipt=(snapshot,{final=false}={})=>{
     const frame=validateInspectionStageReceiptFrame({schema:INSPECTION_STAGE_FRAME_SCHEMA,sequence:(lastStageFrame?.sequence??0)+1,final,stageReceipts:snapshot},lastStageFrame);
@@ -37,7 +38,7 @@ try{
   const result=await module.runConfidentialInspectionWorker(config.payload,{terminationReceipt,binding:config.binding,recordStageReceipt});
   // Never forward arbitrary diagnostics or a plaintext inventory. These are the
   // inspector's public, low-cardinality result fields only.
-  const allowed=new Set(['schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication','stageReceipts']);
+  const allowed=new Set(['schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication','stageReceipts','inventoryRejectionCode','legacyProjectionDiagnostic']);
   if(!result||Object.getPrototypeOf(result)!==Object.prototype||Reflect.ownKeys(result).some(k=>typeof k!=='string'||!allowed.has(k)))throw Error();
   if(Object.values(Object.getOwnPropertyDescriptors(result)).some(p=>!p.enumerable||!Object.hasOwn(p,'value')))throw Error();
   if(result.restored!==false||result.certified!==false||result.automaticRetries!==0)throw Error();
@@ -53,6 +54,7 @@ try{
   const requireStages=['forge.h444-er1-accepted-dependency-inspection.v1','forge.h444-er1-confidential-worker.v1'].includes(result.schema);
   if(requireStages&&!Object.hasOwn(result,'stageReceipts'))throw Error();
   const stages=Object.hasOwn(result,'stageReceipts')?validateInspectionStageReceipts(result.stageReceipts):null;
+  validateInventoryDiagnosticFields(result,stages);
   if(result.status==='INSPECTED_WITH_EXPLICIT_HOLDS'){
     if(result.schema!=='forge.h444-er1-accepted-dependency-inspection.v1'||!stages||['authentication','inventory','publication'].some(k=>stages[k]!=='COMPLETED')||stages.cleanup!=='VERIFIED'||typeof result.encryptedInventorySha256!=='string')throw Error();
   }

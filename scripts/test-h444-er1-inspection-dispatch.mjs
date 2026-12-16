@@ -20,7 +20,7 @@ const parent='1a1f68f0d07a6148244b4ce5259bd6555e9bf6de5ef1563fdd9641c07ac0d11f';
 const source=resolve(ROOT,'.git/forge-private-evidence/h444-acquisition/managed-owner-supervised-7b72ae06-attempt-02/evidence.h444enc');
 const node=resolve('C:/Users/Iam11/AppData/Local/Volta/tools/image/node/20.20.0/node.exe');
 const nodeHash='fda2b2a8857735f7958ba9771a2b24734ff36434e85ae606bcf7744d41d7adc0';
-const parentPaths=['h444-er1-inspection-handoff.mjs','h444-er1-confidential-supervisor.mjs','h444-er1-inventory-slot.mjs',
+const parentPaths=['h444-er1-standing-inspection-authority.mjs','h444-er1-inventory-rejection.mjs','h444-er1-inspection-handoff.mjs','h444-er1-confidential-supervisor.mjs','h444-er1-inventory-slot.mjs',
  'h444-er1-inventory-slot-policy.mjs','h444-er1-native-evidence-publication.mjs',
  'h444-er1-host-headroom.mjs','h444-er1-inspection-stage-receipts.mjs','h444-er1-confidential-host-observation.ps1','storage-h444-windows.ps1'];
 function fixture(phase='dispatch'){

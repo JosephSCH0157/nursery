@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {validateInventoryDiagnosticFields} from './lib/h444-er1-inventory-rejection.mjs';
 import {INSPECTION_STAGE_RECEIPTS_SCHEMA as schema,validateInspectionStageReceipts as validate,
  INSPECTION_STAGE_FRAME_SCHEMA as frameSchema,validateInspectionStageReceiptFrame as validateFrame,validateInspectionStageReceiptSummary as validateSummary}
   from './lib/h444-er1-inspection-stage-receipts.mjs';
@@ -82,7 +83,7 @@ const success=()=>({...held(),status:'INSPECTED_WITH_EXPLICIT_HOLDS',reason:unde
   evidenceKind:'synthetic-offline',stageReceipts:complete(),encryptedInventorySha256:'a'.repeat(64),
   foreignKeyCount:0,projectionCount:0,holdCodes:['SYNTHETIC_ONLY'],complete:false});
 function throughBoth(result){
-  runInNewContext(bootstrapValidation,{result,validateInspectionStageReceipts:validate,recordStageReceipt:()=>{},Buffer,Object,Reflect},{timeout:1000});
+  runInNewContext(bootstrapValidation,{result,validateInventoryDiagnosticFields,validateInspectionStageReceipts:validate,recordStageReceipt:()=>{},Buffer,Object,Reflect},{timeout:1000});
   return sanitizeConfidentialSupervisorReceipt(inspect(result));
 }
 test('actual bootstrap and host sanitizer preserve bounded stage facts on HOLD and completion',()=>{
@@ -110,7 +111,7 @@ test('both public boundaries reject invented facts, failure payloads and prematu
     {...held(),errorMessage:'SYNTHETIC-SENSITIVE-ERROR'},
     {...success(),stageReceipts:{...complete(),publication:'STARTED'}},
     {...success(),stageReceipts:{...complete(),cleanup:'UNVERIFIED'}}]){
-    assert.throws(()=>runInNewContext(bootstrapValidation,{result,validateInspectionStageReceipts:validate,recordStageReceipt:()=>{},Buffer,Object,Reflect},{timeout:1000}));
+    assert.throws(()=>runInNewContext(bootstrapValidation,{result,validateInventoryDiagnosticFields,validateInspectionStageReceipts:validate,recordStageReceipt:()=>{},Buffer,Object,Reflect},{timeout:1000}));
     assert.throws(()=>sanitizeConfidentialSupervisorReceipt(inspect(result)));
   }
 });
@@ -118,7 +119,7 @@ test('both public boundaries reject invented facts, failure payloads and prematu
 test('public result boundaries reject accessors before invoking any supplied getter',()=>{
  for(const key of ['schema','stageReceipts']){
   let calls=0;const result=held();Object.defineProperty(result,key,{enumerable:true,get(){calls++;return calls===1?(key==='schema'?'forge.h444-er1-accepted-dependency-inspection.v1':initial()):'SYNTHETIC_UNEXPECTED';}});
-  assert.throws(()=>runInNewContext(bootstrapValidation,{result,validateInspectionStageReceipts:validate,recordStageReceipt:()=>{},Buffer,Object,Reflect},{timeout:1000}));assert.equal(calls,0);
+  assert.throws(()=>runInNewContext(bootstrapValidation,{result,validateInventoryDiagnosticFields,validateInspectionStageReceipts:validate,recordStageReceipt:()=>{},Buffer,Object,Reflect},{timeout:1000}));assert.equal(calls,0);
   assert.throws(()=>sanitizeConfidentialSupervisorReceipt(inspect(result)));assert.equal(calls,0);
  }
  const outer=inspect(held());let calls=0;Object.defineProperty(outer,'result',{enumerable:true,get(){calls++;throw Error('SYNTHETIC');}});

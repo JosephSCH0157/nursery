@@ -1,8 +1,10 @@
 // Pure expanded dependency preparation. No IO, decryption, processes,
 // network, publisher or execution authority. The caller supplies only an
 // independently reviewed synchronous SHA-256 byte-commitment function.
-import assert from 'node:assert/strict';
+import {inventoryAssertions} from './h444-er1-inventory-rejection.mjs';
+const assert=inventoryAssertions();
 import {buildRecoverySourceFieldCoverage,measureRecoveryInventoryJson,MAX_DECODED_INVENTORY_BYTES} from './h444-er1-inventory-encoding.mjs';
+import {parseH444ProjectionInsert} from './h444-er1-projection-sql.mjs';
 export const EXPANDED_DEPENDENCY_SCHEMA = 'forge.h444-er1-expanded-dependency-inventory.v2';
 export const EXPANDED_METADATA_LIMIT = 32 * 1024 * 1024;
 const LOGICAL_LIMIT = 128 * 1024 * 1024, PACKED_LIMIT = LOGICAL_LIMIT + 4 * 1024 * 1024;
@@ -187,18 +189,15 @@ export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory
       }
     }
   }
-  const ident='"[a-z_][a-z0-9_]*"',qualified=ident+'\\.'+ident,columns=ident+'(?:\\s*,\\s*'+ident+')*';
-  const insert=new RegExp("^INSERT INTO ("+qualified+") \\(("+columns+")\\) OVERRIDING SYSTEM VALUE SELECT ("+columns+") FROM jsonb_populate_record\\(NULL::("+qualified+"),\'((?:[^\']|\'\')*)\'::jsonb\\);$","i");
-  const unquote=s=>s.trim().replaceAll('"','');
   const storageMetadataRows=[],dataExceptions=[];
   for(const artifact of ['data.sql','supabase-migrations-data.sql']){
     let ordinal=0;for(const raw of splitExpandedDependencySql(bundle.files.get(artifact))){
       const current=ordinal++,s=front(raw);if(!s||/^SET standard_conforming_strings = on;$/i.test(s))continue;
-      const m=insert.exec(s);
-      if(!m||m[1]!==m[4]||m[2]!==m[3]){
+      const projection=parseH444ProjectionInsert(s);
+      if(!projection){
         holds.add('UNSUPPORTED_DATA_PROJECTION_FORM');dataExceptions.push(account({artifact,ordinal:current,sha256:commit(Buffer.from(raw)),sql:raw}));continue;
       }
-      const table=unquote(m[1]),cols=m[2].split(',').map(unquote),rawJson=m[5].replaceAll("''","'"),value=JSON.parse(rawJson);
+      const {table,columns:cols,rawJson}=projection,value=JSON.parse(rawJson);
       object(value,'projection_row');screen(value);
       assert.ok(declarations.has(table),'undeclared_data_projection');
       assert.deepEqual(cols,declarations.get(table).columns,'declared_projection_column_order');

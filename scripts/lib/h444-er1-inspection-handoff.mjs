@@ -8,7 +8,7 @@ export const HANDOFF_FRESHNESS_MS=30000;
 export const HANDOFF_FILES=Object.freeze({prechecked:'prechecked-review.json',coreReview:'core-independent-review.json',waiting:'parent-waiting.json',
  review:'independent-review.json',publication:'independent-review-publication.json',accepted:'parent-review-accepted.json',
  rejected:'parent-review-rejected.json',publisherReady:'publisher-ready.json',publisherRefused:'publisher-refused.json',observerReady:'observer-ready.json'});
-export const HANDOFF_PROFILES=Object.freeze(['accepted-inspection04-v1','synthetic-handoff-v1']);
+export const HANDOFF_PROFILES=Object.freeze(['accepted-inspection04-v1','synthetic-handoff-v1','accepted-inspection-standing-v1']);
 export const HANDOFF_GATE_SCHEMA='forge.h444-er1-inspection-prechecked-review.v1';
 export const HANDOFF_WAITING_SCHEMA='forge.h444-er1-inspection-parent-waiting.v1';
 export const HANDOFF_LIVE_SCHEMA='forge.h444-er1-inspection-live-review.v1';

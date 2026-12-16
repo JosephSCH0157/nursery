@@ -11,7 +11,8 @@ function fixture(mode){
  if(mode==='inspector-authentication-rejected')Object.assign(stages,{authentication:'REJECTED',inventory:'NOT_STARTED',publication:'NOT_STARTED'});
  if(mode==='inspector-inventory-rejected')Object.assign(stages,{inventory:'REJECTED',publication:'NOT_STARTED'});
  const result={schema:'forge.h444-er1-accepted-dependency-inspection.v1',status:mode==='inspector-large'?'INSPECTED_WITH_EXPLICIT_HOLDS':'HOLD',restored:false,certified:false,automaticRetries:0,stageReceipts:stages};
- if(mode==='inspector-large')Object.assign(result,{evidenceKind:'synthetic-offline',encryptedInventorySha256:'f'.repeat(64)});
+ if(mode==='inspector-large')Object.assign(result,{evidenceKind:'synthetic-offline',encryptedInventorySha256:'f'.repeat(64),legacyProjectionDiagnostic:'RANGE_ERROR_REPRODUCED'});
+ if(mode==='inspector-inventory-rejected')result.inventoryRejectionCode='EXPANDED_EXTRACTION_ARTIFACT_RECEIPT_HASH';
  const binding={candidate:CONFIDENTIAL_CANDIDATE,operationId,programClosureSha256:'a'.repeat(64),moduleGraphProofSha256:'b'.repeat(64)};
  const receipt={schema:'forge.h444-er1-confidential-job.v1',...binding,workerCreated:true,jobAssigned:true,gateOpened:true,jobFlags:0x2208,jobMemoryLimit:1073741824,jobProcessLimit:4,logicalProcessors:12,cpuRate:2500,workerExitObserved:true,activeProcessesAtClose:0,terminationVerified:true,restored:false,certified:false,automaticRetries:0,status:'COMPLETED_WITH_HOLDS',reason:'NATURAL_CLOSE',workerExitCode:0,jobKillRequested:false,deadlineReached:false,stdoutOverflowObserved:false,stderrBytesObserved:0,publicResultRejected:false,drainCheckCount:10,maximumDrainActiveProcessesObserved:1,result};
  Object.assign(receipt,{stageReceiptCount:mode==='inspector-authentication-rejected'?2:mode==='inspector-inventory-rejected'?4:6,stageReceiptFinal:true,stageReceipts:stages});
@@ -43,6 +44,20 @@ test('large proof requires exactly eight groups and all 44 supplied synthetic co
   assert.throws(()=>validateSyntheticInspectorCase(f.receipt,f.binding,'inspector-large',{...f.proof,suppliedCommitmentCoverage:value}));
  }
  assert.doesNotThrow(()=>validateSyntheticInspectorCase(f.receipt,f.binding,'inspector-large',f.proof));
+});
+
+test('actual positive and rejected inventory cases require their exact transported diagnostics',()=>{
+ for(const[mode,field,wrong]of [['inspector-large','legacyProjectionDiagnostic','NO_RANGE_ERROR_OBSERVED'],
+  ['inspector-inventory-rejected','inventoryRejectionCode','BASE_INVENTORY_UNKNOWN']]){
+  const f=fixture(mode);
+  for(const value of [undefined,wrong]){
+   const p=structuredClone(f.proof),r=structuredClone(f.receipt);
+   if(value===undefined){delete p.result[field];delete r.result[field];}
+   else{p.result[field]=value;r.result[field]=value;}
+   assert.throws(()=>validateSyntheticInspectorCase(r,f.binding,mode,p));
+  }
+  assert.doesNotThrow(()=>validateSyntheticInspectorCase(f.receipt,f.binding,mode,f.proof));
+ }
 });
 test('natural process and Job closure are required independently of a plausible proof file',()=>{
  const f=fixture('inspector-after-link');for(const mutate of [r=>r.status='HOLD',r=>r.workerExitCode=1,r=>r.terminationVerified=false,r=>r.activeProcessesAtClose=1,r=>r.jobKillRequested=true,r=>r.deadlineReached=true,r=>r.stderrBytesObserved=1,r=>r.maximumDrainActiveProcessesObserved=2,r=>r.drainCheckCount=17,r=>r.stageReceiptCount=5,r=>r.stageReceiptFinal=false,r=>r.jobMemoryLimit=2147483648,r=>r.jobProcessLimit=5]){

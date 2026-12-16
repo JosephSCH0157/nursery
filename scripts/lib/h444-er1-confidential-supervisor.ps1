@@ -23,9 +23,23 @@ function ValidateInspectionStageReceipts($value) {
   Ensure ($value.inventory -ceq 'NOT_STARTED' -or $value.authentication -ceq 'COMPLETED')
   Ensure ($value.publication -ceq 'NOT_STARTED' -or $value.inventory -ceq 'COMPLETED')
 }
+function ValidateInventoryDiagnostics($value,$hasStages) {
+  $names=@($value.PSObject.Properties.Name)
+  if($names -ccontains 'inventoryRejectionCode'){
+    $phases=@('BASE_INVENTORY','EXPANDED_EXTRACTION','COMPLETE_INVENTORY_BINDING','ENCODING','ENCODED_OUTPUT_BOUND')
+    $assertions=@('ARTIFACT_BUFFER','ARTIFACT_RECEIPT_HASH','ARTIFACT_RECEIPT_SIZE','AUTHENTICATED_BUNDLE_FILES','AUXILIARY_BYTES','BASE_INVENTORY','BASE_INVENTORY_SCHEMA','BASE_INVENTORY_SNAPSHOT','BODY_APPROVAL_BINDING','BODY_BYTES','BODY_HASH','BODY_OBJECT_ID','BODY_PATH_IDENTITY','BODY_RECEIPT_COMMITMENT','BODY_SNAPSHOT_BINDING','BODY_VERSION_IDENTITY','BOUNDED_SQL_BYTES','BOUNDED_SQL_TEXT','CANONICAL_DECODED_INVENTORY','CANONICAL_ENCODING_WRAPPER','CANONICAL_INVENTORY_BASE64','COLUMN_NAME','COMPRESSED_INVENTORY_LIMIT','CONSISTENCY_COMMITMENT','CONTAINER_HEADER','CONTAINER_MEMBER_COLLISION','CONTAINER_MEMBER_MAPS','CONTAINER_MEMBER_SIZE','CONTAINER_SIZE','DECLARED_PROJECTION_COLUMN_ORDER','DECODED_INVENTORY_COMMITMENT','DECODED_INVENTORY_132MIB_LIMIT','DUPLICATE_BODY_RECEIPT','DUPLICATE_COLUMN','DUPLICATE_OBJECT_IDENTITY','DUPLICATE_PROJECTION','EXACT_AUXILIARY_MEMBERSHIP','EXISTING_METADATA_CIPHER_OUTPUT_LIMIT','ENCODED_INVENTORY_32MIB_LIMIT','EXPANDED_INVENTORY_SCHEMA','EXPORT_RECEIPT_REQUIRED','INVENTORY_ARRAY_DATA','INVENTORY_AUTHORITY_CLOSED','INVENTORY_BASE64_LENGTH','INVENTORY_COMMITMENT','INVENTORY_DENSE_ARRAY','INVENTORY_ENCODING_SCHEMA','INVENTORY_EVIDENCE_KIND','INVENTORY_FIELDS','INVENTORY_LOSSLESS_NUMBER','INVENTORY_OBJECT_DATA','INVENTORY_PLAIN_JSON_ONLY','INVENTORY_REPRESENTATION','INVENTORY_SYMBOL_OR_CYCLE','LOGICAL_ARTIFACT_BYTES','LOGICAL_EXPORT_RECEIPT_REQUIRED','LOGICAL_INPUT_LIMIT','LOSSLESS_INVENTORY_MEASUREMENT','LOSSLESS_INVENTORY_ROUNDTRIP','METADATA_32MIB_LIMIT','METADATA_BODY_SIZE','ORIGINAL_IDENTITY_COUNT','PRESERVED_AUXILIARY_MEMBERS','PRESERVED_AUXILIARY_REQUIRED','PRESERVED_BODY_COUNT','PRESERVED_BODY_MEMBER','PRESERVED_BODY_SIZE','PRESERVED_TOTAL_BODY_BYTES','PROJECTION_ALLOWLIST_REQUIRED','PROJECTION_COLUMN_SET','PROJECTION_COLUMNS','PROJECTION_NAME','PROJECTION_ROW','PROJECTION_SQL_TEXT_REQUIRED','BOUNDED_PROJECTION_SQL_TEXT','PROJECTION_DIAGNOSTIC_SINK','PROOF_SNAPSHOT_BINDING','PROOF_SOURCE_BINDING','RECEIPT_ARTIFACT_MEMBERSHIP','RECEIPT_ARTIFACTS_REQUIRED','REQUIRED_AUXILIARY_METADATA','REVIEWED_HASH_ONLY_ADAPTER_REQUIRED','ROLE_ACL_FIELDS','ROLE_ACL_MANIFEST','ROLE_OPTIONS_REQUIRED','ROLE_SNAPSHOT_BINDING','ROWS_PER_PROJECTION_LIMIT','SECRET_CONTENT_DETECTED','SEQUENCE_NON_MVCC_PROVENANCE','SEQUENCE_OBSERVATIONS_REQUIRED','SINGLE_DEFLATE_STREAM_REQUIRED','SIX_LOGICAL_ARTIFACTS','SNAPSHOT_CONSISTENCY','SOURCE_FIELD_RETENTION_BINDING','SOURCE_LOCATOR','SOURCE_LOCATOR_MISSING','SOURCE_LOCATOR_SEGMENT','SOURCE_OBSERVATION','SOURCE_OBSERVATION_BYTES','SOURCE_OBSERVATION_COMMITMENT','SOURCE_REVIEW_HOLD_REQUIRED','SOURCE_SNAPSHOT_BINDING','STORAGE_IDENTITIES','SYNTHETIC_EXPORT_RECEIPT_REQUIRED','SYNTHETIC_PROJECT_REQUIRED','SYNTHETIC_SOURCE_PROJECT_REQUIRED','SYNTHETIC_SOURCE_PROVENANCE_REQUIRED','UNDECLARED_DATA_PROJECTION','UNSUPPORTED_SQL_METACOMMAND','UNTERMINATED_SQL_TOKEN','VERSIONED_INVENTORY_REPRESENTATION','UNCLASSIFIED_ASSERTION','RANGE_ERROR','JSON_OR_UTF8_ERROR','TYPE_ERROR','UNKNOWN')
+    $codes=@(foreach($phase in $phases){foreach($id in $assertions){$phase+'_'+$id}})
+    Ensure ($value.inventoryRejectionCode -is [string] -and $value.inventoryRejectionCode -cin $codes)
+    Ensure ($hasStages -and $value.status -ceq 'HOLD' -and $value.stageReceipts.inventory -ceq 'REJECTED')
+  }
+  if($names -ccontains 'legacyProjectionDiagnostic'){
+    Ensure ($value.legacyProjectionDiagnostic -is [string] -and $value.legacyProjectionDiagnostic -cin @('NOT_RUN','NO_RANGE_ERROR_OBSERVED','RANGE_ERROR_REPRODUCED','INCOMPLETE'))
+    Ensure ($hasStages -and $value.stageReceipts.authentication -ceq 'COMPLETED' -and $value.stageReceipts.inventory -cne 'NOT_STARTED')
+  }
+}
 function ValidatePublicResult($value) {
   Ensure ($null -ne $value -and $value -is [System.Management.Automation.PSCustomObject] -and $value -isnot [Array])
-  $allowed=@('schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication','stageReceipts')
+  $allowed=@('schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication','stageReceipts','inventoryRejectionCode','legacyProjectionDiagnostic')
   foreach($p in $value.PSObject.Properties){Ensure ($p.Name -cin $allowed)}
   Ensure ($value.schema -is [string] -and $value.schema -cin @('forge.h444-er1-accepted-dependency-inspection.v1','forge.h444-er1-synthetic-confidential-worker.v1','forge.h444-er1-confidential-worker.v1'))
   Ensure ($value.status -is [string] -and $value.status -cin @('INSPECTED_WITH_EXPLICIT_HOLDS','HOLD','SYNTHETIC_ONLY'))
@@ -45,6 +59,7 @@ function ValidatePublicResult($value) {
   }
   $hasStages=@($value.PSObject.Properties.Name) -ccontains 'stageReceipts'
   if($value.schema -cin @('forge.h444-er1-accepted-dependency-inspection.v1','forge.h444-er1-confidential-worker.v1')){Ensure $hasStages}
+  ValidateInventoryDiagnostics $value $hasStages
   if($value.status -ceq 'INSPECTED_WITH_EXPLICIT_HOLDS'){
     Ensure ($value.schema -ceq 'forge.h444-er1-accepted-dependency-inspection.v1' -and $hasStages)
     foreach($key in @('authentication','inventory','publication')){Ensure ($value.stageReceipts.$key -ceq 'COMPLETED')}

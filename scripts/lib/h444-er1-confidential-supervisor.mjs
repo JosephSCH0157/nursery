@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {validateInspectionStageReceipts,validateInspectionStageReceiptSummary} from './h444-er1-inspection-stage-receipts.mjs';
+import {validateInventoryDiagnosticFields} from './h444-er1-inventory-rejection.mjs';
 export const CONFIDENTIAL_SUPERVISOR_SCHEMA='forge.h444-er1-confidential-job.v1';
 export const CONFIDENTIAL_CANDIDATE='2205f33d080581bea019728b64e63358b2a769f3';
 export const CONFIDENTIAL_WORKER='scripts/lib/h444-er1-confidential-worker.mjs';
@@ -79,7 +80,7 @@ export function actualConfidentialChildrenClosed(observation,workerPid) {
 }
 // Same fixed public-result policy as the gated bootstrap and PowerShell parent.
 function validatePublicResult(value){
- const allowed=new Set(['schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication','stageReceipts']);
+ const allowed=new Set(['schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication','stageReceipts','inventoryRejectionCode','legacyProjectionDiagnostic']);
  assert.ok(value&&Object.getPrototypeOf(value)===Object.prototype&&Reflect.ownKeys(value).every(k=>typeof k==='string'&&allowed.has(k)),'public_result_shape');
  assert.ok(Object.values(Object.getOwnPropertyDescriptors(value)).every(p=>p.enumerable&&Object.hasOwn(p,'value')),'public_result_data_properties');
  assert.ok(['forge.h444-er1-accepted-dependency-inspection.v1','forge.h444-er1-synthetic-confidential-worker.v1','forge.h444-er1-confidential-worker.v1'].includes(value.schema));
@@ -95,6 +96,7 @@ function validatePublicResult(value){
  if(value.encryptedPublication!==undefined)assert.ok(['MAY_HAVE_OCCURRED','NOT_STARTED'].includes(value.encryptedPublication));
  if(['forge.h444-er1-accepted-dependency-inspection.v1','forge.h444-er1-confidential-worker.v1'].includes(value.schema))assert.ok(Object.hasOwn(value,'stageReceipts'));
  const stages=Object.hasOwn(value,'stageReceipts')?validateInspectionStageReceipts(value.stageReceipts):null;
+ validateInventoryDiagnosticFields(value,stages);
  if(value.status==='INSPECTED_WITH_EXPLICIT_HOLDS'){assert.equal(value.schema,'forge.h444-er1-accepted-dependency-inspection.v1');assert.ok(stages&&['authentication','inventory','publication'].every(k=>stages[k]==='COMPLETED')&&stages.cleanup==='VERIFIED');sha(value.encryptedInventorySha256,'successful_encrypted_inventory');}
  if(value.status==='HOLD'){assert.notEqual(stages?.publication,'COMPLETED');for(const key of ['encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes'])assert.equal(Object.hasOwn(value,key),false);}
  assert.ok(Buffer.byteLength(JSON.stringify(value))<=4096);

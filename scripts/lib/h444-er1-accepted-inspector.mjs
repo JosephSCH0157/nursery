@@ -8,6 +8,9 @@ import {extractExpandedRecoveryDependencies,stripDependencySqlPrefix} from './h4
 import {encodeRecoveryInventory} from './h444-er1-inventory-encoding.mjs';
 import {validateInspectionStageReceipts,INSPECTION_STAGE_RECEIPTS_SCHEMA} from './h444-er1-inspection-stage-receipts.mjs';
 import {validateInventorySlot} from './h444-er1-inventory-slot-policy.mjs';
+import {parseH444ProjectionInsert,probeLegacyProjectionInsert} from './h444-er1-projection-sql.mjs';
+import {inventoryAssertions,inventoryRejectionCode,markInventoryAssertion} from './h444-er1-inventory-rejection.mjs';
+const inventoryAssert=inventoryAssertions();
 
 export const ACCEPTED_INSPECTOR_SCHEMA='forge.h444-er1-accepted-dependency-inspection.v1';
 export const ACCEPTED_INSPECTOR_CIPHER_SHA256='9a5e730d9365b44dbc9e28664d4e5d4737acfc67233e3c974c5097085e8913ea';
@@ -23,6 +26,7 @@ export const ACCEPTED_INSPECTOR_MINIMUM_PROGRAMS=Object.freeze([
   'scripts/lib/h444-er1-inventory-encoding.mjs','scripts/lib/h444-er1-inventory-publication.mjs',
   'scripts/lib/h444-er1-inspection-stage-receipts.mjs',
   'scripts/lib/h444-er1-inventory-slot-policy.mjs',
+  'scripts/lib/h444-er1-projection-sql.mjs','scripts/lib/h444-er1-inventory-rejection.mjs',
 ]);
 const REQUIRED=['schema.sql','supabase-migrations-schema.sql','data.sql','supabase-migrations-data.sql','role-and-acl-manifest.json','snapshot-consistency.json'];
 const RISKS=['paging','hibernation','crash-dumps','volume-protection-unknown','host-logging-telemetry','same-account-elevated-access','incomplete-memory-erasure','sync-backup-exposure'];
@@ -30,7 +34,7 @@ const sha=b=>createHash('sha256').update(b).digest('hex');
 const hash=(v,n)=>assert.match(v??'',/^[a-f0-9]{64}$/,n);
 const uuid=v=>assert.match(v??'',/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/,'operation_id');
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
-const object=(v,n)=>assert.ok(v&&Object.getPrototypeOf(v)===Object.prototype,n);
+const object=(v,n)=>inventoryAssert.ok(v&&Object.getPrototypeOf(v)===Object.prototype,n);
 const parse=b=>JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(b));
 const text=b=>new TextDecoder('utf8',{fatal:true}).decode(b);
 const ident='"[a-z_][a-z0-9_]*"',qualified=ident+'\\.'+ident,columns=ident+'(?:\\s*,\\s*'+ident+')*';
@@ -57,7 +61,7 @@ export function validateInspectionSourceScope(source,evidenceKind,inventoryProfi
 // Lexical statement separation only. Dollar bodies are opaque: they are never
 // executed or interpreted as dependency-free routines. Unknown forms stay HOLD.
 export function splitInspectionSql(bytes){
-  assert.ok(Buffer.isBuffer(bytes)&&bytes.length<=128*1024*1024,'bounded_SQL_bytes');
+  inventoryAssert.ok(Buffer.isBuffer(bytes)&&bytes.length<=128*1024*1024,'bounded_SQL_bytes');
   const s=text(bytes),out=[];let start=0,i=0,state='plain',tag='',depth=0,escape=false;
   while(i<s.length){const c=s[i],n=s[i+1];
     if(state==='line'){if(c==='\n')state='plain';i++;continue;}
@@ -69,17 +73,22 @@ export function splitInspectionSql(bytes){
     if(c==="'"){escape=/[eE]/.test(s[i-1]??'')&&!/[a-z0-9_]/i.test(s[i-2]??'');state='single';i++;continue;}
     if(c==='"'){state='double';i++;continue;}
     if(c==='$'){const m=/^\$(?:[a-z_][a-z0-9_]*)?\$/i.exec(s.slice(i));if(m){tag=m[0];state='dollar';i+=tag.length;continue;}}
-    if(c==='\\'&&(i===0||s[i-1]==='\n')){const end=s.indexOf('\n',i),stop=end<0?s.length:end;const directive=s.slice(i,stop);assert.match(directive,/^\\(?:unrestrict|restrict) [a-zA-Z0-9]+\s*$/,'unsupported_SQL_metacommand');if(s.slice(start,i).trim())out.push(s.slice(start,i));out.push(directive);i=stop+(end<0?0:1);start=i;continue;}
+    if(c==='\\'&&(i===0||s[i-1]==='\n')){const end=s.indexOf('\n',i),stop=end<0?s.length:end;const directive=s.slice(i,stop);inventoryAssert.match(directive,/^\\(?:unrestrict|restrict) [a-zA-Z0-9]+\s*$/,'unsupported_SQL_metacommand');if(s.slice(start,i).trim())out.push(s.slice(start,i));out.push(directive);i=stop+(end<0?0:1);start=i;continue;}
     if(c===';'){out.push(s.slice(start,i+1));start=++i;continue;}i++;
   }
-  assert.ok(['plain','line'].includes(state),'unterminated_SQL_token');if(s.slice(start).trim())out.push(s.slice(start));return out;
+  inventoryAssert.ok(['plain','line'].includes(state),'unterminated_SQL_token');if(s.slice(start).trim())out.push(s.slice(start));return out;
 }
 const front=stripDependencySqlPrefix;
 
-export function inventoryAuthenticatedBundle(bundle){
-  assert.ok(bundle?.files instanceof Map,'authenticated_bundle_files');
-  assert.deepEqual([...bundle.files.keys()].sort(),[...REQUIRED].sort(),'six_logical_artifacts');
-  for(const b of [...bundle.files.values(),bundle.sourceObservationBytes]){assert.ok(Buffer.isBuffer(b),'artifact_buffer');screenExportValue(b);}
+export function inventoryAuthenticatedBundle(bundle,{projectionDiagnostic=null}={}){
+  inventoryAssert.ok(bundle?.files instanceof Map,'authenticated_bundle_files');
+  inventoryAssert.deepEqual([...bundle.files.keys()].sort(),[...REQUIRED].sort(),'six_logical_artifacts');
+  inventoryAssert.ok(projectionDiagnostic===null||typeof projectionDiagnostic==='function','projection_diagnostic_sink');
+  for(const b of [...bundle.files.values(),bundle.sourceObservationBytes]){
+    inventoryAssert.ok(Buffer.isBuffer(b),'artifact_buffer');
+    try{screenExportValue(b);}catch(error){throw markInventoryAssertion(error,'secret_content_detected');}
+  }
+  inventoryAssert.ok([...bundle.files.values()].reduce((n,b)=>n+b.length,0)<=128*1024*1024,'logical_input_limit');
   const holds=new Set(),foreignKeys=[],routines=[],opaqueStatements=[],rows=new Map();
   const fk=new RegExp('^ALTER TABLE (?:ONLY )?('+qualified+')\\s+ADD CONSTRAINT ('+ident+') FOREIGN KEY \\(('+columns+')\\) REFERENCES ('+qualified+')\\(('+columns+')\\)([\\s\\S]*);$','i');
   for(const name of ['schema.sql','supabase-migrations-schema.sql'])for(const raw of splitInspectionSql(bundle.files.get(name))){
@@ -90,14 +99,15 @@ export function inventoryAuthenticatedBundle(bundle){
     if(/\b(?:FOREIGN KEY|REFERENCES)\b/i.test(s)){holds.add('UNSUPPORTED_FOREIGN_KEY_FORM');opaqueStatements.push({artifact:name,sha256:sha(raw),sql:raw});}
     if(/^(?:DO|CALL|COPY)\b/i.test(s)){holds.add('EXECUTABLE_OR_COPY_SCHEMA_FORM_REQUIRES_REVIEW');opaqueStatements.push({artifact:name,sha256:sha(raw),sql:raw});}
   }
-  const insert=new RegExp('^INSERT INTO ('+qualified+') \\(('+columns+')\\) OVERRIDING SYSTEM VALUE SELECT ('+columns+') FROM jsonb_populate_record\\(NULL::('+qualified+'),\'((?:[^\']|\'\')*)\'::jsonb\\);$','i');
   for(const name of ['data.sql','supabase-migrations-data.sql'])for(const raw of splitInspectionSql(bundle.files.get(name))){
     const s=front(raw);if(!s||/^SET standard_conforming_strings = on;$/i.test(s))continue;
-    const m=insert.exec(s);
-    if(!m||m[1]!==m[4]||m[2]!==m[3]){holds.add('UNSUPPORTED_DATA_PROJECTION_FORM');opaqueStatements.push({artifact:name,sha256:sha(raw),sql:raw});continue;}
-    const row=JSON.parse(m[5].replaceAll("''","'")),cols=m[2].split(',').map(unquote),table=unquote(m[1]);object(row,'projection_row');
+    if(projectionDiagnostic!==null)projectionDiagnostic(s);
+    const projection=parseH444ProjectionInsert(s);
+    if(!projection){holds.add('UNSUPPORTED_DATA_PROJECTION_FORM');opaqueStatements.push({artifact:name,sha256:sha(raw),sql:raw});continue;}
+    const row=JSON.parse(projection.rawJson),cols=projection.columns,table=projection.table;object(row,'projection_row');
     if(canonical(Object.keys(row).sort())!==canonical([...cols].sort())){holds.add('PROJECTION_COLUMN_MISMATCH');continue;}
-    screenExportValue(row);if(!rows.has(table))rows.set(table,[]);rows.get(table).push(row);
+    try{screenExportValue(row);}catch(error){throw markInventoryAssertion(error,'secret_content_detected');}
+    if(!rows.has(table))rows.set(table,[]);rows.get(table).push(row);
   }
   const manifest=parse(bundle.files.get('role-and-acl-manifest.json'));
   const projections=manifest.relationPrivileges;
@@ -134,9 +144,11 @@ export function inventoryAuthenticatedBundle(bundle){
  * Adapter source and every crypto dependency must be in reviewed programBytes. */
 export async function inspectAcceptedRecoveryDependencies({request,expected,records,programBytes,ciphertext},adapters){
   let bundle,payload,ownedCiphertext,publication,ownedOperations=false,cleanupFailed=false,result,clearAttempted=false,sourceReleased=false,closureFresh=false;
+  let inventoryPhase='BASE_INVENTORY',rejectionCode=null,legacyDiagnostic='NOT_RUN';
   const stages={schema:INSPECTION_STAGE_RECEIPTS_SCHEMA,authentication:'NOT_STARTED',inventory:'NOT_STARTED',publication:'NOT_STARTED',cleanup:'NOT_REQUIRED'};
   const reject=()=>{for(const key of ['authentication','inventory','publication'])if(stages[key]==='STARTED')stages[key]='REJECTED';};
-  const holdResult=(reason='INSPECTION_OR_SAFEGUARD_REJECTED')=>({schema:ACCEPTED_INSPECTOR_SCHEMA,status:'HOLD',reason,restored:false,certified:false,plaintextPublished:false,automaticRetries:0});
+  const diagnostics=()=>({...(rejectionCode?{inventoryRejectionCode:rejectionCode}:{}),...(legacyDiagnostic!=='NOT_RUN'?{legacyProjectionDiagnostic:legacyDiagnostic}:{})});
+  const holdResult=(reason='INSPECTION_OR_SAFEGUARD_REJECTED')=>({schema:ACCEPTED_INSPECTOR_SCHEMA,status:'HOLD',reason,restored:false,certified:false,plaintextPublished:false,automaticRetries:0,...diagnostics()});
   const now=adapters?.now??(()=>new Date());
   const recordStage=()=>{if(typeof adapters?.recordStageReceipt==='function')adapters.recordStageReceipt(validateInspectionStageReceipts({...stages}),{final:false});};
   const clock=()=>{const at=+new Date(now());assert.ok(at>=Date.parse(request.window.notBefore)&&at<Date.parse(request.window.dispatchBefore),'inspection_window_closed');};
@@ -240,15 +252,27 @@ export async function inspectAcceptedRecoveryDependencies({request,expected,reco
     assert.equal(bundle.receipt?.snapshotId,request.source.snapshotId,'authenticated_snapshot_changed');
     if(request.evidenceKind==='accepted-read-only')assert.equal(bundle.receipt?.schema,'forge.storage-h444-logical-export-receipt.v1');
     await closed();clock();stages.authentication='COMPLETED';recordStage();clock();stages.inventory='STARTED';recordStage();clock();
-    const baseInventory=inventoryAuthenticatedBundle(bundle);
+    inventoryPhase='BASE_INVENTORY';
+    // Compare only the frozen parser on this same already-authenticated input.
+    // No captures, source values or extra decrypt/read leave this worker.
+    const baseInventory=inventoryAuthenticatedBundle(bundle,{projectionDiagnostic:sql=>{
+      if(legacyDiagnostic==='RANGE_ERROR_REPRODUCED')return;
+      legacyDiagnostic='INCOMPLETE';
+      legacyDiagnostic=probeLegacyProjectionInsert(sql);
+    }});
+    inventoryPhase='EXPANDED_EXTRACTION';
     const inventory=request.inventoryProfile==='full-source-v2'
       ?extractExpandedRecoveryDependencies(bundle,{sha256:sha,baseInventory,evidenceKind:request.evidenceKind,representation:request.inventoryRepresentation})
       :baseInventory;
+    inventoryPhase='COMPLETE_INVENTORY_BINDING';
     const completeInventory={...inventory,inspection:{candidate:request.candidate,operationId:request.operationId,packageSha256:expected.packageSha256,
       custodySha256:expected.custodySha256,riskRenewalSha256:expected.riskRenewalSha256,journalSha256:journal.sha256,evidenceKind:request.evidenceKind}};
-    screenExportValue(completeInventory);
+    try{screenExportValue(completeInventory);}catch(error){throw markInventoryAssertion(error,'secret_content_detected');}
+    inventoryPhase='ENCODING';
     payload=request.inventoryProfile==='full-source-v2'?encodeRecoveryInventory(completeInventory):Buffer.from(JSON.stringify(completeInventory));
-    assert.ok(payload.length<=32*1024*1024,'existing_metadata_cipher_output_limit');screenExportValue(payload);
+    inventoryPhase='ENCODED_OUTPUT_BOUND';
+    inventoryAssert.ok(payload.length<=32*1024*1024,'existing_metadata_cipher_output_limit');
+    try{screenExportValue(payload);}catch(error){throw markInventoryAssertion(error,'secret_content_detected');}
     clock();stages.inventory='COMPLETED';recordStage();clock();stages.publication='STARTED';recordStage();clock();
     publication=adapters.createEncryptedInventoryPublication(payload,{operationId:request.operationId,outputDirectorySha256:custody.outputDirectorySha256});
     for(const name of ['prepare','commit','abort'])assert.equal(typeof publication?.[name],'function','reviewed_inventory_transaction_'+name);
@@ -268,8 +292,8 @@ export async function inspectAcceptedRecoveryDependencies({request,expected,reco
     stages.publication='COMPLETED';
     result={schema:ACCEPTED_INSPECTOR_SCHEMA,status:'INSPECTED_WITH_EXPLICIT_HOLDS',evidenceKind:request.evidenceKind,encryptedInventorySha256:published.sha256,
       foreignKeyCount:inventory.foreignKeys.length,projectionCount:inventory.projections.length,holdCodes:inventory.holds,
-      complete:false,restored:false,certified:false,plaintextPublished:false,automaticRetries:0};
-  }catch{reject();result=holdResult();}
+      complete:false,restored:false,certified:false,plaintextPublished:false,automaticRetries:0,...diagnostics()};
+  }catch(error){if(stages.inventory==='STARTED')rejectionCode=inventoryRejectionCode(error,inventoryPhase);reject();result=holdResult();}
   finally{
     payload?.fill(0);ownedCiphertext?.fill(0);
     try{

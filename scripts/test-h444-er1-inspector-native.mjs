@@ -76,6 +76,7 @@ export function validateSyntheticInspectorCase(receipt,binding,mode,proof){
  assert.equal(receipt.stageReceiptFinal,true);assert.equal(receipt.stageReceiptCount,mode==='inspector-authentication-rejected'?2:mode==='inspector-inventory-rejected'?4:6);assert.deepEqual(receipt.stageReceipts,stages);
  if(mode==='inspector-large'){
   assert.equal(proof.result.status,'INSPECTED_WITH_EXPLICIT_HOLDS');assert.equal(proof.result.evidenceKind,'synthetic-offline');
+  assert.equal(proof.result.legacyProjectionDiagnostic,'RANGE_ERROR_REPRODUCED');
   for(const k of ['authentication','inventory','publication'])assert.equal(stages[k],'COMPLETED');
   assert.equal(proof.ownedFinalPresent,true);assert.equal(proof.readbackVerified,true);assert.equal(proof.coverageVerified,true);
   assert.deepEqual(proof.suppliedCommitmentCoverage,{groups:8,fields:44,verified:true},'all_supplied_synthetic_commitments_verified');
@@ -87,6 +88,7 @@ export function validateSyntheticInspectorCase(receipt,binding,mode,proof){
   const expected=mode==='inspector-authentication-rejected'?['REJECTED','NOT_STARTED','NOT_STARTED']:
    mode==='inspector-inventory-rejected'?['COMPLETED','REJECTED','NOT_STARTED']:['COMPLETED','COMPLETED','REJECTED'];
   assert.deepEqual(['authentication','inventory','publication'].map(k=>stages[k]),expected);
+  if(mode==='inspector-inventory-rejected')assert.equal(proof.result.inventoryRejectionCode,'EXPANDED_EXTRACTION_ARTIFACT_RECEIPT_HASH');
   for(const k of ['encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','encryptedPublication'])assert.equal(Object.hasOwn(proof.result,k),false);
  }
 }

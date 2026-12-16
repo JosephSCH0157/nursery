@@ -30,13 +30,15 @@ try{
  try{while($true){$left=[int]($deadline-[DateTime]::UtcNow).TotalMilliseconds;Require ($left -gt 0);$read=$stream.ReadAsync($chunk,0,$chunk.Length);Require ($read.Wait($left));$count=$read.Result;if($count -eq 0){break};Require ($all.Length+$count -le 32768);$all.Write($chunk,0,$count)};$decoder=New-Object Text.UTF8Encoding($false,$true);$r=$decoder.GetString($all.ToArray())|ConvertFrom-Json}finally{$all.Dispose();[Array]::Clear($chunk,0,$chunk.Length)}
  Require ($r.action -cin @('capability','fresh'))
  $keys=@('schema','action','profile','operationId','outputDirectory','publisherPid','expectedAccountContextSha256','expectedHostContextSha256','slot')
+ if($r.profile -ceq 'accepted-inspection-standing-v1'){$keys+='attemptOrdinal'}
  if($r.action -ceq 'fresh'){$keys+=@('rootPid','observerPid','observerBirthAt','packetPath','packetSha256','ownerApprovalSha256')}
  Keys $r $keys
  Require ($r.schema -ceq 'forge.h444-er1-review-publisher-observation-request.v1')
- Require ($r.profile -cin @('accepted-inspection04-v1','synthetic-handoff-v1'))
+ Require ($r.profile -cin @('accepted-inspection04-v1','synthetic-handoff-v1','accepted-inspection-standing-v1'))
  Require ($r.operationId -cmatch '^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$')
  $base='D:\nursery\nursery\.git\forge-private-evidence\h444-er1-native-proof-2205f33d-20261213'
- $expected=if($r.profile -ceq 'accepted-inspection04-v1'){Join-Path $base 'accepted-inspection-04'}else{Join-Path $base ('offline-inspector-'+$r.operationId)}
+ if($r.profile -ceq 'accepted-inspection-standing-v1'){Require (($r.attemptOrdinal -is [int] -or $r.attemptOrdinal -is [long]) -and $r.attemptOrdinal -ge 1 -and $r.attemptOrdinal -le 6)}
+ $expected=if($r.profile -ceq 'accepted-inspection-standing-v1'){Join-Path $base ('accepted-inspection-'+([int]$r.attemptOrdinal+4).ToString('00'))}elseif($r.profile -ceq 'accepted-inspection04-v1'){Join-Path $base 'accepted-inspection-04'}else{Join-Path $base ('offline-inspector-'+$r.operationId)}
  Require ($r.outputDirectory -is [string] -and [IO.Path]::GetFullPath($r.outputDirectory) -ceq $expected)
  Keys $r.slot @('schema','operationId','outputDirectorySha256','pendingName','finalName','deviceId','inodeId')
  Require ($r.slot.schema -ceq 'forge.h444-er1-inventory-slot.v1' -and $r.slot.operationId -ceq $r.operationId)
@@ -77,13 +79,14 @@ public static class ForgeReviewCommandLine {
   Require ([IO.Path]::GetFullPath($first) -ieq $node -and [IO.Path]::GetFullPath($entry) -ieq $launcher)
   $arguments=@();for($i=2;$i -lt $argc;$i++){$arguments += [Runtime.InteropServices.Marshal]::PtrToStringUni([Runtime.InteropServices.Marshal]::ReadIntPtr($argv,$i*[IntPtr]::Size))}
   $seen=@{};for($i=0;$i -lt $arguments.Count;$i++){
-   $allowed=@('--dispatch','--profile','--packet','--packet-sha256','--owner-approval-sha256');if($r.profile -ceq 'synthetic-handoff-v1'){$allowed+='--operation-id'}
+   $allowed=@('--dispatch','--profile','--packet','--packet-sha256','--owner-approval-sha256');if($r.profile -ceq 'synthetic-handoff-v1'){$allowed+='--operation-id'};if($r.profile -ceq 'accepted-inspection-standing-v1'){$allowed+='--attempt-ordinal'}
    $flag=$arguments[$i];Require ($flag -cin $allowed -and -not $seen.ContainsKey($flag))
    if($flag -ceq '--dispatch'){$seen[$flag]=$true}else{$i++;Require ($i -lt $arguments.Count);$seen[$flag]=$arguments[$i]}
   }
-  $wantedCount=if($r.profile -ceq 'synthetic-handoff-v1'){6}else{5}
+  $wantedCount=if($r.profile -cin @('synthetic-handoff-v1','accepted-inspection-standing-v1')){6}else{5}
   Require ($seen.Count -eq $wantedCount -and $seen['--dispatch'] -eq $true -and $seen['--profile'] -ceq $r.profile)
   if($r.profile -ceq 'synthetic-handoff-v1'){Require ($seen['--operation-id'] -ceq $r.operationId)}
+  if($r.profile -ceq 'accepted-inspection-standing-v1'){Require ($seen['--attempt-ordinal'] -ceq [string]$r.attemptOrdinal)}
   Require ([IO.Path]::GetFullPath($seen['--packet']) -ceq $r.packetPath -and $seen['--packet-sha256'] -ceq $r.packetSha256 -and $seen['--owner-approval-sha256'] -ceq $r.ownerApprovalSha256)
  }finally{if($argv -ne [IntPtr]::Zero){[void][ForgeReviewCommandLine]::LocalFree($argv)}}
  }

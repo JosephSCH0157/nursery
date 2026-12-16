@@ -1,4 +1,4 @@
-// Pure metadata construction for one of TWO fixed generated timely cases. No IO,
+// Pure metadata construction for one of THREE fixed generated timely cases. No IO,
 // UUID/window minting, grants, approvals, processes, resources or crypto data.
 // The independent reviewer, never this builder, supplies both actual reviews.
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ const PROFILE='synthetic-handoff-v1',LAUNCHER='scripts/run-h444-er1-inspection-d
 const sha=v=>createHash('sha256').update(v).digest('hex');
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
 export const OBSERVER_REHEARSAL_MODE='inspector-after-write';
-export const OBSERVER_REHEARSAL_MODES=Object.freeze(['inspector-large','inspector-after-write']);
+export const OBSERVER_REHEARSAL_MODES=Object.freeze(['inspector-large','inspector-after-write','inspector-inventory-rejected']);
 export function observerRehearsalJsonBytes(v){return Buffer.from(JSON.stringify(v,null,2)+'\n');}
 function hash(v){assert.match(v??'',/^[a-f0-9]{64}$/);}
 function uuid(v){assert.match(v??'',/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);}
@@ -20,7 +20,7 @@ function clone(v){return structuredClone(v);}
 function record(value){return{value,sha256:sha(observerRehearsalJsonBytes(value))};}
 function sourceRows(rows){assert.ok(Array.isArray(rows)&&rows.length>0&&rows.length<=150);const map=new Map();for(const p of rows){assert.deepEqual(Object.keys(p).sort(),['path','sha256']);hash(p.sha256);assert.equal(typeof p.path,'string');assert.ok(!map.has(p.path));map.set(p.path,p.sha256);}return map;}
 export function buildObserverRehearsalPreparation({runId,operationId,window,repositoryCandidate,context,graph,sourcePrograms,publisherPrograms,observerPrograms,syntheticMode=OBSERVER_REHEARSAL_MODE,now=new Date()}={}){
- uuid(runId);uuid(operationId);assert.ok(OBSERVER_REHEARSAL_MODES.includes(syntheticMode),'two_fixed_timely_generated_modes');assert.match(repositoryCandidate,/^[a-f0-9]{40}$/);const source=sourceRows(sourcePrograms),worker=sourceRows(graph.programs);hash(graph.programClosureSha256);
+ uuid(runId);uuid(operationId);assert.ok(OBSERVER_REHEARSAL_MODES.includes(syntheticMode),'three_fixed_timely_generated_modes');assert.match(repositoryCandidate,/^[a-f0-9]{40}$/);const source=sourceRows(sourcePrograms),worker=sourceRows(graph.programs);hash(graph.programClosureSha256);
  assert.ok(worker.has('scripts/lib/h444-er1-confidential-synthetic-worker.mjs'),'fixed_generated_processor');assert.equal(worker.has('scripts/lib/synthetic-inspector-adapter.mjs'),false);
  for(const p of graph.programs)assert.equal(source.get(p.path),p.sha256);assert.equal(sha(canonical(graph.programs)),graph.programClosureSha256);
  const operatorPrograms=[...new Map([...graph.programs,...INSPECTION_PARENT_PROGRAMS.map(path=>({path,sha256:source.get(path)}))].map(p=>[p.path,p])).values()].sort((a,b)=>a.path.localeCompare(b.path));for(const p of operatorPrograms)hash(p.sha256);
