@@ -8,7 +8,7 @@ import {spawn} from 'node:child_process';
 import {PassThrough} from 'node:stream';
 import {resolve} from 'node:path';
 import * as actual from './lib/h444-er1-standing-inspection-authority.mjs';
-import {STANDING_METADATA_OUTPUT_KINDS,parseStandingMetadataArgs,parseStandingMetadataInput,readStandingMetadataInput,planStandingMetadataPublication,standingMetadataPostcondition,finishStandingMetadataPublication} from './prepare-h444-er1-standing-metadata.mjs';
+import {STANDING_METADATA_OUTPUT_KINDS,parseStandingMetadataArgs,parseStandingMetadataInput,readStandingMetadataInput,planStandingMetadataPublication,standingMetadataPostcondition,finishStandingMetadataPublication,validateStandingCustodyRetention} from './prepare-h444-er1-standing-metadata.mjs';
 const sha=b=>createHash('sha256').update(b).digest('hex'),json=v=>Buffer.from(JSON.stringify(v,null,2)+'\n'),h='a'.repeat(64),j='b'.repeat(64),candidate='c'.repeat(40);
 const text='SYNTHETIC METADATA ORDER\r\n',source=readFileSync(new URL('./lib/h444-er1-standing-inspection-authority.mjs',import.meta.url),'utf8');
 // Isolated pure policy only; production rejects this generated order unchanged.
@@ -85,6 +85,17 @@ test('publisher config binds actual final packet and independent gate without is
  const f=fixture(),packet={syntheticMetadataOnly:true},gate={syntheticReviewerOnly:true};f.outputs.set('operator-packet.json',json(packet));f.outputs.set('prechecked-review.json',json(gate));
  const value={schema:'forge.h444-er1-inspection-review-publisher-config.v1',profile:policy.STANDING_PROFILE,operationId:f.reservation.operationId,outputDirectory:f.output,packetSha256:sha(json(packet)),precheckedReviewSha256:sha(json(gate)),publisherPrograms:f.binding.publisherPrograms,publisherScenario:'normal'};
  assert.equal(planStandingMetadataPublication(args('output','publisher-config',value),envelope(f,value),f.options).name,'publisher-config.json');for(const patch of [{packetSha256:j},{precheckedReviewSha256:j},{publisherScenario:'synthetic-invalid-review'},{publisherPrograms:[]},{standingAuthority:f.authority}]){const bad={...value,...patch};assert.throws(()=>planStandingMetadataPublication(args('output','publisher-config',bad),envelope(f,bad),f.options));}
+});
+test('retained custody may outlive the unchanged execution window only within the exact parent cap',()=>{
+ const parent={schema:'forge.h444-er1-custody-renewal.v1',candidate:'2205f33d080581bea019728b64e63358b2a769f3',ciphertextSha256:policy.STANDING_SOURCE_SHA256,reuseApproved:true,reviewRetentionDeadline:'2026-12-21T02:23:21.0365844+00:00'},parentSha=sha(json(parent));
+ const value={ciphertextSha256:policy.STANDING_SOURCE_SHA256,parentCustodySha256:parentSha,retentionDeadline:policy.STANDING_RETENTION_DEADLINE};
+ assert.equal(validateStandingCustodyRetention(value,parent,{policy,window,parentCustodySha256:parentSha}),true);
+ assert.equal(validateStandingCustodyRetention({...value,retentionDeadline:window.expiresAt},parent,{policy,window,parentCustodySha256:parentSha}),true);
+ for(const patch of [{retentionDeadline:'2026-12-16T01:29:59Z'},{retentionDeadline:'2026-12-21T02:23:21.0365845Z'},{parentCustodySha256:j},{ciphertextSha256:j}])assert.throws(()=>validateStandingCustodyRetention({...value,...patch},parent,{policy,window,parentCustodySha256:parentSha}));
+ for(const patch of [{reuseApproved:false},{candidate:candidate},{ciphertextSha256:j},{reviewRetentionDeadline:'2026-12-22T00:00:00Z'}])assert.throws(()=>validateStandingCustodyRetention(value,{...parent,...patch},{policy,window,parentCustodySha256:parentSha}));
+ const f=fixture(),custody={...value,operationId:f.reservation.operationId,outputDirectorySha256:sha(f.output)};
+ // A generated lookalike is never substituted for immutable parent1a1f.
+ assert.throws(()=>planStandingMetadataPublication(args('output','custody',custody),envelope(f,custody),{...f.options,readParentCustody:()=>json(parent)}),/unchanged_original_parent_custody/);
 });
 test('post-publication deadline rejection retains actual created metadata facts without claiming timely success',()=>{
  const result={sha256:h,bytes:123,createOnly:true,dataFsyncCompletedBeforeVisibility:true},plan={window};
