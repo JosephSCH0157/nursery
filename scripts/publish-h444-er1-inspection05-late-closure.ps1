@@ -18,7 +18,7 @@ function Digest([byte[]]$bytes){$hasher=[Security.Cryptography.SHA256]::Create()
 function NoReparse([string]$path){$parents=New-Object 'Collections.Generic.List[string]';$parent=[IO.Path]::GetDirectoryName($path);while($parent){$parents.Add($parent);$parent=[IO.Path]::GetDirectoryName($parent)};for($index=$parents.Count-1;$index-ge 0;$index--){$ancestor=Get-Item -LiteralPath $parents[$index] -Force;Require ($ancestor.PSIsContainer-and (($ancestor.Attributes-band [IO.FileAttributes]::ReparsePoint)-eq 0))};$item=Get-Item -LiteralPath $path -Force;Require (($item.Attributes-band [IO.FileAttributes]::ReparsePoint)-eq 0);return $item}
 function PrivateAcl([string]$path,[string]$sid){
  $acl=Get-Acl -LiteralPath $path;Require ($acl.AreAccessRulesProtected-and $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value-ceq $sid)
- $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]));Require ($rules.Count-ge 2-and $rules.Count-le 4);$rights=@{}
+ $rules=@($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]));Require ($rules.Count-ge 2-and $rules.Count-le 4);$rights=@{};$rights[$sid]=[int64]0;$rights['S-1-5-18']=[int64]0
  foreach($rule in $rules){$id=$rule.IdentityReference.Value;Require (($id-ceq $sid-or $id-ceq 'S-1-5-18')-and $rule.AccessControlType-eq 'Allow'-and -not $rule.IsInherited-and ($rule.PropagationFlags-band [Security.AccessControl.PropagationFlags]::InheritOnly)-eq 0);$rights[$id]=$rights[$id]-bor [int64]$rule.FileSystemRights}
  foreach($id in @($sid,'S-1-5-18')){Require (($rights[$id]-band [int64][Security.AccessControl.FileSystemRights]::FullControl)-eq [int64][Security.AccessControl.FileSystemRights]::FullControl)}
 }

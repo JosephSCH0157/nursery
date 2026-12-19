@@ -11,6 +11,7 @@ test('publisher only creates protected new files and preserves failures',()=>{
  assert.match(source,/FileMode\]::CreateNew/);assert.match(source,/SetAccessRuleProtection\(\$true,\$false\)/);assert.match(source,/FileOptions\]::WriteThrough/);assert.match(source,/Flush\(\$true\)/);
  assert.doesNotMatch(source,/(?:Remove-Item|Move-Item|Set-Acl|WriteAllBytes|File\]::(?:Delete|Move|Copy)|Invoke-Expression|Start-Process|Stop-Process)/i);
  assert.match(source,/partialNewMetadataPreserved=\$true/);assert.match(source,/deleted=\$false;overwritten=\$false/);
+ assert.match(source,/\$rights\[\$sid\]=\[int64\]0;\$rights\['S-1-5-18'\]=\[int64\]0/);
 });
 test('publisher has a new bounded audit clock and requires explicitly late NoJob HOLD',()=>{
  assert.match(source,/TotalMinutes-le 30/);assert.match(source,/2026-12-21T02:23:21\.0365844Z/);assert.match(source,/UtcNow-lt \$expiresAt/);
