@@ -107,7 +107,7 @@ export function validateInspectionOperatorPacket(packet,{phase,profile,synthetic
  if(synthetic)assert.equal(packet.operationId,syntheticOperationId,'synthetic_CLI_operation_binding');
  assert.equal(packet.outputDirectory,inspectionProfileOutput(profile,packet.operationId,attemptOrdinal??packet.standingAuthority?.attemptOrdinal));assert.equal(packet.sourceRoot,INSPECTION_OPERATOR_ROOT);
  assert.equal(packet.schema,phase==='dispatch'?INSPECTION_OPERATOR_SCHEMA:INSPECTION_SLOT_PREPARATION_SCHEMA);
- if(profile===STANDING_PROFILE){exact(packet.standingAuthority,['orderSha256','sessionSha256','attemptOrdinal','reservationSha256','revisionOrdinal','revisionSha256']);const a=packet.standingAuthority;assert.equal(a.orderSha256,STANDING_ORDER);for(const k of ['sessionSha256','reservationSha256','revisionSha256'])hash(a[k]);assert.ok(Number.isSafeInteger(a.revisionOrdinal)&&a.revisionOrdinal>=1&&a.revisionOrdinal<=12);assert.equal(a.attemptOrdinal,attemptOrdinal??a.attemptOrdinal);inspectionProfileOutput(profile,packet.operationId,a.attemptOrdinal);}
+ if(profile===STANDING_PROFILE){const a=packet.standingAuthority,renewed=Object.hasOwn(a,'renewalSha256');exact(a,['orderSha256','sessionSha256','attemptOrdinal','reservationSha256','revisionOrdinal','revisionSha256',...(renewed?['renewalSha256']:[])]);assert.equal(a.orderSha256,STANDING_ORDER);for(const k of ['sessionSha256','reservationSha256','revisionSha256',...(renewed?['renewalSha256']:[])])hash(a[k]);assert.ok(Number.isSafeInteger(a.revisionOrdinal)&&a.revisionOrdinal>=1&&a.revisionOrdinal<=12);if(renewed)assert.ok(a.attemptOrdinal>=2&&a.revisionOrdinal>=2,'renewal_cannot_resume_original05');assert.equal(a.attemptOrdinal,attemptOrdinal??a.attemptOrdinal);inspectionProfileOutput(profile,packet.operationId,a.attemptOrdinal);}
  assert.match(packet.repositoryCandidate,/^[a-f0-9]{40}$/);hash(operatorProgramSha256);hash(ownerApprovalSha256);
  assert.equal(packet.operatorProgramSha256,operatorProgramSha256);assert.equal(packet.ownerApprovalSha256,ownerApprovalSha256);
  if(synthetic)assert.deepEqual(packet.syntheticSource,INSPECTION_SYNTHETIC_SOURCE);
@@ -159,10 +159,17 @@ export function validateInspectionOperatorPacket(packet,{phase,profile,synthetic
  }
  return structuredClone(packet);
 }
-export function validateInspectionOwnerApproval(owner,packet,{now=new Date(),standingReservation=null,standingSession=null,standingRevision=null}={}){
+export function validateInspectionOwnerApproval(owner,packet,{now=new Date(),standingReservation=null,standingSession=null,standingRevision=null,standingEffective=null}={}){
  data(owner);assert.equal(owner.schema,INSPECTION_OWNER_SCHEMA);assert.equal(owner.profile,packet.profile);
  const synthetic=packet.profile===SYNTHETIC_PROFILE;
- if(packet.profile===STANDING_PROFILE){assert.deepEqual(owner.standingAuthority,packet.standingAuthority);assert.equal(owner.standingOwnerT0,'2026-12-16T00:26:58Z');assert.equal(owner.standingOrderSha256,STANDING_ORDER);hash(owner.approvedPackageSha256);}
+  let standingOwner=null;
+  if(packet.profile===STANDING_PROFILE){
+   assert.ok(standingSession,'standing_owner_requires_original_session');
+   const renewed=Object.hasOwn(packet.standingAuthority,'renewalSha256');
+   if(renewed){hash(packet.standingAuthority.renewalSha256);assert.ok(standingEffective,'standing_renewal_requires_validated_effective_authority');assert.equal(standingEffective.renewalSha256,packet.standingAuthority.renewalSha256);hash(standingEffective.approvalTextSha256);assert.ok(utc(standingEffective.ownerT0)<=+now&&+now<utc(standingEffective.workDeadline));standingOwner=standingEffective;}
+   else{assert.equal(standingEffective?.renewalSha256??null,null,'old_packet_cannot_receive_ambient_renewal');standingOwner={ownerT0:'2026-12-16T00:26:58Z',approvalTextSha256:STANDING_ORDER,rawOwnerApprovalText:standingSession.rawOwnerOrderText,ownerApprovalReference:standingSession.ownerApprovalReference};}
+   assert.deepEqual(owner.standingAuthority,packet.standingAuthority);assert.equal(owner.standingOwnerT0,standingOwner.ownerT0);assert.equal(owner.standingOrderSha256,STANDING_ORDER);hash(owner.approvedPackageSha256);
+  }
  assert.equal(owner.scope,synthetic?'synthetic-offline-handoff':'read-only-dependency-inspection');
  for(const k of ['operationId','operatorProgramSha256','programClosureSha256','moduleGraphProofSha256'])assert.equal(owner[k],packet[k]);
  assert.equal(owner.outputDirectorySha256,sha(packet.outputDirectory));
@@ -170,7 +177,7 @@ export function validateInspectionOwnerApproval(owner,packet,{now=new Date(),sta
  else{assert.equal(Object.hasOwn(owner,'syntheticSourceDescriptorSha256'),false);assert.equal(owner.sourceCiphertextSha256,SOURCE_SHA);}
  assert.equal(owner.inventoryProfile,'full-source-v2');assert.equal(owner.inventoryRepresentation,'lossless-deflate-v1');
  assert.equal(owner.maximumAttempts,1);assert.equal(owner.automaticRetries,0);assert.equal(owner.abandonedSlotDisposalApproved,true);
- assert.equal(canonical(owner.window),canonical(packet.window));if(packet.profile===STANDING_PROFILE){assert.equal(owner.ownerApprovalObservedAt,'2026-12-16T00:26:58Z');assert.equal(typeof owner.rawOwnerApprovalText,'string');assert.equal(sha(Buffer.from(owner.rawOwnerApprovalText,'utf8')),STANDING_ORDER);assert.ok(standingReservation&&standingSession&&standingRevision,'standing_owner_requires_bound_ledger');assert.equal(owner.approvedPackageSha256,standingRevision.packageSha256);assert.equal(owner.rawOwnerApprovalText,standingSession.rawOwnerOrderText);assert.equal(owner.ownerApprovalReference,standingSession.ownerApprovalReference);assert.equal(standingReservation.operationId,packet.operationId);assert.equal(canonical(standingReservation.window),canonical(packet.window));assert.ok(utc(owner.recordedAt)>=utc(standingReservation.reservedAt)&&utc(owner.recordedAt)<=+now&&+now<utc(packet.window.dispatchBefore));}else assert.ok(utc(owner.recordedAt)<=utc(packet.window.notBefore)&&utc(owner.recordedAt)<=+now);
+  assert.equal(canonical(owner.window),canonical(packet.window));if(packet.profile===STANDING_PROFILE){assert.equal(owner.ownerApprovalObservedAt,standingOwner.ownerT0);assert.equal(typeof owner.rawOwnerApprovalText,'string');assert.equal(sha(Buffer.from(owner.rawOwnerApprovalText,'utf8')),standingOwner.approvalTextSha256);assert.ok(standingReservation&&standingSession&&standingRevision,'standing_owner_requires_bound_ledger');assert.equal(owner.approvedPackageSha256,standingRevision.packageSha256);assert.equal(owner.rawOwnerApprovalText,standingOwner.rawOwnerApprovalText);assert.equal(owner.ownerApprovalReference,standingOwner.ownerApprovalReference);assert.equal(standingReservation.operationId,packet.operationId);assert.equal(canonical(standingReservation.window),canonical(packet.window));assert.ok(utc(owner.recordedAt)>=utc(standingReservation.reservedAt)&&utc(owner.recordedAt)<=+now&&+now<utc(packet.window.dispatchBefore));}else assert.ok(utc(owner.recordedAt)<=utc(packet.window.notBefore)&&utc(owner.recordedAt)<=+now);
  assert.ok(typeof owner.ownerApprovalReference==='string'&&owner.ownerApprovalReference.length>0&&owner.ownerApprovalReference.length<=512);
  for(const k of ['accountContextSha256','hostContextSha256'])assert.equal(owner[k],packet.context[k]);
  if(packet.request){assert.equal(owner.owner,packet.expected.owner);assert.equal(owner.ownerApprovalReference,packet.expected.ownerApprovalReference);}
@@ -404,7 +411,7 @@ export async function mainInspectionDispatch(argv=process.argv.slice(2)){
  const ownerBytes=metadata(args.outputDirectory,'owner-approval.json');assert.equal(sha(ownerBytes),args.ownerApprovalSha256);
  if(packet.profile!==STANDING_PROFILE)validateInspectionOwnerApproval(JSON.parse(ownerBytes),packet);
  const libs=await libraries(packet);
- if(packet.profile===STANDING_PROFILE){const observed=libs.standing.assertStandingPacket(packet);const approvedOwner=JSON.parse(ownerBytes);validateInspectionOwnerApproval(approvedOwner,packet,{standingReservation:observed.reservation,standingSession:observed.session,standingRevision:observed.revision});assert.equal(approvedOwner.approvedPackageSha256,observed.revision.packageSha256);assert.equal(approvedOwner.rawOwnerApprovalText,observed.session.rawOwnerOrderText);assert.ok(utc(approvedOwner.recordedAt)>=utc(observed.reservation.reservedAt));}
+ if(packet.profile===STANDING_PROFILE){const observed=libs.standing.assertStandingPacket(packet);const approvedOwner=JSON.parse(ownerBytes);validateInspectionOwnerApproval(approvedOwner,packet,{standingReservation:observed.reservation,standingSession:observed.session,standingRevision:observed.revision,standingEffective:observed.effective});assert.equal(approvedOwner.approvedPackageSha256,observed.revision.packageSha256);assert.equal(approvedOwner.rawOwnerApprovalText,observed.effective.rawOwnerApprovalText);assert.ok(utc(approvedOwner.recordedAt)>=utc(observed.reservation.reservedAt));}
  // The first successful fixed-helper directory verification establishes the
  // private metadata writer precondition. Later failure records are best effort
  // within the unchanged original expiry; failures never trigger a second Job.

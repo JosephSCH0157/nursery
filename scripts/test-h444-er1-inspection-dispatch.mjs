@@ -136,6 +136,35 @@ test('owner scope explicitly includes narrow new-slot abandonment and excludes e
  const o=owner(p);o.recordedAt='2026-12-16T12:00:01.000Z';assert.throws(()=>validateInspectionOwnerApproval(o,p,{now}));
  const q=owner(p);q.outputDirectorySha256=h(1);assert.throws(()=>validateInspectionOwnerApproval(q,p,{now}));
 });
+function renewedOwnerFixture(){
+ const p=fixture(),renewalSha256=h(7),text='GENERATED_RENEWAL_APPROVAL_FIXTURE',at=new Date('2026-12-19T16:00:10.000Z');
+ p.profile='accepted-inspection-standing-v1';p.outputDirectory=resolve(ROOT,'.git/forge-private-evidence/h444-er1-native-proof-2205f33d-20261213/accepted-inspection-06');
+ p.window={notBefore:'2026-12-19T16:00:00.000Z',dispatchBefore:'2026-12-19T16:25:00.000Z',expiresAt:'2026-12-19T16:30:00.000Z'};
+ p.standingAuthority={orderSha256:'33b9dfa4b31ea27aa25dd19259ed45c5e7bf2fbdba0f6a42cff93248154a25ca',sessionSha256:h(1),attemptOrdinal:2,reservationSha256:h(2),revisionOrdinal:2,revisionSha256:h(3),renewalSha256};
+ p.expected.ownerApprovalReference='generated-renewal-reference';
+ const effective={renewalSha256,ownerT0:'2026-12-19T15:19:40Z',workDeadline:'2026-12-20T03:19:40Z',cleanupDeadline:'2026-12-20T04:19:40Z',rawOwnerApprovalText:text,approvalTextSha256:sha(text),ownerApprovalReference:p.expected.ownerApprovalReference};
+ const o={...owner(p),window:{...p.window},outputDirectorySha256:sha(p.outputDirectory),standingAuthority:structuredClone(p.standingAuthority),standingOwnerT0:effective.ownerT0,standingOrderSha256:p.standingAuthority.orderSha256,approvedPackageSha256:h(8),ownerApprovalObservedAt:effective.ownerT0,rawOwnerApprovalText:text,ownerApprovalReference:effective.ownerApprovalReference,recordedAt:'2026-12-19T16:00:02.000Z'};
+ const options={now:at,standingReservation:{operationId:op,window:{...p.window},reservedAt:p.window.notBefore},standingSession:{rawOwnerOrderText:'OLD_UNCHANGED_SESSION',ownerApprovalReference:'old-reference'},standingRevision:{packageSha256:h(8)},standingEffective:effective};
+ return{p,o,options};
+}
+test('renewed owner approval requires explicit matching effective authority and fresh owner evidence',()=>{
+ const {p,o,options}=renewedOwnerFixture();assert.equal(validateInspectionOwnerApproval(o,p,options),true);
+ for(const change of [v=>v.standingOwnerT0='2026-12-16T00:26:58Z',v=>v.ownerApprovalObservedAt='2026-12-16T00:26:58Z',v=>v.rawOwnerApprovalText+='CHANGED',v=>v.ownerApprovalReference='old-reference',v=>v.standingAuthority.renewalSha256=h(9)]){const value=structuredClone(o);change(value);assert.throws(()=>validateInspectionOwnerApproval(value,p,options));}
+ assert.throws(()=>validateInspectionOwnerApproval(o,p,{...options,standingEffective:null}));
+ assert.throws(()=>validateInspectionOwnerApproval(o,p,{...options,standingEffective:{...options.standingEffective,renewalSha256:h(9)}}));
+ assert.throws(()=>validateInspectionOwnerApproval(o,p,{...options,now:new Date(options.standingEffective.workDeadline)}));
+});
+test('fresh effective clocks cannot ambiently renew a packet without its renewal binding',()=>{
+ const {p,o,options}=renewedOwnerFixture();delete p.standingAuthority.renewalSha256;delete o.standingAuthority.renewalSha256;
+ assert.throws(()=>validateInspectionOwnerApproval(o,p,options),/old_packet_cannot_receive_ambient_renewal/);
+ assert.throws(()=>validateInspectionOwnerApproval(o,p,{...options,standingEffective:null}));
+});
+test('standing packet admission accepts only the bounded explicit seventh renewal reference',()=>{
+ const p=fixture('prepare-slot'),fresh=renewedOwnerFixture();p.profile=fresh.p.profile;p.outputDirectory=fresh.p.outputDirectory;p.window=fresh.p.window;p.standingAuthority=fresh.p.standingAuthority;
+ const checkPacket=value=>validateInspectionOperatorPacket(value,{phase:'prepare-slot',profile:value.profile,attemptOrdinal:value.standingAuthority.attemptOrdinal,ownerApprovalSha256:value.ownerApprovalSha256,operatorProgramSha256:value.operatorProgramSha256,now:fresh.options.now});
+ assert.doesNotThrow(()=>checkPacket(p));
+ for(const change of [a=>a.renewalSha256='invalid',a=>a.attemptOrdinal=1,a=>a.revisionOrdinal=1,a=>a.attemptOrdinal=7,a=>a.unapprovedField=true]){const v=structuredClone(p);change(v.standingAuthority);assert.throws(()=>checkPacket(v));}
+});
 test('fixed metadata helper sanitizer rejects raw or unbound result shapes',()=>{
  const identity={schema:'forge.h444-er1-windows-context.v1',verified:true,accountContextSha256:h(1),hostContextSha256:h(2)};
  assert.deepEqual(sanitizeInspectionMetadataHelperResult('identity',Buffer.from(JSON.stringify(identity))),identity);

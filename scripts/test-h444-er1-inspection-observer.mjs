@@ -80,6 +80,19 @@ test('synthetic authority binds only its actual owner-fixture hash while live04 
  assert.equal(validateInspectionObserverAuthority(live.config,{approvedPackageSha256:h(8)},live.config.ownerApprovalSha256),true);assert.throws(()=>validateInspectionObserverAuthority(live.config,{},live.config.ownerApprovalSha256));
  assert.throws(()=>buildInspectionObserverConfig(fake.packet,{approvedPackageSha256:h(8),observerPrograms:fake.config.observerPrograms,now:new Date(start+1000)}));
 });
+test('observer renewed owner identity requires an explicit matching verified epoch',()=>{
+ const f=fixture('accepted-inspection04-v1'),config=structuredClone(f.config);
+ config.profile='accepted-inspection-standing-v1';config.standingAuthority={renewalSha256:h(7)};
+ const effective={renewalSha256:h(7),ownerT0:'2026-12-19T15:19:40Z'};
+ const owner={approvedPackageSha256:h(8),standingAuthority:structuredClone(config.standingAuthority),standingOwnerT0:effective.ownerT0,standingOrderSha256:'33b9dfa4b31ea27aa25dd19259ed45c5e7bf2fbdba0f6a42cff93248154a25ca'};
+ assert.equal(validateInspectionObserverAuthority(config,owner,config.ownerApprovalSha256,{standingEffective:effective}),true);
+ assert.throws(()=>validateInspectionObserverAuthority(config,owner,config.ownerApprovalSha256));
+ assert.throws(()=>validateInspectionObserverAuthority(config,owner,config.ownerApprovalSha256,{standingEffective:{...effective,renewalSha256:h(9)}}));
+ assert.throws(()=>validateInspectionObserverAuthority(config,{...owner,standingOwnerT0:'2026-12-16T00:26:58Z'},config.ownerApprovalSha256,{standingEffective:effective}));
+ delete config.standingAuthority.renewalSha256;delete owner.standingAuthority.renewalSha256;
+ assert.throws(()=>validateInspectionObserverAuthority(config,owner,config.ownerApprovalSha256,{standingEffective:effective}),/observer_old_packet_cannot_receive_ambient_renewal/);
+ assert.throws(()=>validateInspectionObserverAuthority(config,owner,config.ownerApprovalSha256));
+});
 test('a HOLD Job or unbound retention metadata cannot be labelled acknowledged final',()=>{
  const f=fixture(),final={...f.pending,bytes:'552841'},receipt={result:{status:'INSPECTED_WITH_EXPLICIT_HOLDS',encryptedInventorySha256:h(8)}},retained={schema:'forge.h444-er1-retained-inventory-metadata.v1',operationId:f.config.operationId,
  deviceId:final.deviceId,inodeId:final.inodeId,bytes:final.bytes,encryptedInventorySha256:h(8),finalRetained:true,parentContentRead:false,certified:false};assert.equal(validateInspectionObserverAcknowledgement(f.config,receipt,retained,final),true);
