@@ -7,8 +7,8 @@ $base='D:\nursery\nursery\.git\forge-private-evidence\h444-er1-native-proof-2205
 $inputBase='C:\Users\Iam11\.codex\visualizations\2026\12\11\01a2664d-135c-7661-b437-4098433a12bc'
 $operation='8c41ff53-f8d3-47e5-a803-786b831511da'
 $names=@(
- @('h444-inspection05-late-audit-plan-20261219-r2.json','autonomous-attempt-01-late-audit-plan-20261219.json'),
- @('h444-inspection05-late-audit-preflight-review-20261219-r2.json','autonomous-attempt-01-late-audit-preflight-review-20261219.json'),
+ @('h444-inspection05-late-audit-plan-20261219-r3.json','autonomous-attempt-01-late-audit-plan-20261219.json'),
+ @('h444-inspection05-late-audit-preflight-review-20261219-r3.json','autonomous-attempt-01-late-audit-preflight-review-20261219.json'),
  @('h444-inspection05-late-audit-result-20261219.json','autonomous-attempt-01-late-audit-result-20261219.json'),
  @('h444-inspection05-late-audit-post-review-20261219.json','autonomous-attempt-01-independent-terminal-review.json'),
  @('h444-inspection05-late-terminal-20261219.json','autonomous-attempt-01-terminal.json')
