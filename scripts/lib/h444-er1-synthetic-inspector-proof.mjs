@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,lstatSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {buildExpandedDependencyFixture,buildLargeProjectionDependencyFixture,verifySyntheticSuppliedCommitments} from '../fixtures/h444-er1-expanded-dependency.mjs';
+import {buildExpandedDependencyFixture,buildLargeProjectionDependencyFixture,verifySyntheticSuppliedCommitments,resealSyntheticExpandedBundle} from '../fixtures/h444-er1-expanded-dependency.mjs';
 import {buildSyntheticInspectionFixture,sealSyntheticCryptoBundle} from '../fixtures/h444-er1-inspection-request.mjs';
 import {inspectAcceptedRecoveryDependencies} from './h444-er1-accepted-inspector.mjs';
 import {encryptExportBundle,decryptExportBundle,clearExportBundle,decryptMetadataEvidence,verifyOutputDirectory} from './storage-h444-output.mjs';
@@ -16,7 +16,7 @@ import {validateInventorySlot} from './h444-er1-inventory-slot-policy.mjs';
 import {verifySyntheticConfidentialProgramClosure} from './h444-er1-confidential-program-closure.mjs';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
-export const SYNTHETIC_INSPECTOR_MODES=Object.freeze(['inspector-large','inspector-authentication-rejected','inspector-inventory-rejected',
+export const SYNTHETIC_INSPECTOR_MODES=Object.freeze(['inspector-large','inspector-authentication-rejected','inspector-inventory-rejected','inspector-secret-rejected',
   'inspector-before-write','inspector-after-create','inspector-after-write','inspector-after-readback','inspector-link-ack-rejected','inspector-after-link','inspector-before-pending-remove','inspector-late-commit',
   'inspector-stall-after-write','inspector-stall-after-link']);
 export async function runSyntheticInspectorProof(payload,context){
@@ -34,7 +34,12 @@ export async function runSyntheticInspectorProof(payload,context){
     const a=await verifyConfidentialFileAcl([file],{...helperOptions,terminationReceipt:async()=>{currentClose=await context.terminationReceipt();return currentClose;}});
     assert.equal(a.verified,true);assert.equal(a.accountContextSha256,identity.accountContextSha256);return {...a,terminationReceipt:currentClose};};
   const programBytes=new Map(payload.programs.map(p=>{const full=resolve(root,p.path);assert.ok(full.toLowerCase().startsWith(root.toLowerCase()+'\\'));const b=readFileSync(full);assert.equal(sha(b),p.sha256);return [p.path,b];}));
-  const source=sealSyntheticCryptoBundle((payload.mode==='inspector-large'?buildLargeProjectionDependencyFixture:buildExpandedDependencyFixture)({sha256:sha}));
+  const generated=(payload.mode==='inspector-large'?buildLargeProjectionDependencyFixture:buildExpandedDependencyFixture)({sha256:sha});
+  if(payload.mode==='inspector-secret-rejected'){
+    const role=JSON.parse(generated.files.get('role-and-acl-manifest.json'));role.raw_user_meta_data={syntheticFixture:true};
+    generated.files.set('role-and-acl-manifest.json',Buffer.from(JSON.stringify(role)));resealSyntheticExpandedBundle(generated,{sha256:sha});
+  }
+  const source=sealSyntheticCryptoBundle(generated);
   const manifestBytes=source.files.get('role-and-acl-manifest.json').length;
   let cipher,ownedResult,metrics,readbackVerified=false,coverageVerified=false,decodedInventoryBytes,faultReached=false,publicationForCleanup,proofRecorded=false,actualSourceGraphVerified=false,suppliedCommitmentCoverage=null;
   try{
@@ -67,7 +72,9 @@ export async function runSyntheticInspectorProof(payload,context){
       authenticateEnvelope:async bytes=>{
         if(payload.mode==='inspector-authentication-rejected'){const bad=Buffer.from(bytes);try{bad[bad.length-1]^=1;faultReached=true;return await decryptExportBundle(bad);}finally{bad.fill(0);}}
         const b=await decryptExportBundle(bytes);
-        if(payload.mode==='inspector-inventory-rejected'){b.files.get('schema.sql').fill(0);faultReached=true;}return b;
+        if(payload.mode==='inspector-inventory-rejected'){b.files.get('schema.sql').fill(0);faultReached=true;}
+        if(payload.mode==='inspector-secret-rejected'){assert.deepEqual(JSON.parse(b.files.get('role-and-acl-manifest.json')).raw_user_meta_data,{syntheticFixture:true});faultReached=true;}
+        return b;
       },clearEnvelope:clearExportBundle,
       createEncryptedInventoryPublication:bytes=>{
         metrics=recoveryInventoryEncodingMetrics(bytes);
@@ -109,10 +116,15 @@ export async function runSyntheticInspectorProof(payload,context){
     else{assert.equal(ownedResult.status,'HOLD');assert.equal(ownedFinalPresent,false);
       const stage=ownedResult.stageReceipts;
       assert.equal(stage.authentication,payload.mode==='inspector-authentication-rejected'?'REJECTED':'COMPLETED');
-      assert.equal(stage.inventory,payload.mode==='inspector-authentication-rejected'?'NOT_STARTED':payload.mode==='inspector-inventory-rejected'?'REJECTED':'COMPLETED');
-      assert.equal(stage.publication,['inspector-authentication-rejected','inspector-inventory-rejected'].includes(payload.mode)?'NOT_STARTED':'REJECTED');
+      assert.equal(stage.inventory,payload.mode==='inspector-authentication-rejected'?'NOT_STARTED':['inspector-inventory-rejected','inspector-secret-rejected'].includes(payload.mode)?'REJECTED':'COMPLETED');
+      assert.equal(stage.publication,['inspector-authentication-rejected','inspector-inventory-rejected','inspector-secret-rejected'].includes(payload.mode)?'NOT_STARTED':'REJECTED');
       assert.equal(stage.cleanup,'VERIFIED');
       if(payload.mode==='inspector-inventory-rejected')assert.equal(ownedResult.inventoryRejectionCode,'EXPANDED_EXTRACTION_ARTIFACT_RECEIPT_HASH');
+      if(payload.mode==='inspector-secret-rejected'){
+        assert.equal(ownedResult.reason,'INSPECTION_OR_SAFEGUARD_REJECTED');
+        assert.equal(ownedResult.inventoryRejectionCode,'EXPANDED_EXTRACTION_SECRET_CONTENT_DETECTED');
+        assert.deepEqual(ownedResult.secretScreenDiagnostic,{schema:'forge.h444-er1-secret-screen-diagnostic.v1',rule:'SENSITIVE_FIELD_VALUE',member:'ROLE_ACL_OBJECT',valueKind:'OBJECT'});
+      }
     }
     assert.equal(faultReached,true,'intended_synthetic_boundary_not_reached');
     await context.terminationReceipt();

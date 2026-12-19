@@ -9,18 +9,19 @@ function fixture(mode){
  const stages={schema:'forge.h444-er1-inspection-stage-receipts.v1',authentication:'COMPLETED',inventory:'COMPLETED',publication:'REJECTED',cleanup:'VERIFIED'};
  if(mode==='inspector-large')stages.publication='COMPLETED';
  if(mode==='inspector-authentication-rejected')Object.assign(stages,{authentication:'REJECTED',inventory:'NOT_STARTED',publication:'NOT_STARTED'});
- if(mode==='inspector-inventory-rejected')Object.assign(stages,{inventory:'REJECTED',publication:'NOT_STARTED'});
+ if(['inspector-inventory-rejected','inspector-secret-rejected'].includes(mode))Object.assign(stages,{inventory:'REJECTED',publication:'NOT_STARTED'});
  const result={schema:'forge.h444-er1-accepted-dependency-inspection.v1',status:mode==='inspector-large'?'INSPECTED_WITH_EXPLICIT_HOLDS':'HOLD',restored:false,certified:false,automaticRetries:0,stageReceipts:stages};
  if(mode==='inspector-large')Object.assign(result,{evidenceKind:'synthetic-offline',encryptedInventorySha256:'f'.repeat(64),legacyProjectionDiagnostic:'RANGE_ERROR_REPRODUCED'});
  if(mode==='inspector-inventory-rejected')result.inventoryRejectionCode='EXPANDED_EXTRACTION_ARTIFACT_RECEIPT_HASH';
+ if(mode==='inspector-secret-rejected')Object.assign(result,{reason:'INSPECTION_OR_SAFEGUARD_REJECTED',inventoryRejectionCode:'EXPANDED_EXTRACTION_SECRET_CONTENT_DETECTED',secretScreenDiagnostic:{schema:'forge.h444-er1-secret-screen-diagnostic.v1',rule:'SENSITIVE_FIELD_VALUE',member:'ROLE_ACL_OBJECT',valueKind:'OBJECT'}});
  const binding={candidate:CONFIDENTIAL_CANDIDATE,operationId,programClosureSha256:'a'.repeat(64),moduleGraphProofSha256:'b'.repeat(64)};
  const receipt={schema:'forge.h444-er1-confidential-job.v1',...binding,workerCreated:true,jobAssigned:true,gateOpened:true,jobFlags:0x2208,jobMemoryLimit:1073741824,jobProcessLimit:4,logicalProcessors:12,cpuRate:2500,workerExitObserved:true,activeProcessesAtClose:0,terminationVerified:true,restored:false,certified:false,automaticRetries:0,status:'COMPLETED_WITH_HOLDS',reason:'NATURAL_CLOSE',workerExitCode:0,jobKillRequested:false,deadlineReached:false,stdoutOverflowObserved:false,stderrBytesObserved:0,publicResultRejected:false,drainCheckCount:10,maximumDrainActiveProcessesObserved:1,result};
- Object.assign(receipt,{stageReceiptCount:mode==='inspector-authentication-rejected'?2:mode==='inspector-inventory-rejected'?4:6,stageReceiptFinal:true,stageReceipts:stages});
+ Object.assign(receipt,{stageReceiptCount:mode==='inspector-authentication-rejected'?2:['inspector-inventory-rejected','inspector-secret-rejected'].includes(mode)?4:6,stageReceiptFinal:true,stageReceipts:stages});
  const proof={schema:'forge.h444-er1-synthetic-inspector-proof.v1',operationId,mode,syntheticOnly:true,acceptedSourceOpened:false,actualSourceGraphVerified:true,actualProgramClosureSha256:binding.programClosureSha256,moduleGraphProofSha256:binding.moduleGraphProofSha256,restored:false,certified:false,partialInventoryCount:0,result:structuredClone(result),faultWitness:{mode,reached:true},ownedFinalPresent:mode==='inspector-large',readbackVerified:mode==='inspector-large',coverageVerified:mode==='inspector-large',suppliedCommitmentCoverage:mode==='inspector-large'?{groups:8,fields:44,verified:true}:null,manifestBytes:49882640,decodedInventoryBytes:51000000,metrics:{encodedBytes:1000000}};
  return {receipt,binding,proof};
 }
 test('each fixed native case requires its own exact outcome and actual fault witness',()=>{
- assert.equal(INSPECTOR_NATIVE_MODES.length,13);assert.equal(new Set(INSPECTOR_NATIVE_MODES).size,13);
+ assert.equal(INSPECTOR_NATIVE_MODES.length,14);assert.equal(new Set(INSPECTOR_NATIVE_MODES).size,14);
  for(const mode of INSPECTOR_NATIVE_MODES.filter(m=>!m.startsWith('inspector-stall-'))){const f=fixture(mode);assert.doesNotThrow(()=>validateSyntheticInspectorCase(f.receipt,f.binding,mode,f.proof));
   for(const mutate of [p=>p.faultWitness.reached=false,p=>p.faultWitness.mode='inspector-other',p=>p.faultWitness.extra='data',p=>p.mode='inspector-other',p=>p.partialInventoryCount=1,p=>p.acceptedSourceOpened=true,p=>p.actualSourceGraphVerified=false,p=>p.actualProgramClosureSha256='c'.repeat(64),p=>p.moduleGraphProofSha256='c'.repeat(64),p=>p.operationId='b1111111-1111-4111-8111-111111111111']){const p=structuredClone(f.proof);mutate(p);assert.throws(()=>validateSyntheticInspectorCase(f.receipt,f.binding,mode,p));}
  }
@@ -58,6 +59,15 @@ test('actual positive and rejected inventory cases require their exact transport
   }
   assert.doesNotThrow(()=>validateSyntheticInspectorCase(f.receipt,f.binding,mode,f.proof));
  }
+});
+
+test('new secret mode cannot reuse artifact rejection or omit or forge its closed transported diagnostic',()=>{
+ const f=fixture('inspector-secret-rejected');
+ for(const mutate of [v=>delete v.reason,v=>v.reason='CONFIDENTIAL_PROCESS_CLOSURE_UNVERIFIED',v=>delete v.secretScreenDiagnostic,v=>v.inventoryRejectionCode='EXPANDED_EXTRACTION_ARTIFACT_RECEIPT_HASH',v=>v.secretScreenDiagnostic.rule='BEARER_TOKEN',v=>v.secretScreenDiagnostic.member='PROJECTION_ROW',v=>v.secretScreenDiagnostic.valueKind='STRING',v=>v.secretScreenDiagnostic.extra='PRIVATE',v=>v.stageReceipts.publication='REJECTED']){
+  const p=structuredClone(f.proof),r=structuredClone(f.receipt);mutate(p.result);r.result=structuredClone(p.result);r.stageReceipts=r.result.stageReceipts;
+  assert.throws(()=>validateSyntheticInspectorCase(r,f.binding,'inspector-secret-rejected',p));
+ }
+ assert.doesNotThrow(()=>validateSyntheticInspectorCase(f.receipt,f.binding,'inspector-secret-rejected',f.proof));
 });
 test('natural process and Job closure are required independently of a plausible proof file',()=>{
  const f=fixture('inspector-after-link');for(const mutate of [r=>r.status='HOLD',r=>r.workerExitCode=1,r=>r.terminationVerified=false,r=>r.activeProcessesAtClose=1,r=>r.jobKillRequested=true,r=>r.deadlineReached=true,r=>r.stderrBytesObserved=1,r=>r.maximumDrainActiveProcessesObserved=2,r=>r.drainCheckCount=17,r=>r.stageReceiptCount=5,r=>r.stageReceiptFinal=false,r=>r.jobMemoryLimit=2147483648,r=>r.jobProcessLimit=5]){

@@ -9,7 +9,7 @@ import {encodeRecoveryInventory} from './h444-er1-inventory-encoding.mjs';
 import {validateInspectionStageReceipts,INSPECTION_STAGE_RECEIPTS_SCHEMA} from './h444-er1-inspection-stage-receipts.mjs';
 import {validateInventorySlot} from './h444-er1-inventory-slot-policy.mjs';
 import {parseH444ProjectionInsert,probeLegacyProjectionInsert} from './h444-er1-projection-sql.mjs';
-import {inventoryAssertions,inventoryRejectionCode,markInventoryAssertion} from './h444-er1-inventory-rejection.mjs';
+import {inventoryAssertions,inventoryRejectionCode,markInventoryAssertion,secretScreenDiagnostic} from './h444-er1-inventory-rejection.mjs';
 const inventoryAssert=inventoryAssertions();
 
 export const ACCEPTED_INSPECTOR_SCHEMA='forge.h444-er1-accepted-dependency-inspection.v1';
@@ -144,11 +144,12 @@ export function inventoryAuthenticatedBundle(bundle,{projectionDiagnostic=null}=
  * Adapter source and every crypto dependency must be in reviewed programBytes. */
 export async function inspectAcceptedRecoveryDependencies({request,expected,records,programBytes,ciphertext},adapters){
   let bundle,payload,ownedCiphertext,publication,ownedOperations=false,cleanupFailed=false,result,clearAttempted=false,sourceReleased=false,closureFresh=false;
-  let inventoryPhase='BASE_INVENTORY',rejectionCode=null,legacyDiagnostic='NOT_RUN';
+  let inventoryPhase='BASE_INVENTORY',rejectionCode=null,legacyDiagnostic='NOT_RUN',secretDiagnostic=null;
   const stages={schema:INSPECTION_STAGE_RECEIPTS_SCHEMA,authentication:'NOT_STARTED',inventory:'NOT_STARTED',publication:'NOT_STARTED',cleanup:'NOT_REQUIRED'};
   const reject=()=>{for(const key of ['authentication','inventory','publication'])if(stages[key]==='STARTED')stages[key]='REJECTED';};
-  const diagnostics=()=>({...(rejectionCode?{inventoryRejectionCode:rejectionCode}:{}),...(legacyDiagnostic!=='NOT_RUN'?{legacyProjectionDiagnostic:legacyDiagnostic}:{})});
-  const holdResult=(reason='INSPECTION_OR_SAFEGUARD_REJECTED')=>({schema:ACCEPTED_INSPECTOR_SCHEMA,status:'HOLD',reason,restored:false,certified:false,plaintextPublished:false,automaticRetries:0,...diagnostics()});
+  const diagnostics=(reason='INSPECTION_OR_SAFEGUARD_REJECTED')=>({...(rejectionCode?{inventoryRejectionCode:rejectionCode}:{}),...(legacyDiagnostic!=='NOT_RUN'?{legacyProjectionDiagnostic:legacyDiagnostic}:{}),
+    ...(secretDiagnostic&&reason==='INSPECTION_OR_SAFEGUARD_REJECTED'&&rejectionCode==='EXPANDED_EXTRACTION_SECRET_CONTENT_DETECTED'&&stages.authentication==='COMPLETED'&&stages.inventory==='REJECTED'&&stages.publication==='NOT_STARTED'?{secretScreenDiagnostic:secretDiagnostic}:{})});
+  const holdResult=(reason='INSPECTION_OR_SAFEGUARD_REJECTED')=>({schema:ACCEPTED_INSPECTOR_SCHEMA,status:'HOLD',reason,restored:false,certified:false,plaintextPublished:false,automaticRetries:0,...diagnostics(reason)});
   const now=adapters?.now??(()=>new Date());
   const recordStage=()=>{if(typeof adapters?.recordStageReceipt==='function')adapters.recordStageReceipt(validateInspectionStageReceipts({...stages}),{final:false});};
   const clock=()=>{const at=+new Date(now());assert.ok(at>=Date.parse(request.window.notBefore)&&at<Date.parse(request.window.dispatchBefore),'inspection_window_closed');};
@@ -293,7 +294,13 @@ export async function inspectAcceptedRecoveryDependencies({request,expected,reco
     result={schema:ACCEPTED_INSPECTOR_SCHEMA,status:'INSPECTED_WITH_EXPLICIT_HOLDS',evidenceKind:request.evidenceKind,encryptedInventorySha256:published.sha256,
       foreignKeyCount:inventory.foreignKeys.length,projectionCount:inventory.projections.length,holdCodes:inventory.holds,
       complete:false,restored:false,certified:false,plaintextPublished:false,automaticRetries:0,...diagnostics()};
-  }catch(error){if(stages.inventory==='STARTED')rejectionCode=inventoryRejectionCode(error,inventoryPhase);reject();result=holdResult();}
+  }catch(error){
+    if(stages.inventory==='STARTED'){
+      rejectionCode=inventoryRejectionCode(error,inventoryPhase);
+      if(inventoryPhase==='EXPANDED_EXTRACTION'&&rejectionCode==='EXPANDED_EXTRACTION_SECRET_CONTENT_DETECTED'&&stages.authentication==='COMPLETED'&&stages.publication==='NOT_STARTED')secretDiagnostic=secretScreenDiagnostic(error);
+    }
+    reject();result=holdResult();
+  }
   finally{
     payload?.fill(0);ownedCiphertext?.fill(0);
     try{
@@ -309,6 +316,7 @@ export async function inspectAcceptedRecoveryDependencies({request,expected,reco
     if(bundle&&!sourceReleased){cleanupFailed=true;result={...result,reason:'CONFIDENTIAL_PROCESS_CLOSURE_UNVERIFIED',terminationVerified:false};}
     stages.cleanup=ownedOperations?(cleanupFailed?'UNVERIFIED':'VERIFIED'):'NOT_REQUIRED';
   }
+  if(result&&result.reason!=='INSPECTION_OR_SAFEGUARD_REJECTED')delete result.secretScreenDiagnostic;
   validateInspectionStageReceipts(stages);
   return {...result,stageReceipts:{...stages}};
 }

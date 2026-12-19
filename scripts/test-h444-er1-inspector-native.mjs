@@ -14,7 +14,7 @@ import {validateInspectionStageReceipts} from './lib/h444-er1-inspection-stage-r
 import {allocateInventorySlot,cleanupInventorySlot} from './lib/h444-er1-inventory-slot.mjs';
 import {validateInventorySlot} from './lib/h444-er1-inventory-slot-policy.mjs';
 
-export const INSPECTOR_NATIVE_MODES=Object.freeze(['inspector-large','inspector-authentication-rejected','inspector-inventory-rejected',
+export const INSPECTOR_NATIVE_MODES=Object.freeze(['inspector-large','inspector-authentication-rejected','inspector-inventory-rejected','inspector-secret-rejected',
  'inspector-before-write','inspector-after-create','inspector-after-write','inspector-after-readback','inspector-link-ack-rejected','inspector-after-link','inspector-before-pending-remove','inspector-late-commit',
  'inspector-stall-after-write','inspector-stall-after-link']);
 const RUNNER='scripts/test-h444-er1-inspector-native.mjs',PROCESSOR='scripts/lib/h444-er1-confidential-synthetic-worker.mjs';
@@ -73,7 +73,7 @@ export function validateSyntheticInspectorCase(receipt,binding,mode,proof){
  assert.deepEqual(proof.faultWitness,{mode,reached:true},'actual_intended_boundary_required');
  assert.equal(proof.partialInventoryCount,0);assert.deepEqual(proof.result,receipt.result);
  const stages=validateInspectionStageReceipts(proof.result.stageReceipts);assert.equal(stages.cleanup,'VERIFIED');
- assert.equal(receipt.stageReceiptFinal,true);assert.equal(receipt.stageReceiptCount,mode==='inspector-authentication-rejected'?2:mode==='inspector-inventory-rejected'?4:6);assert.deepEqual(receipt.stageReceipts,stages);
+ assert.equal(receipt.stageReceiptFinal,true);assert.equal(receipt.stageReceiptCount,mode==='inspector-authentication-rejected'?2:['inspector-inventory-rejected','inspector-secret-rejected'].includes(mode)?4:6);assert.deepEqual(receipt.stageReceipts,stages);
  if(mode==='inspector-large'){
   assert.equal(proof.result.status,'INSPECTED_WITH_EXPLICIT_HOLDS');assert.equal(proof.result.evidenceKind,'synthetic-offline');
   assert.equal(proof.result.legacyProjectionDiagnostic,'RANGE_ERROR_REPRODUCED');
@@ -86,9 +86,14 @@ export function validateSyntheticInspectorCase(receipt,binding,mode,proof){
  }else{
   assert.equal(proof.result.status,'HOLD');assert.equal(proof.ownedFinalPresent,false);assert.equal(proof.readbackVerified,false);assert.equal(proof.coverageVerified,false);
   const expected=mode==='inspector-authentication-rejected'?['REJECTED','NOT_STARTED','NOT_STARTED']:
-   mode==='inspector-inventory-rejected'?['COMPLETED','REJECTED','NOT_STARTED']:['COMPLETED','COMPLETED','REJECTED'];
+   ['inspector-inventory-rejected','inspector-secret-rejected'].includes(mode)?['COMPLETED','REJECTED','NOT_STARTED']:['COMPLETED','COMPLETED','REJECTED'];
   assert.deepEqual(['authentication','inventory','publication'].map(k=>stages[k]),expected);
   if(mode==='inspector-inventory-rejected')assert.equal(proof.result.inventoryRejectionCode,'EXPANDED_EXTRACTION_ARTIFACT_RECEIPT_HASH');
+  if(mode==='inspector-secret-rejected'){
+   assert.equal(proof.result.reason,'INSPECTION_OR_SAFEGUARD_REJECTED');
+   assert.equal(proof.result.inventoryRejectionCode,'EXPANDED_EXTRACTION_SECRET_CONTENT_DETECTED');
+   assert.deepEqual(proof.result.secretScreenDiagnostic,{schema:'forge.h444-er1-secret-screen-diagnostic.v1',rule:'SENSITIVE_FIELD_VALUE',member:'ROLE_ACL_OBJECT',valueKind:'OBJECT'});
+  }
   for(const k of ['encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','encryptedPublication'])assert.equal(Object.hasOwn(proof.result,k),false);
  }
 }

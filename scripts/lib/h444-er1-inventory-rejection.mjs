@@ -42,6 +42,61 @@ export const INVENTORY_REJECTION_CODES=Object.freeze(INVENTORY_DIAGNOSTIC_PHASES
   phase=>[...INVENTORY_ASSERTION_IDS,...fallback].map(id=>phase+'_'+id)));
 const codes=new Set(INVENTORY_REJECTION_CODES);
 
+// These labels identify a conservative screen rule and a literal call site.
+// They never contain the matched text, source key/path, length or digest.
+export const SECRET_DIAGNOSTIC_RULES=Object.freeze([
+  'SENSITIVE_FIELD_VALUE','PRIVATE_KEY_PEM','PROVIDER_KEY_TOKEN','BEARER_TOKEN',
+  'JWT_TOKEN','POSTGRES_CREDENTIAL_URI','SQL_PASSWORD_LITERAL','QUOTED_SECRET_ASSIGNMENT',
+]);
+export const SECRET_DIAGNOSTIC_MEMBERS=Object.freeze([
+  'LOGICAL_SCHEMA_SQL','LOGICAL_MIGRATIONS_SCHEMA_SQL','LOGICAL_DATA_SQL',
+  'LOGICAL_MIGRATIONS_DATA_SQL','LOGICAL_ROLE_ACL_JSON','LOGICAL_SNAPSHOT_JSON',
+  'SOURCE_OBSERVATION_BYTES','EXPORT_RECEIPT','SOURCE_OBSERVATION_OBJECT',
+  'SNAPSHOT_CONSISTENCY_OBJECT','ROLE_ACL_OBJECT','PROJECTION_ROW',
+  'STORAGE_IDENTITIES','BODY_RECEIPTS','COMPLETE_INVENTORY',
+]);
+export const SECRET_DIAGNOSTIC_VALUE_KINDS=Object.freeze([
+  'STRING','UTF8_BUFFER','OBJECT','ARRAY','BOOLEAN','NUMBER','BIGINT',
+  'UNDEFINED','SYMBOL','FUNCTION','NULL',
+]);
+const secretAnnotations=new WeakMap();
+function secretValueKind(value){
+  if(value===null)return 'NULL';
+  if(Buffer.isBuffer(value))return 'UTF8_BUFFER';
+  if(Array.isArray(value))return 'ARRAY';
+  return typeof value==='object'?'OBJECT':typeof value==='string'?'STRING':typeof value==='boolean'?'BOOLEAN':
+    typeof value==='number'?'NUMBER':typeof value==='bigint'?'BIGINT':typeof value==='undefined'?'UNDEFINED':
+    typeof value==='symbol'?'SYMBOL':'FUNCTION';
+}
+export function validateSecretScreenDiagnostic(value){
+  nodeAssert.ok(value&&typeof value==='object'&&!types.isProxy(value)&&Object.getPrototypeOf(value)===Object.prototype,'closed_secret_diagnostic');
+  const keys=Reflect.ownKeys(value);
+  nodeAssert.ok(keys.every(key=>typeof key==='string'),'closed_secret_diagnostic_keys');
+  nodeAssert.deepEqual(keys.sort(),['schema','rule','member','valueKind'].sort(),'closed_secret_diagnostic_keys');
+  const own=key=>{
+    const d=Object.getOwnPropertyDescriptor(value,key);
+    nodeAssert.ok(d?.enumerable&&Object.hasOwn(d,'value'),'closed_secret_diagnostic_data');
+    return d.value;
+  };
+  nodeAssert.equal(own('schema'),'forge.h444-er1-secret-screen-diagnostic.v1');
+  nodeAssert.ok(SECRET_DIAGNOSTIC_RULES.includes(own('rule')),'closed_secret_diagnostic_rule');
+  nodeAssert.ok(SECRET_DIAGNOSTIC_MEMBERS.includes(own('member')),'closed_secret_diagnostic_member');
+  nodeAssert.ok(SECRET_DIAGNOSTIC_VALUE_KINDS.includes(own('valueKind')),'closed_secret_diagnostic_kind');
+  return value;
+}
+export function secretScreenDiagnostic(error){return secretAnnotations.get(error)??null;}
+// Called only by the reviewed screen. Diagnostics come from this private map,
+// never Error properties, messages, stacks or thrown source values.
+export function rejectSecretScreenContent(rule,member,value){
+  nodeAssert.ok(SECRET_DIAGNOSTIC_RULES.includes(rule),'closed_secret_diagnostic_rule');
+  nodeAssert.ok(SECRET_DIAGNOSTIC_MEMBERS.includes(member),'closed_secret_diagnostic_member');
+  try{nodeAssert.ok(false,'secret_content_detected');}catch(error){
+    markInventoryAssertion(error,'secret_content_detected');
+    secretAnnotations.set(error,Object.freeze({schema:'forge.h444-er1-secret-screen-diagnostic.v1',rule,member,valueKind:secretValueKind(value)}));
+    throw error;
+  }
+}
+
 // The label is a reviewed call-site argument, not Error.message. Only labels
 // present in this literal allowlist can cross the confidential boundary.
 export function markInventoryAssertion(error,label){
@@ -102,5 +157,13 @@ export function validateInventoryDiagnosticFields(value,stages){
   if(Object.hasOwn(value,'legacyProjectionDiagnostic')){
     validateLegacyProjectionDiagnostic(property(value,'legacyProjectionDiagnostic'));
     nodeAssert.ok(property(stages,'authentication')==='COMPLETED'&&property(stages,'inventory')!=='NOT_STARTED','legacy_diagnostic_causality');
+  }
+  if(Object.hasOwn(value,'secretScreenDiagnostic')){
+    validateSecretScreenDiagnostic(property(value,'secretScreenDiagnostic'));
+    nodeAssert.ok(property(value,'schema')==='forge.h444-er1-accepted-dependency-inspection.v1'
+      &&property(value,'status')==='HOLD'&&property(value,'reason')==='INSPECTION_OR_SAFEGUARD_REJECTED'
+      &&property(stages,'authentication')==='COMPLETED'
+      &&property(stages,'inventory')==='REJECTED'&&property(stages,'publication')==='NOT_STARTED'
+      &&property(value,'inventoryRejectionCode')==='EXPANDED_EXTRACTION_SECRET_CONTENT_DETECTED','secret_diagnostic_causality');
   }
 }

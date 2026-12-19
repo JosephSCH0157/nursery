@@ -23,6 +23,16 @@ function ValidateInspectionStageReceipts($value) {
   Ensure ($value.inventory -ceq 'NOT_STARTED' -or $value.authentication -ceq 'COMPLETED')
   Ensure ($value.publication -ceq 'NOT_STARTED' -or $value.inventory -ceq 'COMPLETED')
 }
+function ValidateSecretScreenDiagnostic($value) {
+  Ensure ($null -ne $value -and $value -is [System.Management.Automation.PSCustomObject] -and $value -isnot [Array])
+  $keys=@('schema','rule','member','valueKind');$names=@($value.PSObject.Properties.Name)
+  Ensure ($names.Count -eq 4)
+  foreach($p in $value.PSObject.Properties){Ensure ($p.Name -cin $keys -and $p.MemberType -eq [System.Management.Automation.PSMemberTypes]::NoteProperty)}
+  Ensure ($value.schema -is [string] -and $value.schema -ceq 'forge.h444-er1-secret-screen-diagnostic.v1')
+  Ensure ($value.rule -is [string] -and $value.rule -cin @('SENSITIVE_FIELD_VALUE','PRIVATE_KEY_PEM','PROVIDER_KEY_TOKEN','BEARER_TOKEN','JWT_TOKEN','POSTGRES_CREDENTIAL_URI','SQL_PASSWORD_LITERAL','QUOTED_SECRET_ASSIGNMENT'))
+  Ensure ($value.member -is [string] -and $value.member -cin @('LOGICAL_SCHEMA_SQL','LOGICAL_MIGRATIONS_SCHEMA_SQL','LOGICAL_DATA_SQL','LOGICAL_MIGRATIONS_DATA_SQL','LOGICAL_ROLE_ACL_JSON','LOGICAL_SNAPSHOT_JSON','SOURCE_OBSERVATION_BYTES','EXPORT_RECEIPT','SOURCE_OBSERVATION_OBJECT','SNAPSHOT_CONSISTENCY_OBJECT','ROLE_ACL_OBJECT','PROJECTION_ROW','STORAGE_IDENTITIES','BODY_RECEIPTS','COMPLETE_INVENTORY'))
+  Ensure ($value.valueKind -is [string] -and $value.valueKind -cin @('STRING','UTF8_BUFFER','OBJECT','ARRAY','BOOLEAN','NUMBER','BIGINT','UNDEFINED','SYMBOL','FUNCTION','NULL'))
+}
 function ValidateInventoryDiagnostics($value,$hasStages) {
   $names=@($value.PSObject.Properties.Name)
   if($names -ccontains 'inventoryRejectionCode'){
@@ -36,10 +46,17 @@ function ValidateInventoryDiagnostics($value,$hasStages) {
     Ensure ($value.legacyProjectionDiagnostic -is [string] -and $value.legacyProjectionDiagnostic -cin @('NOT_RUN','NO_RANGE_ERROR_OBSERVED','RANGE_ERROR_REPRODUCED','INCOMPLETE'))
     Ensure ($hasStages -and $value.stageReceipts.authentication -ceq 'COMPLETED' -and $value.stageReceipts.inventory -cne 'NOT_STARTED')
   }
+  if($names -ccontains 'secretScreenDiagnostic'){
+    Ensure ($value.PSObject.Properties['secretScreenDiagnostic'].MemberType -eq [System.Management.Automation.PSMemberTypes]::NoteProperty)
+    Ensure ($hasStages -and $value.schema -ceq 'forge.h444-er1-accepted-dependency-inspection.v1' -and $value.status -ceq 'HOLD' -and $value.reason -ceq 'INSPECTION_OR_SAFEGUARD_REJECTED')
+    Ensure ($value.stageReceipts.authentication -ceq 'COMPLETED' -and $value.stageReceipts.inventory -ceq 'REJECTED' -and $value.stageReceipts.publication -ceq 'NOT_STARTED')
+    Ensure ($names -ccontains 'inventoryRejectionCode' -and $value.inventoryRejectionCode -ceq 'EXPANDED_EXTRACTION_SECRET_CONTENT_DETECTED')
+    ValidateSecretScreenDiagnostic $value.secretScreenDiagnostic
+  }
 }
 function ValidatePublicResult($value) {
   Ensure ($null -ne $value -and $value -is [System.Management.Automation.PSCustomObject] -and $value -isnot [Array])
-  $allowed=@('schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication','stageReceipts','inventoryRejectionCode','legacyProjectionDiagnostic')
+  $allowed=@('schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication','stageReceipts','inventoryRejectionCode','legacyProjectionDiagnostic','secretScreenDiagnostic')
   foreach($p in $value.PSObject.Properties){Ensure ($p.Name -cin $allowed)}
   Ensure ($value.schema -is [string] -and $value.schema -cin @('forge.h444-er1-accepted-dependency-inspection.v1','forge.h444-er1-synthetic-confidential-worker.v1','forge.h444-er1-confidential-worker.v1'))
   Ensure ($value.status -is [string] -and $value.status -cin @('INSPECTED_WITH_EXPLICIT_HOLDS','HOLD','SYNTHETIC_ONLY'))

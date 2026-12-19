@@ -38,7 +38,7 @@ try{
   const result=await module.runConfidentialInspectionWorker(config.payload,{terminationReceipt,binding:config.binding,recordStageReceipt});
   // Never forward arbitrary diagnostics or a plaintext inventory. These are the
   // inspector's public, low-cardinality result fields only.
-  const allowed=new Set(['schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication','stageReceipts','inventoryRejectionCode','legacyProjectionDiagnostic']);
+  const allowed=new Set(['schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication','stageReceipts','inventoryRejectionCode','legacyProjectionDiagnostic','secretScreenDiagnostic']);
   if(!result||Object.getPrototypeOf(result)!==Object.prototype||Reflect.ownKeys(result).some(k=>typeof k!=='string'||!allowed.has(k)))throw Error();
   if(Object.values(Object.getOwnPropertyDescriptors(result)).some(p=>!p.enumerable||!Object.hasOwn(p,'value')))throw Error();
   if(result.restored!==false||result.certified!==false||result.automaticRetries!==0)throw Error();

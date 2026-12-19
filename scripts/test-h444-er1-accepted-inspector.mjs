@@ -8,6 +8,7 @@ import {ACCEPTED_INSPECTOR_SCHEMA,ACCEPTED_INSPECTOR_CANDIDATE,ACCEPTED_INSPECTO
   splitInspectionSql,inventoryAuthenticatedBundle,inspectAcceptedRecoveryDependencies,validateInspectionSourceScope,ACCEPTED_INSPECTOR_CIPHER_SHA256} from './lib/h444-er1-accepted-inspector.mjs';
 import {buildSyntheticInspectionFixture as fixture,sealSyntheticCryptoBundle} from './fixtures/h444-er1-inspection-request.mjs';
 import {decodeRecoveryInventory} from './lib/h444-er1-inventory-encoding.mjs';
+import {rejectSecretScreenContent} from './lib/h444-er1-inventory-rejection.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex'),h=n=>String(n).repeat(64);
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
 const op='00000000-0000-4000-8000-000000000001',now=new Date('2026-12-13T12:01:00Z');
@@ -203,6 +204,40 @@ test('full source profile refuses incomplete role evidence before encrypted publ
   assert.equal((await run(f)).status,'HOLD');
   assert.ok(!f.calls.includes('publish-encrypted'));assert.ok(f.calls.includes('clear'));
   assert.ok([...b.files.values()].every(bytes=>bytes.every(value=>value===0)));
+});
+
+test('expanded structural secret rejection carries only the closed diagnostic after authentication and clears all source bytes',async()=>{
+  const f=fixture(),b=buildExpandedDependencyFixture({sha256:sha});
+  const role=JSON.parse(b.files.get('role-and-acl-manifest.json'));role.raw_user_meta_data={syntheticFixture:true};
+  b.files.set('role-and-acl-manifest.json',Buffer.from(JSON.stringify(role)));resealSyntheticExpandedBundle(b,{sha256:sha});
+  Object.assign(f.input.request,{inventoryProfile:'full-source-v2',inventoryRepresentation:'lossless-deflate-v1'});
+  f.input.expected.packageSha256=sha(canonical(f.input.request));rewriteRecord(f,'independentReview',r=>r.packageSha256=f.input.expected.packageSha256);
+  f.adapters.authenticateEnvelope=async()=>{f.calls.push('authenticate');return sealSyntheticCryptoBundle(b);};
+  const result=await run(f);
+  assert.equal(result.status,'HOLD');assert.equal(result.inventoryRejectionCode,'EXPANDED_EXTRACTION_SECRET_CONTENT_DETECTED');
+  assert.deepEqual(result.secretScreenDiagnostic,{schema:'forge.h444-er1-secret-screen-diagnostic.v1',rule:'SENSITIVE_FIELD_VALUE',member:'ROLE_ACL_OBJECT',valueKind:'OBJECT'});
+  assert.deepEqual(result.stageReceipts,{schema:'forge.h444-er1-inspection-stage-receipts.v1',authentication:'COMPLETED',inventory:'REJECTED',publication:'NOT_STARTED',cleanup:'VERIFIED'});
+  assert.ok(!f.calls.includes('publish-encrypted'));assert.ok(f.calls.includes('clear'));assert.equal(f.published(),undefined);
+  assert.ok([...b.files.values()].every(bytes=>bytes.every(value=>value===0)));
+  assert.ok(!JSON.stringify(result).includes('raw_user_meta_data'));assert.ok(!JSON.stringify(result).includes('syntheticFixture'));
+});
+
+test('even a trusted secret annotation during authentication cannot claim an expanded inventory diagnostic',async()=>{
+  const f=fixture();f.adapters.authenticateEnvelope=async()=>{f.calls.push('authenticate');rejectSecretScreenContent('SENSITIVE_FIELD_VALUE','ROLE_ACL_OBJECT',{synthetic:true});};
+  const result=await run(f);assert.equal(result.status,'HOLD');assert.equal(result.stageReceipts.authentication,'REJECTED');
+  assert.equal(result.stageReceipts.inventory,'NOT_STARTED');assert.equal(Object.hasOwn(result,'secretScreenDiagnostic'),false);assert.equal(Object.hasOwn(result,'inventoryRejectionCode'),false);
+  assert.ok(!f.calls.includes('publish-encrypted'));
+});
+
+test('secret rejection with uncertain cleanup retains closure and umbrella facts while omitting only the optional diagnostic',async()=>{
+  const f=fixture(),b=buildExpandedDependencyFixture({sha256:sha}),role=JSON.parse(b.files.get('role-and-acl-manifest.json'));
+  role.raw_user_meta_data={syntheticFixture:true};b.files.set('role-and-acl-manifest.json',Buffer.from(JSON.stringify(role)));resealSyntheticExpandedBundle(b,{sha256:sha});
+  Object.assign(f.input.request,{inventoryProfile:'full-source-v2',inventoryRepresentation:'lossless-deflate-v1'});f.input.expected.packageSha256=sha(canonical(f.input.request));
+  rewriteRecord(f,'independentReview',r=>r.packageSha256=f.input.expected.packageSha256);f.adapters.authenticateEnvelope=async()=>sealSyntheticCryptoBundle(b);
+  const clear=f.adapters.clearEnvelope;f.adapters.clearEnvelope=async value=>{await clear(value);throw Error('SYNTHETIC_CLEAR_ACK_UNVERIFIED');};
+  const result=await run(f);assert.equal(result.status,'HOLD');assert.equal(result.reason,'CONFIDENTIAL_PROCESS_CLOSURE_UNVERIFIED');assert.equal(result.terminationVerified,false);
+  assert.equal(result.inventoryRejectionCode,'EXPANDED_EXTRACTION_SECRET_CONTENT_DETECTED');assert.equal(result.stageReceipts.cleanup,'UNVERIFIED');
+  assert.equal(Object.hasOwn(result,'secretScreenDiagnostic'),false);assert.equal(result.stageReceipts.publication,'NOT_STARTED');assert.ok(!f.calls.includes('publish-encrypted'));
 });
 test('future/expired windows and lost journal stop before authentication with no retry',async()=>{
   for(const time of ['2026-12-13T11:59:59Z','2026-12-13T12:25:00Z']){const f=fixture();f.adapters.now=()=>new Date(time);assert.equal((await run(f)).status,'HOLD');assert.equal(f.calls.length,0);}

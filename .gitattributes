@@ -197,6 +197,7 @@ scripts/test-h444-er1-inspection05-late-closure.mjs text eol=lf
 scripts/test-h444-er1-inspection05-late-publication.mjs text eol=lf
 scripts/run-h444-er1-authentic-reviewer-handoff.mjs text eol=lf
 scripts/test-h444-er1-authentic-reviewer-handoff.mjs text eol=lf
+scripts/test-h444-er1-expanded-dependency-extractor.mjs text eol=lf
 
 apps/anvil/dist/** linguist-generated=true
 apps/nursery/public/anvil/** linguist-generated=true

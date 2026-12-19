@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createHash} from 'node:crypto';
-import {extractExpandedRecoveryDependencies,splitExpandedDependencySql,measureExpandedContainerFraming,EXPANDED_METADATA_LIMIT}
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import {extractExpandedRecoveryDependencies,splitExpandedDependencySql,measureExpandedContainerFraming,EXPANDED_METADATA_LIMIT,screenExpandedDependencySecret}
   from './lib/h444-er1-expanded-dependency-extractor.mjs';
+import {secretScreenDiagnostic,validateSecretScreenDiagnostic,inventoryRejectionCode,
+ SECRET_DIAGNOSTIC_RULES,SECRET_DIAGNOSTIC_MEMBERS,SECRET_DIAGNOSTIC_VALUE_KINDS}
+ from './lib/h444-er1-inventory-rejection.mjs';
 const sha256=b=>createHash('sha256').update(b).digest('hex');
 import {buildExpandedDependencyFixture,resealSyntheticExpandedBundle,
   syntheticProjectionInsert,SYNTHETIC_EXPANDED_SNAPSHOT_ID}
@@ -94,6 +99,94 @@ test('missing source metadata and extra body obligations remain explicit holds',
 test('secret-bearing content and invalid UTF8 cannot reach expanded metadata',()=>{
   const b=fixture();b.files.set('schema.sql',Buffer.from("ALTER ROLE fixture PASSWORD 'sensitive';"));reseal(b);assert.throws(()=>run(b));
   const c=fixture();c.files.set('schema.sql',Buffer.from([0xff]));reseal(c);assert.throws(()=>run(c));
+});
+test('secret diagnostic rule families preserve the exact legacy predicate and conservative decisions',()=>{
+  const legacy=readFileSync('scripts/lib/storage-h444-secret-screen.mjs','utf8');
+  const current=readFileSync('scripts/lib/h444-er1-expanded-dependency-extractor.mjs','utf8');
+  const legacyFields=/const fields = \/(.+)\/i;/.exec(legacy)[1];
+  assert.equal(/if\(\/(.+)\/i\.test\(k\)\)/.exec(current)[1],legacyFields);
+  const lexical=[...current.matchAll(/\['[A-Z_]+',\/(.+)\/i\]/g)].map(m=>m[1]);
+  assert.equal(lexical.length,7);
+  assert.equal(lexical.join('|'),/if \(\/(.+)\/i\.test\(text\)\)/.exec(legacy)[1]);
+  const old=runInNewContext('class ExportHold extends Error{};const fields=/'+legacyFields+'/i;'+
+    legacy.slice(legacy.indexOf('export function screenExportValue')).replace('export function','function')+'\nscreenExportValue;',
+    {Buffer,TextDecoder},{timeout:1000});
+  const outcome=fn=>{try{fn();return {rejected:false};}catch(error){return {rejected:true,error};}};
+  function same(value,expected=null,rule=null){
+    const before=outcome(()=>old(value)),after=outcome(()=>screenExpandedDependencySecret(value,'LOGICAL_SCHEMA_SQL'));
+    assert.equal(after.rejected,before.rejected);
+    if(expected!==null)assert.equal(after.rejected,expected);
+    const d=secretScreenDiagnostic(after.error);
+    if(rule){assert.ok(d);assert.equal(d.rule,rule);validateSecretScreenDiagnostic(d);}
+    if(d)assert.equal(inventoryRejectionCode(after.error,'EXPANDED_EXTRACTION'),'EXPANDED_EXTRACTION_SECRET_CONTENT_DETECTED');
+  }
+  const triggers=[['PRIVATE_KEY_PEM','-----BEGIN PRIVATE KEY-----'],['PROVIDER_KEY_TOKEN','sk_'+'A'.repeat(20)],
+    ['BEARER_TOKEN','Bearer '+'A'.repeat(16)],['JWT_TOKEN','eyJ'+'A'.repeat(12)+'.B.C'],
+    ['POSTGRES_CREDENTIAL_URI','postgresql://fixture:synthetic@invalid.example/database'],
+    ['SQL_PASSWORD_LITERAL',"PASSWORD 'synthetic-not-a-credential'"],
+    ['QUOTED_SECRET_ASSIGNMENT','"password": "synthetic-not-a-credential"']];
+  for(const[rule,text]of triggers){
+    for(const value of [text,Buffer.from(text),[text],{payload:text},{nested:[{payload:text}]}])same(value,true,rule);
+    same('-- generated documentation only: '+text,true,rule);same('/* '+text+' */',true,rule);same(text.toUpperCase(),true,rule);
+    for(const prefix of ['',' ','X','\n','/*'])for(const suffix of ['',';','*/','\n'])same(prefix+text+suffix);
+  }
+  for(const value of ['',null,false,0,[],{},Buffer.alloc(0),'password','"password"',"PASSWORD ''",
+    'sk_'+'A'.repeat(19),'Bearer '+'A'.repeat(15),'eyJ'+'A'.repeat(11)+'.B.C',
+    'postgresql://fixture@invalid.example/database','"password":""',
+    'CREATE TABLE demo (password_required boolean);','-- authorization keyword only'])same(value,false);
+  same(Buffer.from([0xff]),true);
+  const corpus=['safe',...triggers.map(([,v])=>v),null,'',false,0];
+  for(let i=0;i<1024;i++){
+    const a=corpus[i%corpus.length],b=corpus[(i*7+3)%corpus.length];
+    same(i%3===0?{first:a,second:b}:i%3===1?[a,{nested:b}]:String(a)+' / '+String(b));
+  }
+});
+test('secret structural diagnostics preserve all sensitive-field and empty-value decisions',()=>{
+  const names=['encrypted_password','password','password_hash','confirmation_token','recovery_token',
+    'reauthentication_token','email_change_token_new','email_change_token_current','phone_change_token',
+    'raw_app_meta_data','raw_user_meta_data','access_token','refresh_token','encrypted_access_token',
+    'encrypted_refresh_token','client_secret','api_key','private_key','authorization'];
+  const kinds=new Set();
+  for(const name of names){
+    for(const item of [null,''])screenExpandedDependencySecret({[name]:item},'PROJECTION_ROW');
+    for(const item of ['synthetic',false,0,[],{},Buffer.alloc(0),1n,undefined,Symbol('fixture'),()=>{}]){
+      assert.throws(()=>screenExpandedDependencySecret({[name]:item},'PROJECTION_ROW'),error=>{
+        const d=secretScreenDiagnostic(error);validateSecretScreenDiagnostic(d);
+        assert.equal(d.rule,'SENSITIVE_FIELD_VALUE');assert.equal(d.member,'PROJECTION_ROW');kinds.add(d.valueKind);return true;
+      });
+    }
+    assert.throws(()=>screenExpandedDependencySecret({[name.toUpperCase()]:'synthetic'},'PROJECTION_ROW'));
+  }
+  assert.deepEqual([...kinds].sort(),SECRET_DIAGNOSTIC_VALUE_KINDS.filter(k=>k!=='NULL').sort());
+  assert.equal(SECRET_DIAGNOSTIC_RULES.length,8);assert.equal(SECRET_DIAGNOSTIC_MEMBERS.length,15);
+});
+test('secret diagnostics use only fixed logical callsite context and preserve source buffers',()=>{
+  const members={
+    'schema.sql':'LOGICAL_SCHEMA_SQL','supabase-migrations-schema.sql':'LOGICAL_MIGRATIONS_SCHEMA_SQL',
+    'data.sql':'LOGICAL_DATA_SQL','supabase-migrations-data.sql':'LOGICAL_MIGRATIONS_DATA_SQL',
+    'role-and-acl-manifest.json':'LOGICAL_ROLE_ACL_JSON','snapshot-consistency.json':'LOGICAL_SNAPSHOT_JSON'};
+  for(const[name,member]of Object.entries(members)){
+    const b=fixture(),placeholder='-- generated placeholder: Bearer '+'A'.repeat(16);
+    b.files.set(name,name.endsWith('.json')?j({...JSON.parse(b.files.get(name)),fixtureNote:placeholder}):Buffer.from(placeholder+'\n'));reseal(b);
+    const before=sha256(b.files.get(name));
+    assert.throws(()=>run(b),error=>{
+      assert.deepEqual(secretScreenDiagnostic(error),{schema:'forge.h444-er1-secret-screen-diagnostic.v1',rule:'BEARER_TOKEN',member,valueKind:'UTF8_BUFFER'});
+      assert.equal(inventoryRejectionCode(error,'EXPANDED_EXTRACTION'),'EXPANDED_EXTRACTION_SECRET_CONTENT_DETECTED');return true;
+    });
+    assert.equal(sha256(b.files.get(name)),before);
+  }
+  const b=fixture(),obs=JSON.parse(b.sourceObservationBytes);obs.fixture={authorization:{allowed:false}};b.sourceObservationBytes=j(obs);reseal(b);
+  assert.throws(()=>run(b),error=>{const d=secretScreenDiagnostic(error);assert.equal(d.member,'SOURCE_OBSERVATION_OBJECT');assert.equal(d.rule,'SENSITIVE_FIELD_VALUE');assert.equal(d.valueKind,'OBJECT');return true;});
+  assert.throws(()=>screenExpandedDependencySecret('safe','caller-selected-path'));
+});
+test('secret diagnostics cannot be forged by error text, properties or invalid UTF8',()=>{
+  for(const error of [new Error('secret_content_detected'),{rule:'PRIVATE_KEY_PEM',member:'LOGICAL_SCHEMA_SQL'},'PRIVATE_FIXTURE',null])
+    assert.equal(secretScreenDiagnostic(error),null);
+  const error=new Error('generated');Object.defineProperty(error,'secretScreenDiagnostic',{get(){throw Error('getter');}});
+  assert.equal(secretScreenDiagnostic(error),null);
+  assert.throws(()=>screenExpandedDependencySecret(Buffer.from([0xff]),'LOGICAL_SCHEMA_SQL'),error=>{
+    assert.equal(secretScreenDiagnostic(error),null);assert.equal(inventoryRejectionCode(error,'EXPANDED_EXTRACTION'),'EXPANDED_EXTRACTION_TYPE_ERROR');return true;
+  });
 });
 test('fixed 32MiB metadata bound is enforced without caller override',()=>{
   assert.equal(EXPANDED_METADATA_LIMIT,32*1024*1024);

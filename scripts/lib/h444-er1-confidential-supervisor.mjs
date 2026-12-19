@@ -80,7 +80,7 @@ export function actualConfidentialChildrenClosed(observation,workerPid) {
 }
 // Same fixed public-result policy as the gated bootstrap and PowerShell parent.
 function validatePublicResult(value){
- const allowed=new Set(['schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication','stageReceipts','inventoryRejectionCode','legacyProjectionDiagnostic']);
+ const allowed=new Set(['schema','status','reason','evidenceKind','encryptedInventorySha256','foreignKeyCount','projectionCount','holdCodes','complete','restored','certified','plaintextPublished','automaticRetries','terminationVerified','encryptedPublication','stageReceipts','inventoryRejectionCode','legacyProjectionDiagnostic','secretScreenDiagnostic']);
  assert.ok(value&&Object.getPrototypeOf(value)===Object.prototype&&Reflect.ownKeys(value).every(k=>typeof k==='string'&&allowed.has(k)),'public_result_shape');
  assert.ok(Object.values(Object.getOwnPropertyDescriptors(value)).every(p=>p.enumerable&&Object.hasOwn(p,'value')),'public_result_data_properties');
  assert.ok(['forge.h444-er1-accepted-dependency-inspection.v1','forge.h444-er1-synthetic-confidential-worker.v1','forge.h444-er1-confidential-worker.v1'].includes(value.schema));

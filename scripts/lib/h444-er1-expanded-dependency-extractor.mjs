@@ -1,7 +1,7 @@
 // Pure expanded dependency preparation. No IO, decryption, processes,
 // network, publisher or execution authority. The caller supplies only an
 // independently reviewed synchronous SHA-256 byte-commitment function.
-import {inventoryAssertions} from './h444-er1-inventory-rejection.mjs';
+import {inventoryAssertions,rejectSecretScreenContent,SECRET_DIAGNOSTIC_MEMBERS} from './h444-er1-inventory-rejection.mjs';
 const assert=inventoryAssertions();
 import {buildRecoverySourceFieldCoverage,measureRecoveryInventoryJson,MAX_DECODED_INVENTORY_BYTES} from './h444-er1-inventory-encoding.mjs';
 import {parseH444ProjectionInsert} from './h444-er1-projection-sql.mjs';
@@ -43,18 +43,36 @@ export function stripDependencySqlPrefix(s) {
 const front=stripDependencySqlPrefix;
 // Same defense-in-depth scope as the preserved secret screen, without importing
 // its IO-bearing exporter dependency. This does not prove arbitrary SQL safe.
-function screen(v) {
-  if (Array.isArray(v)) {for(const item of v)screen(item);return;}
+// The union of these unchanged, non-global alternatives is the former regex.
+// Fixed family priority selects diagnostics only; it changes no acceptance.
+const SECRET_LEXICAL_RULES=Object.freeze([
+  ['PRIVATE_KEY_PEM',/-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----/i],
+  ['PROVIDER_KEY_TOKEN',/\b(?:sk|rk)[-_](?:live_|test_|proj-)?[A-Za-z0-9_-]{20,}/i],
+  ['BEARER_TOKEN',/\bBearer\s+[A-Za-z0-9._~-]{16,}/i],
+  ['JWT_TOKEN',/\beyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/i],
+  ['POSTGRES_CREDENTIAL_URI',/postgres(?:ql)?:\/\/[^\s:@/]+:[^\s@]+@/i],
+  ['SQL_PASSWORD_LITERAL',/\bPASSWORD\s+'[^']+'/i],
+  ['QUOTED_SECRET_ASSIGNMENT',/["'](?:api_key|client_secret|(?:encrypted_)?(?:access_token|refresh_token)|password|authorization)["']\s*[:=]\s*["'][^"']+["']/i],
+].map(Object.freeze));
+export function screenExpandedDependencySecret(v,member) {
+  assert.ok(SECRET_DIAGNOSTIC_MEMBERS.includes(member),'closed_secret_member_callsite');
+  if (Array.isArray(v)) {for(const item of v)screenExpandedDependencySecret(item,member);return;}
   if(v&&typeof v==='object'&&!Buffer.isBuffer(v)){
     for(const [k,item]of Object.entries(v)){
       if(/^(?:encrypted_password|password|password_hash|confirmation_token|recovery_token|reauthentication_token|email_change_token_(?:new|current)|phone_change_token|raw_app_meta_data|raw_user_meta_data|(?:encrypted_)?(?:access_token|refresh_token)|client_secret|api_key|private_key|authorization)$/i.test(k))
-        assert.ok(item===null||item==='', 'secret_content_detected');
-      screen(item);
+        if(!(item===null||item===''))rejectSecretScreenContent('SENSITIVE_FIELD_VALUE',member,item);
+      screenExpandedDependencySecret(item,member);
     }return;
   }
   const t=Buffer.isBuffer(v)?decoder.decode(v):typeof v==='string'?v:'';
-  assert.ok(!/-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|\b(?:sk|rk)[-_](?:live_|test_|proj-)?[A-Za-z0-9_-]{20,}|\bBearer\s+[A-Za-z0-9._~-]{16,}|\beyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|postgres(?:ql)?:\/\/[^\s:@/]+:[^\s@]+@|\bPASSWORD\s+'[^']+'|["'](?:api_key|client_secret|(?:encrypted_)?(?:access_token|refresh_token)|password|authorization)["']\s*[:=]\s*["'][^"']+["']/i.test(t),'secret_content_detected');
+  for(const[rule,pattern]of SECRET_LEXICAL_RULES)if(pattern.test(t))rejectSecretScreenContent(rule,member,v);
 }
+const screen=screenExpandedDependencySecret;
+const LOGICAL_SECRET_CONTEXTS=Object.freeze({
+  'schema.sql':'LOGICAL_SCHEMA_SQL','supabase-migrations-schema.sql':'LOGICAL_MIGRATIONS_SCHEMA_SQL',
+  'data.sql':'LOGICAL_DATA_SQL','supabase-migrations-data.sql':'LOGICAL_MIGRATIONS_DATA_SQL',
+  'role-and-acl-manifest.json':'LOGICAL_ROLE_ACL_JSON','snapshot-consistency.json':'LOGICAL_SNAPSHOT_JSON',
+});
 /** Lexical separation only; routine bodies stay opaque and require review.
  * Derived from the preserved F94 scanner; F94 is not imported or modified. */
 export function splitExpandedDependencySql(bytes) {
@@ -129,10 +147,10 @@ export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory
   assert.equal(bundle.auxiliary.size,478,'preserved_auxiliary_members');
   let logicalBytes=0,accounted=0;
   const account = value => {accounted+=Buffer.byteLength(JSON.stringify(value));assert.ok(accounted<=constructionLimit,constructionError);return value;};
-  for(const [name,b]of bundle.files){assert.ok(Buffer.isBuffer(b)&&b.length>0,'logical_artifact_bytes');logicalBytes+=b.length;screen(b);}
+  for(const [name,b]of bundle.files){assert.ok(Buffer.isBuffer(b)&&b.length>0,'logical_artifact_bytes');logicalBytes+=b.length;screen(b,LOGICAL_SECRET_CONTEXTS[name]);}
   assert.ok(logicalBytes<=LOGICAL_LIMIT,'logical_input_limit');
   assert.ok(Buffer.isBuffer(bundle.sourceObservationBytes),'source_observation_bytes');
-  screen(bundle.sourceObservationBytes);
+  screen(bundle.sourceObservationBytes,'SOURCE_OBSERVATION_BYTES');
   for(const [name,b]of bundle.auxiliary){assert.equal(typeof name,'string');assert.ok(Buffer.isBuffer(b),'auxiliary_bytes');}
   const receipt=bundle.receipt;object(receipt,'export_receipt_required');
   const inputFraming=measureExpandedContainerFraming(bundle,{sha256});
@@ -159,7 +177,7 @@ export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory
   assert.equal(snapshotConsistency.snapshotId,receipt.snapshotId,'proof_snapshot_binding');
   assert.equal(snapshotConsistency.sourceObservationSha256,receipt.sourceObservationSha256,'proof_source_binding');
   assert.equal(commit(bundle.files.get('snapshot-consistency.json')),receipt.consistencyProofSha256,'consistency_commitment');
-  screen(receipt);screen(sourceObservation);screen(snapshotConsistency);
+  screen(receipt,'EXPORT_RECEIPT');screen(sourceObservation,'SOURCE_OBSERVATION_OBJECT');screen(snapshotConsistency,'SNAPSHOT_CONSISTENCY_OBJECT');
   account(receipt);account(sourceObservation);account(snapshotConsistency);
   const roleAndAclManifest=parse(bundle.files.get('role-and-acl-manifest.json'));object(roleAndAclManifest,'role_acl_manifest');
   assert.equal(roleAndAclManifest.snapshotId,receipt.snapshotId,'role_snapshot_binding');
@@ -167,7 +185,7 @@ export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory
   assert.ok(Object.hasOwn(roleAndAclManifest.rolesAndMemberships,'memberships')&&Object.hasOwn(roleAndAclManifest.rolesAndMemberships,'defaultAcls'),'role_acl_fields');
   assert.ok(Array.isArray(roleAndAclManifest.sequences?.values),'sequence_observations_required');
   assert.equal(roleAndAclManifest.sequences.consistency,'NON_MVCC_OBSERVATIONS_ONLY','sequence_non_mvcc_provenance');
-  screen(roleAndAclManifest);account(roleAndAclManifest);
+  screen(roleAndAclManifest,'ROLE_ACL_OBJECT');account(roleAndAclManifest);
   const projections=roleAndAclManifest.relationPrivileges;
   assert.ok(Array.isArray(projections)&&projections.length>0,'projection_allowlist_required');
   const rows=new Map(),declarations=new Map();
@@ -198,7 +216,7 @@ export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory
         holds.add('UNSUPPORTED_DATA_PROJECTION_FORM');dataExceptions.push(account({artifact,ordinal:current,sha256:commit(Buffer.from(raw)),sql:raw}));continue;
       }
       const {table,columns:cols,rawJson}=projection,value=JSON.parse(rawJson);
-      object(value,'projection_row');screen(value);
+      object(value,'projection_row');screen(value,'PROJECTION_ROW');
       assert.ok(declarations.has(table),'undeclared_data_projection');
       assert.deepEqual(cols,declarations.get(table).columns,'declared_projection_column_order');
       assert.deepEqual(Object.keys(value).sort(),[...cols].sort(),'projection_column_set');
@@ -248,7 +266,7 @@ export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory
   }
   assert.equal(bodyBytes,447475,'preserved_total_body_bytes');
   assert.deepEqual([...bundle.auxiliary.keys()].sort(),[...requiredAux,...bodyCommitments.map(b=>b.member)].sort(),'exact_auxiliary_membership');
-  screen(identities);screen(bodyReceipts);account(identities);account(bodyReceipts);
+  screen(identities,'STORAGE_IDENTITIES');screen(bodyReceipts,'BODY_RECEIPTS');account(identities);account(bodyReceipts);
   if(storageMetadataRows.some(o=>!seen.has(o.id)))holds.add('ADDITIONAL_STORAGE_BODY_REQUIREMENTS_UNRESOLVED');
   const metadataIds=new Set(storageMetadataRows.map(o=>o.id));
   if([...seen].some(id=>!metadataIds.has(id)))holds.add('PRESERVED_BODY_METADATA_REFERENCE_UNRESOLVED');
@@ -267,7 +285,7 @@ export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory
     result.sourceFieldCoverage=buildRecoverySourceFieldCoverage(result);
     result.holds=[...new Set([...result.holds,'SOURCE_FIELD_COVERAGE_REQUIRES_REVIEW','SOURCE_FIELD_COVERAGE_INCOMPLETE'])].sort();
   }
-  if(compressedProfile){measureRecoveryInventoryJson(result);screen(result);}
-  else {const output=json(result);try{assert.ok(output.length<=constructionLimit,constructionError);screen(result);}finally{output.fill(0);}}
+  if(compressedProfile){measureRecoveryInventoryJson(result);screen(result,'COMPLETE_INVENTORY');}
+  else {const output=json(result);try{assert.ok(output.length<=constructionLimit,constructionError);screen(result,'COMPLETE_INVENTORY');}finally{output.fill(0);}}
   return result;
 }
