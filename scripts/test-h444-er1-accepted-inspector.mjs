@@ -3,12 +3,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {buildExpandedDependencyFixture,resealSyntheticExpandedBundle} from './fixtures/h444-er1-expanded-dependency.mjs';
+import {buildExpandedDependencyFixture,resealSyntheticExpandedBundle,addSyntheticAuditAuthorizationMetadata} from './fixtures/h444-er1-expanded-dependency.mjs';
 import {ACCEPTED_INSPECTOR_SCHEMA,ACCEPTED_INSPECTOR_CANDIDATE,ACCEPTED_INSPECTOR_MINIMUM_PROGRAMS,
   splitInspectionSql,inventoryAuthenticatedBundle,inspectAcceptedRecoveryDependencies,validateInspectionSourceScope,ACCEPTED_INSPECTOR_CIPHER_SHA256} from './lib/h444-er1-accepted-inspector.mjs';
 import {buildSyntheticInspectionFixture as fixture,sealSyntheticCryptoBundle} from './fixtures/h444-er1-inspection-request.mjs';
 import {decodeRecoveryInventory} from './lib/h444-er1-inventory-encoding.mjs';
 import {rejectSecretScreenContent} from './lib/h444-er1-inventory-rejection.mjs';
+import {screenExportValue} from './lib/storage-h444-secret-screen.mjs';
+import {createRoleAclMetadataScope,createRoleAclMetadataMatcher,getRoleAclMetadataScope,transferRoleAclMetadataScope} from './lib/h444-er1-audit-authorization-metadata.mjs';
+import {extractExpandedRecoveryDependencies} from './lib/h444-er1-expanded-dependency-extractor.mjs';
+import {interventionFixture} from './fixtures/storage-quench-intervention-fixture.mjs';
+import {validateInterventionReceipt} from './lib/storage-quench-intervention.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex'),h=n=>String(n).repeat(64);
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
 const op='00000000-0000-4000-8000-000000000001',now=new Date('2026-12-13T12:01:00Z');
@@ -190,6 +195,61 @@ test('full source profile reaches the encrypted publisher with roles, complete s
   assert.ok(f.calls.indexOf('actual-close')<f.calls.indexOf('publish-encrypted'));
   assert.equal(result.plaintextPublished,false);assert.equal(result.certified,false);
   assert.ok(!JSON.stringify(result).includes('fixture_seq'));
+});
+
+test('full-source governed approval metadata passes the real fifth gate and retains its original raw receipt reference',async()=>{
+  const f=fixture(),b=sealSyntheticCryptoBundle(buildExpandedDependencyFixture({sha256:sha}));
+  const context=addSyntheticAuditAuthorizationMetadata(b,{sha256:sha}),metadataScope=createRoleAclMetadataScope(context);
+  const expectedRole=structuredClone(context.roleAndAclManifest),originalRawSha=expectedRole.securityIntervention.receiptSha256;
+  const approval=JSON.parse(context.acquisitionApprovalBytes),interventionContext={sourceProject:approval.sourceProject,candidate:approval.managedExecutionApproval.interventionCandidate,
+    ...Object.fromEntries(['lineageSha256','historySha256','financialSha256','storageSha256'].map(k=>[k,approval[k]]))};
+  const reference=interventionFixture(interventionContext);
+  assert.deepEqual(validateInterventionReceipt(reference.bytes,reference.binding,interventionContext),expectedRole.securityIntervention.receipt);
+  assert.equal(reference.binding.receiptSha256,originalRawSha,'raw receipt reference comes from the independent reference generator bytes');
+  assert.notEqual(originalRawSha,sha(canonical(expectedRole.securityIntervention.receipt)+'\n'));
+  Object.assign(f.input.request,{inventoryProfile:'full-source-v2',inventoryRepresentation:'lossless-deflate-v1'});
+  f.input.expected.packageSha256=sha(canonical(f.input.request));rewriteRecord(f,'independentReview',r=>r.packageSha256=f.input.expected.packageSha256);
+  f.adapters.authenticateEnvelope=async()=>b;
+  const result=await run(f);assert.equal(result.status,'INSPECTED_WITH_EXPLICIT_HOLDS');
+  assert.throws(()=>decodeRecoveryInventory(f.published()),/secret_content_detected/,'default decode stays strict');
+  const decoded=decodeRecoveryInventory(f.published(),{metadataScope});
+  assert.deepEqual(decoded.roleAndAclManifest,expectedRole);assert.equal(decoded.roleAndAclManifest.securityIntervention.receiptSha256,originalRawSha);
+  assert.ok(getRoleAclMetadataScope(decoded));assert.notEqual(getRoleAclMetadataScope(decoded),metadataScope);
+  assert.equal(result.stageReceipts.inventory,'COMPLETED');assert.equal(result.stageReceipts.publication,'COMPLETED');
+  assert.ok(f.calls.includes('publish-encrypted'));assert.ok(f.calls.includes('clear'));
+});
+
+test('private full-source adapter retains the actual frozen legacy walk on ordinary generated JSON',()=>{
+  const source=readFileSync(new URL('./lib/h444-er1-accepted-inspector.mjs',import.meta.url),'utf8');
+  const start='function screenFullSourceInventory(value,metadataScope){',end='\nconst text=';
+  assert.equal(source.split(start).length,2);const first=source.indexOf(start),last=source.indexOf(end,first);
+  assert.ok(last>first);assert.equal(source.indexOf(end,last+end.length),-1);
+  const actualAdapter=Function('screenExportValue','createRoleAclMetadataMatcher','return ('+source.slice(first,last).trim()+');')(screenExportValue,createRoleAclMetadataMatcher);
+  const corpus=[null,'',false,0,'safe',{authorization:null},{authorization:''},{password:'generated'},
+    {nested:[{raw_user_meta_data:{generated:true}}]},'Bearer '+'A'.repeat(20),{type:{name:'encrypted_password',type:25}}];
+  const outcome=fn=>{try{fn();return false;}catch{return true;}};
+  const b=sealSyntheticCryptoBundle(buildExpandedDependencyFixture({sha256:sha}));addSyntheticAuditAuthorizationMetadata(b,{sha256:sha});
+  const inventory=extractExpandedRecoveryDependencies(b,{sha256:sha,baseInventory:inventoryAuthenticatedBundle(b),evidenceKind:'synthetic-offline',representation:'lossless-deflate-v1'});
+  for(let i=0;i<256;i++){
+    const value=i<corpus.length?corpus[i]:{first:corpus[i%corpus.length],rest:[corpus[(i*7+2)%corpus.length]]};
+    assert.equal(outcome(()=>actualAdapter(value,null)),outcome(()=>screenExportValue(value)));
+    const complete={...inventory,ordinaryProbe:value};transferRoleAclMetadataScope(inventory,complete);
+    assert.equal(outcome(()=>actualAdapter(complete,getRoleAclMetadataScope(complete))),outcome(()=>screenExportValue({ordinaryProbe:value})),'contextual walk keeps the frozen decisions for every ordinary value');
+  }
+});
+
+test('valid governed metadata does not hide an unrelated structural secret before publication',async()=>{
+  const f=fixture(),b=buildExpandedDependencyFixture({sha256:sha});
+  const role=JSON.parse(b.files.get('role-and-acl-manifest.json'));role.raw_user_meta_data={syntheticFixture:true};
+  b.files.set('role-and-acl-manifest.json',Buffer.from(JSON.stringify(role)));resealSyntheticExpandedBundle(b,{sha256:sha});
+  addSyntheticAuditAuthorizationMetadata(sealSyntheticCryptoBundle(b),{sha256:sha});
+  Object.assign(f.input.request,{inventoryProfile:'full-source-v2',inventoryRepresentation:'lossless-deflate-v1'});
+  f.input.expected.packageSha256=sha(canonical(f.input.request));rewriteRecord(f,'independentReview',r=>r.packageSha256=f.input.expected.packageSha256);
+  f.adapters.authenticateEnvelope=async()=>b;
+  const result=await run(f);assert.equal(result.status,'HOLD');assert.equal(result.inventoryRejectionCode,'EXPANDED_EXTRACTION_SECRET_CONTENT_DETECTED');
+  assert.deepEqual(result.secretScreenDiagnostic,{schema:'forge.h444-er1-secret-screen-diagnostic.v1',rule:'SENSITIVE_FIELD_VALUE',member:'ROLE_ACL_OBJECT',valueKind:'OBJECT'});
+  assert.equal(result.stageReceipts.authentication,'COMPLETED');assert.equal(result.stageReceipts.publication,'NOT_STARTED');assert.equal(result.stageReceipts.cleanup,'VERIFIED');
+  assert.equal(f.published(),undefined);
 });
 test('full source profile refuses incomplete role evidence before encrypted publication and clears the bundle',async()=>{
   const f=fixture(),b=buildExpandedDependencyFixture({sha256:sha});

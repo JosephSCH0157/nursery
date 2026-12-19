@@ -10,6 +10,7 @@ import {validateInspectionStageReceipts,INSPECTION_STAGE_RECEIPTS_SCHEMA} from '
 import {validateInventorySlot} from './h444-er1-inventory-slot-policy.mjs';
 import {parseH444ProjectionInsert,probeLegacyProjectionInsert} from './h444-er1-projection-sql.mjs';
 import {inventoryAssertions,inventoryRejectionCode,markInventoryAssertion,secretScreenDiagnostic} from './h444-er1-inventory-rejection.mjs';
+import {createRoleAclMetadataMatcher,transferRoleAclMetadataScope,getRoleAclMetadataScope} from './h444-er1-audit-authorization-metadata.mjs';
 const inventoryAssert=inventoryAssertions();
 
 export const ACCEPTED_INSPECTOR_SCHEMA='forge.h444-er1-accepted-dependency-inspection.v1';
@@ -36,6 +37,26 @@ const uuid=v=>assert.match(v??'',/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
 const object=(v,n)=>inventoryAssert.ok(v&&Object.getPrototypeOf(v)===Object.prototype,n);
 const parse=b=>JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(b));
+// This private full-source adapter retains the frozen legacy walk and delegates
+// every leaf to its unchanged lexical screen. Only the exact independently
+// bound historical authorization field can avoid the generic name heuristic.
+function screenFullSourceInventory(value,metadataScope){
+  if(!metadataScope){screenExportValue(value);return;}
+  const recognized=createRoleAclMetadataMatcher(value,metadataScope,'INSPECTOR_COMPLETE');
+  function visit(v,path){
+    if(Array.isArray(v)){for(let i=0;i<v.length;i++)visit(v[i],path.concat(i));return;}
+    if(v&&typeof v==='object'&&!Buffer.isBuffer(v)){
+      for(const[key,item]of Object.entries(v)){
+        const next=path.concat(key);
+        if(/^(?:encrypted_password|password|password_hash|confirmation_token|recovery_token|reauthentication_token|email_change_token_(?:new|current)|phone_change_token|raw_app_meta_data|raw_user_meta_data|(?:encrypted_)?(?:access_token|refresh_token)|client_secret|api_key|private_key|authorization)$/i.test(key)
+          &&item!==null&&item!==''&&!recognized(v,key,item,next))screenExportValue({[key]:item});
+        visit(item,next);
+      }return;
+    }
+    screenExportValue(v);
+  }
+  visit(value,[]);
+}
 const text=b=>new TextDecoder('utf8',{fatal:true}).decode(b);
 const ident='"[a-z_][a-z0-9_]*"',qualified=ident+'\\.'+ident,columns=ident+'(?:\\s*,\\s*'+ident+')*';
 const unquote=s=>s.trim().replaceAll('"','');
@@ -268,7 +289,8 @@ export async function inspectAcceptedRecoveryDependencies({request,expected,reco
     inventoryPhase='COMPLETE_INVENTORY_BINDING';
     const completeInventory={...inventory,inspection:{candidate:request.candidate,operationId:request.operationId,packageSha256:expected.packageSha256,
       custodySha256:expected.custodySha256,riskRenewalSha256:expected.riskRenewalSha256,journalSha256:journal.sha256,evidenceKind:request.evidenceKind}};
-    try{screenExportValue(completeInventory);}catch(error){throw markInventoryAssertion(error,'secret_content_detected');}
+    if(request.inventoryProfile==='full-source-v2')transferRoleAclMetadataScope(inventory,completeInventory);
+    try{if(request.inventoryProfile==='full-source-v2')screenFullSourceInventory(completeInventory,getRoleAclMetadataScope(completeInventory));else screenExportValue(completeInventory);}catch(error){throw markInventoryAssertion(error,'secret_content_detected');}
     inventoryPhase='ENCODING';
     payload=request.inventoryProfile==='full-source-v2'?encodeRecoveryInventory(completeInventory):Buffer.from(JSON.stringify(completeInventory));
     inventoryPhase='ENCODED_OUTPUT_BOUND';

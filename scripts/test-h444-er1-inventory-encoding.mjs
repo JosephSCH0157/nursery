@@ -5,7 +5,9 @@ import {createHash} from 'node:crypto';
 import {deflateRawSync} from 'node:zlib';
 import {inventoryAuthenticatedBundle} from './lib/h444-er1-accepted-inspector.mjs';
 import {extractExpandedRecoveryDependencies} from './lib/h444-er1-expanded-dependency-extractor.mjs';
-import {buildExpandedDependencyFixture,buildLargeExpandedDependencyFixture} from './fixtures/h444-er1-expanded-dependency.mjs';
+import {buildExpandedDependencyFixture,buildLargeExpandedDependencyFixture,addSyntheticAuditAuthorizationMetadata} from './fixtures/h444-er1-expanded-dependency.mjs';
+import {sealSyntheticCryptoBundle} from './fixtures/h444-er1-inspection-request.mjs';
+import {createRoleAclMetadataScope,getRoleAclMetadataScope} from './lib/h444-er1-audit-authorization-metadata.mjs';
 import {SOURCE_READBACK_FIELDS} from './lib/h444-er1-authentic-executor-package.mjs';
 import {encodeRecoveryInventory,decodeRecoveryInventory,recoveryInventoryEncodingMetrics,buildRecoverySourceFieldCoverage,
  measureRecoveryInventoryJson,screenRecoveryInventory,MAX_ENCODED_INVENTORY_BYTES,MAX_DECODED_INVENTORY_BYTES,
@@ -34,6 +36,43 @@ function verify44(v){
   }
  }assert.equal(retained+unobserved,44);assert.ok(retained>0&&unobserved>0);return{retained,unobserved};
 }
+
+function governedInventory(){
+ const b=sealSyntheticCryptoBundle(buildExpandedDependencyFixture({sha256:sha}));
+ const context=addSyntheticAuditAuthorizationMetadata(b,{sha256:sha}),metadataScope=createRoleAclMetadataScope(context);
+ const value=extractExpandedRecoveryDependencies(b,{sha256:sha,baseInventory:inventoryAuthenticatedBundle(b),evidenceKind:'synthetic-offline',representation:'lossless-deflate-v1'});
+ return{value,metadataScope,context};
+}
+
+test('registered governed metadata survives codec gates with fresh decoded identity and unchanged raw receipt reference',()=>{
+ const {value,metadataScope,context}=governedInventory();
+ assert.throws(()=>screenRecoveryInventory(value),/secret_content_detected/,'public direct screen stays strict on registered roots');
+ const encoded=encodeRecoveryInventory(value);try{
+  assert.throws(()=>decodeRecoveryInventory(encoded),/secret_content_detected/,'default decode stays strict');
+  const decoded=decodeRecoveryInventory(encoded,{metadataScope});assert.deepEqual(decoded,value);verify44(decoded);
+  assert.ok(getRoleAclMetadataScope(decoded));assert.notEqual(getRoleAclMetadataScope(decoded),metadataScope);
+  assert.equal(decoded.roleAndAclManifest.securityIntervention.receiptSha256,JSON.parse(context.acquisitionApprovalBytes).intervention.receiptSha256);
+  const again=encodeRecoveryInventory(decoded);try{assert.deepEqual(decodeRecoveryInventory(again,{metadataScope:getRoleAclMetadataScope(decoded)}),decoded);}finally{again.fill(0);}
+ }finally{encoded.fill(0);}
+});
+
+test('codec metadata options reject unknown/accessor/proxy and forged or deserialized scope without invoking getters',()=>{
+ const {value,metadataScope}=governedInventory(),encoded=encodeRecoveryInventory(value);let calls=0;
+ const accessor={};Object.defineProperty(accessor,'metadataScope',{enumerable:true,get(){calls++;return metadataScope;}});
+ try{
+  for(const options of [null,{extra:true},{metadataScope,extra:true},accessor,new Proxy({metadataScope},{}),{metadataScope:{}},{metadataScope:JSON.parse(JSON.stringify(metadataScope))},{metadataScope:false},{metadataScope:0}])assert.throws(()=>decodeRecoveryInventory(encoded,options));
+  assert.equal(calls,0);
+ }finally{encoded.fill(0);}
+});
+
+test('cloned, moved or stale governed metadata cannot reuse registration or an opaque decode scope',()=>{
+ const {value,metadataScope}=governedInventory();assert.throws(()=>encodeRecoveryInventory(structuredClone(value)),/secret_content_detected/);
+ const moved=structuredClone(value);moved.extra={authorization:moved.roleAndAclManifest.securityIntervention.receipt.authorization};
+ const encodedMoved=wrapRaw(bytes(moved));try{assert.throws(()=>decodeRecoveryInventory(encodedMoved,{metadataScope}),/secret_content_detected/);}finally{encodedMoved.fill(0);}
+ const mutated=structuredClone(value);mutated.roleAndAclManifest.securityIntervention.receipt.authorization.ownerApprovalReference='CHANGED_GENERATED_REFERENCE';
+ mutated.sourceFieldCoverage=buildRecoverySourceFieldCoverage(mutated);const changed=wrapRaw(bytes(mutated));
+ try{assert.throws(()=>decodeRecoveryInventory(changed,{metadataScope}));}finally{changed.fill(0);}
+});
 test('one derived payload roundtrips every value,44slot binding and original HOLD without granting authority',()=>{
  const v=inventory(),encoded=encodeRecoveryInventory(v);try{
  const d=decodeRecoveryInventory(encoded);assert.deepEqual(d,v);assert.deepEqual(d.holds,v.holds);verify44(d);
@@ -43,12 +82,16 @@ test('one derived payload roundtrips every value,44slot binding and original HOL
  }finally{encoded.fill(0);}
 });
 test('generated>=49,882,640B structured role source passes real base+expanded extraction and all44 decoded bindings',()=>{
- const b=buildLargeExpandedDependencyFixture({sha256:sha}),sourceRoleManifestBytes=b.files.get('role-and-acl-manifest.json').length;
- assert.ok(sourceRoleManifestBytes>=49882640);const v=inventory(b),encoded=encodeRecoveryInventory(v);
- try{const m=recoveryInventoryEncodingMetrics(encoded),d=decodeRecoveryInventory(encoded);
+ const b=sealSyntheticCryptoBundle(buildLargeExpandedDependencyFixture({sha256:sha}));
+ const context=addSyntheticAuditAuthorizationMetadata(b,{sha256:sha}),metadataScope=createRoleAclMetadataScope(context);
+ const sourceRoleManifestBytes=b.files.get('role-and-acl-manifest.json').length;
+ assert.ok(sourceRoleManifestBytes>=49882640);
+ const v=extractExpandedRecoveryDependencies(b,{sha256:sha,baseInventory:inventoryAuthenticatedBundle(b),evidenceKind:'synthetic-offline',representation:'lossless-deflate-v1'}),encoded=encodeRecoveryInventory(v);
+ try{const m=recoveryInventoryEncodingMetrics(encoded),d=decodeRecoveryInventory(encoded,{metadataScope});
  assert.ok(m.decodedBytes>32*MiB&&m.encodedBytes<=32*MiB);assert.deepEqual(d,v);
  assert.deepEqual(d.roleAndAclManifest,JSON.parse(b.files.get('role-and-acl-manifest.json')));
  assert.equal(d.artifactCommitments.find(a=>a.name==='role-and-acl-manifest.json').sha256,sha(b.files.get('role-and-acl-manifest.json')));
+ assert.equal(d.roleAndAclManifest.securityIntervention.receiptSha256,context.roleAndAclManifest.securityIntervention.receiptSha256);
  const counts=verify44(d);assert.ok(counts.retained<44);
  assert.equal(d.sourceFieldCoverage.groups['history-financial-projections'].originalHistoryRows.valueMode,'SOURCE_ROW_LOCATORS_ONLY');
  process.stdout.write('# synthetic-large-inventory '+JSON.stringify({sourceRoleManifestBytes,...m,slots:44,...counts,rssBytes:process.memoryUsage().rss})+'\n');

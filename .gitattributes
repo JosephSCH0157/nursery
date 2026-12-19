@@ -198,7 +198,13 @@ scripts/test-h444-er1-inspection05-late-publication.mjs text eol=lf
 scripts/run-h444-er1-authentic-reviewer-handoff.mjs text eol=lf
 scripts/test-h444-er1-authentic-reviewer-handoff.mjs text eol=lf
 scripts/test-h444-er1-expanded-dependency-extractor.mjs text eol=lf
+scripts/lib/h444-er1-audit-authorization-metadata.mjs text eol=lf
+scripts/test-h444-er1-audit-authorization-metadata.mjs text eol=lf
+scripts/test-h444-er1-inventory-encoding.mjs text eol=lf
 
 apps/anvil/dist/** linguist-generated=true
 apps/nursery/public/anvil/** linguist-generated=true
 apps/nursery/dist/anvil/** linguist-generated=true
+
+# Keep reviewed certification metadata byte-stable across checkout transitions.
+.gitattributes text eol=lf

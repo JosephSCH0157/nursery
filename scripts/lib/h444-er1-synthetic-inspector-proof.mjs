@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,lstatSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {buildExpandedDependencyFixture,buildLargeProjectionDependencyFixture,verifySyntheticSuppliedCommitments,resealSyntheticExpandedBundle} from '../fixtures/h444-er1-expanded-dependency.mjs';
+import {buildExpandedDependencyFixture,buildLargeProjectionDependencyFixture,verifySyntheticSuppliedCommitments,resealSyntheticExpandedBundle,addSyntheticAuditAuthorizationMetadata} from '../fixtures/h444-er1-expanded-dependency.mjs';
 import {buildSyntheticInspectionFixture,sealSyntheticCryptoBundle} from '../fixtures/h444-er1-inspection-request.mjs';
 import {inspectAcceptedRecoveryDependencies} from './h444-er1-accepted-inspector.mjs';
 import {encryptExportBundle,decryptExportBundle,clearExportBundle,decryptMetadataEvidence,verifyOutputDirectory} from './storage-h444-output.mjs';
@@ -14,6 +14,7 @@ import {observeConfidentialWindowsIdentity,verifyConfidentialFileAcl} from './h4
 import {publishNativeEvidenceJson} from './h444-er1-native-evidence-publication.mjs';
 import {validateInventorySlot} from './h444-er1-inventory-slot-policy.mjs';
 import {verifySyntheticConfidentialProgramClosure} from './h444-er1-confidential-program-closure.mjs';
+import {createRoleAclMetadataScope,getRoleAclMetadataScope} from './h444-er1-audit-authorization-metadata.mjs';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
 export const SYNTHETIC_INSPECTOR_MODES=Object.freeze(['inspector-large','inspector-authentication-rejected','inspector-inventory-rejected','inspector-secret-rejected',
@@ -40,6 +41,11 @@ export async function runSyntheticInspectorProof(payload,context){
     generated.files.set('role-and-acl-manifest.json',Buffer.from(JSON.stringify(role)));resealSyntheticExpandedBundle(generated,{sha256:sha});
   }
   const source=sealSyntheticCryptoBundle(generated);
+  const generatedMetadata=addSyntheticAuditAuthorizationMetadata(source,{sha256:sha});
+  // The intentional secret-negative source must reach the real authenticated
+  // inspector rejection. It cannot publish or need a positive readback scope.
+  const metadataScope=payload.mode==='inspector-secret-rejected'?null:createRoleAclMetadataScope(generatedMetadata);
+  const originalRawReceiptSha256=JSON.parse(generatedMetadata.acquisitionApprovalBytes).intervention.receiptSha256;
   const manifestBytes=source.files.get('role-and-acl-manifest.json').length;
   let cipher,ownedResult,metrics,readbackVerified=false,coverageVerified=false,decodedInventoryBytes,faultReached=false,publicationForCleanup,proofRecorded=false,actualSourceGraphVerified=false,suppliedCommitmentCoverage=null;
   try{
@@ -101,7 +107,11 @@ export async function runSyntheticInspectorProof(payload,context){
       const encoded=await decryptMetadataEvidence(stored);
       try{
         assert.deepEqual(recoveryInventoryEncodingMetrics(encoded),metrics);
-        const decoded=decodeRecoveryInventory(encoded),expectedCoverage=buildRecoverySourceFieldCoverage(decoded);
+        const decoded=decodeRecoveryInventory(encoded,{metadataScope}),expectedCoverage=buildRecoverySourceFieldCoverage(decoded);
+        assert.deepEqual(decoded.roleAndAclManifest.securityIntervention,generatedMetadata.roleAndAclManifest.securityIntervention);
+        assert.deepEqual(decoded.roleAndAclManifest.managedExecution,generatedMetadata.roleAndAclManifest.managedExecution);
+        assert.equal(decoded.roleAndAclManifest.securityIntervention.receiptSha256,originalRawReceiptSha256);
+        assert.ok(getRoleAclMetadataScope(decoded),'fresh_decoded_metadata_scope_required');
         assert.deepEqual(decoded.sourceFieldCoverage,expectedCoverage);coverageVerified=true;
         suppliedCommitmentCoverage=verifySyntheticSuppliedCommitments(decoded,{sha256:sha});
         decodedInventoryBytes=Buffer.byteLength(JSON.stringify(decoded));readbackVerified=true;

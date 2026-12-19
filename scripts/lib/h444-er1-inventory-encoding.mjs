@@ -6,7 +6,9 @@ import {inventoryAssertions,markInventoryAssertion} from './h444-er1-inventory-r
 const assert=inventoryAssertions();
 import {createHash} from 'node:crypto';
 import {deflateRawSync,inflateRawSync} from 'node:zlib';
+import {types} from 'node:util';
 import {SOURCE_READBACK_FIELDS} from './h444-er1-authentic-executor-package.mjs';
+import {createRoleAclMetadataMatcher,getRoleAclMetadataScope} from './h444-er1-audit-authorization-metadata.mjs';
 
 export const RECOVERY_INVENTORY_ENCODING_SCHEMA='forge.h444-er1-derived-inventory-encoding.v1';
 export const RECOVERY_INVENTORY_SCHEMA='forge.h444-er1-expanded-dependency-inventory.v2';
@@ -114,14 +116,17 @@ function secretText(t){
   return false;
 }
 export function screenRecoveryInventory(value){
-  const work=[value];
-  while(work.length){const v=work.pop();
-    if(Array.isArray(v)){for(const item of v)work.push(item);continue;}
+  screenInventoryValue(value,null);
+}
+function screenInventoryValue(value,metadataMatcher){
+  const work=[{v:value,path:[]}];
+  while(work.length){const {v,path}=work.pop();
+    if(Array.isArray(v)){if(metadataMatcher){for(let i=0;i<v.length;i++)work.push({v:v[i],path:path.concat(i)});}else{for(const item of v)work.push({v:item,path});}continue;}
     if(v&&typeof v==='object'){
       for(const [k,item]of Object.entries(v)){
         if(/^(?:encrypted_password|password|password_hash|confirmation_token|recovery_token|reauthentication_token|email_change_token_(?:new|current)|phone_change_token|raw_app_meta_data|raw_user_meta_data|(?:encrypted_)?(?:access_token|refresh_token)|client_secret|api_key|private_key|authorization)$/i.test(k))
-          assert.ok(item===null||item==='','secret_content_detected');
-        work.push(item);
+          assert.ok(item===null||item===''||(metadataMatcher&&metadataMatcher(v,k,item,path.concat(k))),'secret_content_detected');
+        work.push({v:item,path:metadataMatcher?path.concat(k):path});
       }continue;
     }
     if(typeof v==='string')assert.ok(!secretText(v),'secret_content_detected');
@@ -226,7 +231,9 @@ function inflateBounded(compressed,limit){
 export function encodeRecoveryInventory(value){
   let raw,compressed,roundtrip,encoded,released=false;
   try{
-    const size=measureRecoveryInventoryJson(value);validateInventory(value);screenRecoveryInventory(value);
+    const size=measureRecoveryInventoryJson(value);validateInventory(value);
+    const metadataScope=getRoleAclMetadataScope(value);
+    screenInventoryValue(value,metadataScope?createRoleAclMetadataMatcher(value,metadataScope,'CODEC_ENCODE'):null);
     const text=canonical(value);assert.ok(Buffer.byteLength(text)===size,'lossless_inventory_measurement');raw=Buffer.from(text);
     try{compressed=deflateRawSync(raw,{level:9,windowBits:15,memLevel:8,chunkSize:65536,maxOutputLength:MAX_COMPRESSED_BYTES});}
     catch(e){if(e?.code==='ERR_BUFFER_TOO_LARGE')throw markInventoryAssertion(new Error('encoded_inventory_32MiB_limit'),'encoded_inventory_32MiB_limit');throw e;}
@@ -237,15 +244,19 @@ export function encodeRecoveryInventory(value){
     assert.ok(encoded.length<=MAX_ENCODED_INVENTORY_BYTES,'encoded_inventory_32MiB_limit');released=true;return encoded;
   } finally {raw?.fill(0);compressed?.fill(0);roundtrip?.fill(0);if(!released)encoded?.fill(0);}
 }
-export function decodeRecoveryInventory(bytes){
+export function decodeRecoveryInventory(bytes,options={}){
   let compressed,raw;
   try{
+    assert.ok(options&&!types.isProxy(options)&&plain(options)&&Object.getOwnPropertySymbols(options).length===0,'inventory_fields');
+    const optionNames=Object.getOwnPropertyNames(options);assert.ok(optionNames.length<=1&&optionNames.every(k=>k==='metadataScope'),'inventory_fields');
+    let metadataScope=null;
+    if(optionNames.length){const d=Object.getOwnPropertyDescriptor(options,'metadataScope');assert.ok(d?.enumerable&&Object.hasOwn(d,'value'),'inventory_object_data');metadataScope=d.value;}
     const v=wrapper(bytes);compressed=Buffer.from(v.data,'base64');
     assert.ok(compressed.length===v.compressedBytes&&compressed.toString('base64')===v.data,'canonical_inventory_base64');
     raw=inflateBounded(compressed,v.decodedBytes);
     assert.ok(raw.length===v.decodedBytes&&sha(raw)===v.decodedSha256,'decoded_inventory_commitment');
     const text=decoder.decode(raw),value=JSON.parse(text),size=measureRecoveryInventoryJson(value);
     assert.ok(size===raw.length&&sha(canonical(value))===v.decodedSha256,'canonical_decoded_inventory');
-    validateInventory(value);screenRecoveryInventory(value);return value;
+    validateInventory(value);screenInventoryValue(value,metadataScope!==null&&metadataScope!==undefined?createRoleAclMetadataMatcher(value,metadataScope,'CODEC_DECODE'):null);return value;
   } finally {compressed?.fill(0);raw?.fill(0);}
 }

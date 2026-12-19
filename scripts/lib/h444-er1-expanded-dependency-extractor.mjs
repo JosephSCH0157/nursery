@@ -5,6 +5,7 @@ import {inventoryAssertions,rejectSecretScreenContent,SECRET_DIAGNOSTIC_MEMBERS}
 const assert=inventoryAssertions();
 import {buildRecoverySourceFieldCoverage,measureRecoveryInventoryJson,MAX_DECODED_INVENTORY_BYTES} from './h444-er1-inventory-encoding.mjs';
 import {parseH444ProjectionInsert} from './h444-er1-projection-sql.mjs';
+import {createRoleAclMetadataScope,createRoleAclMetadataMatcher,registerExtractedRoleAclMetadataInventory} from './h444-er1-audit-authorization-metadata.mjs';
 export const EXPANDED_DEPENDENCY_SCHEMA = 'forge.h444-er1-expanded-dependency-inventory.v2';
 export const EXPANDED_METADATA_LIMIT = 32 * 1024 * 1024;
 const LOGICAL_LIMIT = 128 * 1024 * 1024, PACKED_LIMIT = LOGICAL_LIMIT + 4 * 1024 * 1024;
@@ -56,12 +57,15 @@ const SECRET_LEXICAL_RULES=Object.freeze([
 ].map(Object.freeze));
 export function screenExpandedDependencySecret(v,member) {
   assert.ok(SECRET_DIAGNOSTIC_MEMBERS.includes(member),'closed_secret_member_callsite');
-  if (Array.isArray(v)) {for(const item of v)screenExpandedDependencySecret(item,member);return;}
+  screenExpandedValue(v,member,null,[]);
+}
+function screenExpandedValue(v,member,metadataMatcher,path) {
+  if (Array.isArray(v)) {if(metadataMatcher){for(let i=0;i<v.length;i++)screenExpandedValue(v[i],member,metadataMatcher,path.concat(i));}else{for(const item of v)screenExpandedValue(item,member,null,path);}return;}
   if(v&&typeof v==='object'&&!Buffer.isBuffer(v)){
     for(const [k,item]of Object.entries(v)){
       if(/^(?:encrypted_password|password|password_hash|confirmation_token|recovery_token|reauthentication_token|email_change_token_(?:new|current)|phone_change_token|raw_app_meta_data|raw_user_meta_data|(?:encrypted_)?(?:access_token|refresh_token)|client_secret|api_key|private_key|authorization)$/i.test(k))
-        if(!(item===null||item===''))rejectSecretScreenContent('SENSITIVE_FIELD_VALUE',member,item);
-      screenExpandedDependencySecret(item,member);
+        if(!(item===null||item==='')&&!(metadataMatcher&&metadataMatcher(v,k,item,path.concat(k))))rejectSecretScreenContent('SENSITIVE_FIELD_VALUE',member,item);
+      screenExpandedValue(item,member,metadataMatcher,metadataMatcher?path.concat(k):path);
     }return;
   }
   const t=Buffer.isBuffer(v)?decoder.decode(v):typeof v==='string'?v:'';
@@ -185,7 +189,15 @@ export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory
   assert.ok(Object.hasOwn(roleAndAclManifest.rolesAndMemberships,'memberships')&&Object.hasOwn(roleAndAclManifest.rolesAndMemberships,'defaultAcls'),'role_acl_fields');
   assert.ok(Array.isArray(roleAndAclManifest.sequences?.values),'sequence_observations_required');
   assert.equal(roleAndAclManifest.sequences.consistency,'NON_MVCC_OBSERVATIONS_ONLY','sequence_non_mvcc_provenance');
-  screen(roleAndAclManifest,'ROLE_ACL_OBJECT');account(roleAndAclManifest);
+  let metadataScope=null;
+  if(Object.hasOwn(roleAndAclManifest,'securityIntervention')){
+    const acquisitionApprovalBytes=bundle.auxiliary.get('acquisition-approval.json'),approval=parse(acquisitionApprovalBytes);
+    try{metadataScope=createRoleAclMetadataScope({acquisitionApprovalBytes,
+      expectedSource:{sourceProject:approval.sourceProject,candidate:approval.candidate,exporterSha256:sourceObservation.observation?.provenance?.exporterSha256},
+      roleAndAclManifest,exportReceipt:receipt,sourceObservation});}
+    catch(error){screen(roleAndAclManifest,'ROLE_ACL_OBJECT');throw error;}
+  }
+  screenExpandedValue(roleAndAclManifest,'ROLE_ACL_OBJECT',metadataScope?createRoleAclMetadataMatcher(roleAndAclManifest,metadataScope,'EXTRACT_ROLE'):null,[]);account(roleAndAclManifest);
   const projections=roleAndAclManifest.relationPrivileges;
   assert.ok(Array.isArray(projections)&&projections.length>0,'projection_allowlist_required');
   const rows=new Map(),declarations=new Map();
@@ -285,7 +297,8 @@ export function extractExpandedRecoveryDependencies(bundle,{sha256,baseInventory
     result.sourceFieldCoverage=buildRecoverySourceFieldCoverage(result);
     result.holds=[...new Set([...result.holds,'SOURCE_FIELD_COVERAGE_REQUIRES_REVIEW','SOURCE_FIELD_COVERAGE_INCOMPLETE'])].sort();
   }
-  if(compressedProfile){measureRecoveryInventoryJson(result);screen(result,'COMPLETE_INVENTORY');}
-  else {const output=json(result);try{assert.ok(output.length<=constructionLimit,constructionError);screen(result,'COMPLETE_INVENTORY');}finally{output.fill(0);}}
+  if(metadataScope)registerExtractedRoleAclMetadataInventory(result,metadataScope);
+  if(compressedProfile){measureRecoveryInventoryJson(result);screenExpandedValue(result,'COMPLETE_INVENTORY',metadataScope?createRoleAclMetadataMatcher(result,metadataScope,'EXTRACT_COMPLETE'):null,[]);}
+  else {const output=json(result);try{assert.ok(output.length<=constructionLimit,constructionError);screenExpandedValue(result,'COMPLETE_INVENTORY',metadataScope?createRoleAclMetadataMatcher(result,metadataScope,'EXTRACT_COMPLETE'):null,[]);}finally{output.fill(0);}}
   return result;
 }
