@@ -29,6 +29,35 @@ export function requireCurrentQuenchContract(value){
  assert.equal(value.contract_schema,'forge.quench-current-ci.v1');assert.equal(value.storage_contract_ok,true,'current_Quench_ACL_definition_contract_must_be_true');
  return value;
 }
+export function currentNonSpendingFinancialFixture(source){
+ const text=String(source).replaceAll('\r\n','\n');
+ assert.equal(databaseSha(text),'35c3a8bc2f06368232d0e7eda8a95ccfb3846cc58db386fe3ab6ca4bccd1c077','exact_legacy_financial_fixture');
+ const old="insert into tongs.workspaces(id,name) values\n ('71000000-0000-4000-8000-000000000010','Repair workspace one'),\n ('71000000-0000-4000-8000-000000000011','Repair workspace two');";
+ assert.equal(text.split(old).length,2,'one_legacy_workspace_prerequisite');
+ const replacement=`insert into tongs.workspaces(id,name,created_by,org_id)
+ select fixture.id,fixture.name,fixture.actor_id,o.id from(values
+ ('71000000-0000-4000-8000-000000000010'::uuid,'Repair workspace one','71000000-0000-4000-8000-000000000001'::uuid),
+ ('71000000-0000-4000-8000-000000000011'::uuid,'Repair workspace two','71000000-0000-4000-8000-000000000002'::uuid)) fixture(id,name,actor_id)
+ join tongs.orgs o on o.personal_owner_user_id=fixture.actor_id;
+ insert into tongs.workspace_members(workspace_id,user_id,role,created_by)
+ select id,created_by,'owner',created_by from tongs.workspaces where id in(
+ '71000000-0000-4000-8000-000000000010','71000000-0000-4000-8000-000000000011');
+ do $current_fixture$ begin
+ if (select count(*) from tongs.workspaces w join tongs.orgs o on o.id=w.org_id
+ join tongs.org_members om on om.org_id=o.id and om.user_id=w.created_by and om.org_role='owner'
+ join tongs.workspace_members m on m.workspace_id=w.id and m.user_id=w.created_by and m.role='owner'
+ where w.id in('71000000-0000-4000-8000-000000000010','71000000-0000-4000-8000-000000000011')
+ and o.personal_owner_user_id=w.created_by)<>2 then
+ raise exception 'Exact current-schema synthetic workspace owners required';end if;
+ end $current_fixture$;`;
+ const prefix=text.slice(0,text.indexOf(old)),suffix=text.slice(text.indexOf(old)+old.length);
+ const sql=text.replace(old,replacement),assertionStart="set local request.jwt.claim.role='service_role';";
+ assert.ok(sql.startsWith(prefix)&&sql.endsWith(suffix),'unmodified_fixture_prefix_and_suffix');
+ assert.equal(text.split(assertionStart).length,2);assert.equal(sql.slice(sql.indexOf(assertionStart)),text.slice(text.indexOf(assertionStart)),'all_financial_assertions_verbatim');
+ return {sql,profile:'current-schema-owner-prerequisites-only-v1',sourceSha256:databaseSha(text),derivedSha256:databaseSha(sql),
+  prefixSha256:databaseSha(prefix),suffixSha256:databaseSha(suffix),replacementSha256:databaseSha(replacement),
+  assertionSha256:databaseSha(text.slice(text.indexOf(assertionStart))),assertionsUnchanged:true,originalFixtureChanged:false};
+}
 export const DATABASE_SOURCE_PATHS=Object.freeze([
  'scripts/lib/production-certification-database.mjs','scripts/run-production-certification-database.mjs',
  'scripts/test-production-certification-database.mjs',

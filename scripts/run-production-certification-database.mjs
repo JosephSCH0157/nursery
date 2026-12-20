@@ -21,6 +21,7 @@ import {
  publicDatabaseToolChunks,DATABASE_TOOL_CHUNK_WRITER,
  DATABASE_CATALOG_COMMITMENTS_SQL,nativeGeneratedCatalogDocument,
  generatedDatabaseCommandFailure,
+ currentNonSpendingFinancialFixture,
 } from './lib/production-certification-database.mjs';
 const iso=()=>new Date().toISOString();
 const successful=r=>r.actualClose&&r.code===0&&r.signal===null&&!r.killRequested&&r.inputComplete===true&&r.inputError===false&&r.stdoutEof===true&&r.stderrEof===true&&r.outputLimitExceeded===false;
@@ -219,7 +220,10 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     record('ambient-default-ACL',proof.catalogRows.filter(r=>r.category==='default_acl'));
     const financialBefore=await sql(NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL);
     for(const path of ['supabase/tests/provider_request_financial_alignment.sql','supabase/tests/non_spending_financial_repairs.sql']){
-     await sql(readFileSync(join(root,path),'utf8'),{label:path.split('/').at(-1)});record('installed-SQL-contract',{path,passed:true});
+     const source=readFileSync(join(root,path),'utf8'),invocation=path.endsWith('/non_spending_financial_repairs.sql')?currentNonSpendingFinancialFixture(source):{sql:source};
+     await sql(invocation.sql,{label:path.split('/').at(-1)});
+     const fixtureProof=Object.fromEntries(Object.entries(invocation).filter(([key])=>key!=='sql'));
+     record('installed-SQL-contract',{path,passed:true,...fixtureProof});
     }
     const quenchContract=requireCurrentQuenchContract(await qjson('select row_to_json(proof) from ('+currentQuenchCiContractSql(root)+') proof;'));
     record('current-Quench-ACL-definition-contract',quenchContract);
@@ -295,5 +299,9 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
  const outputFile=output?generatedDatabaseEvidencePath(process.cwd(),output):null;
  const result=await runGeneratedDatabaseCertification({execute,review:reviewFile?JSON.parse(readFileSync(reviewFile,'utf8')):null});
  if(outputFile){mkdirSync(dirname(outputFile),{recursive:true});generatedDatabaseEvidencePath(process.cwd(),output);writeFileSync(outputFile,JSON.stringify(result,null,2)+'\n',{flag:'wx'});}
- console.log(JSON.stringify(result));process.exitCode=result.status==='FAILED'?1:0;
+ console.log(JSON.stringify({schema:result.schema,candidateSha:result.candidateSha,operationId:result.operationId,status:result.status,
+  startedAt:result.startedAt,finishedAt:result.finishedAt,reason:result.reason??null,sourceBindingSha256:result.sourceBindingSha256,
+  lanes:result.lanes.map(row=>({lane:row.lane,status:row.status,reason:row.reason??null,catalogObjectCount:row.catalog?.objectCount??null})),
+  cleanup:result.cleanup,outputFile:outputFile??null,outputSha256:outputFile?databaseSha(readFileSync(outputFile)):null,
+  authenticInputAccessed:false,certificationPass:false}));process.exitCode=result.status==='FAILED'?1:0;
 }

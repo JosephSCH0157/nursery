@@ -10,6 +10,7 @@ import {
  publicDatabaseToolChunks,DATABASE_TOOL_CHUNK_WRITER,DATABASE_CLI_BYTES,databaseSha,
  nativeGeneratedCatalogDocument,
  generatedDatabaseCommandFailure,
+ currentNonSpendingFinancialFixture,
 } from './lib/production-certification-database.mjs';
 import {catalogDocument,CATALOG_QUERY_SHA256} from './lib/storage-quench-intervention.mjs';
 import {NATIVE_IMAGE_PINS} from './lib/h444-er1-native-fixture.mjs';
@@ -72,6 +73,18 @@ test('restrictive bootstrap removes six explicit ambient grants before B1',()=>{
  const rows=DATABASE_RESTRICT_DEFAULTS_SQL.split('\n');assert.equal(rows.length,6);
  for(const kind of ['tables','sequences','functions'])assert.equal(rows.filter(r=>r.includes('on '+kind+' ')).length,2);
  assert.ok(rows.every(r=>r.endsWith('from anon, authenticated, service_role;')));
+});
+test('current financial fixture changes only mandatory owner prerequisites and preserves every financial assertion',()=>{
+ const source=readFileSync(new URL('../supabase/tests/non_spending_financial_repairs.sql',import.meta.url),'utf8'),compiled=currentNonSpendingFinancialFixture(source);
+ assert.equal(compiled.assertionsUnchanged,true);assert.equal(compiled.originalFixtureChanged,false);
+ const marker="set local request.jwt.claim.role='service_role';";
+ assert.equal(compiled.sql.slice(compiled.sql.indexOf(marker)),source.replaceAll('\r\n','\n').slice(source.replaceAll('\r\n','\n').indexOf(marker)));
+ const normalized=source.replaceAll('\r\n','\n'),start=normalized.indexOf('insert into tongs.workspaces(id,name) values'),end=normalized.indexOf(';',start)+1;
+ assert.equal(compiled.prefixSha256,databaseSha(normalized.slice(0,start)));assert.equal(compiled.suffixSha256,databaseSha(normalized.slice(end)));
+ assert.ok(compiled.sql.startsWith(normalized.slice(0,start)));assert.ok(compiled.sql.endsWith(normalized.slice(end)));
+ assert.ok(compiled.sql.includes('join tongs.orgs o on o.personal_owner_user_id=fixture.actor_id'));
+ assert.ok(compiled.sql.includes('insert into tongs.workspace_members(workspace_id,user_id,role,created_by)'));
+ assert.throws(()=>currentNonSpendingFinancialFixture(source.replace('first hold failed','weakened assertion')));
 });
 for(const kind of ['db','auth','storage','runner'])test('exact no-egress tmpfs containment '+kind,()=>{
  const options={...expected,kind};assert.equal(verifyDatabaseContainer(inspection(options),options),true);

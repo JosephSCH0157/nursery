@@ -24,8 +24,8 @@ export async function runProductionQuenchFixture({sql,record,operationId,lane,ta
  insert into auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,created_at,updated_at)
  values(${q.owner},'00000000-0000-0000-0000-000000000000','authenticated','authenticated',${quote(x.owner+'@example.test')},'',now(),now(),now()),
  (${q.outsider},'00000000-0000-0000-0000-000000000000','authenticated','authenticated',${quote(x.outsider+'@example.test')},'',now(),now(),now());
- insert into tongs.workspaces(id,created_by) values(${q.workspace},${q.owner});
- insert into tongs.workspace_members(workspace_id,user_id,role) values(${q.workspace},${q.owner},'owner');
+ insert into tongs.workspaces(id,name,created_by,org_id) values(${q.workspace},'Generated Quench workspace',${q.owner},(select id from tongs.orgs where personal_owner_user_id=${q.owner}));
+ insert into tongs.workspace_members(workspace_id,user_id,role,created_by) values(${q.workspace},${q.owner},'owner',${q.owner});
  insert into tongs.episodes(id,workspace_id,label) values(${q.workpiece},${q.workspace},'Generated Quench certification');
  insert into tongs.workpiece_brand_bindings(id,workspace_id,workpiece_id,revision,state,mutation_reason,operation_id,operation_fingerprint,created_by)
  values(${q.binding},${q.workspace},${q.workpiece},1,'disabled','disable',${quote(operationId+':'+lane+':binding')},repeat('b',64),${q.owner});
@@ -41,6 +41,8 @@ export async function runProductionQuenchFixture({sql,record,operationId,lane,ta
  (${q.workpiece},'metadata.json','application/json',1,'${metadataHash}',${quote(x.workpiece+'/metadata.json')},'generated-fixture','1','synthetic',1);
  commit;`,{label:'quench-generated-prerequisites'});
  const json=async(text,label)=>JSON.parse(await sql(text,{label}));
+ const derived=await json(`select jsonb_build_object('count',count(*),'styleDerived',coalesce(bool_and(style_source='forge_standard' and style_provenance_hash ~ '^[a-f0-9]{64}$' and canonical_hash_version='v2'),false)) from tongs.thumbnail_candidate_revisions where workspace_id=${q.workspace} and workpiece_id=${q.workpiece};`,'quench-trigger-derived-style');
+ assert.deepEqual(derived,{count:3,styleDerived:true});
  const snap=await json(`select tongs.snapshot_quench_release_manifest(${q.workspace},${q.workpiece},1,decode('${hex}','hex'),'${manifestHash}',${quote(manifest)}::jsonb,'{"valid":true}'::jsonb,'ready',true);`,'quench-real-manifest-snapshot');
  assert.equal(snap.disposition,'verified');assert.match(snap.manifest_snapshot_id,/^[a-f0-9-]{36}$/);
  const assignments=quote(JSON.stringify([{candidate_revision_id:x.candidate1,assignment_role:'selected',assignment_ordinal:1}]));
@@ -71,7 +73,7 @@ export async function runProductionQuenchFixture({sql,record,operationId,lane,ta
  await sql(`begin;update tongs.workpiece_files set revision=revision+1,hash_value=repeat('f',64) where workpiece_id=${q.workpiece} and path='hammer/release-packet/manifest.v1.json';commit;`,{label:'quench-manifest-advance'});
  const advanced=await json(actor(x.owner,call(fingerprint)),'quench-manifest-stale-replay');assert.deepEqual(advanced.applicability.reason_codes,['manifest_advanced']);
  const finalCount=await sql(`select count(*) from tongs.quench_release_operation_receipts where operation_id=${op};`,{label:'quench-final-receipt-count'});assert.equal(finalCount,'1');
- const verifiedCases=['manifest-snapshot','fingerprint-rejection','no-receipt-on-conflict','no-decision-on-conflict','authorized-commit','fresh-session-persistence','fresh-session-replay','nonmember-replay-denied','nonmember-receipt-RLS','immutable-receipt','stale-metadata','stale-manifest','single-final-receipt'];
+ const verifiedCases=['trigger-derived-style','manifest-snapshot','fingerprint-rejection','no-receipt-on-conflict','no-decision-on-conflict','authorized-commit','fresh-session-persistence','fresh-session-replay','nonmember-replay-denied','nonmember-receipt-RLS','immutable-receipt','stale-metadata','stale-manifest','single-final-receipt'];
  const result={schema:'forge.production-generated-quench-proof.v1',lane,prerequisites:'privileged generated rows with real constraints; no candidate-rendering claim',verifiedCases,checks:verifiedCases.length,canonicalDecisionCommitted:true,freshSessionPersistence:true,replayImmutable:true,authorizationBeforeReplay:true,nonmemberRls:true,staleMetadataRequiresReview:true,staleManifestRequiresReview:true,externalDispatch:false,authenticCertification:false};
  record('quench-release-decision',result);return result;
 }
