@@ -5,7 +5,7 @@ import {INSPECTION09_PROFILE,INSPECTION09_OUTPUT,INSPECTION09_RETENTION,INSPECTI
  validateInspection09PackageBinding,parseInspection09Record,validateMinimum08IndependentTerminal,validateInspection09Creation,assertInspection09Packet,INSPECTION09_FILES} from './lib/h444-er1-inspection09-authority.mjs';
 import {AUDIT_READ_MAP} from './lib/h444-er1-inspection08-minimum-audit.mjs';
 import {LATE08_BINDINGS as C} from './lib/h444-er1-inspection08-late-contract.mjs';
-import {parseInspection09PreparationArgs,mainInspection09Preparation,INSPECTION09_OPERATOR_WRITE_NAMES,validateInspection09OperatorWriteValue} from './prepare-h444-er1-inspection09.mjs';
+import {parseInspection09PreparationArgs,mainInspection09Preparation,INSPECTION09_OPERATOR_WRITE_NAMES,validateInspection09OperatorWriteValue,inspection09PublicSourceMaximumLinks} from './prepare-h444-er1-inspection09.mjs';
 import {readFileSync} from 'node:fs';
 import {inspectionProfileOutput,parseInspectionDispatchArgs,validateInspectionOperatorPacket,INSPECTION_PARENT_PROGRAMS,INSPECTION09_AUTHORITY_PROGRAMS,INSPECTION_OPERATOR_ROOT} from './run-h444-er1-inspection-dispatch.mjs';
 import {resolve} from 'node:path';
@@ -16,6 +16,14 @@ import {inspectionPublisherProgramPaths as adapterPublisherPaths,parsePublisherA
 const H='a'.repeat(64),J='b'.repeat(64),K='c'.repeat(64),L='d'.repeat(64),M='e'.repeat(64);
 const at='2026-12-20T12:01:00Z',window={notBefore:'2026-12-20T12:00:00Z',dispatchBefore:'2026-12-20T12:25:00Z',expiresAt:'2026-12-20T12:30:00Z'};
 const raw=value=>Buffer.from(JSON.stringify(value,null,2)+'\n');
+test('only the two exact pinned public TypeScript files admit existing pnpm hardlinks',()=>{
+ const cases=[['node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js','3ae902c92cc44dace175c0e69e13a4b0899f6983c6121d76b9ab8dd5795e7675'],['node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json','822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6']];
+ for(const[path,pin]of cases){assert.equal(inspection09PublicSourceMaximumLinks(path,pin),4n);assert.throws(()=>inspection09PublicSourceMaximumLinks(path,H));assert.throws(()=>inspection09PublicSourceMaximumLinks(path.replace('5.9.3','5.9.4'),pin));}
+ for(const path of ['scripts/lib/example.mjs','docs/database/proposals/example.json','supabase/tests/example.sql'])assert.equal(inspection09PublicSourceMaximumLinks(path,cases[0][1]),1n);
+ for(const path of ['.git/forge-private-evidence/example.json','node_modules/unknown-tool/package.json','scripts/../private.json','scripts\\private.json'])assert.throws(()=>inspection09PublicSourceMaximumLinks(path,H));
+ const source=readFileSync(new URL('./prepare-h444-er1-inspection09.mjs',import.meta.url),'utf8');assert.match(source,/maximumLinks=1n/);assert.match(source,/maximumLinks===2n&&resolve\(path\)\.toLowerCase\(\)===resolve\(PS\)/);assert.match(source,/if\(maximumLinks===4n\)assert\.equal\(sha\(bytes\),TYPESCRIPT_PINS\[typescript\]/);
+ assert.equal(source.match(/inspection09PublicSourceMaximumLinks\(row\.path,row\.sha256\)/g).length,2,'both pre-import and precreation source checks preserve the exact exception');
+});
 function fixture(){
  const grant={schema:'forge.h444-er1.inspection09-one-shot-grant.v1',profile:INSPECTION09_PROFILE,approvedPackageSha256:H,
   rawOwnerApprovalText:'Generated schema fixture package '+H+'. No live authority.',ownerApprovalTextSha256:inspection09Sha(Buffer.from('Generated schema fixture package '+H+'. No live authority.')),

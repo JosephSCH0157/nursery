@@ -15,6 +15,14 @@ import {screenExportValue} from './lib/storage-h444-secret-screen.mjs';
 const ROOT='D:/nursery/nursery',SELF='scripts/prepare-h444-er1-inspection09.mjs',NATIVE='scripts/lib/h444-er1-inspection09-directory.ps1';
 const NODE='C:/Users/Iam11/AppData/Local/Volta/tools/image/node/20.20.0/node.exe',PS='C:/WINDOWS/System32/WindowsPowerShell/v1.0/powershell.exe';
 const NODE_SHA='fda2b2a8857735f7958ba9771a2b24734ff36434e85ae606bcf7744d41d7adc0',PS_SHA='95ce2acbc6cd9d7f4a22759d39a8d40fc2a53ceeecf068ef856849f0d2076961';
+const TYPESCRIPT_PINS=Object.freeze({
+ 'node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js':'3ae902c92cc44dace175c0e69e13a4b0899f6983c6121d76b9ab8dd5795e7675',
+ 'node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json':'822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6'});
+export function inspection09PublicSourceMaximumLinks(relative,expectedSha256){
+ assert.equal(typeof relative,'string');assert.ok(!relative.includes('..')&&!/[\\\r\n\0]/.test(relative));assert.match(expectedSha256??'',/^[a-f0-9]{64}$/);
+ if(Object.hasOwn(TYPESCRIPT_PINS,relative)){assert.equal(expectedSha256,TYPESCRIPT_PINS[relative],'exact_pinned_typescript_source');return 4n;}
+ assert.ok(/^(?:scripts|docs\/database|supabase\/tests)\//.test(relative),'ordinary_public_source_only');return 1n;
+}
 let oneShotPreByteControls=null;
 export const INSPECTION09_OPERATOR_WRITE_NAMES=Object.freeze({base:Object.freeze([INSPECTION09_FILES.grant,INSPECTION09_FILES.issuance]),output:Object.freeze(['owner-approval.json','custody.json','risk-renewal.json','request.json','slot-preparation-packet.json','operator-packet-core.json','operator-packet.json','observer-config.json','publisher-config.json','module-graph-proof.json'])});
 export function parseInspection09PreparationArgs(argv){assert.ok(Array.isArray(argv));if(argv.length===0||argv.length===1&&argv[0]==='--prepare')return{mode:'prepare'};
@@ -59,8 +67,9 @@ async function writeOperatorMetadata(a,pkg){
  const publication=publishNativeEvidenceJson(directory,join(directory,a.name),value,{beforePublish:guard});assert.equal(publication.sha256,a['record-sha256']);
  return{schema:'forge.h444-er1.inspection09-metadata-publication.v1',name:a.name,sha256:publication.sha256,bytes:publication.bytes,createdOnly:true,automaticRetries:0,acceptedInputRead:false,certified:false};
 }
-function regular(path,max=1048576,maximumLinks=1n){if(maximumLinks!==1n)assert.ok(maximumLinks===2n&&resolve(path).toLowerCase()===resolve(PS).toLowerCase(),'only_pinned_Windows_runtime_links');const s=lstatSync(path,{bigint:true});assert.ok(s.isFile()&&!s.isSymbolicLink()&&s.nlink>=1n&&s.nlink<=maximumLinks&&s.size>0n&&s.size<=BigInt(max));assert.equal(realpathSync(path).toLowerCase(),resolve(path).toLowerCase());
- const equal=(a,b)=>{for(const k of ['dev','ino','size','nlink','mtimeNs','ctimeNs'])assert.equal(a[k],b[k]);};const fd=openSync(path,'r');try{const opened=fstatSync(fd,{bigint:true});equal(s,opened);const bytes=readFileSync(fd);equal(opened,fstatSync(fd,{bigint:true}));equal(s,lstatSync(path,{bigint:true}));assert.equal(BigInt(bytes.length),s.size);assert.equal(realpathSync(path).toLowerCase(),resolve(path).toLowerCase());return bytes;}finally{closeSync(fd);}}
+function regular(path,max=1048576,maximumLinks=1n){const typescript=Object.keys(TYPESCRIPT_PINS).find(p=>resolve(ROOT,p).toLowerCase()===resolve(path).toLowerCase());
+ if(maximumLinks!==1n)assert.ok(maximumLinks===2n&&resolve(path).toLowerCase()===resolve(PS).toLowerCase()||maximumLinks===4n&&typescript!==undefined,'only_exact_pinned_runtime_or_typescript_links');const s=lstatSync(path,{bigint:true});assert.ok(s.isFile()&&!s.isSymbolicLink()&&s.nlink>=1n&&s.nlink<=maximumLinks&&s.size>0n&&s.size<=BigInt(max));assert.equal(realpathSync(path).toLowerCase(),resolve(path).toLowerCase());
+ const equal=(a,b)=>{for(const k of ['dev','ino','size','nlink','mtimeNs','ctimeNs'])assert.equal(a[k],b[k]);};const fd=openSync(path,'r');try{const opened=fstatSync(fd,{bigint:true});equal(s,opened);const bytes=readFileSync(fd);equal(opened,fstatSync(fd,{bigint:true}));equal(s,lstatSync(path,{bigint:true}));assert.equal(BigInt(bytes.length),s.size);assert.equal(realpathSync(path).toLowerCase(),resolve(path).toLowerCase());if(maximumLinks===4n)assert.equal(sha(bytes),TYPESCRIPT_PINS[typescript],'pinned_typescript_content_after_bound_read');return bytes;}finally{closeSync(fd);}}
 function environment(){const e={};for(const k of ['SystemRoot','WINDIR','USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','TMP'])if(process.env[k]!==undefined)e[k]=process.env[k];e.PATH=resolve(NODE,'..')+';'+process.env.SystemRoot+'/System32';return e;}
 export async function mainInspection09Preparation(argv=process.argv.slice(2)){
  const a=parseInspection09PreparationArgs(argv);
@@ -69,14 +78,14 @@ export async function mainInspection09Preparation(argv=process.argv.slice(2)){
  assert.equal(process.platform,'win32');assert.equal(process.version,'v20.20.0');assert.equal(resolve(process.execPath).toLowerCase(),resolve(NODE).toLowerCase());assert.equal(resolve(fileURLToPath(import.meta.url)),resolve(ROOT,SELF));
  assert.equal(sha(regular(NODE,134217728)),NODE_SHA);assert.equal(sha(regular(PS,4194304,2n)),PS_SHA);assert.ok(freemem()>=2147483648,'inspection09_unchanged_host_reserve');
  const pkgBytes=regular(INSPECTION09_PACKAGE_PATH);assert.equal(sha(pkgBytes),a['approved-package-sha256']);const pkg=parseInspection09Record(pkgBytes);
- let sourceTotal=0;for(const row of pkg.sourceBindings.programs){assert.ok(typeof row.path==='string'&&!row.path.includes('..')&&!/[\\\0\r\n]/.test(row.path)&&(/^(?:scripts|docs\/database|supabase\/tests)\//.test(row.path)||row.path.startsWith('node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/')));const b=regular(join(ROOT,row.path),row.path.endsWith('/typescript.js')?16777216:2097152);sourceTotal+=b.length;assert.ok(sourceTotal<=33554432);assert.equal(sha(b),row.sha256);}
+ let sourceTotal=0;for(const row of pkg.sourceBindings.programs){const b=regular(join(ROOT,row.path),row.path.endsWith('/typescript.js')?16777216:2097152,inspection09PublicSourceMaximumLinks(row.path,row.sha256));sourceTotal+=b.length;assert.ok(sourceTotal<=33554432);assert.equal(sha(b),row.sha256);}
  const role=a.mode==='create-directory'?'creator':a.area==='output'?'writer-output':a.name===INSPECTION09_FILES.grant?'writer-grant':'writer-issuance';oneShotPreByteControls=await verifyInspection09PreByteControls(pkg,role);
  if(a.mode==='write-record')return writeOperatorMetadata(a,pkg);
  const grant=readInspection09Record(INSPECTION09_FILES.grant,a['grant-sha256']),issuance=readInspection09Record(INSPECTION09_FILES.issuance,a['issuance-sha256']);
  const packet=preparationPacket(pkg,issuance.value,{approvedPackageSha256:a['approved-package-sha256'],grantSha256:a['grant-sha256'],issuanceSha256:a['issuance-sha256'],closureTerminalSha256:a['closure-terminal-sha256']});
  const observed=assertInspection09Packet(packet,{preparation:true}),review=readInspection09Record(INSPECTION09_FILES.precreationReview,a['precreation-review-sha256']);
  const map=new Map(pkg.sourceBindings.programs.map(x=>[x.path,x.sha256]));assert.ok(map.has(SELF)&&map.has(NATIVE));let total=0;
- for(const row of pkg.sourceBindings.programs){assert.ok(typeof row.path==='string'&&!row.path.includes('..')&&!/[\\\0\r\n]/.test(row.path));const b=regular(join(ROOT,row.path),row.path.endsWith('/typescript.js')?16777216:2097152);total+=b.length;assert.ok(total<=33554432);assert.equal(sha(b),row.sha256);}
+ for(const row of pkg.sourceBindings.programs){const b=regular(join(ROOT,row.path),row.path.endsWith('/typescript.js')?16777216:2097152,inspection09PublicSourceMaximumLinks(row.path,row.sha256));total+=b.length;assert.ok(total<=33554432);assert.equal(sha(b),row.sha256);}
  assert.equal(execFileSync('C:/Program Files/Git/cmd/git.exe',['rev-parse','HEAD'],{cwd:ROOT,env:environment(),timeout:10000,maxBuffer:1024,encoding:'utf8',windowsHide:true}).trim(),packet.repositoryCandidate);
  validateInspection09PrecreationReview(review.value,packet,observed,{creatorProgramSha256:map.get(SELF),nativeCreatorProgramSha256:map.get(NATIVE)});
  const request={schema:'forge.h444-er1.inspection09-directory-request.v1',approvedPackageSha256:a['approved-package-sha256'],grantSha256:a['grant-sha256'],issuanceSha256:a['issuance-sha256'],
