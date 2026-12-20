@@ -21,6 +21,7 @@ export const DATABASE_CHECKPOINT_EXPECTED_PATH='docs/database/baseline/v1-hammer
 // solely for an explicit absence check; no file-writer proof is claimed.
 export const DATABASE_OBSOLETE_CATALOG_PATHS=Object.freeze(['/var/lib/postgresql/data/forge-generated-catalog-26-pgcat.bin','/var/lib/postgresql/data/forge-generated-catalog-55-pgcat.bin']);
 export const DATABASE_CATALOG_SNAPSHOT_MAX_BYTES=CATALOG_LO_MAX_BYTES;
+export const DATABASE_CATALOG_OUTPUT_MAX_BYTES=8*1024**2;
 export const DATABASE_TAIL_HEAD='20261211234322';
 export const DATABASE_LOCALE_POLICY=Object.freeze({
  imageInitdbArguments:'--allow-group-access --locale-provider=icu --encoding=UTF-8 --icu-locale=en_US.UTF-8',
@@ -307,14 +308,27 @@ WITH before_summary AS(select count(*) row_count,encode(sha256(convert_to(string
  case when b.category is null then 'ADDED' when a.category is null then 'DELETED' else 'CHANGED' end change,
  case when b.category is null then null else jsonb_build_object('sha256',encode(sha256(convert_to(b.canonical,'UTF8')),'hex'),'canonical',b.canonical) end "before",
  case when a.category is null then null else jsonb_build_object('sha256',encode(sha256(convert_to(a.canonical,'UTF8')),'hex'),'canonical',a.canonical) end "after"
- from pg_temp.forge_generated_catalog_before b full join pg_temp.forge_generated_catalog_after a using(category,identity) where b.canonical is distinct from a.canonical)
-SELECT encode(convert_to(jsonb_build_object('schema','forge.generated-catalog-complete-delta.v1','canonicalQuerySha256','${CATALOG_QUERY_SHA256}',
+ from pg_temp.forge_generated_catalog_before b full join pg_temp.forge_generated_catalog_after a using(category,identity) where b.canonical is distinct from a.canonical),
+ original_document AS(SELECT jsonb_build_object('schema','forge.generated-catalog-complete-delta.v1','canonicalQuerySha256','${CATALOG_QUERY_SHA256}',
  'captureCurrentUser',current_user,'captureSessionUser',session_user,'captureSearchPath',current_setting('search_path'),'beforeSnapshot',${catalogLoSnapshotJsonSql(beforeSnapshot.oid)},'afterSnapshot',${catalogLoSnapshotJsonSql('final55')},${capture.receiptFieldsSql},
  'beforeSourceRowCount',(select row_count from before_summary),'beforeSourceAggregateSha256',(select aggregate_sha256 from before_summary),
  'afterCatalog',(select jsonb_build_object('schema','forge.generated-catalog-native-commitments.v1','canonicalQuerySha256','${CATALOG_QUERY_SHA256}',
  'rowCount',count(*),'sourceRowCount',(select row_count from after_summary),'sourceAggregateSha256',(select aggregate_sha256 from after_summary),
  'rows',jsonb_agg(to_jsonb(c)order by category COLLATE "C",identity COLLATE "C"))from committed c),
- 'changes',coalesce((select jsonb_agg(to_jsonb(d)order by category COLLATE "C",identity COLLATE "C")from changes d),'[]'::jsonb))::text,'UTF8'),'base64');
+ 'changes',coalesce((select jsonb_agg(to_jsonb(d)order by category COLLATE "C",identity COLLATE "C")from changes d),'[]'::jsonb)) document),
+ compact_document AS(SELECT document,jsonb_build_object('schema','forge.generated-catalog-complete-delta-wire.v1',
+ 'canonicalQuerySha256',document->'canonicalQuerySha256','capture',jsonb_build_array(document->'captureCurrentUser',document->'captureSessionUser',document->'captureSearchPath'),
+ 'snapshots',jsonb_build_array(document->'beforeSnapshot',document->'afterSnapshot'),'loCapture',document->'loCapture',
+ 'beforeSource',jsonb_build_array(document->'beforeSourceRowCount',document->'beforeSourceAggregateSha256'),
+ 'afterCatalog',jsonb_build_array(document#>'{afterCatalog,rowCount}',document#>'{afterCatalog,sourceRowCount}',document#>'{afterCatalog,sourceAggregateSha256}',
+ (SELECT jsonb_agg(jsonb_build_array(r->'category',r->'identity',r->'sha256',r->'canonical')ORDER BY ordinal) FROM jsonb_array_elements(document#>'{afterCatalog,rows}') WITH ORDINALITY t(r,ordinal))),
+ 'changes',(SELECT coalesce(jsonb_agg(jsonb_build_array(r->'category',r->'identity',r->'change',
+ CASE WHEN r->'before'='null'::jsonb THEN 'null'::jsonb ELSE jsonb_build_array(r#>'{before,sha256}',r#>'{before,canonical}') END,
+ CASE WHEN r->'after'='null'::jsonb THEN 'null'::jsonb ELSE jsonb_build_array(r#>'{after,sha256}',r#>'{after,canonical}') END)ORDER BY ordinal),'[]'::jsonb)
+ FROM jsonb_array_elements(document->'changes')WITH ORDINALITY t(r,ordinal))) compact FROM original_document),
+ measured AS(SELECT document,compact,octet_length(convert_to(document::text,'UTF8')) original_bytes,octet_length(convert_to(compact::text,'UTF8')) compact_bytes FROM compact_document)
+SELECT CASE WHEN compact_bytes<=${DATABASE_CATALOG_OUTPUT_MAX_BYTES-1} THEN compact ELSE jsonb_build_object('schema','forge.generated-catalog-delta-output-hold.v1','status','HOLD_OUTPUT_LIMIT',
+ 'originalBytes',original_bytes,'compactBytes',compact_bytes,'limitBytes',${DATABASE_CATALOG_OUTPUT_MAX_BYTES},'sourceRows',(SELECT row_count FROM after_summary),'changeRows',(SELECT count(*)FROM changes)) END FROM measured;
 ROLLBACK;
 DROP TABLE pg_temp.forge_generated_catalog_before,pg_temp.forge_generated_catalog_after;
 ${capture.clearSql}`;
@@ -354,6 +368,29 @@ export function validateGeneratedCatalogDelta(value,before){
  return{catalog:after,observations:{schema:value.schema,loCapture:value.loCapture,captureSearchPath:value.captureSearchPath,authority:{currentUser:value.captureCurrentUser,sessionUser:value.captureSessionUser,searchPath:value.captureSearchPath},beforeSnapshot:value.beforeSnapshot,afterSnapshot:value.afterSnapshot,
   beforeSourceRowCount:value.beforeSourceRowCount,beforeSourceAggregateSha256:value.beforeSourceAggregateSha256,afterSourceRowCount:after.objectCount,afterSourceAggregateSha256:after.contractSha256,
   changes:value.changes,completeDeltaMembershipVerified:true,allOriginalCanonicalFieldsCommitted:true,expectedFull55Adopted:false}};
+}
+// One lossless wire document. Tuple positions preserve every original field;
+// there is no filtering, partial publication or additional output channel.
+export function expandGeneratedCatalogDeltaWire(value){
+ if(value?.schema==='forge.generated-catalog-delta-output-hold.v1'){
+  assert.deepEqual(Object.keys(value).sort(),['changeRows','compactBytes','limitBytes','originalBytes','schema','sourceRows','status']);
+  for(const field of ['changeRows','compactBytes','limitBytes','originalBytes','sourceRows'])assert.ok(Number.isSafeInteger(value[field])&&value[field]>=0);
+  assert.equal(value.limitBytes,DATABASE_CATALOG_OUTPUT_MAX_BYTES);assert.ok(value.compactBytes>=value.limitBytes);assert.equal(value.status,'HOLD_OUTPUT_LIMIT');
+  throw Error('complete_catalog_delta_output_HOLD '+JSON.stringify(value));
+ }
+ assert.deepEqual(Object.keys(value??{}).sort(),['afterCatalog','beforeSource','canonicalQuerySha256','capture','changes','loCapture','schema','snapshots']);
+ assert.equal(value.schema,'forge.generated-catalog-complete-delta-wire.v1');
+ const tuple=(v,n)=>{assert.ok(Array.isArray(v)&&v.length===n,'complete_catalog_wire_tuple');return v;};
+ const[captureCurrentUser,captureSessionUser,captureSearchPath]=tuple(value.capture,3),[beforeSnapshot,afterSnapshot]=tuple(value.snapshots,2),[beforeSourceRowCount,beforeSourceAggregateSha256]=tuple(value.beforeSource,2);
+ const[rowCount,sourceRowCount,sourceAggregateSha256,rows]=tuple(value.afterCatalog,4);assert.ok(Array.isArray(rows));assert.ok(Array.isArray(value.changes));
+ const part=v=>{if(v===null)return null;const[sha256,canonical]=tuple(v,2);return{sha256,canonical};};
+ return{schema:'forge.generated-catalog-complete-delta.v1',canonicalQuerySha256:value.canonicalQuerySha256,captureCurrentUser,captureSessionUser,captureSearchPath,beforeSnapshot,afterSnapshot,loCapture:value.loCapture,beforeSourceRowCount,beforeSourceAggregateSha256,
+  afterCatalog:{schema:'forge.generated-catalog-native-commitments.v1',canonicalQuerySha256:value.canonicalQuerySha256,rowCount,sourceRowCount,sourceAggregateSha256,rows:rows.map(v=>{const[category,identity,sha256,canonical]=tuple(v,4);return{category,identity,sha256,canonical};})},
+  changes:value.changes.map(v=>{const[category,identity,change,before,after]=tuple(v,5);return{category,identity,change,before:part(before),after:part(after)};})};
+}
+export function decodeGeneratedCatalogDeltaWire(text){
+ assert.equal(typeof text,'string');assert.ok(Buffer.byteLength(text,'utf8')+1<=DATABASE_CATALOG_OUTPUT_MAX_BYTES,'complete_wire_plus_psql_LF_must_fit_aggregate_limit');
+ return expandGeneratedCatalogDeltaWire(JSON.parse(text));
 }
 function readApprovedCatalogReference(root,path,pins){
  const expectedBytes=readFileSync(resolve(root,path)),compatibilityBytes=readFileSync(resolve(root,DATABASE_WRAPPERS_COMPATIBILITY_PATH));

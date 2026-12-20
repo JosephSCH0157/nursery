@@ -26,7 +26,7 @@ import {
  DATABASE_DRAFT_POLICY_REFERENCE,DATABASE_FINANCIAL_FIXTURE_ABSENCE_SQL,requireFinancialFixtureAbsence,
  DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL,readApprovedPrefixCatalog,compareApprovedPrefixCatalog,
  DATABASE_LOCALE_POLICY,verifyDatabaseImageLocale,verifyDatabaseRuntimeLocale,DATABASE_RUNTIME_LOCALE_SQL,
- readApprovedCheckpointCatalog,databaseCatalogCheckpointSql,nativeGeneratedCatalogCheckpoint,databaseCatalogDeltaSql,validateGeneratedCatalogDelta,
+ readApprovedCheckpointCatalog,databaseCatalogCheckpointSql,nativeGeneratedCatalogCheckpoint,databaseCatalogDeltaSql,validateGeneratedCatalogDelta,decodeGeneratedCatalogDeltaWire,
  DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,DATABASE_CATALOG_SNAPSHOT_USER,nativeGeneratedNormalCatalogCapture,requireCatalogRoleEquivalence,
  DATABASE_OBSOLETE_CATALOG_PATHS,
 } from './lib/production-certification-database.mjs';
@@ -261,7 +261,7 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     const normal55Before=await normalCapture('checkpoint55-normal-role-before-LO-storage'),loFinancial55=await sql(NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL);
     await verifySnapshot(checkpoint.snapshot,'checkpoint26-private-LO-retained-through-tail');
     const loAuthority55=await admitLoRoles('checkpoint55-private-LO-fresh-role-admission');assert.deepEqual(loAuthority55,loAuthority26,'role_and_primitive_authority_must_remain_exact_through_tail');
-    const catalogText=await sql(databaseCatalogDeltaSql(checkpoint.snapshot),{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'complete-native-catalog-and-canonical-delta'}),delta=validateGeneratedCatalogDelta(JSON.parse(Buffer.from(catalogText.replaceAll('\n',''),'base64').toString()),checkpoint);
+    const catalogText=await sql(databaseCatalogDeltaSql(checkpoint.snapshot),{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'complete-native-catalog-and-canonical-delta'}),delta=validateGeneratedCatalogDelta(decodeGeneratedCatalogDeltaWire(catalogText),checkpoint);
     assert.notEqual(delta.observations.loCapture.nonce,checkpoint.loCapture.nonce,'fresh_distinct_capture_nonce');
     record('checkpoint55-before-storage-normal-admin-complete-equivalence',requireCatalogRoleEquivalence(normal55Before,delta.catalog,delta.observations.authority));
     const normal55=await normalCapture('checkpoint55-normal-role-complete-commitments');
@@ -280,7 +280,7 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     record('private-LO-cleanup-financial-conservation',{before:loFinancial55,after:loFinancial55,unchanged:true});
     record('complete-canonical-delta-summary',{beforeCount:checkpoint.catalog.objectCount,afterCount:proof.catalog.objectCount,changedKeys:delta.observations.changes.length,beforeSnapshotUnchanged:true,allChangedFieldsRetained:true,expectedFull55Adopted:false});
     proof.catalogRows=proof.catalog.comparisonRows;delete proof.catalog.comparisonRows;
-    record('complete-catalog-commitment-transport',{base64OutputBytes:Buffer.byteLength(catalogText),objectCount:proof.catalog.objectCount,canonicalQuerySha256:proof.catalog.canonicalQuerySha256,allRowsCommitted:true});
+    record('complete-catalog-commitment-transport',{outputBytes:Buffer.byteLength(catalogText),encoding:'UTF8_JSON_LOSSLESS_TUPLES',singleAggregateLimitBytes:8*1024**2,objectCount:proof.catalog.objectCount,canonicalQuerySha256:proof.catalog.canonicalQuerySha256,allRowsCommitted:true});
     record('ambient-default-ACL',proof.catalogRows.filter(r=>r.category==='default_acl'));
     const financialBefore=await sql(NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL);
     for(const path of ['supabase/tests/provider_request_financial_alignment.sql','supabase/tests/non_spending_financial_repairs.sql']){
