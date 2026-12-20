@@ -1,3 +1,4 @@
+import { disposableAnvilAssets } from "./scripts/browser-anvil-assets.mts";
 import { defineConfig } from "vite";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
@@ -108,6 +109,9 @@ export default defineConfig({
       name: "nursery:tongs-commit-api",
       async configureServer(server) {
         if (DISPOSABLE_BROWSER) server.middlewares.use(disposableRuntimeMiddleware(DISPOSABLE_BROWSER));
+        if (DISPOSABLE_BROWSER && process.platform === "linux" && process.env.GITHUB_ACTIONS === "true") {
+          server.middlewares.use(disposableAnvilAssets(process.env.GITHUB_SHA ?? ""));
+        }
         const anvilAssets = createAnvilSourceMiddleware({
           allowedRoots: ANVIL_ASSET_ROOTS,
           transformHtml: DISPOSABLE_BROWSER ? isolateDisposableHtml : undefined,

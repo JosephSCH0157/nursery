@@ -379,7 +379,7 @@ jobs:
           NODE
       - run: pnpm --filter nursery exec playwright install --with-deps chromium
       - run: pnpm --filter nursery test:browser-fixtures
-      - run: pnpm --filter nursery exec tsx --test tests/browser-disposable-isolation.test.mts
+      - run: pnpm --filter nursery exec tsx --test tests/browser-disposable-isolation.test.mts tests/browser-anvil-assets.test.mts
       # gate:browser calls browser:prepare exactly once. It provisions, generates
       # auth at 127.0.0.1:5173 and verifies authenticated Storage before Playwright.
       # Playwright loads the manifest's distinct Hearth/Hammer IDs itself; no
