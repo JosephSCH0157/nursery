@@ -17,6 +17,7 @@ import {
  readApprovedCheckpointCatalog,DATABASE_CHECKPOINT_HEAD,DATABASE_CATALOG_SNAPSHOT_PATHS,DATABASE_CATALOG_SNAPSHOT_MAX_BYTES,
  databaseCatalogCheckpointSql,databaseCatalogDeltaSql,nativeGeneratedCatalogCheckpoint,validateGeneratedCatalogDelta,
  DATABASE_CATALOG_SNAPSHOT_USER,DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,nativeGeneratedNormalCatalogCapture,requireCatalogRoleEquivalence,
+ databaseCatalogSnapshotProgram,databaseCatalogCreateOnlyProbeSql,requireCatalogProgramRejection,requireCatalogWriterVersion,
 } from './lib/production-certification-database.mjs';
 import {LOCAL_WRAPPERS_FINGERPRINT_SHA256} from './lib/forge-catalog-production-normalization.mjs';
 import {catalogDocument,CATALOG_QUERY_SHA256} from './lib/storage-quench-intervention.mjs';
@@ -223,6 +224,27 @@ test('binary snapshot SQL stays in fixed task-owned existing data tmpfs and comp
  const runner=readFileSync(new URL('./run-production-certification-database.mjs',import.meta.url),'utf8');assert.match(runner,/maximumStdout:8\*1024\*\*2/);assert.match(runner,/pendingAppliedAfter26:29/);
  assert.match(runner,/sql\(databaseCatalogCheckpointSql\(\),\{user:DATABASE_CATALOG_SNAPSHOT_USER/);assert.match(runner,/sql\(databaseCatalogDeltaSql\(\),\{user:DATABASE_CATALOG_SNAPSHOT_USER/);
  for(const label of ['checkpoint26-normal-role-complete-commitments','checkpoint55-normal-role-complete-commitments'])assert.ok(runner.includes(label));
+});
+test('snapshot writer creates exclusively without following links at only two literal destinations',()=>{
+ for(const path of Object.values(DATABASE_CATALOG_SNAPSHOT_PATHS)){
+  assert.equal(databaseCatalogSnapshotProgram(path),'umask 077; exec /usr/bin/dd bs=65536 conv=excl oflag=nofollow status=none of='+path);
+  assert.ok(databaseCatalogCreateOnlyProbeSql(path).includes("TO PROGRAM '"+databaseCatalogSnapshotProgram(path)+"' WITH(FORMAT BINARY)"));
+ }
+ for(const path of ['/tmp/other','/etc/passwd',DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26+';bad','.git/forge-private-evidence'])assert.throws(()=>databaseCatalogSnapshotProgram(path));
+ const before=databaseCatalogCheckpointSql(),after=databaseCatalogDeltaSql();for(const sql of[before,after]){assert.match(sql,/TO PROGRAM 'umask 077; exec \/usr\/bin\/dd/);assert.doesNotMatch(sql,/chmod|ALTER ROLE|GRANT /);}
+ const runner=readFileSync(new URL('./run-production-certification-database.mjs',import.meta.url),'utf8');for(const text of ['fixed-snapshot-writer-version','atomic-writer-existing-file-rejection','existing_snapshot_inode_and_mode_preserved',"['dangling','fifo']",'rejected_negative_fixture_identity_unchanged','unlink-exact-new-negative-fixture','negative-target-remains-absent'])assert.ok(runner.includes(text));
+});
+test('writer version admits exact GNU coreutils forms with FSF license metadata and rejects other implementations',()=>{
+ const metadata='\nCopyright (C) 2020 Free Software Foundation, Inc.\nLicense GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.\n';
+ for(const header of ['dd (coreutils) 8.32','dd (coreutils) 9.1','dd (GNU coreutils) 9.4'])assert.equal(requireCatalogWriterVersion(header+metadata).versionHeader,header);
+ for(const text of ['dd (uutils coreutils) 0.1.0'+metadata,'BusyBox v1.36.1'+metadata,'dd (coreutils) 9.1','dd (coreutils) 9.1-unknown'+metadata,'dd (coreutils) 9.1'+metadata.replace('Free Software Foundation, Inc.','unknown'),('x'.repeat(8193))])assert.throws(()=>requireCatalogWriterVersion(text));
+});
+test('native writer rejection requires its exact nonzero result and complete bounded actual SQL close',()=>{
+ const path=DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26,result={actualClose:true,code:3,signal:null,killRequested:false,inputComplete:true,inputError:false,stdoutEof:true,stderrEof:true,outputLimitExceeded:false};
+ const diagnostic='ERROR: program "'+databaseCatalogSnapshotProgram(path)+'" failed\nDETAIL: child process exited with exit code 1';
+ assert.equal(requireCatalogProgramRejection(result,diagnostic,path).actualSqlCloseVerified,true);
+ for(const change of[{actualClose:false},{code:0},{signal:'SIGTERM'},{killRequested:true},{inputComplete:false},{inputError:true},{stdoutEof:false},{stderrEof:false},{outputLimitExceeded:true}])assert.throws(()=>requireCatalogProgramRejection({...result,...change},diagnostic,path));
+ for(const text of ['permission denied','Broken pipe',...['2','10','127','1unknown'].map(code=>diagnostic.replace('exit code 1','exit code '+code)),diagnostic.replace(path,DATABASE_CATALOG_SNAPSHOT_PATHS.final55)])assert.throws(()=>requireCatalogProgramRejection(result,text,path));
 });
 test('read-only Quench contract must return exactly one typed true predicate, not merely exit zero',()=>{
  const row={contract_schema:'forge.quench-current-ci.v1',storage_contract_ok:true};assert.deepEqual(requireCurrentQuenchContract(row),row);

@@ -27,6 +27,7 @@ import {
  DATABASE_LOCALE_POLICY,verifyDatabaseImageLocale,verifyDatabaseRuntimeLocale,DATABASE_RUNTIME_LOCALE_SQL,
  readApprovedCheckpointCatalog,databaseCatalogCheckpointSql,nativeGeneratedCatalogCheckpoint,databaseCatalogDeltaSql,validateGeneratedCatalogDelta,databaseCatalogExistingFileProbeSql,
  DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,DATABASE_CATALOG_SNAPSHOT_USER,nativeGeneratedNormalCatalogCapture,requireCatalogRoleEquivalence,
+ DATABASE_CATALOG_SNAPSHOT_PATHS,databaseCatalogCreateOnlyProbeSql,requireCatalogProgramRejection,requireCatalogWriterVersion,
 } from './lib/production-certification-database.mjs';
 const iso=()=>new Date().toISOString();
 const successful=r=>r.actualClose&&r.code===0&&r.signal===null&&!r.killRequested&&r.inputComplete===true&&r.inputError===false&&r.stdoutEof===true&&r.stderrEof===true&&r.outputLimitExceeded===false;
@@ -173,6 +174,8 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     assert.equal(await sql("select current_setting('cron.launch_active_jobs');",{user:'supabase_admin'}),'off');
     record('provider-runtime',await qjson("select jsonb_build_object('version',version(),'systemIdentifier',(select system_identifier::text from pg_control_system()),'cronActive',current_setting('cron.launch_active_jobs'));"));
     record('actual-provider-locale',verifyDatabaseRuntimeLocale(await qjson(DATABASE_RUNTIME_LOCALE_SQL)));
+    const writerVersion=requireCatalogWriterVersion(await must('fixed-snapshot-writer-version',['exec',db,'/usr/bin/dd','--version']));
+    record('fixed-snapshot-writer',{...writerVersion,imageBound:true,createExclusive:true,noFollow:true,creationMask:'077',insideExistingContainerLimits:true});
     const password=randomBytes(32).toString('hex'),secret=randomBytes(32).toString('hex');secrets.push(password,secret);
     await sql(`alter role supabase_storage_admin password ${quote(password)};alter role postgres password ${quote(password)};alter role supabase_auth_admin password ${quote(password)};`,{user:'supabase_admin'});
     const auth=await create('auth');
@@ -247,6 +250,24 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
      assert.ok(error.message.includes('generated_catalog_snapshot_already_exists'),'only_exact_existing_file_rejection_is_expected');overwriteRejected=true;
     }assert.equal(overwriteRejected,true,'existing_generated_snapshot_must_never_be_overwritten');
     const retainedSnapshot=JSON.parse(await sql(`select jsonb_build_object('sha256',encode(sha256(pg_read_binary_file(${quote(checkpoint.snapshot.path)})),'hex'),'creationIsNull',(pg_stat_file(${quote(checkpoint.snapshot.path)})).creation is null);`,{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'fixed-checkpoint26-file-integrity'}));assert.equal(retainedSnapshot.sha256,checkpoint.snapshot.sha256);record('existing-binary-snapshot-preserved-after-rejection',{...retainedSnapshot,exactExpectedRejection:true});
+    const snapshotHash=async()=>JSON.parse(await sql(`select jsonb_build_object('sha256',encode(sha256(pg_read_binary_file(${quote(checkpoint.snapshot.path)})),'hex'));`,{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'fixed-snapshot-conservation'})).sha256;
+    const rejectWriter=async path=>{let rejected=false,observed;try{await sql(databaseCatalogCreateOnlyProbeSql(path),{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'atomic-snapshot-writer-rejection'});}catch(error){observed=requireCatalogProgramRejection(result.commands.at(-1),error.message,path);rejected=true;}assert.equal(rejected,true,'atomic_snapshot_writer_must_reject_existing_object');assert.equal(await snapshotHash(),checkpoint.snapshot.sha256);return observed;};
+    const originalSnapshotIdentity=await must('existing-snapshot-identity',['exec',db,'stat','-c','%F|%d|%i|%h|%u|%g|%a|%s','--',checkpoint.snapshot.path]);
+    const originalFields=originalSnapshotIdentity.split('|');assert.equal(originalFields[0],'regular file');assert.deepEqual(originalFields.slice(3),['1','100','101','600',String(checkpoint.snapshot.bytes)]);
+    const existingRejection=await rejectWriter(checkpoint.snapshot.path);assert.equal(await must('existing-snapshot-identity-after-rejection',['exec',db,'stat','-c','%F|%d|%i|%h|%u|%g|%a|%s','--',checkpoint.snapshot.path]),originalSnapshotIdentity,'existing_snapshot_inode_and_mode_preserved');
+    record('atomic-writer-existing-file-rejection',{...existingRejection,beforeIdentity:originalSnapshotIdentity,afterIdentity:originalSnapshotIdentity,sha256:checkpoint.snapshot.sha256});
+    const negativePath=DATABASE_CATALOG_SNAPSHOT_PATHS.final55,sentinel=DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26+'.must-remain-absent';
+    const absence=()=>must('negative-snapshot-paths-absent',['exec',db,'sh','-c','test ! -e "$1" && test ! -L "$1" && test ! -e "$2" && test ! -L "$2"','--',negativePath,sentinel]);
+    const state=()=>must('negative-snapshot-fixture-identity',['exec',db,'stat','-c','%F|%d|%i|%h|%u|%g|%a|%s','--',negativePath]);
+    for(const kind of ['dangling','fifo']){
+     await absence();await must('create-owned-negative-'+kind,['exec',db,...(kind==='dangling'?['ln','-s','--',sentinel,negativePath]:['mkfifo','-m','600','--',negativePath])]);
+     const before=await state(),fields=before.split('|');assert.equal(fields.length,8);assert.equal(fields[0],kind==='dangling'?'symbolic link':'fifo');assert.deepEqual(fields.slice(3,7),['1','100','101',kind==='dangling'?'777':'600']);assert.match(fields[1],/^[0-9]+$/);assert.match(fields[2],/^[0-9]+$/);if(kind==='fifo')assert.equal(fields[7],'0');
+     if(kind==='dangling')assert.equal(await must('negative-snapshot-link-target',['exec',db,'readlink','--',negativePath]),sentinel);
+     const rejected=await rejectWriter(negativePath);assert.equal(await state(),before,'rejected_negative_fixture_identity_unchanged');
+     await must('negative-target-remains-absent',['exec',db,'sh','-c','test ! -e "$1" && test ! -L "$1"','--',sentinel]);
+     await must('unlink-exact-new-negative-fixture',['exec',db,'sh','-c','set -eu; test "$(stat -c "%F|%d|%i|%h|%u|%g|%a|%s" -- "$1")" = "$2"; if [ "$3" = dangling ]; then test -L "$1"; test "$(readlink -- "$1")" = "$4"; else test -p "$1"; fi; unlink -- "$1"','--',negativePath,before,kind,sentinel]);
+     await absence();record('atomic-writer-negative-'+kind,{...rejected,beforeIdentity:before,afterIdentity:before,linkTarget:kind==='dangling'?sentinel:null,originalSnapshotSha256:checkpoint.snapshot.sha256,sentinelRemainedAbsent:true,exactOwnedFixtureUnlinkedAndAbsent:true});
+    }
     await install(plan.all);await migrate();
     assert.deepEqual((await sql('select version from supabase_migrations.schema_migrations order by version;')).split('\n'),plan.versions);
     await capture('tail');record('normal-CLI-full-tail',{count:55,pendingAppliedAfter24:2,pendingAppliedAfter26:29,head:plan.head,marker:await sql('select lineage from forge_meta.database_lineage where singleton;'),versionsSha256:databaseSha(plan.versions.join('\n'))});

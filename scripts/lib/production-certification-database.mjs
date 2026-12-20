@@ -283,12 +283,30 @@ const CATALOG_COMPLETE_ROWS_SQL=`select value->>'category' category,value->>'ide
 const snapshotMissingSql=path=>`DO $generated_catalog$ BEGIN IF (pg_stat_file(${databaseQuote(path)},true)).size IS NOT NULL THEN RAISE EXCEPTION 'generated_catalog_snapshot_already_exists'; END IF; END $generated_catalog$;`;
 const snapshotBoundSql=path=>`DO $generated_catalog$ DECLARE n bigint:=(pg_stat_file(${databaseQuote(path)})).size; BEGIN IF n IS NULL OR n<1 OR n>${DATABASE_CATALOG_SNAPSHOT_MAX_BYTES} THEN RAISE EXCEPTION 'generated_catalog_snapshot_size_rejected'; END IF; END $generated_catalog$;`;
 const snapshotJsonSql=path=>`jsonb_build_object('path',${databaseQuote(path)},'bytes',(pg_stat_file(${databaseQuote(path)})).size,'sha256',encode(sha256(pg_read_binary_file(${databaseQuote(path)})),'hex'))`;
+// PostgreSQL17 COPY-to-file replaces umask with0022. The fixed GNU writer
+// instead creates with O_CREAT|O_EXCL|O_NOFOLLOW under077 before any byte.
+export function databaseCatalogSnapshotProgram(path){
+ assert.ok(Object.values(DATABASE_CATALOG_SNAPSHOT_PATHS).includes(path),'fixed_generated_snapshot_path');
+ return 'umask 077; exec /usr/bin/dd bs=65536 conv=excl oflag=nofollow status=none of='+path;
+}
+export function requireCatalogWriterVersion(text){
+ assert.ok(typeof text==='string'&&Buffer.byteLength(text)<=8192,'bounded_GNU_writer_version');const header=text.split(/\r?\n/)[0],match=/^dd \((?:GNU )?coreutils\) ([0-9]+\.[0-9]+(?:\.[0-9]+)?)$/.exec(header);
+ assert.ok(match&&text.includes('Free Software Foundation, Inc.')&&text.includes('License GPLv3+: GNU GPL version 3 or later'),'only_GNU_coreutils_writer');
+ return{program:'/usr/bin/dd',versionHeader:header,version:match[1],implementation:'GNU coreutils'};
+}
+const snapshotDestinationSql=path=>'PROGRAM '+databaseQuote(databaseCatalogSnapshotProgram(path));
+export function databaseCatalogCreateOnlyProbeSql(path){return `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;SET LOCAL statement_timeout='30s';COPY(SELECT 'NEGATIVE_TEST_MUST_NOT_REPLACE')TO ${snapshotDestinationSql(path)} WITH(FORMAT BINARY);ROLLBACK;`;}
+export function requireCatalogProgramRejection(result,diagnostic,path){
+ assert.ok(result.actualClose&&result.code===3&&result.signal===null&&!result.killRequested&&result.inputComplete&&!result.inputError&&result.stdoutEof&&result.stderrEof&&!result.outputLimitExceeded,'snapshot_rejection_complete_SQL_close');
+ assert.ok(diagnostic.includes('program "'+databaseCatalogSnapshotProgram(path)+'" failed')&&/(?:^|\n)DETAIL:\s+child process exited with exit code 1(?:\r?\n|$)/.test(diagnostic),'only_exact_create_only_program_rejection');
+ return{actualSqlCloseVerified:true,writerNonzeroExit:1,existingObjectPreservedRequired:true};
+}
 export function databaseCatalogCheckpointSql(){
- const path=DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26,copy=`${snapshotMissingSql(path)}\nCOPY (select category,identity,canonical from (${CATALOG_COMPLETE_ROWS_SQL}) generated_catalog_rows order by category COLLATE "C",identity COLLATE "C") TO ${databaseQuote(path)} WITH(FORMAT BINARY);\n${snapshotBoundSql(path)}\n`;
+ const path=DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26,copy=`${snapshotMissingSql(path)}\nCOPY (select category,identity,canonical from (${CATALOG_COMPLETE_ROWS_SQL}) generated_catalog_rows order by category COLLATE "C",identity COLLATE "C") TO ${snapshotDestinationSql(path)} WITH(FORMAT BINARY);\n${snapshotBoundSql(path)}\n`;
  return DATABASE_CATALOG_COMMITMENTS_SQL.replace('WITH frozen_rows AS MATERIALIZED(',copy+'WITH frozen_rows AS MATERIALIZED(')
   .replace("'rows',jsonb_agg",`'snapshot',${snapshotJsonSql(path)},'captureCurrentUser',current_user,'captureSessionUser',session_user,'captureSearchPath',current_setting('search_path'),'rows',jsonb_agg`);
 }
-export function databaseCatalogExistingFileProbeSql(){const path=DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26;return `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;SET LOCAL statement_timeout='30s';${snapshotMissingSql(path)}\nCOPY(SELECT 'NEGATIVE_TEST_MUST_NOT_REPLACE')TO ${databaseQuote(path)} WITH(FORMAT BINARY);ROLLBACK;`;}
+export function databaseCatalogExistingFileProbeSql(){const path=DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26;return `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;SET LOCAL statement_timeout='30s';${snapshotMissingSql(path)}\nCOPY(SELECT 'NEGATIVE_TEST_MUST_NOT_REPLACE')TO ${snapshotDestinationSql(path)} WITH(FORMAT BINARY);ROLLBACK;`;}
 export function databaseCatalogDeltaSql(){
  const before=DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26,after=DATABASE_CATALOG_SNAPSHOT_PATHS.final55;
  return `SET statement_timeout='30s';SET lock_timeout='2s';SET idle_in_transaction_session_timeout='30s';SET transaction_timeout='60s';
@@ -300,7 +318,7 @@ ${snapshotBoundSql(before)}
 COPY pg_temp.forge_generated_catalog_before FROM ${databaseQuote(before)} WITH(FORMAT BINARY);
 INSERT INTO pg_temp.forge_generated_catalog_after ${CATALOG_COMPLETE_ROWS_SQL};
 ${snapshotMissingSql(after)}
-COPY (select category,identity,canonical from pg_temp.forge_generated_catalog_after order by category COLLATE "C",identity COLLATE "C") TO ${databaseQuote(after)} WITH(FORMAT BINARY);
+COPY (select category,identity,canonical from pg_temp.forge_generated_catalog_after order by category COLLATE "C",identity COLLATE "C") TO ${snapshotDestinationSql(after)} WITH(FORMAT BINARY);
 ${snapshotBoundSql(after)}
 WITH before_summary AS(select count(*) row_count,encode(sha256(convert_to(string_agg(category||'|'||identity||'|'||encode(sha256(convert_to(canonical,'UTF8')),'hex'),E'\n' ORDER BY(category||'|'||identity)COLLATE "C"),'UTF8')),'hex') aggregate_sha256 from pg_temp.forge_generated_catalog_before),
  after_summary AS(select count(*) row_count,encode(sha256(convert_to(string_agg(category||'|'||identity||'|'||encode(sha256(convert_to(canonical,'UTF8')),'hex'),E'\n' ORDER BY(category||'|'||identity)COLLATE "C"),'UTF8')),'hex') aggregate_sha256 from pg_temp.forge_generated_catalog_after),
