@@ -8,7 +8,10 @@ import {
  readDatabaseMigrationPlan,databaseContainerArgs,databaseContainerName,
  verifyDatabaseContainer,verifyGeneratedCatalogConvergence,requireCurrentQuenchContract,
  publicDatabaseToolChunks,DATABASE_TOOL_CHUNK_WRITER,DATABASE_CLI_BYTES,databaseSha,
+ nativeGeneratedCatalogDocument,
+ generatedDatabaseCommandFailure,
 } from './lib/production-certification-database.mjs';
+import {catalogDocument,CATALOG_QUERY_SHA256} from './lib/storage-quench-intervention.mjs';
 import {NATIVE_IMAGE_PINS} from './lib/h444-er1-native-fixture.mjs';
 const operationId='11111111-2222-4333-8444-555555555555',candidateSha='a'.repeat(40),id='b'.repeat(64),anchorId='c'.repeat(64);
 const expected={operationId,lane:'permissive',kind:'runner',candidateSha,id,anchorId};
@@ -33,6 +36,12 @@ test('public CLI exact digest and fixed CLI local-only arguments',()=>{
  assert.ok(DATABASE_NORMAL_CLI.includes("'2.84.2'")===false); // Actual version is checked independently by launcher.
  for(const token of ['127.0.0.1:5432/postgres?sslmode=disable','--agent=no','--yes','/tools/supabase'])assert.ok(DATABASE_NORMAL_CLI.includes(token));
  for(const forbidden of ['--include-all','migration repair','schema_migrations'])assert.ok(!DATABASE_NORMAL_CLI.includes(forbidden));
+});
+test('bounded process failure reason contains allowlisted facts and no input or raw output',()=>{
+ const base={actualClose:true,stdoutEof:true,stderrEof:true,inputComplete:true,inputError:false,outputLimitExceeded:false,killRequested:false,code:1,signal:null};
+ for(const [change,expected]of [[{outputLimitExceeded:true,killRequested:true},'OUTPUT_BOUND'],[{inputError:true},'INPUT_ERROR'],[{actualClose:false},'PROCESS_CLOSE_UNVERIFIED'],[{stdoutEof:false},'EOF_UNVERIFIED'],[{inputComplete:false},'INPUT_INCOMPLETE'],[{},'NONZERO_EXIT']]){
+  const text=generatedDatabaseCommandFailure({...base,...change,input:'SECRET INPUT',generatedStderr:'SECRET STDERR',stdout:'SECRET OUTPUT'});assert.equal(JSON.parse(text).failureClass,expected);assert.ok(!text.includes('SECRET'));
+ }
 });
 test('pinned public archive transfers through ordered bounded stdin without relaxing readonly root',()=>{
  const bytes=Buffer.alloc(DATABASE_CLI_BYTES,37),chunks=[...publicDatabaseToolChunks(bytes)];
@@ -82,6 +91,25 @@ test('cleanup identity verification does not waive exact resource ownership',()=
  info.Id='d'.repeat(64);assert.throws(()=>verifyDatabaseContainer(info,expected,false));
 });
 const catalog=(identity,canonical,category='relation')=>({category,identity,canonical:JSON.stringify(canonical)});
+test('native catalog representation commits every original canonical field with exact legacy aggregate',()=>{
+ const original=[catalog('tongs.a',{owner:'postgres',rls:true,columns:['a','b']}),catalog('tongs.b',{definition:'UTF8 π🙂',acl:['owner']}),
+  catalog('tongs.c',{dependencies:['x'],configuration:['search_path=pg_catalog']}),catalog('*:postgres:r',{schema:null,owner:'postgres',object_type:'r',acl:['postgres=arwdDxtm/postgres']},'default_acl')];
+ const legacy=catalogDocument(original),value={schema:'forge.generated-catalog-native-commitments.v1',canonicalQuerySha256:CATALOG_QUERY_SHA256,rowCount:original.length,sourceRowCount:original.length,sourceAggregateSha256:legacy.contractSha256,
+  rows:original.map(r=>({...r,sha256:databaseSha(r.canonical),canonical:r.category==='default_acl'?r.canonical:null}))};
+ const result=nativeGeneratedCatalogDocument(value);assert.equal(result.contractSha256,legacy.contractSha256);assert.deepEqual(result.entries,legacy.entries);
+ const copy=()=>JSON.parse(JSON.stringify(value));
+ let bad=copy();bad.rows.pop();assert.throws(()=>nativeGeneratedCatalogDocument(bad));
+ bad=copy();bad.rows.pop();bad.rowCount--;bad.sourceRowCount--;assert.throws(()=>nativeGeneratedCatalogDocument(bad));
+ bad=copy();bad.rows[0].identity='tongs.changed';assert.throws(()=>nativeGeneratedCatalogDocument(bad));
+ bad=copy();bad.rows[1].sha256=databaseSha('changed non-ACL field');assert.throws(()=>nativeGeneratedCatalogDocument(bad));
+ bad=copy();bad.rows[1]={...bad.rows[0]};assert.throws(()=>nativeGeneratedCatalogDocument(bad));
+ bad=copy();bad.rows[3].canonical='{}';assert.throws(()=>nativeGeneratedCatalogDocument(bad));
+ bad=copy();bad.schema='wrong';assert.throws(()=>nativeGeneratedCatalogDocument(bad));
+ bad=copy();bad.rows[0].extra=true;assert.throws(()=>nativeGeneratedCatalogDocument(bad));
+ bad=copy();bad.canonicalQuerySha256='f'.repeat(64);assert.throws(()=>nativeGeneratedCatalogDocument(bad));
+ const changed=result.comparisonRows.map(r=>r.identity==='tongs.a'?{...r,sha256:'0'.repeat(64)}:r);
+ assert.throws(()=>verifyGeneratedCatalogConvergence(result.comparisonRows,changed),'different non-ACL commitments must fail convergence');
+});
 test('full catalog equality accepted without invented expected catalog',()=>{
  const rows=[catalog('tongs.x',{owner:'postgres'})];assert.deepEqual(verifyGeneratedCatalogConvergence(rows,rows),{applicationObjectsConverged:true,defaultAclDifferences:[],fullCatalogEqual:true});
 });

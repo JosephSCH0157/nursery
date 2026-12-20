@@ -12,7 +12,6 @@ import {nativeAuthMigrationScript,NATIVE_AUTH_BOOTSTRAP_STATE_SQL,validateNative
 import {NATIVE_LUNA_STATE_SQL,NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL,validateNativeLunaState} from './lib/h444-er1-native-luna-fixture.mjs';
 import {deriveNativeInactiveRouteInsert,NATIVE_INACTIVE_ROUTE_SOURCE} from './lib/h444-er1-native-inactive-route-fixture.mjs';
 import {buildSyntheticNativeIdentitySeed,buildFiniteSyntheticCapacitySeed} from './lib/h444-er1-native-execution.mjs';
-import {INTERVENTION_CATALOG_CAPTURE_SQL,catalogDocument} from './lib/storage-quench-intervention.mjs';
 import {currentQuenchCiContractSql} from './lib/quench-current-ci-contract.mjs';
 import {runProductionQuenchFixture} from './lib/production-certification-quench.mjs';
 import {
@@ -20,6 +19,8 @@ import {
  DATABASE_RESTRICT_DEFAULTS_SQL,databaseContainerName,databaseContainerArgs,verifyDatabaseContainer,
  DATABASE_INSTALL_FILES,DATABASE_NORMAL_CLI,DATABASE_HTTP_CLIENT,databaseJwt,verifyGeneratedCatalogConvergence,DATABASE_SOURCE_HASH_RULE,requireCurrentQuenchContract,
  publicDatabaseToolChunks,DATABASE_TOOL_CHUNK_WRITER,
+ DATABASE_CATALOG_COMMITMENTS_SQL,nativeGeneratedCatalogDocument,
+ generatedDatabaseCommandFailure,
 } from './lib/production-certification-database.mjs';
 const iso=()=>new Date().toISOString();
 const successful=r=>r.actualClose&&r.code===0&&r.signal===null&&!r.killRequested&&r.inputComplete===true&&r.inputError===false&&r.stdoutEof===true&&r.stderrEof===true&&r.outputLimitExceeded===false;
@@ -78,7 +79,7 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
   return r;
  }
  async function must(name,args,options={}){
-  const r=await call(name,args,options);assert.ok(successful(r),name+': '+sanitize(r.generatedStderr??''));
+  const r=await call(name,args,options);assert.ok(successful(r),name+': '+generatedDatabaseCommandFailure(r)+' '+sanitize(r.generatedStderr??''));
   if(options.input!==undefined)assert.equal(r.inputComplete,true,name+'_input_complete');return r.stdout.trim();
  }
  async function inspect(id){return JSON.parse(await must('inspect-owned',['inspect','--type','container',id]))[0];}
@@ -211,9 +212,11 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     await install(plan.all);await migrate();
     assert.deepEqual((await sql('select version from supabase_migrations.schema_migrations order by version;')).split('\n'),plan.versions);
     await capture('tail');record('normal-CLI-full-tail',{count:55,pendingApplied:31,head:plan.head,marker:await sql('select lineage from forge_meta.database_lineage where singleton;'),versionsSha256:databaseSha(plan.versions.join('\n'))});
-    const catalogRows=JSON.parse(Buffer.from((await sql(INTERVENTION_CATALOG_CAPTURE_SQL)).replaceAll('\n',''),'base64').toString());
-    proof.catalog=catalogDocument(catalogRows);proof.catalogRows=catalogRows;
-    record('ambient-default-ACL',catalogRows.filter(r=>r.category==='default_acl'));
+    const catalogText=await sql(DATABASE_CATALOG_COMMITMENTS_SQL,{label:'complete-native-catalog-commitments'});
+    proof.catalog=nativeGeneratedCatalogDocument(JSON.parse(Buffer.from(catalogText.replaceAll('\n',''),'base64').toString()));
+    proof.catalogRows=proof.catalog.comparisonRows;delete proof.catalog.comparisonRows;
+    record('complete-catalog-commitment-transport',{base64OutputBytes:Buffer.byteLength(catalogText),objectCount:proof.catalog.objectCount,canonicalQuerySha256:proof.catalog.canonicalQuerySha256,allRowsCommitted:true});
+    record('ambient-default-ACL',proof.catalogRows.filter(r=>r.category==='default_acl'));
     const financialBefore=await sql(NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL);
     for(const path of ['supabase/tests/provider_request_financial_alignment.sql','supabase/tests/non_spending_financial_repairs.sql']){
      await sql(readFileSync(join(root,path),'utf8'),{label:path.split('/').at(-1)});record('installed-SQL-contract',{path,passed:true});

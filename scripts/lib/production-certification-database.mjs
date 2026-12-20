@@ -7,6 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {readPinned} from './forge-storage-full-tail.mjs';
 import {NATIVE_IMAGE_PINS} from './h444-er1-native-fixture.mjs';
 import {NATIVE_LUNA_PREFIX_VERSIONS} from './h444-er1-native-luna-fixture.mjs';
+import {INTERVENTION_CATALOG_SQL,CATALOG_QUERY_SHA256} from './storage-quench-intervention.mjs';
 
 export const DATABASE_CLI_SHA256='620a5f6ea7b60f9b4fe112a5d72464ea0e53d04022035641674a2e6d121e0eb5';
 export const DATABASE_CLI_BYTES=29936583;
@@ -16,6 +17,12 @@ export const DATABASE_TAIL_HEAD='20261211234322';
 export const databaseSha=bytes=>createHash('sha256').update(bytes).digest('hex');
 export const databaseQuote=value=>"'"+String(value).replaceAll("'","''")+"'";
 export const DATABASE_SOURCE_HASH_RULE='SHA256 of UTF-8 source with CRLF normalized to LF; no other normalization. Binding is SHA256 of JSON sorted path/hash rows.';
+export function generatedDatabaseCommandFailure(result){
+ const flags=Object.fromEntries(['outputLimitExceeded','killRequested','actualClose','stdoutEof','stderrEof','inputComplete','inputError'].map(key=>[key,result[key]===true?true:result[key]===false?false:null]));
+ const failureClass=flags.outputLimitExceeded?'OUTPUT_BOUND':flags.inputError?'INPUT_ERROR':flags.actualClose!==true?'PROCESS_CLOSE_UNVERIFIED':flags.killRequested?'PROCESS_TERMINATED':(flags.stdoutEof!==true||flags.stderrEof!==true)?'EOF_UNVERIFIED':flags.inputComplete!==true?'INPUT_INCOMPLETE':'NONZERO_EXIT';
+ return JSON.stringify({failureClass,...flags,code:Number.isInteger(result.code)?result.code:null,
+  signal:['SIGTERM','SIGKILL','SIGINT','SIGABRT','SIGSEGV',null].includes(result.signal)?result.signal:'OTHER'});
+}
 export function requireCurrentQuenchContract(value){
  assert.ok(value&&typeof value==='object'&&!Array.isArray(value),'one_typed_Quench_contract_row');
  assert.deepEqual(Object.keys(value).sort(),['contract_schema','storage_contract_ok']);
@@ -155,6 +162,45 @@ export function* publicDatabaseToolChunks(bytes){
 // stdin writer preserves read-only root and writes only one fixed public-tool
 // pathname. Ordered chunks are transport frames, not separate approval output.
 export const DATABASE_TOOL_CHUNK_WRITER=`const fs=require('node:fs'),crypto=require('node:crypto'),assert=require('node:assert/strict');let s='';process.stdin.on('data',c=>s+=c);process.stdin.on('end',()=>{const q=JSON.parse(s);assert.ok(Number.isInteger(q.offset)&&q.offset>=0&&q.offset%8388608===0&&q.total===29936583);const b=Buffer.from(q.base64,'base64');assert.equal(b.length,Math.min(8388608,q.total-q.offset));assert.ok(b.length>0);assert.equal(crypto.createHash('sha256').update(b).digest('hex'),q.sha256);const p='/tools/supabase.tar.gz';if(q.offset===0)fs.writeFileSync(p,b,{flag:'wx',mode:384});else{const fd=fs.openSync(p,'r+');try{const st=fs.fstatSync(fd);assert.ok(st.isFile()&&st.nlink===1);assert.equal(st.size,q.offset);assert.equal(fs.writeSync(fd,b,0,b.length,q.offset),b.length);}finally{fs.closeSync(fd);}}process.stdout.write('PUBLIC_TOOL_CHUNK_STAGED');});`;
+// Preserve every canonical row from the unchanged catalog query. Hash exact
+// canonical UTF-8 at its source instead of transporting megabytes of repeated
+// function text. Default ACL details are additionally retained for the declared
+// six-target ambient-default fixture comparison. This is generated evidence,
+// unrelated to the protected authentic inspection inventory contract.
+export const DATABASE_CATALOG_COMMITMENTS_SQL=`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL statement_timeout='30s';SET LOCAL lock_timeout='2s';
+SET LOCAL idle_in_transaction_session_timeout='30s';SET LOCAL transaction_timeout='60s';
+SET LOCAL search_path=pg_catalog;
+WITH frozen_rows AS MATERIALIZED(SELECT value->>'category' category,value->>'identity' identity,value->>'canonical' canonical
+ FROM jsonb_array_elements((${INTERVENTION_CATALOG_SQL})::jsonb) value), source_summary AS(
+ SELECT count(*) row_count,encode(sha256(convert_to(string_agg(category||'|'||identity||'|'||
+ encode(sha256(convert_to(canonical,'UTF8')),'hex'),E'\\n' ORDER BY (category||'|'||identity) COLLATE "C"),'UTF8')),'hex') aggregate_sha256 FROM frozen_rows), committed AS(
+ SELECT category,identity,encode(sha256(convert_to(canonical,'UTF8')),'hex') sha256,
+ CASE WHEN category='default_acl' THEN canonical ELSE NULL END canonical FROM frozen_rows)
+SELECT encode(convert_to(jsonb_build_object('schema','forge.generated-catalog-native-commitments.v1',
+ 'canonicalQuerySha256','${CATALOG_QUERY_SHA256}','rowCount',count(*),
+ 'sourceRowCount',(SELECT row_count FROM source_summary),'sourceAggregateSha256',(SELECT aggregate_sha256 FROM source_summary),
+ 'rows',jsonb_agg(to_jsonb(c) ORDER BY category COLLATE "C",identity COLLATE "C"))::text,'UTF8'),'base64') FROM committed c;
+ROLLBACK;`;
+export function nativeGeneratedCatalogDocument(value){
+ assert.deepEqual(Object.keys(value??{}).sort(),['canonicalQuerySha256','rowCount','rows','schema','sourceAggregateSha256','sourceRowCount']);
+ assert.equal(value?.schema,'forge.generated-catalog-native-commitments.v1');assert.equal(value.canonicalQuerySha256,CATALOG_QUERY_SHA256);
+ assert.ok(Array.isArray(value.rows)&&value.rows.length>3&&value.rowCount===value.rows.length&&value.sourceRowCount===value.rowCount,'complete_native_catalog_rows');
+ assert.match(value.sourceAggregateSha256,/^[a-f0-9]{64}$/,'complete_source_catalog_aggregate');
+ const seen=new Set(),rows=[...value.rows].sort((a,b)=>{const x=a.category+'|'+a.identity,y=b.category+'|'+b.identity;return x<y?-1:x>y?1:0;});
+ const entries=rows.map(r=>{
+  assert.deepEqual(Object.keys(r).sort(),['canonical','category','identity','sha256']);assert.ok(typeof r.category==='string'&&r.category.length>0&&typeof r.identity==='string'&&r.identity.length>0);
+  assert.match(r.sha256,/^[a-f0-9]{64}$/);const key=r.category+'|'+r.identity;assert.ok(!seen.has(key),'duplicate_native_catalog_row');seen.add(key);
+  if(r.category==='default_acl'){assert.equal(typeof r.canonical,'string');assert.equal(databaseSha(r.canonical),r.sha256,'default_ACL_detail_commitment');}
+  else assert.equal(r.canonical,null,'only_default_ACL_detail_is_transported');
+  return {category:r.category,identity:r.identity,sha256:r.sha256};
+ });
+ const contractSha256=databaseSha(entries.map(e=>`${e.category}|${e.identity}|${e.sha256}`).join('\n'));
+ assert.equal(contractSha256,value.sourceAggregateSha256,'complete_original_catalog_aggregate_preserved');
+ return {schema:'forge.generated-canonical-catalog-native-hashes.v1',objectCount:entries.length,sourceRowCount:value.sourceRowCount,canonicalQuerySha256:CATALOG_QUERY_SHA256,
+  canonicalCommitmentRule:'SHA256 exact canonical UTF-8 per unchanged query row; identical aggregate framing to catalogDocument',entries,
+  contractSha256,comparisonRows:rows};
+}
 
 // The fixture deliberately changes exactly six ambient postgres defaults. Every
 // application object and every unrelated default ACL must still converge. The
@@ -163,7 +209,11 @@ export function verifyGeneratedCatalogConvergence(permissive,restrictive){
  const map=rows=>new Map(rows.map(r=>[r.category+'|'+r.identity,r]));
  const left=map(permissive),right=map(restrictive),differences=[];
  for(const key of new Set([...left.keys(),...right.keys()])){
-  const a=left.get(key),b=right.get(key);if(a?.canonical===b?.canonical)continue;
+  const a=left.get(key),b=right.get(key),commitment=r=>{
+   if(!r)return undefined;if(r.sha256===undefined)return databaseSha(r.canonical);
+   assert.match(r.sha256,/^[a-f0-9]{64}$/);if(r.canonical!==null)assert.equal(databaseSha(r.canonical),r.sha256,'comparison_detail_matches_commitment');return r.sha256;
+  };
+  if(commitment(a)===commitment(b))continue;
   assert.equal((a??b).category,'default_acl','unapproved_application_catalog_difference');
   assert.match((a??b).identity,/^(\*|public):postgres:[rSf]$/,'only_six_fixture_default_acl_targets');
   const x=a?JSON.parse(a.canonical):null,y=b?JSON.parse(b.canonical):null;
