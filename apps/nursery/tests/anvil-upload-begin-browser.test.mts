@@ -13,7 +13,7 @@ type ImportWindow = Window & {
   importEvents: { phase: string }[];
 };
 
-test('real Anvil finished-file import reaches Tongs create/chunk/finalize/hash/probe/completion on loopback only', { timeout: 60000 }, async () => {
+test('real Anvil finished-file import reaches Tongs create/chunk/finalize/hash/probe/completion on loopback only', { timeout: 60000 }, async (t) => {
   const fixture = recordingFixture();
   const jwt = `e30.${Buffer.from(JSON.stringify({ sub: ids.owner, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.local-only`;
   fixture.faults.ownerToken = jwt;
@@ -48,6 +48,10 @@ test('real Anvil finished-file import reaches Tongs create/chunk/finalize/hash/p
       res.writeHead(response.status, Object.fromEntries(response.headers)); res.end(Buffer.from(await response.arrayBuffer()));
     } catch (error) { res.statusCode = 500; res.end(JSON.stringify({ error: String(error) })); }
   });
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   origin = `http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}`;
   const browser = await chromium.launch({ headless: true });
@@ -79,5 +83,5 @@ test('real Anvil finished-file import reaches Tongs create/chunk/finalize/hash/p
     assert.equal([...fixture.objects.keys()].filter(k => k.endsWith('.part')).length, 0);
     assert.equal([...fixture.objects.keys()].filter(k => k.endsWith('session.v1.json')).length, 1);
     await assert.doesNotReject(() => page.locator('#tp-recording-decision-modal').waitFor());
-  } finally { await browser.close(); await new Promise<void>(resolve => server.close(() => resolve())); }
+  } finally { await browser.close(); }
 });
