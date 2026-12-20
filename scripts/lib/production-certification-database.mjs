@@ -17,6 +17,9 @@ export const DATABASE_CLI_PATH='artifacts/tmp/production-tools/supabase-2.84.2-l
 export const DATABASE_PREFIX_HEAD='20261104071802';
 export const DATABASE_CHECKPOINT_HEAD='20261104212918';
 export const DATABASE_CHECKPOINT_EXPECTED_PATH='docs/database/baseline/v1-hammer-canary-renewal-tooling-compatibility/successor-catalog-fingerprint.json';
+export const DATABASE_CURRENT55_EXPECTED_PATH='docs/database/certification/baseline-v1-current55-expected-v1.json';
+export const DATABASE_CURRENT55_EXPECTED_RAW_SHA256='88676601a383d46f5238be6684ac4d2f3563f3e5312f78f41efabe11f253a682';
+export const DATABASE_CURRENT55_EXPECTED_AGGREGATE_SHA256='96c3f04d60806ba29c79c6faac4ecf1982a868df76d99598f48ec7052ca8a998';
 // The obsolete file method is not admitted by this image. Keep its two names
 // solely for an explicit absence check; no file-writer proof is claimed.
 export const DATABASE_OBSOLETE_CATALOG_PATHS=Object.freeze(['/var/lib/postgresql/data/forge-generated-catalog-26-pgcat.bin','/var/lib/postgresql/data/forge-generated-catalog-55-pgcat.bin']);
@@ -135,6 +138,7 @@ export const DATABASE_SOURCE_PATHS=Object.freeze([
  DATABASE_DRAFT_POLICY_REFERENCE,
  DATABASE_PREFIX_EXPECTED_PATH,DATABASE_WRAPPERS_COMPATIBILITY_PATH,
  DATABASE_CHECKPOINT_EXPECTED_PATH,
+ DATABASE_CURRENT55_EXPECTED_PATH,
 ]);
 export function readDatabaseSources(root){
  const pending=[...DATABASE_SOURCE_PATHS],found=new Map(),base=resolve(root);
@@ -385,7 +389,7 @@ export function validateGeneratedCatalogDelta(value,before){
  }
  return{catalog:after,observations:{schema:value.schema,loCapture:value.loCapture,captureSearchPath:value.captureSearchPath,authority:{currentUser:value.captureCurrentUser,sessionUser:value.captureSessionUser,searchPath:value.captureSearchPath},beforeSnapshot:value.beforeSnapshot,afterSnapshot:value.afterSnapshot,
   beforeSourceRowCount:value.beforeSourceRowCount,beforeSourceAggregateSha256:value.beforeSourceAggregateSha256,afterSourceRowCount:after.objectCount,afterSourceAggregateSha256:after.contractSha256,
-  changes:value.changes,completeDeltaMembershipVerified:true,allOriginalCanonicalFieldsCommitted:true,expectedFull55Adopted:false}};
+  changes:value.changes,completeDeltaMembershipVerified:true,allOriginalCanonicalFieldsCommitted:true,expectationAdoptedByThisObservation:false}};
 }
 // One lossless wire document. Tuple positions preserve every original field;
 // there is no filtering, partial publication or additional output channel.
@@ -455,6 +459,50 @@ export function compareApprovedPrefixCatalog(actual,reference,captureSearchPath)
   wrapperCompatibilityApplied:normalized.changed,wrapperSourceSha256:normalized.sourceFingerprint,
   captureSearchPath,historicalSearchPathRecorded:false,context:'Connection default faithfully left unset; historical capture did not record its complete search_path.',
   defaultAclRowsExcluded:false,mismatchCount:mismatches.length,mismatches:mismatches.slice(0,20)};
+}
+export function validateReviewedCurrent55Contract(value){
+ assert.ok(value&&typeof value==='object'&&!Array.isArray(value));
+ assert.equal(value.schema,'forge.canonical-baseline-application-catalog-fingerprint.v1');assert.equal(value.contractVersion,1);
+ assert.equal(value.status,'REVIEWED_VERSIONED_EXPECTED55_CONTRACT');assert.equal(value.lineage,'baseline-v1');assert.equal(value.migrationCount,55);assert.equal(value.headVersion,DATABASE_TAIL_HEAD);
+ assert.equal(value.querySha256,'80525c5dbaf1f40fb3c0f88370f4a361075b8c7d0a36f397c4fad339899a3f7f');assert.equal(value.canonicalQuerySha256,CATALOG_QUERY_SHA256);assert.equal(value.catalogContext,'search_path=pg_catalog');
+ assert.equal(value.ordering,'C bytewise(category|identity)');assert.equal(value.aggregateFraming,'UTF8(category|identity|sha256) lines joined by LF, without finalLF');
+ assert.equal(value.objectCount,17145);assert.ok(Array.isArray(value.entries)&&value.entries.length===value.objectCount);let previous=null;
+ for(const row of value.entries){assert.deepEqual(Object.keys(row).sort(),['category','identity','sha256']);assert.ok(typeof row.category==='string'&&row.category&&typeof row.identity==='string'&&row.identity);assert.match(row.sha256,/^[a-f0-9]{64}$/);
+  const key=Buffer.from(row.category+'|'+row.identity,'utf8');if(previous!==null)assert.ok(Buffer.compare(previous,key)<0,'complete_unique_C_ordered_expected_membership');previous=key;}
+ assert.equal(databaseSha(value.entries.map(row=>row.category+'|'+row.identity+'|'+row.sha256).join('\n')),DATABASE_CURRENT55_EXPECTED_AGGREGATE_SHA256);assert.equal(value.contractSha256,DATABASE_CURRENT55_EXPECTED_AGGREGATE_SHA256);
+ assert.equal(value.entries.filter(row=>row.category==='default_acl').length,9,'all_nine_default_ACL_rows_required');
+ assert.equal(value.sourceReviewedCandidate?.sha256,'c24a4ffbfdacc8ec01f803820b35d688abfb0d4bd996a1e8661b25d9023880b4');
+ assert.equal(value.sourceProvenance?.completeIndependentSourceReview?.sha256,'eea0d9d7b03b792bebbf61bd990ac454cd6297b83f68fc5b3b2b87dfb138654d');
+ assert.equal(value.sourceProvenance.all29ForwardSourcesReviewed,true);assert.equal(value.sourceProvenance.defaultAclRowsExcluded,false);assert.equal(value.sourceProvenance.strictFrozenPredecessorsPreserved,true);
+ assert.deepEqual(value.sourceProvenance.completeDelta,{added:502,changed:57,deleted:2,totalKeys:561,sourceMatchedKeys:561,unknownFields:0,completeCanonicalBodyHashesRecomputed:true,dependencyChangedDistinctTriples:777,dependencyAddedInstances:799,dependencyDeletedInstances:14,dependencyUnknownTriples:0});
+ assert.ok(Array.isArray(value.sourceProvenance.source55Pins)&&value.sourceProvenance.source55Pins.length===55);
+ for(let i=0;i<55;i++){const row=value.sourceProvenance.source55Pins[i];assert.equal(row.ordinal,i+1);assert.match(row.version,/^[0-9]{14}$/);assert.match(row.sha256,/^[a-f0-9]{64}$/);assert.ok(typeof row.path==='string'&&Number.isSafeInteger(row.bytes)&&row.bytes>0);if(i)assert.ok(value.sourceProvenance.source55Pins[i-1].version<row.version);}
+ assert.equal(value.base26ContextBridge?.strictFrozenExpectedRawSha256,'fef1a6263a81f9facefd485958b489573b18c2dca08f7dd1c54ae26086f24e0e');assert.equal(value.base26ContextBridge.strictGate?.status,'PASS_APPROVED_PREFIX');
+ assert.equal(value.base26ContextBridge.pgCatalogBeforeCount,16645);assert.equal(value.base26ContextBridge.pgCatalogBeforeAggregate,'22362025bcff0bdd0a38819cd7b3a93c31ead5d164fb1868c57a9d42b0d9fa81');assert.equal(value.base26ContextBridge.noSchemaMutationBetweenStrictAndPgCatalogCapture,true);
+ assert.equal(value.wrappersException?.existingOnly,true);assert.equal(value.wrappersException.compatibilityRawSha256,'8b82e58a85b835641c42738a51e695b05b4c7871ae922a48dd192dca303defc1');assert.deepEqual(value.wrappersException.changedKeys,['extension|wrappers']);assert.equal(value.wrappersException.allOther17144ExpectedHashesUnchanged,true);
+ assert.equal(value.integrationBasis?.sourceReviewComplete,true);assert.equal(value.integrationBasis.newAcceptanceStandard,false);assert.equal(value.integrationBasis.newException,false);
+ for(const key of ['authenticInputAccessed','historicalRestorationCertified','productionCertificationPass','releaseAuthorized'])assert.equal(value[key],false);
+ return value;
+}
+export function parseReviewedCurrent55Catalog(bytes){
+ assert.ok(Buffer.isBuffer(bytes));assert.equal(databaseSha(bytes),DATABASE_CURRENT55_EXPECTED_RAW_SHA256,'exact_reviewed_current55_contract_bytes');return validateReviewedCurrent55Contract(JSON.parse(bytes));
+}
+export function readReviewedCurrent55Catalog(root,plan=readDatabaseMigrationPlan(root)){
+ const contract=parseReviewedCurrent55Catalog(readFileSync(resolve(root,DATABASE_CURRENT55_EXPECTED_PATH))),compatibilityBytes=readFileSync(resolve(root,DATABASE_WRAPPERS_COMPATIBILITY_PATH));assert.equal(databaseSha(compatibilityBytes),'8b82e58a85b835641c42738a51e695b05b4c7871ae922a48dd192dca303defc1');
+ assert.deepEqual(contract.sourceProvenance.source55Pins.map(({version,path,sha256,bytes})=>({version,path,sha256,bytes})),plan.all.map(({version,path,sha256,base64})=>({version,path,sha256,bytes:Buffer.from(base64,'base64').length})),'current55_contract_matches_exact_migration_inventory');
+ const compatibility=JSON.parse(compatibilityBytes),checked=normalizeCatalogForProduction(contract,compatibility);assert.equal(checked.changed,false,'reference_is_already_existing_production_wrapper_form');
+ return{contract,entries:contract.entries,compatibility,rawSha256:DATABASE_CURRENT55_EXPECTED_RAW_SHA256,contractSha256:contract.contractSha256,sourceReviewSha256:contract.sourceProvenance.completeIndependentSourceReview.sha256};
+}
+export function compareReviewedCurrent55Catalog(actual,reference){
+ assert.deepEqual(actual.authority,{currentUser:'postgres',sessionUser:'postgres',searchPath:'pg_catalog'});assert.equal(actual.catalog.canonicalQuerySha256,CATALOG_QUERY_SHA256);assert.equal(actual.catalog.sourceRowCount,actual.catalog.objectCount);
+ assert.ok(Array.isArray(actual.catalog.entries));let previous=null;for(const row of actual.catalog.entries){const key=Buffer.from(row.category+'|'+row.identity,'utf8');if(previous!==null)assert.ok(Buffer.compare(previous,key)<0,'complete_unique_C_ordered_actual_membership');previous=key;}
+ const normalized=normalizeCatalogForProduction({schema:'forge.canonical-baseline-application-catalog-fingerprint.v1',objectCount:actual.catalog.objectCount,entries:actual.catalog.entries,contractSha256:actual.catalog.contractSha256},reference.compatibility);
+ const expected=new Map(reference.entries.map(row=>[row.category+'|'+row.identity,row.sha256])),observed=new Map(normalized.catalog.entries.map(row=>[row.category+'|'+row.identity,row.sha256])),mismatches=[];
+ for(const key of new Set([...expected.keys(),...observed.keys()]))if(expected.get(key)!==observed.get(key))mismatches.push({identity:key,expected:expected.get(key)??null,actual:observed.get(key)??null});
+ return{status:mismatches.length===0?'PASS_REVIEWED_CURRENT55':'MISMATCH',expectedPath:DATABASE_CURRENT55_EXPECTED_PATH,expectedRawSha256:reference.rawSha256,sourceReviewSha256:reference.sourceReviewSha256,
+  expectedCount:reference.entries.length,actualCount:actual.catalog.objectCount,expectedAggregateSha256:reference.contractSha256,actualUnmodifiedAggregateSha256:actual.catalog.contractSha256,actualAfterExistingWrappersExceptionSha256:normalized.contractSha256,
+  wrapperCompatibilityApplied:normalized.changed,wrapperSourceSha256:normalized.sourceFingerprint,catalogContext:'search_path=pg_catalog',allDefaultAclRowsCompared:true,defaultAclRowsExcluded:false,ambientDefaultDifferenceAllowanceApplied:false,
+  mismatchCount:mismatches.length,mismatches:mismatches.slice(0,20),authenticHistoricalCertification:false,productionCertificationPass:false};
 }
 export function nativeGeneratedCatalogDocument(value){
  assert.deepEqual(Object.keys(value??{}).sort(),['canonicalQuerySha256','rowCount','rows','schema','sourceAggregateSha256','sourceRowCount']);

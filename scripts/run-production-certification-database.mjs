@@ -29,6 +29,7 @@ import {
  readApprovedCheckpointCatalog,databaseCatalogCheckpointSql,nativeGeneratedCatalogCheckpoint,databaseCatalogDeltaSql,validateGeneratedCatalogDelta,decodeGeneratedCatalogDeltaWire,
  DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,DATABASE_CATALOG_SNAPSHOT_USER,nativeGeneratedNormalCatalogCapture,requireCatalogRoleEquivalence,
  DATABASE_OBSOLETE_CATALOG_PATHS,
+ readReviewedCurrent55Catalog,compareReviewedCurrent55Catalog,DATABASE_CURRENT55_EXPECTED_PATH,
 } from './lib/production-certification-database.mjs';
 const iso=()=>new Date().toISOString();
 const successful=r=>r.actualClose&&r.code===0&&r.signal===null&&!r.killRequested&&r.inputComplete===true&&r.inputError===false&&r.stdoutEof===true&&r.stderrEof===true&&r.outputLimitExceeded===false;
@@ -66,13 +67,14 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
  command=dockerCommand,operationId=randomUUID(),lanes=['permissive','restrictive']}={}){
  assert.deepEqual(lanes,['permissive','restrictive'],'both_bootstrap_privilege_lanes_required');
  const git=(...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8',env:{...process.env,GIT_OPTIONAL_LOCKS:'0'}}).trim();
- const candidateSha=git('rev-parse','HEAD'),sources=readDatabaseSources(root),plan=readDatabaseMigrationPlan(root),cli=verifyPublicDatabaseCli(root);
+ const candidateSha=git('rev-parse','HEAD'),sources=readDatabaseSources(root),plan=readDatabaseMigrationPlan(root),cli=verifyPublicDatabaseCli(root),current55Reference=readReviewedCurrent55Catalog(root,plan);
  const sourceBindingSha256=databaseSha(JSON.stringify(sources));
  const result={schema:'forge.production-generated-database-proof.v1',evidenceKind:'GENERATED_LINUX_B1_ONLY',operationId,candidateSha,
   startedAt:iso(),finishedAt:null,status:'PREPARED',sourceBindingSha256,sourceHashRule:DATABASE_SOURCE_HASH_RULE,sources,cli:{...cli,path:'public ignored tool cache'},
   lineage:'baseline-v1',prefixVersions:plan.prefix.map(r=>r.version),checkpointVersions:plan.checkpoint26.map(r=>r.version),tailVersions:plan.versions,
   canonicalConfigurationSha256:plan.canonicalConfigurationSha256,localConfigurationSha256:plan.localConfigurationSha256,configurationProjection:plan.projection,
-  lanes:[],commands:[],cleanup:[],limitations:['No authentic historical root or restoration executed.','Generated cross-lane catalogs are observations, not an authoritative expected H/B1 catalog.'],
+  reviewedCurrent55Reference:{path:DATABASE_CURRENT55_EXPECTED_PATH,rawSha256:current55Reference.rawSha256,contractSha256:current55Reference.contractSha256,objectCount:current55Reference.entries.length,sourceReviewSha256:current55Reference.sourceReviewSha256,catalogContext:'search_path=pg_catalog'},
+  lanes:[],commands:[],cleanup:[],limitations:['No authentic historical root or restoration executed.','The reviewed expected55 reference qualifies generated B1 current-tail catalogs; it does not certify authentic H restoration, cloud persistence or production release.'],
   authenticInputAccessed:false,historicalRestorationCertified:false,certificationPass:false,deploymentAuthorized:false};
  const secrets=[];
  const assertSource=()=>{
@@ -267,6 +269,9 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     const normal55=await normalCapture('checkpoint55-normal-role-complete-commitments');
     record('checkpoint55-normal-admin-complete-equivalence',requireCatalogRoleEquivalence(normal55,delta.catalog,delta.observations.authority));
     proof.catalog=delta.catalog;proof.catalogDelta=delta.observations;
+    proof.reviewedCurrent55Gate=compareReviewedCurrent55Catalog(normal55,current55Reference);
+    record('reviewed-current55-strict-independent-gate',proof.reviewedCurrent55Gate);
+    assert.equal(proof.reviewedCurrent55Gate.status,'PASS_REVIEWED_CURRENT55','all_reviewed_current55_entries_must_match');
     await denySnapshot(delta.observations.afterSnapshot,'checkpoint55-private-LO-nonowner-denials');
     await verifySnapshot(checkpoint.snapshot,'checkpoint26-private-LO-after-final-capture');
     record('checkpoint55-LO-only-catalog-conservation',requireCatalogRoleEquivalence(await normalCapture('checkpoint55-normal-role-after-LO-denials'),normal55Before.catalog,delta.observations.authority));
@@ -278,7 +283,7 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     assert.equal(await sql(NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL),loFinancial55,'LO_cleanup_preserves_financial_authority');
     assert.deepEqual(await admitLoRoles('private-LO-after-cleanup-role-admission'),loAuthority55,'role_and_primitive_authority_preserved_after_cleanup');
     record('private-LO-cleanup-financial-conservation',{before:loFinancial55,after:loFinancial55,unchanged:true});
-    record('complete-canonical-delta-summary',{beforeCount:checkpoint.catalog.objectCount,afterCount:proof.catalog.objectCount,changedKeys:delta.observations.changes.length,beforeSnapshotUnchanged:true,allChangedFieldsRetained:true,expectedFull55Adopted:false});
+    record('complete-canonical-delta-summary',{beforeCount:checkpoint.catalog.objectCount,afterCount:proof.catalog.objectCount,changedKeys:delta.observations.changes.length,beforeSnapshotUnchanged:true,allChangedFieldsRetained:true,expectationAdoptedByThisObservation:false,reviewedCurrent55Gate:proof.reviewedCurrent55Gate.status});
     proof.catalogRows=proof.catalog.comparisonRows;delete proof.catalog.comparisonRows;
     record('complete-catalog-commitment-transport',{outputBytes:Buffer.byteLength(catalogText),encoding:'UTF8_JSON_LOSSLESS_TUPLES_AND_SEGMENT_DICTIONARY',singleAggregateLimitBytes:8*1024**2,objectCount:proof.catalog.objectCount,canonicalQuerySha256:proof.catalog.canonicalQuerySha256,allRowsCommitted:true});
     record('ambient-default-ACL',proof.catalogRows.filter(r=>r.category==='default_acl'));
@@ -316,6 +321,8 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
   assert.ok(result.cleanup.every(r=>r.status==='REMOVED_VERIFIED'),'unresolved_creation_or_cleanup_HOLD');
   result.finalSourceAndMigrationGuard={observedAt:iso(),candidateSha,sourceBindingSha256,exactUnchanged:true};
   result.generatedCurrentTailVerified=true;
+  result.current55CatalogQualified=result.lanes.length===2&&result.lanes.every(row=>row.reviewedCurrent55Gate?.status==='PASS_REVIEWED_CURRENT55');
+  assert.equal(result.current55CatalogQualified,true,'both_privilege_lanes_require_strict_current55_contract');
   result.canonicalPrefixQualified=result.lanes.every(row=>row.approvedPrefixGate?.status==='PASS_APPROVED_PREFIX'&&row.approvedCheckpoint26Gate?.status==='PASS_APPROVED_PREFIX');
   result.status=result.canonicalPrefixQualified?'GENERATED_VERIFIED':'GENERATED_VERIFIED_CANONICAL_PREFIX_HELD';
  }catch(e){result.status='FAILED';result.reason=sanitize(e.message);}
@@ -372,6 +379,6 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
   startedAt:result.startedAt,finishedAt:result.finishedAt,reason:result.reason??null,sourceBindingSha256:result.sourceBindingSha256,
   lanes:result.lanes.map(row=>({lane:row.lane,status:row.status,reason:row.reason??null,catalogObjectCount:row.catalog?.objectCount??null})),
   cleanup:result.cleanup,outputFile:outputFile??null,outputSha256:outputFile?databaseSha(readFileSync(outputFile)):null,
-  canonicalPrefixQualified:result.canonicalPrefixQualified??false,generatedCurrentTailVerified:result.generatedCurrentTailVerified??false,
+  canonicalPrefixQualified:result.canonicalPrefixQualified??false,current55CatalogQualified:result.current55CatalogQualified??false,generatedCurrentTailVerified:result.generatedCurrentTailVerified??false,
   authenticInputAccessed:false,certificationPass:false}));process.exitCode=['FAILED','GENERATED_VERIFIED_CANONICAL_PREFIX_HELD'].includes(result.status)?1:0;
 }

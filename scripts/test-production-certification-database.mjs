@@ -17,6 +17,8 @@ import {
  readApprovedCheckpointCatalog,DATABASE_CHECKPOINT_HEAD,DATABASE_OBSOLETE_CATALOG_PATHS,DATABASE_CATALOG_SNAPSHOT_MAX_BYTES,
  databaseCatalogCheckpointSql,databaseCatalogDeltaSql,nativeGeneratedCatalogCheckpoint,validateGeneratedCatalogDelta,expandGeneratedCatalogDeltaWire,decodeGeneratedCatalogDeltaWire,DATABASE_CATALOG_OUTPUT_MAX_BYTES,
  DATABASE_CATALOG_SNAPSHOT_USER,DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,nativeGeneratedNormalCatalogCapture,requireCatalogRoleEquivalence,
+ DATABASE_CURRENT55_EXPECTED_PATH,DATABASE_CURRENT55_EXPECTED_RAW_SHA256,DATABASE_CURRENT55_EXPECTED_AGGREGATE_SHA256,
+ parseReviewedCurrent55Catalog,validateReviewedCurrent55Contract,readReviewedCurrent55Catalog,compareReviewedCurrent55Catalog,readDatabaseSources,
 } from './lib/production-certification-database.mjs';
 import './test-production-certification-catalog-lo.mjs';
 import {CATALOG_LO_EFFECTIVE_ACL} from './lib/production-certification-catalog-lo.mjs';
@@ -177,6 +179,59 @@ test('approved prefix reuses exact frozen expectation and wrapper-only exception
 test('full catalog equality accepted without invented expected catalog',()=>{
  const rows=[catalog('tongs.x',{owner:'postgres'})];assert.deepEqual(verifyGeneratedCatalogConvergence(rows,rows),{applicationObjectsConverged:true,defaultAclDifferences:[],fullCatalogEqual:true});
 });
+let reviewed55Reference;
+const reviewed55=()=>reviewed55Reference??=readReviewedCurrent55Catalog(process.cwd());
+function reviewed55Actual(entries){return{authority:{currentUser:'postgres',sessionUser:'postgres',searchPath:'pg_catalog'},catalog:{canonicalQuerySha256:CATALOG_QUERY_SHA256,sourceRowCount:entries.length,objectCount:entries.length,entries,
+ contractSha256:databaseSha(entries.map(row=>row.category+'|'+row.identity+'|'+row.sha256).join('\n'))}};}
+const cOrder=rows=>rows.sort((a,b)=>Buffer.compare(Buffer.from(a.category+'|'+a.identity),Buffer.from(b.category+'|'+b.identity)));
+test('reviewed versioned55 reference binds exact bytes, complete source review, source55 membership and all17145 entries',()=>{
+ const reference=reviewed55(),bytes=readFileSync(DATABASE_CURRENT55_EXPECTED_PATH);
+ assert.equal(databaseSha(bytes),DATABASE_CURRENT55_EXPECTED_RAW_SHA256);assert.deepEqual(parseReviewedCurrent55Catalog(bytes),reference.contract);
+ assert.equal(reference.entries.length,17145);assert.equal(reference.contractSha256,DATABASE_CURRENT55_EXPECTED_AGGREGATE_SHA256);
+ assert.equal(reference.entries.filter(row=>row.category==='default_acl').length,9);assert.equal(reference.contract.sourceProvenance.completeDelta.unknownFields,0);assert.equal(reference.contract.sourceProvenance.completeDelta.dependencyUnknownTriples,0);
+ assert.equal(readDatabaseSources(process.cwd()).find(row=>row.path===DATABASE_CURRENT55_EXPECTED_PATH).sha256,DATABASE_CURRENT55_EXPECTED_RAW_SHA256);
+ assert.throws(()=>parseReviewedCurrent55Catalog(Buffer.concat([bytes,Buffer.from(' ')])),/exact_reviewed_current55_contract_bytes/);
+ const plan=readDatabaseMigrationPlan(process.cwd());plan.all[54]={...plan.all[54],sha256:'0'.repeat(64)};assert.throws(()=>readReviewedCurrent55Catalog(process.cwd(),plan),/exact_migration_inventory/);
+});
+test('strict55 accepts canonical and local wrappers forms through the unchanged sole exception',()=>{
+ const reference=reviewed55();for(const local of[false,true]){
+  const rows=structuredClone(reference.entries);if(local)rows.find(row=>row.category==='extension'&&row.identity==='wrappers').sha256=LOCAL_WRAPPERS_FINGERPRINT_SHA256;
+  const gate=compareReviewedCurrent55Catalog(reviewed55Actual(rows),reference);assert.equal(gate.status,'PASS_REVIEWED_CURRENT55');assert.equal(gate.mismatchCount,0);assert.equal(gate.wrapperCompatibilityApplied,local);
+  assert.equal(gate.actualAfterExistingWrappersExceptionSha256,DATABASE_CURRENT55_EXPECTED_AGGREGATE_SHA256);assert.equal(gate.allDefaultAclRowsCompared,true);assert.equal(gate.ambientDefaultDifferenceAllowanceApplied,false);assert.equal(gate.defaultAclRowsExcluded,false);
+ }
+});
+for(const category of['relation','column','function','constraint','policy','trigger','dependency_set','schema','default_acl'])test('strict55 rejects a self-consistently committed '+category+' field change',()=>{
+ const reference=reviewed55(),rows=structuredClone(reference.entries),row=rows.find(row=>row.category===category);assert.ok(row);row.sha256='0'.repeat(64);
+ const gate=compareReviewedCurrent55Catalog(reviewed55Actual(rows),reference);assert.equal(gate.status,'MISMATCH');assert.equal(gate.mismatchCount,1);assert.equal(gate.mismatches[0].identity,category+'|'+row.identity);
+});
+test('strict55 has no allowance for any of the six ambient default ACL differences',()=>{
+ const reference=reviewed55(),rows=structuredClone(reference.entries),defaults=rows.filter(row=>row.category==='default_acl');
+ for(const row of defaults.slice(0,6))row.sha256='0'.repeat(64);
+ const gate=compareReviewedCurrent55Catalog(reviewed55Actual(rows),reference);assert.equal(gate.status,'MISMATCH');assert.equal(gate.mismatchCount,6);assert.equal(gate.ambientDefaultDifferenceAllowanceApplied,false);
+});
+test('strict55 rejects omitted, additional and rekeyed membership even with recomputed aggregates',()=>{
+ const reference=reviewed55();for(const kind of['omitted','additional','rekeyed']){
+  const rows=structuredClone(reference.entries);if(kind==='omitted')rows.shift();else if(kind==='additional')rows.push({category:'relation',identity:'tongs.unreviewed',sha256:'0'.repeat(64)});else rows[0].identity+=' changed';
+  const gate=compareReviewedCurrent55Catalog(reviewed55Actual(cOrder(rows)),reference);assert.equal(gate.status,'MISMATCH');assert.equal(gate.mismatchCount,kind==='rekeyed'?2:1);
+ }
+});
+test('strict55 rejects unknown wrappers, duplicate/order/hash and capture authority drift',()=>{
+ const reference=reviewed55();for(const mutate of[
+  v=>v.catalog.entries.find(row=>row.category==='extension'&&row.identity==='wrappers').sha256='0'.repeat(64),
+  v=>v.catalog.entries[1]=v.catalog.entries[0],v=>v.catalog.entries.reverse(),v=>v.catalog.contractSha256='0'.repeat(64),
+  v=>v.catalog.canonicalQuerySha256='0'.repeat(64),v=>v.catalog.sourceRowCount--,
+  v=>v.authority.currentUser='supabase_admin',v=>v.authority.sessionUser='supabase_admin',v=>v.authority.searchPath='public',
+ ]){const actual=reviewed55Actual(structuredClone(reference.entries));mutate(actual);assert.throws(()=>compareReviewedCurrent55Catalog(actual,reference));}
+});
+for(const[name,mutate]of Object.entries({schema:v=>v.schema='unknown',version:v=>v.contractVersion=2,status:v=>v.status='PENDING',lineage:v=>v.lineage='historical-v1',count:v=>v.migrationCount=54,
+ head:v=>v.headVersion='20261211234321',query:v=>v.querySha256='0'.repeat(64),framedQuery:v=>v.canonicalQuerySha256='0'.repeat(64),context:v=>v.catalogContext='search_path=public',
+ sourceReview:v=>v.sourceProvenance.completeIndependentSourceReview.sha256='0'.repeat(64),unknownSemantics:v=>v.sourceProvenance.completeDelta.unknownFields=1,
+ unknownDependencies:v=>v.sourceProvenance.completeDelta.dependencyUnknownTriples=1,ACLWaiver:v=>v.sourceProvenance.defaultAclRowsExcluded=true,
+ duplicateVersion:v=>v.sourceProvenance.source55Pins[54].version=v.sourceProvenance.source55Pins[53].version,
+ omittedSource:v=>v.sourceProvenance.source55Pins.pop(),rowCount:v=>v.objectCount--,omittedRow:v=>v.entries.pop(),duplicateRow:v=>v.entries[1]=v.entries[0],order:v=>v.entries.reverse(),
+ fieldHash:v=>v.entries[0].sha256='0'.repeat(64),extraEntryField:v=>v.entries[0].canonical='unreviewed',bridge:v=>v.base26ContextBridge.noSchemaMutationBetweenStrictAndPgCatalogCapture=false,
+ newException:v=>v.wrappersException.existingOnly=false,authenticClaim:v=>v.authenticInputAccessed=true,releaseClaim:v=>v.releaseAuthorized=true,
+}))test('reviewed55 contract rejects '+name,()=>{const value=structuredClone(reviewed55().contract);mutate(value);assert.throws(()=>validateReviewedCurrent55Contract(value));});
 test('approved26 remains the exact frozen default-context reference with all nine ACLs',()=>{
  const reference=readApprovedCheckpointCatalog(process.cwd());assert.equal(reference.rawSha256,'fef1a6263a81f9facefd485958b489573b18c2dca08f7dd1c54ae26086f24e0e');assert.equal(reference.cAggregateSha256,'ed55b1897bea55053c58b6dd8f4c47a16cc9dbfe729de3ccb09052fbf1ddebb9');assert.equal(reference.entries.filter(r=>r.category==='default_acl').length,9);
  assert.equal(compareApprovedPrefixCatalog({objectCount:reference.entries.length,entries:reference.entries,contractSha256:reference.cAggregateSha256},reference,'"$user", public').status,'PASS_APPROVED_PREFIX');
@@ -266,7 +321,7 @@ test('large wire preserves a catalog at least as large as the recorded snapshot 
 });
 
 test('same-context canonical delta preserves full changed/add/delete bodies and all original row commitments',()=>{
- const{before,value}=deltaFixture(),result=validateGeneratedCatalogDelta(value,before);assert.equal(result.catalog.objectCount,5);assert.equal(result.observations.completeDeltaMembershipVerified,true);assert.equal(result.observations.expectedFull55Adopted,false);assert.equal(result.observations.changes[0].after.canonical,value.changes[0].after.canonical);assert.equal(result.catalog.comparisonRows.filter(r=>r.category==='default_acl').length,1);
+ const{before,value}=deltaFixture(),result=validateGeneratedCatalogDelta(value,before);assert.equal(result.catalog.objectCount,5);assert.equal(result.observations.completeDeltaMembershipVerified,true);assert.equal(result.observations.expectationAdoptedByThisObservation,false);assert.equal(result.observations.changes[0].after.canonical,value.changes[0].after.canonical);assert.equal(result.catalog.comparisonRows.filter(r=>r.category==='default_acl').length,1);
 });
 for(const[name,mutate]of Object.entries({
  missingChanged:v=>v.changes.pop(),duplicateKey:v=>v.changes[1]=v.changes[0],changedNonAclField:v=>v.changes[0].after.canonical+=' altered',
