@@ -1,0 +1,1335 @@
+{
+  "schema": "forge.h444-er1.inspection09-one-shot-package.v1",
+  "profile": "accepted-inspection09-one-shot-v1",
+  "preparedAt": "2026-12-20T15:23:30.487Z",
+  "status": "DRAFT_NOT_DISPATCHABLE",
+  "dispatchReady": false,
+  "signingDisposition": "CONDITIONAL_OWNER_DECISION_WITH_MANDATORY_LIVE_PREFLIGHT_HOLD",
+  "minimumGeneratedNativeComponentPassAccepted": true,
+  "sourceCandidate": "3d8b7ccc38cdfcafc97810619dd3a3195176b20d",
+  "sourceBindingSha256": "335537a38954786e42ac3920671139b4fa53c6890c439bd3234869c870dd6f03",
+  "sourceBindings": {
+    "programs": [
+      {
+        "path": "docs/database/certification/storage-full-tail-446.json",
+        "sha256": "92f9b6a3295d0ac88a0696852c61f7e4aa15dde9f98a35e4e337b0697225a86e"
+      },
+      {
+        "path": "docs/database/proposals/h444-quench-public-execute-observation.sql",
+        "sha256": "b88ede734880193f8d8904ed28963b76d6ced53fb7bdb3bddec2cd94cb727d96"
+      },
+      {
+        "path": "docs/database/proposals/h444-temporary-role-cleanup.sql",
+        "sha256": "15ff8484a2ff50a02109958803db9b36ffeabd69db1f40c1bd12248769beafb3"
+      },
+      {
+        "path": "docs/database/proposals/h444-temporary-role-create.sql",
+        "sha256": "03e025a039b6a041600b0efa3357a23c688647bb1134e7ff1dca84cfa01dc2e1"
+      },
+      {
+        "path": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js",
+        "sha256": "3ae902c92cc44dace175c0e69e13a4b0899f6983c6121d76b9ab8dd5795e7675"
+      },
+      {
+        "path": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json",
+        "sha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6"
+      },
+      {
+        "path": "scripts/lib/forge-storage-full-tail.mjs",
+        "sha256": "f6355e454ed496b0db7506d9bbdb999849aa74d41da79b0f2fec855ced85f8a2"
+      },
+      {
+        "path": "scripts/lib/h444-er1-accepted-inspector.mjs",
+        "sha256": "f5a0235943b64b86aa638dec8c9460c764a4b50607c04e2516bc23938ef059a7"
+      },
+      {
+        "path": "scripts/lib/h444-er1-administrative-closure.mjs",
+        "sha256": "0ebcfc5a78872917564517a93f7eefc1ddcee0bc0a1eb5d53a0fea113d09d44b"
+      },
+      {
+        "path": "scripts/lib/h444-er1-audit-authorization-metadata.mjs",
+        "sha256": "7eb399ad1cc59e94f38d2cbdcbc31f18c34b4f40f01bbeec62fe33041639f1ed"
+      },
+      {
+        "path": "scripts/lib/h444-er1-authentic-executor-package.mjs",
+        "sha256": "91270bff8f98af19e05f4841a2ac56fbab783457ea05564ef787d8d0547a12d8"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+        "sha256": "5c43681d6867570648aaf941f39c32536f459be004b6463b6778450341722fcc"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-host-observation.ps1",
+        "sha256": "ce354ee22d56a00a60252affd996ae8255c72e2cbeca6d31307bc71587eb3e41"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-inspection-bridge.mjs",
+        "sha256": "43a1f5af5f537953b7e0344310c3a1844cca89aaa0aba09014f4963dfe98277e"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+        "sha256": "6ea1666e679c99bbf44c5871c67f92b9d17c0e32987d670400428727e0cc181f"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-program-closure.mjs",
+        "sha256": "a9d6ef9e64e5d1086f53a351d6db8c4b80faa137a997a1a4c17075fc3c3d31a1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-source-parser.ps1",
+        "sha256": "b0031bd1a39d9cd69d9f6752a8d3018159973d4d3e463f116b990f966c65c9c9"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-supervisor.mjs",
+        "sha256": "a3b746f5e042ef9c9d39b7effd264a6c0038d07ab5a757043e403ff08bf99861"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-supervisor.ps1",
+        "sha256": "2e2d448742120c411b35a33b91d64272dfc0e61f316a397c7e2ebcb891c04677"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-worker.mjs",
+        "sha256": "0ae3bc05b0989bb33989b04ca6bb34c44ada0bd816eba368b5bd282d208d52ef"
+      },
+      {
+        "path": "scripts/lib/h444-er1-execution-admission.mjs",
+        "sha256": "29300276096cb102802634d2aedbb20a137e9a05cd02b67acaec4bc0396ddd37"
+      },
+      {
+        "path": "scripts/lib/h444-er1-expanded-dependency-extractor.mjs",
+        "sha256": "ce4a8903d2fd99bdf56f44fa25466d0cbf364399446fc769c033d8bb42409586"
+      },
+      {
+        "path": "scripts/lib/h444-er1-host-headroom.mjs",
+        "sha256": "e9a867e75ce8c6215785f74a42fa2aeba53a3798e5bd111f2d1b303a4c254f6c"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection-handoff.mjs",
+        "sha256": "f3546164a22d9b196a5e3fe7f1767e9f20fb5399732e93aa0b1068478d1df9a5"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection-stage-receipts.mjs",
+        "sha256": "8ea5d6ca460b3a53072823dd65227a13c7f7a9d24473f5abfae1340eab2c2de9"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-late-contract.mjs",
+        "sha256": "9b9947d5b842088fc7d469dcacd89513ba34a65d6d2a9773ad675e7067a36e83"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-late-reform.mjs",
+        "sha256": "79db0b46e8bd4f71cff50f2caec4dc98f0214d980d1e3b4cf057cfdd84598a76"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-late-supervisor-closure.mjs",
+        "sha256": "2236ed3b417e53604e07d375748b7aaf880210ba2cec1102f9be4c2751fedbc1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-minimum-audit.mjs",
+        "sha256": "db803465a9952c0573ff9a46dc71e183561594efc842a29561730784a9783f69"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-minimum-closure.mjs",
+        "sha256": "a03182373d666cf99f2a1642f49d5146a42b6cc8f8031ab96a63439b0d84a8e1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection09-authority.mjs",
+        "sha256": "4dda69a5e5df8e887872518c3bd34a09751cd71331a211ce109f5bf0b6f008a5"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection09-directory.ps1",
+        "sha256": "b096605281216058d601cd97663fa20a58b5d02b0234814da4e83573f7fcab37"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-encoding.mjs",
+        "sha256": "d012bf6837fd8aba98aae5108cd03e957573befd41acaba79abb37c3b89d38a5"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-publication.mjs",
+        "sha256": "8f2b802ac285b08d65a28b88f0a43a15df7e49147d20ddc1f1af3168d92732e0"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-rejection.mjs",
+        "sha256": "5cea9fd75bbf2fcc9d95df4d3be12266a52c8bb28d158ff14935005ff8c95b13"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-slot-policy.mjs",
+        "sha256": "639b45209a51e5d79eb1f209d4121e4a0e3651cf973d9fa6a816107f71e59b1e"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-slot.mjs",
+        "sha256": "547176654bd40ec70243d827e27eca2dbd7115878d41df39dc4633f3a09d8d10"
+      },
+      {
+        "path": "scripts/lib/h444-er1-metadata-verifier.mjs",
+        "sha256": "0fe779d15d816400636b35c9cb502442e8755599b744127673fecad2d9b4b672"
+      },
+      {
+        "path": "scripts/lib/h444-er1-native-evidence-publication.mjs",
+        "sha256": "9d666b4bb37ac9b922e0cfed77a13645d197e8aa0c170cb3dcde45077dfb5607"
+      },
+      {
+        "path": "scripts/lib/h444-er1-projection-sql.mjs",
+        "sha256": "fcc5bd8f024f4dd3ff4c22f05b041111a519f3d073f0483f97ff5337bd288639"
+      },
+      {
+        "path": "scripts/lib/h444-er1-review-publisher-observation.ps1",
+        "sha256": "539784e06d71439a85d9bce4fa7d6aa015299b40152c24234f8ed6ae84a765d0"
+      },
+      {
+        "path": "scripts/lib/h444-er1-review-publisher.mjs",
+        "sha256": "15e349673eb9dd24d130da1fb9653c00a2e0b8e35459cf6fc95ec309b9af41be"
+      },
+      {
+        "path": "scripts/lib/h444-er1-standing-inspection-authority.mjs",
+        "sha256": "fc615c137d8ac7beea6d2bd58038d43bc7683f4eba18a7a973e6c3eba199b869"
+      },
+      {
+        "path": "scripts/lib/hosted-recovery-readiness-policy.mjs",
+        "sha256": "753a235140a77e3c3e85f2eb3a6ca74957430e1848f1ec8be01770c3b0eb45d3"
+      },
+      {
+        "path": "scripts/lib/storage-admission-successor.mjs",
+        "sha256": "19a92df3f04760095a466341870c7f26e8043fed60f636533d26ea1e4ca47a5e"
+      },
+      {
+        "path": "scripts/lib/storage-authentic-certification.mjs",
+        "sha256": "e5b017010a7c8ad9a2e3fea05e26710e6ecfc48819f2ce5478dd69d0b179bad4"
+      },
+      {
+        "path": "scripts/lib/storage-h444-authorization.mjs",
+        "sha256": "c0cd43f8550cf425aab0d62395646a45b2fd0886e43334681c83707172dd9f55"
+      },
+      {
+        "path": "scripts/lib/storage-h444-exporter.mjs",
+        "sha256": "ec642fa4d9191a1da3864bf0cabd4221edcb9837cf3282f5924c4e868cf0c114"
+      },
+      {
+        "path": "scripts/lib/storage-h444-managed.mjs",
+        "sha256": "751defb6136e5fae800abf8ad4de5f3496d15b75f25e6a388287dd1494bae1bf"
+      },
+      {
+        "path": "scripts/lib/storage-h444-output.mjs",
+        "sha256": "e7db108488a93595d7466b3498e5d3cda0cefb0cc951201d77ebb7cb29bd1968"
+      },
+      {
+        "path": "scripts/lib/storage-h444-preserved-bodies.mjs",
+        "sha256": "29683413db846b777e1091de9a95b8ddc5f72cf3b155f7ff6f66c4ca00aa5ef7"
+      },
+      {
+        "path": "scripts/lib/storage-h444-principal.mjs",
+        "sha256": "63fcaffa712e1269c4f950f876135ca87a778f1914583bbeb47d9d4ad8b20ea8"
+      },
+      {
+        "path": "scripts/lib/storage-h444-process.mjs",
+        "sha256": "b9b4719312f397f47bc63c07c766568eed66d63693f1426dcd37d3642be64f32"
+      },
+      {
+        "path": "scripts/lib/storage-h444-secret-screen.mjs",
+        "sha256": "febb55db3e1d086e518038a5f6bec63657111697dc49dcec6107215ad700d6ae"
+      },
+      {
+        "path": "scripts/lib/storage-h444-windows.ps1",
+        "sha256": "e1010d7195e54facc5905548ce24ac5784f17bcd6ea7f0385a9ec8980d48a709"
+      },
+      {
+        "path": "scripts/lib/storage-hosted-release-contract.mjs",
+        "sha256": "b6117a7093253208a01d4da0b11d7437f376d07e338de4fb498f7f4c2a196610"
+      },
+      {
+        "path": "scripts/lib/storage-logical-restoration-certification.mjs",
+        "sha256": "03fe4b8dbfd8351b1c7e0de237eb398d6e72a2d8c75a8e649fb4e557635662a9"
+      },
+      {
+        "path": "scripts/lib/storage-quench-intervention.mjs",
+        "sha256": "a8bb09ed65074e28aca920f6f958b04366a61fbe3b1c71cd28b3b2d70aebb82f"
+      },
+      {
+        "path": "scripts/lib/storage-quench-successor.mjs",
+        "sha256": "d1c695b530ae1f9a24470e45dc2fd29acb18946694c5e54a1893c7dad3222bc2"
+      },
+      {
+        "path": "scripts/lib/storage-repository-snapshot.mjs",
+        "sha256": "31750807b3b593989fa7479b2e37788d59b945593ca41be9f8a5b1ae805035fd"
+      },
+      {
+        "path": "scripts/lib/storage-successor-release-contract.mjs",
+        "sha256": "f1463f42533191d95638dd6db18aff708391bd4c0e538d6d1963c567d3f972b4"
+      },
+      {
+        "path": "scripts/prepare-h444-er1-inspection08-minimum-audit.mjs",
+        "sha256": "48195f9fcb7ac56c45700df6529aedb3d78c2501297d5cacad03fb586deca9a3"
+      },
+      {
+        "path": "scripts/prepare-h444-er1-inspection09.mjs",
+        "sha256": "9ef2bfaab912ccf82b96aa0aab86ca8d114ab56071d141bc29f52ce3031b7c9c"
+      },
+      {
+        "path": "scripts/run-h444-er1-inspection-dispatch.mjs",
+        "sha256": "868777fbd12efa80fee9bd0745724556c0c5d08b198248c027e9a7a7f737976a"
+      },
+      {
+        "path": "scripts/run-h444-er1-inspection-observer.mjs",
+        "sha256": "3aa618109e03a1a61412462cdb49d660384e7b4e08f0bc0c6e772c378c00038e"
+      },
+      {
+        "path": "scripts/run-h444-er1-review-publisher.mjs",
+        "sha256": "9ab9829c385065058c5f38f35cdafb69e2d9ac682c22fc7da9ef825d024d07b3"
+      },
+      {
+        "path": "scripts/test-h444-er1-inspection08-minimum-audit.mjs",
+        "sha256": "7910fe82336e2b8caee477a0e1e183cd80f58ab1205e4b36fc0606096eeac188"
+      },
+      {
+        "path": "supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql",
+        "sha256": "80525c5dbaf1f40fb3c0f88370f4a361075b8c7d0a36f397c4fad339899a3f7f"
+      },
+      {
+        "path": "supabase/tests/storage_authentic_predecessor.sql",
+        "sha256": "711f59ec75b92feef7a2b17258e36d4d9019f3ec7e209a15b33fc6e369d550f3"
+      },
+      {
+        "path": "supabase/tests/storage_successor_hosted_release_contract.sql",
+        "sha256": "5b6045de79421e87f85fddc3ea0281ba5f7f0de894f9cc6178b1709312e1f171"
+      }
+    ],
+    "workerPrograms": [
+      {
+        "path": "docs/database/certification/storage-full-tail-446.json",
+        "sha256": "92f9b6a3295d0ac88a0696852c61f7e4aa15dde9f98a35e4e337b0697225a86e"
+      },
+      {
+        "path": "docs/database/proposals/h444-quench-public-execute-observation.sql",
+        "sha256": "b88ede734880193f8d8904ed28963b76d6ced53fb7bdb3bddec2cd94cb727d96"
+      },
+      {
+        "path": "docs/database/proposals/h444-temporary-role-cleanup.sql",
+        "sha256": "15ff8484a2ff50a02109958803db9b36ffeabd69db1f40c1bd12248769beafb3"
+      },
+      {
+        "path": "docs/database/proposals/h444-temporary-role-create.sql",
+        "sha256": "03e025a039b6a041600b0efa3357a23c688647bb1134e7ff1dca84cfa01dc2e1"
+      },
+      {
+        "path": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js",
+        "sha256": "3ae902c92cc44dace175c0e69e13a4b0899f6983c6121d76b9ab8dd5795e7675"
+      },
+      {
+        "path": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json",
+        "sha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6"
+      },
+      {
+        "path": "scripts/lib/forge-storage-full-tail.mjs",
+        "sha256": "f6355e454ed496b0db7506d9bbdb999849aa74d41da79b0f2fec855ced85f8a2"
+      },
+      {
+        "path": "scripts/lib/h444-er1-accepted-inspector.mjs",
+        "sha256": "f5a0235943b64b86aa638dec8c9460c764a4b50607c04e2516bc23938ef059a7"
+      },
+      {
+        "path": "scripts/lib/h444-er1-audit-authorization-metadata.mjs",
+        "sha256": "7eb399ad1cc59e94f38d2cbdcbc31f18c34b4f40f01bbeec62fe33041639f1ed"
+      },
+      {
+        "path": "scripts/lib/h444-er1-authentic-executor-package.mjs",
+        "sha256": "91270bff8f98af19e05f4841a2ac56fbab783457ea05564ef787d8d0547a12d8"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+        "sha256": "5c43681d6867570648aaf941f39c32536f459be004b6463b6778450341722fcc"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-host-observation.ps1",
+        "sha256": "ce354ee22d56a00a60252affd996ae8255c72e2cbeca6d31307bc71587eb3e41"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-inspection-bridge.mjs",
+        "sha256": "43a1f5af5f537953b7e0344310c3a1844cca89aaa0aba09014f4963dfe98277e"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+        "sha256": "6ea1666e679c99bbf44c5871c67f92b9d17c0e32987d670400428727e0cc181f"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-program-closure.mjs",
+        "sha256": "a9d6ef9e64e5d1086f53a351d6db8c4b80faa137a997a1a4c17075fc3c3d31a1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-source-parser.ps1",
+        "sha256": "b0031bd1a39d9cd69d9f6752a8d3018159973d4d3e463f116b990f966c65c9c9"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-supervisor.ps1",
+        "sha256": "2e2d448742120c411b35a33b91d64272dfc0e61f316a397c7e2ebcb891c04677"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-worker.mjs",
+        "sha256": "0ae3bc05b0989bb33989b04ca6bb34c44ada0bd816eba368b5bd282d208d52ef"
+      },
+      {
+        "path": "scripts/lib/h444-er1-expanded-dependency-extractor.mjs",
+        "sha256": "ce4a8903d2fd99bdf56f44fa25466d0cbf364399446fc769c033d8bb42409586"
+      },
+      {
+        "path": "scripts/lib/h444-er1-host-headroom.mjs",
+        "sha256": "e9a867e75ce8c6215785f74a42fa2aeba53a3798e5bd111f2d1b303a4c254f6c"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection-stage-receipts.mjs",
+        "sha256": "8ea5d6ca460b3a53072823dd65227a13c7f7a9d24473f5abfae1340eab2c2de9"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-encoding.mjs",
+        "sha256": "d012bf6837fd8aba98aae5108cd03e957573befd41acaba79abb37c3b89d38a5"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-publication.mjs",
+        "sha256": "8f2b802ac285b08d65a28b88f0a43a15df7e49147d20ddc1f1af3168d92732e0"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-rejection.mjs",
+        "sha256": "5cea9fd75bbf2fcc9d95df4d3be12266a52c8bb28d158ff14935005ff8c95b13"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-slot-policy.mjs",
+        "sha256": "639b45209a51e5d79eb1f209d4121e4a0e3651cf973d9fa6a816107f71e59b1e"
+      },
+      {
+        "path": "scripts/lib/h444-er1-projection-sql.mjs",
+        "sha256": "fcc5bd8f024f4dd3ff4c22f05b041111a519f3d073f0483f97ff5337bd288639"
+      },
+      {
+        "path": "scripts/lib/hosted-recovery-readiness-policy.mjs",
+        "sha256": "753a235140a77e3c3e85f2eb3a6ca74957430e1848f1ec8be01770c3b0eb45d3"
+      },
+      {
+        "path": "scripts/lib/storage-admission-successor.mjs",
+        "sha256": "19a92df3f04760095a466341870c7f26e8043fed60f636533d26ea1e4ca47a5e"
+      },
+      {
+        "path": "scripts/lib/storage-authentic-certification.mjs",
+        "sha256": "e5b017010a7c8ad9a2e3fea05e26710e6ecfc48819f2ce5478dd69d0b179bad4"
+      },
+      {
+        "path": "scripts/lib/storage-h444-authorization.mjs",
+        "sha256": "c0cd43f8550cf425aab0d62395646a45b2fd0886e43334681c83707172dd9f55"
+      },
+      {
+        "path": "scripts/lib/storage-h444-exporter.mjs",
+        "sha256": "ec642fa4d9191a1da3864bf0cabd4221edcb9837cf3282f5924c4e868cf0c114"
+      },
+      {
+        "path": "scripts/lib/storage-h444-managed.mjs",
+        "sha256": "751defb6136e5fae800abf8ad4de5f3496d15b75f25e6a388287dd1494bae1bf"
+      },
+      {
+        "path": "scripts/lib/storage-h444-output.mjs",
+        "sha256": "e7db108488a93595d7466b3498e5d3cda0cefb0cc951201d77ebb7cb29bd1968"
+      },
+      {
+        "path": "scripts/lib/storage-h444-preserved-bodies.mjs",
+        "sha256": "29683413db846b777e1091de9a95b8ddc5f72cf3b155f7ff6f66c4ca00aa5ef7"
+      },
+      {
+        "path": "scripts/lib/storage-h444-principal.mjs",
+        "sha256": "63fcaffa712e1269c4f950f876135ca87a778f1914583bbeb47d9d4ad8b20ea8"
+      },
+      {
+        "path": "scripts/lib/storage-h444-process.mjs",
+        "sha256": "b9b4719312f397f47bc63c07c766568eed66d63693f1426dcd37d3642be64f32"
+      },
+      {
+        "path": "scripts/lib/storage-h444-secret-screen.mjs",
+        "sha256": "febb55db3e1d086e518038a5f6bec63657111697dc49dcec6107215ad700d6ae"
+      },
+      {
+        "path": "scripts/lib/storage-h444-windows.ps1",
+        "sha256": "e1010d7195e54facc5905548ce24ac5784f17bcd6ea7f0385a9ec8980d48a709"
+      },
+      {
+        "path": "scripts/lib/storage-hosted-release-contract.mjs",
+        "sha256": "b6117a7093253208a01d4da0b11d7437f376d07e338de4fb498f7f4c2a196610"
+      },
+      {
+        "path": "scripts/lib/storage-logical-restoration-certification.mjs",
+        "sha256": "03fe4b8dbfd8351b1c7e0de237eb398d6e72a2d8c75a8e649fb4e557635662a9"
+      },
+      {
+        "path": "scripts/lib/storage-quench-intervention.mjs",
+        "sha256": "a8bb09ed65074e28aca920f6f958b04366a61fbe3b1c71cd28b3b2d70aebb82f"
+      },
+      {
+        "path": "scripts/lib/storage-quench-successor.mjs",
+        "sha256": "d1c695b530ae1f9a24470e45dc2fd29acb18946694c5e54a1893c7dad3222bc2"
+      },
+      {
+        "path": "scripts/lib/storage-repository-snapshot.mjs",
+        "sha256": "31750807b3b593989fa7479b2e37788d59b945593ca41be9f8a5b1ae805035fd"
+      },
+      {
+        "path": "scripts/lib/storage-successor-release-contract.mjs",
+        "sha256": "f1463f42533191d95638dd6db18aff708391bd4c0e538d6d1963c567d3f972b4"
+      },
+      {
+        "path": "supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql",
+        "sha256": "80525c5dbaf1f40fb3c0f88370f4a361075b8c7d0a36f397c4fad339899a3f7f"
+      },
+      {
+        "path": "supabase/tests/storage_authentic_predecessor.sql",
+        "sha256": "711f59ec75b92feef7a2b17258e36d4d9019f3ec7e209a15b33fc6e369d550f3"
+      },
+      {
+        "path": "supabase/tests/storage_successor_hosted_release_contract.sql",
+        "sha256": "5b6045de79421e87f85fddc3ea0281ba5f7f0de894f9cc6178b1709312e1f171"
+      }
+    ],
+    "operatorPrograms": [
+      {
+        "path": "docs/database/certification/storage-full-tail-446.json",
+        "sha256": "92f9b6a3295d0ac88a0696852c61f7e4aa15dde9f98a35e4e337b0697225a86e"
+      },
+      {
+        "path": "docs/database/proposals/h444-quench-public-execute-observation.sql",
+        "sha256": "b88ede734880193f8d8904ed28963b76d6ced53fb7bdb3bddec2cd94cb727d96"
+      },
+      {
+        "path": "docs/database/proposals/h444-temporary-role-cleanup.sql",
+        "sha256": "15ff8484a2ff50a02109958803db9b36ffeabd69db1f40c1bd12248769beafb3"
+      },
+      {
+        "path": "docs/database/proposals/h444-temporary-role-create.sql",
+        "sha256": "03e025a039b6a041600b0efa3357a23c688647bb1134e7ff1dca84cfa01dc2e1"
+      },
+      {
+        "path": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js",
+        "sha256": "3ae902c92cc44dace175c0e69e13a4b0899f6983c6121d76b9ab8dd5795e7675"
+      },
+      {
+        "path": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json",
+        "sha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6"
+      },
+      {
+        "path": "scripts/lib/forge-storage-full-tail.mjs",
+        "sha256": "f6355e454ed496b0db7506d9bbdb999849aa74d41da79b0f2fec855ced85f8a2"
+      },
+      {
+        "path": "scripts/lib/h444-er1-accepted-inspector.mjs",
+        "sha256": "f5a0235943b64b86aa638dec8c9460c764a4b50607c04e2516bc23938ef059a7"
+      },
+      {
+        "path": "scripts/lib/h444-er1-administrative-closure.mjs",
+        "sha256": "0ebcfc5a78872917564517a93f7eefc1ddcee0bc0a1eb5d53a0fea113d09d44b"
+      },
+      {
+        "path": "scripts/lib/h444-er1-audit-authorization-metadata.mjs",
+        "sha256": "7eb399ad1cc59e94f38d2cbdcbc31f18c34b4f40f01bbeec62fe33041639f1ed"
+      },
+      {
+        "path": "scripts/lib/h444-er1-authentic-executor-package.mjs",
+        "sha256": "91270bff8f98af19e05f4841a2ac56fbab783457ea05564ef787d8d0547a12d8"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+        "sha256": "5c43681d6867570648aaf941f39c32536f459be004b6463b6778450341722fcc"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-host-observation.ps1",
+        "sha256": "ce354ee22d56a00a60252affd996ae8255c72e2cbeca6d31307bc71587eb3e41"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-inspection-bridge.mjs",
+        "sha256": "43a1f5af5f537953b7e0344310c3a1844cca89aaa0aba09014f4963dfe98277e"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+        "sha256": "6ea1666e679c99bbf44c5871c67f92b9d17c0e32987d670400428727e0cc181f"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-program-closure.mjs",
+        "sha256": "a9d6ef9e64e5d1086f53a351d6db8c4b80faa137a997a1a4c17075fc3c3d31a1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-source-parser.ps1",
+        "sha256": "b0031bd1a39d9cd69d9f6752a8d3018159973d4d3e463f116b990f966c65c9c9"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-supervisor.mjs",
+        "sha256": "a3b746f5e042ef9c9d39b7effd264a6c0038d07ab5a757043e403ff08bf99861"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-supervisor.ps1",
+        "sha256": "2e2d448742120c411b35a33b91d64272dfc0e61f316a397c7e2ebcb891c04677"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-worker.mjs",
+        "sha256": "0ae3bc05b0989bb33989b04ca6bb34c44ada0bd816eba368b5bd282d208d52ef"
+      },
+      {
+        "path": "scripts/lib/h444-er1-execution-admission.mjs",
+        "sha256": "29300276096cb102802634d2aedbb20a137e9a05cd02b67acaec4bc0396ddd37"
+      },
+      {
+        "path": "scripts/lib/h444-er1-expanded-dependency-extractor.mjs",
+        "sha256": "ce4a8903d2fd99bdf56f44fa25466d0cbf364399446fc769c033d8bb42409586"
+      },
+      {
+        "path": "scripts/lib/h444-er1-host-headroom.mjs",
+        "sha256": "e9a867e75ce8c6215785f74a42fa2aeba53a3798e5bd111f2d1b303a4c254f6c"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection-handoff.mjs",
+        "sha256": "f3546164a22d9b196a5e3fe7f1767e9f20fb5399732e93aa0b1068478d1df9a5"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection-stage-receipts.mjs",
+        "sha256": "8ea5d6ca460b3a53072823dd65227a13c7f7a9d24473f5abfae1340eab2c2de9"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-late-contract.mjs",
+        "sha256": "9b9947d5b842088fc7d469dcacd89513ba34a65d6d2a9773ad675e7067a36e83"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-late-reform.mjs",
+        "sha256": "79db0b46e8bd4f71cff50f2caec4dc98f0214d980d1e3b4cf057cfdd84598a76"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-late-supervisor-closure.mjs",
+        "sha256": "2236ed3b417e53604e07d375748b7aaf880210ba2cec1102f9be4c2751fedbc1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-minimum-audit.mjs",
+        "sha256": "db803465a9952c0573ff9a46dc71e183561594efc842a29561730784a9783f69"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-minimum-closure.mjs",
+        "sha256": "a03182373d666cf99f2a1642f49d5146a42b6cc8f8031ab96a63439b0d84a8e1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection09-authority.mjs",
+        "sha256": "4dda69a5e5df8e887872518c3bd34a09751cd71331a211ce109f5bf0b6f008a5"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-encoding.mjs",
+        "sha256": "d012bf6837fd8aba98aae5108cd03e957573befd41acaba79abb37c3b89d38a5"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-publication.mjs",
+        "sha256": "8f2b802ac285b08d65a28b88f0a43a15df7e49147d20ddc1f1af3168d92732e0"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-rejection.mjs",
+        "sha256": "5cea9fd75bbf2fcc9d95df4d3be12266a52c8bb28d158ff14935005ff8c95b13"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-slot-policy.mjs",
+        "sha256": "639b45209a51e5d79eb1f209d4121e4a0e3651cf973d9fa6a816107f71e59b1e"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-slot.mjs",
+        "sha256": "547176654bd40ec70243d827e27eca2dbd7115878d41df39dc4633f3a09d8d10"
+      },
+      {
+        "path": "scripts/lib/h444-er1-metadata-verifier.mjs",
+        "sha256": "0fe779d15d816400636b35c9cb502442e8755599b744127673fecad2d9b4b672"
+      },
+      {
+        "path": "scripts/lib/h444-er1-native-evidence-publication.mjs",
+        "sha256": "9d666b4bb37ac9b922e0cfed77a13645d197e8aa0c170cb3dcde45077dfb5607"
+      },
+      {
+        "path": "scripts/lib/h444-er1-projection-sql.mjs",
+        "sha256": "fcc5bd8f024f4dd3ff4c22f05b041111a519f3d073f0483f97ff5337bd288639"
+      },
+      {
+        "path": "scripts/lib/h444-er1-standing-inspection-authority.mjs",
+        "sha256": "fc615c137d8ac7beea6d2bd58038d43bc7683f4eba18a7a973e6c3eba199b869"
+      },
+      {
+        "path": "scripts/lib/hosted-recovery-readiness-policy.mjs",
+        "sha256": "753a235140a77e3c3e85f2eb3a6ca74957430e1848f1ec8be01770c3b0eb45d3"
+      },
+      {
+        "path": "scripts/lib/storage-admission-successor.mjs",
+        "sha256": "19a92df3f04760095a466341870c7f26e8043fed60f636533d26ea1e4ca47a5e"
+      },
+      {
+        "path": "scripts/lib/storage-authentic-certification.mjs",
+        "sha256": "e5b017010a7c8ad9a2e3fea05e26710e6ecfc48819f2ce5478dd69d0b179bad4"
+      },
+      {
+        "path": "scripts/lib/storage-h444-authorization.mjs",
+        "sha256": "c0cd43f8550cf425aab0d62395646a45b2fd0886e43334681c83707172dd9f55"
+      },
+      {
+        "path": "scripts/lib/storage-h444-exporter.mjs",
+        "sha256": "ec642fa4d9191a1da3864bf0cabd4221edcb9837cf3282f5924c4e868cf0c114"
+      },
+      {
+        "path": "scripts/lib/storage-h444-managed.mjs",
+        "sha256": "751defb6136e5fae800abf8ad4de5f3496d15b75f25e6a388287dd1494bae1bf"
+      },
+      {
+        "path": "scripts/lib/storage-h444-output.mjs",
+        "sha256": "e7db108488a93595d7466b3498e5d3cda0cefb0cc951201d77ebb7cb29bd1968"
+      },
+      {
+        "path": "scripts/lib/storage-h444-preserved-bodies.mjs",
+        "sha256": "29683413db846b777e1091de9a95b8ddc5f72cf3b155f7ff6f66c4ca00aa5ef7"
+      },
+      {
+        "path": "scripts/lib/storage-h444-principal.mjs",
+        "sha256": "63fcaffa712e1269c4f950f876135ca87a778f1914583bbeb47d9d4ad8b20ea8"
+      },
+      {
+        "path": "scripts/lib/storage-h444-process.mjs",
+        "sha256": "b9b4719312f397f47bc63c07c766568eed66d63693f1426dcd37d3642be64f32"
+      },
+      {
+        "path": "scripts/lib/storage-h444-secret-screen.mjs",
+        "sha256": "febb55db3e1d086e518038a5f6bec63657111697dc49dcec6107215ad700d6ae"
+      },
+      {
+        "path": "scripts/lib/storage-h444-windows.ps1",
+        "sha256": "e1010d7195e54facc5905548ce24ac5784f17bcd6ea7f0385a9ec8980d48a709"
+      },
+      {
+        "path": "scripts/lib/storage-hosted-release-contract.mjs",
+        "sha256": "b6117a7093253208a01d4da0b11d7437f376d07e338de4fb498f7f4c2a196610"
+      },
+      {
+        "path": "scripts/lib/storage-logical-restoration-certification.mjs",
+        "sha256": "03fe4b8dbfd8351b1c7e0de237eb398d6e72a2d8c75a8e649fb4e557635662a9"
+      },
+      {
+        "path": "scripts/lib/storage-quench-intervention.mjs",
+        "sha256": "a8bb09ed65074e28aca920f6f958b04366a61fbe3b1c71cd28b3b2d70aebb82f"
+      },
+      {
+        "path": "scripts/lib/storage-quench-successor.mjs",
+        "sha256": "d1c695b530ae1f9a24470e45dc2fd29acb18946694c5e54a1893c7dad3222bc2"
+      },
+      {
+        "path": "scripts/lib/storage-repository-snapshot.mjs",
+        "sha256": "31750807b3b593989fa7479b2e37788d59b945593ca41be9f8a5b1ae805035fd"
+      },
+      {
+        "path": "scripts/lib/storage-successor-release-contract.mjs",
+        "sha256": "f1463f42533191d95638dd6db18aff708391bd4c0e538d6d1963c567d3f972b4"
+      },
+      {
+        "path": "scripts/run-h444-er1-inspection-dispatch.mjs",
+        "sha256": "868777fbd12efa80fee9bd0745724556c0c5d08b198248c027e9a7a7f737976a"
+      },
+      {
+        "path": "supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql",
+        "sha256": "80525c5dbaf1f40fb3c0f88370f4a361075b8c7d0a36f397c4fad339899a3f7f"
+      },
+      {
+        "path": "supabase/tests/storage_authentic_predecessor.sql",
+        "sha256": "711f59ec75b92feef7a2b17258e36d4d9019f3ec7e209a15b33fc6e369d550f3"
+      },
+      {
+        "path": "supabase/tests/storage_successor_hosted_release_contract.sql",
+        "sha256": "5b6045de79421e87f85fddc3ea0281ba5f7f0de894f9cc6178b1709312e1f171"
+      }
+    ],
+    "publisherPrograms": [
+      {
+        "path": "scripts/lib/h444-er1-administrative-closure.mjs",
+        "sha256": "0ebcfc5a78872917564517a93f7eefc1ddcee0bc0a1eb5d53a0fea113d09d44b"
+      },
+      {
+        "path": "scripts/lib/h444-er1-host-headroom.mjs",
+        "sha256": "e9a867e75ce8c6215785f74a42fa2aeba53a3798e5bd111f2d1b303a4c254f6c"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection-handoff.mjs",
+        "sha256": "f3546164a22d9b196a5e3fe7f1767e9f20fb5399732e93aa0b1068478d1df9a5"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-late-contract.mjs",
+        "sha256": "9b9947d5b842088fc7d469dcacd89513ba34a65d6d2a9773ad675e7067a36e83"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-late-reform.mjs",
+        "sha256": "79db0b46e8bd4f71cff50f2caec4dc98f0214d980d1e3b4cf057cfdd84598a76"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-late-supervisor-closure.mjs",
+        "sha256": "2236ed3b417e53604e07d375748b7aaf880210ba2cec1102f9be4c2751fedbc1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-minimum-audit.mjs",
+        "sha256": "db803465a9952c0573ff9a46dc71e183561594efc842a29561730784a9783f69"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-minimum-closure.mjs",
+        "sha256": "a03182373d666cf99f2a1642f49d5146a42b6cc8f8031ab96a63439b0d84a8e1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection09-authority.mjs",
+        "sha256": "4dda69a5e5df8e887872518c3bd34a09751cd71331a211ce109f5bf0b6f008a5"
+      },
+      {
+        "path": "scripts/lib/h444-er1-metadata-verifier.mjs",
+        "sha256": "0fe779d15d816400636b35c9cb502442e8755599b744127673fecad2d9b4b672"
+      },
+      {
+        "path": "scripts/lib/h444-er1-native-evidence-publication.mjs",
+        "sha256": "9d666b4bb37ac9b922e0cfed77a13645d197e8aa0c170cb3dcde45077dfb5607"
+      },
+      {
+        "path": "scripts/lib/h444-er1-review-publisher-observation.ps1",
+        "sha256": "539784e06d71439a85d9bce4fa7d6aa015299b40152c24234f8ed6ae84a765d0"
+      },
+      {
+        "path": "scripts/lib/h444-er1-review-publisher.mjs",
+        "sha256": "15e349673eb9dd24d130da1fb9653c00a2e0b8e35459cf6fc95ec309b9af41be"
+      },
+      {
+        "path": "scripts/lib/h444-er1-standing-inspection-authority.mjs",
+        "sha256": "fc615c137d8ac7beea6d2bd58038d43bc7683f4eba18a7a973e6c3eba199b869"
+      },
+      {
+        "path": "scripts/run-h444-er1-review-publisher.mjs",
+        "sha256": "9ab9829c385065058c5f38f35cdafb69e2d9ac682c22fc7da9ef825d024d07b3"
+      }
+    ],
+    "observerPrograms": [
+      {
+        "path": "scripts/lib/h444-er1-administrative-closure.mjs",
+        "sha256": "0ebcfc5a78872917564517a93f7eefc1ddcee0bc0a1eb5d53a0fea113d09d44b"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-host-observation.ps1",
+        "sha256": "ce354ee22d56a00a60252affd996ae8255c72e2cbeca6d31307bc71587eb3e41"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-supervisor.mjs",
+        "sha256": "a3b746f5e042ef9c9d39b7effd264a6c0038d07ab5a757043e403ff08bf99861"
+      },
+      {
+        "path": "scripts/lib/h444-er1-execution-admission.mjs",
+        "sha256": "29300276096cb102802634d2aedbb20a137e9a05cd02b67acaec4bc0396ddd37"
+      },
+      {
+        "path": "scripts/lib/h444-er1-host-headroom.mjs",
+        "sha256": "e9a867e75ce8c6215785f74a42fa2aeba53a3798e5bd111f2d1b303a4c254f6c"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection-handoff.mjs",
+        "sha256": "f3546164a22d9b196a5e3fe7f1767e9f20fb5399732e93aa0b1068478d1df9a5"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection-stage-receipts.mjs",
+        "sha256": "8ea5d6ca460b3a53072823dd65227a13c7f7a9d24473f5abfae1340eab2c2de9"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-late-contract.mjs",
+        "sha256": "9b9947d5b842088fc7d469dcacd89513ba34a65d6d2a9773ad675e7067a36e83"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-late-reform.mjs",
+        "sha256": "79db0b46e8bd4f71cff50f2caec4dc98f0214d980d1e3b4cf057cfdd84598a76"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-late-supervisor-closure.mjs",
+        "sha256": "2236ed3b417e53604e07d375748b7aaf880210ba2cec1102f9be4c2751fedbc1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-minimum-audit.mjs",
+        "sha256": "db803465a9952c0573ff9a46dc71e183561594efc842a29561730784a9783f69"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-minimum-closure.mjs",
+        "sha256": "a03182373d666cf99f2a1642f49d5146a42b6cc8f8031ab96a63439b0d84a8e1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection09-authority.mjs",
+        "sha256": "4dda69a5e5df8e887872518c3bd34a09751cd71331a211ce109f5bf0b6f008a5"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-rejection.mjs",
+        "sha256": "5cea9fd75bbf2fcc9d95df4d3be12266a52c8bb28d158ff14935005ff8c95b13"
+      },
+      {
+        "path": "scripts/lib/h444-er1-metadata-verifier.mjs",
+        "sha256": "0fe779d15d816400636b35c9cb502442e8755599b744127673fecad2d9b4b672"
+      },
+      {
+        "path": "scripts/lib/h444-er1-native-evidence-publication.mjs",
+        "sha256": "9d666b4bb37ac9b922e0cfed77a13645d197e8aa0c170cb3dcde45077dfb5607"
+      },
+      {
+        "path": "scripts/lib/h444-er1-review-publisher-observation.ps1",
+        "sha256": "539784e06d71439a85d9bce4fa7d6aa015299b40152c24234f8ed6ae84a765d0"
+      },
+      {
+        "path": "scripts/lib/h444-er1-review-publisher.mjs",
+        "sha256": "15e349673eb9dd24d130da1fb9653c00a2e0b8e35459cf6fc95ec309b9af41be"
+      },
+      {
+        "path": "scripts/lib/h444-er1-standing-inspection-authority.mjs",
+        "sha256": "fc615c137d8ac7beea6d2bd58038d43bc7683f4eba18a7a973e6c3eba199b869"
+      },
+      {
+        "path": "scripts/run-h444-er1-inspection-dispatch.mjs",
+        "sha256": "868777fbd12efa80fee9bd0745724556c0c5d08b198248c027e9a7a7f737976a"
+      },
+      {
+        "path": "scripts/run-h444-er1-inspection-observer.mjs",
+        "sha256": "3aa618109e03a1a61412462cdb49d660384e7b4e08f0bc0c6e772c378c00038e"
+      }
+    ],
+    "issuancePrograms": [
+      {
+        "path": "docs/database/certification/storage-full-tail-446.json",
+        "sha256": "92f9b6a3295d0ac88a0696852c61f7e4aa15dde9f98a35e4e337b0697225a86e"
+      },
+      {
+        "path": "docs/database/proposals/h444-quench-public-execute-observation.sql",
+        "sha256": "b88ede734880193f8d8904ed28963b76d6ced53fb7bdb3bddec2cd94cb727d96"
+      },
+      {
+        "path": "docs/database/proposals/h444-temporary-role-cleanup.sql",
+        "sha256": "15ff8484a2ff50a02109958803db9b36ffeabd69db1f40c1bd12248769beafb3"
+      },
+      {
+        "path": "docs/database/proposals/h444-temporary-role-create.sql",
+        "sha256": "03e025a039b6a041600b0efa3357a23c688647bb1134e7ff1dca84cfa01dc2e1"
+      },
+      {
+        "path": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js",
+        "sha256": "3ae902c92cc44dace175c0e69e13a4b0899f6983c6121d76b9ab8dd5795e7675"
+      },
+      {
+        "path": "node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json",
+        "sha256": "822ef7ca6452205657b6288b066481ecf508bfbf43455d715cf7d3ec457561e6"
+      },
+      {
+        "path": "scripts/lib/forge-storage-full-tail.mjs",
+        "sha256": "f6355e454ed496b0db7506d9bbdb999849aa74d41da79b0f2fec855ced85f8a2"
+      },
+      {
+        "path": "scripts/lib/h444-er1-accepted-inspector.mjs",
+        "sha256": "f5a0235943b64b86aa638dec8c9460c764a4b50607c04e2516bc23938ef059a7"
+      },
+      {
+        "path": "scripts/lib/h444-er1-audit-authorization-metadata.mjs",
+        "sha256": "7eb399ad1cc59e94f38d2cbdcbc31f18c34b4f40f01bbeec62fe33041639f1ed"
+      },
+      {
+        "path": "scripts/lib/h444-er1-authentic-executor-package.mjs",
+        "sha256": "91270bff8f98af19e05f4841a2ac56fbab783457ea05564ef787d8d0547a12d8"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-host-identity.mjs",
+        "sha256": "5c43681d6867570648aaf941f39c32536f459be004b6463b6778450341722fcc"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-host-observation.ps1",
+        "sha256": "ce354ee22d56a00a60252affd996ae8255c72e2cbeca6d31307bc71587eb3e41"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-inspection-bridge.mjs",
+        "sha256": "43a1f5af5f537953b7e0344310c3a1844cca89aaa0aba09014f4963dfe98277e"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-inspection-worker.mjs",
+        "sha256": "6ea1666e679c99bbf44c5871c67f92b9d17c0e32987d670400428727e0cc181f"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-program-closure.mjs",
+        "sha256": "a9d6ef9e64e5d1086f53a351d6db8c4b80faa137a997a1a4c17075fc3c3d31a1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-source-parser.ps1",
+        "sha256": "b0031bd1a39d9cd69d9f6752a8d3018159973d4d3e463f116b990f966c65c9c9"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-supervisor.ps1",
+        "sha256": "2e2d448742120c411b35a33b91d64272dfc0e61f316a397c7e2ebcb891c04677"
+      },
+      {
+        "path": "scripts/lib/h444-er1-confidential-worker.mjs",
+        "sha256": "0ae3bc05b0989bb33989b04ca6bb34c44ada0bd816eba368b5bd282d208d52ef"
+      },
+      {
+        "path": "scripts/lib/h444-er1-expanded-dependency-extractor.mjs",
+        "sha256": "ce4a8903d2fd99bdf56f44fa25466d0cbf364399446fc769c033d8bb42409586"
+      },
+      {
+        "path": "scripts/lib/h444-er1-host-headroom.mjs",
+        "sha256": "e9a867e75ce8c6215785f74a42fa2aeba53a3798e5bd111f2d1b303a4c254f6c"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection-stage-receipts.mjs",
+        "sha256": "8ea5d6ca460b3a53072823dd65227a13c7f7a9d24473f5abfae1340eab2c2de9"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-late-contract.mjs",
+        "sha256": "9b9947d5b842088fc7d469dcacd89513ba34a65d6d2a9773ad675e7067a36e83"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-minimum-audit.mjs",
+        "sha256": "db803465a9952c0573ff9a46dc71e183561594efc842a29561730784a9783f69"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-minimum-closure.mjs",
+        "sha256": "a03182373d666cf99f2a1642f49d5146a42b6cc8f8031ab96a63439b0d84a8e1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection09-authority.mjs",
+        "sha256": "4dda69a5e5df8e887872518c3bd34a09751cd71331a211ce109f5bf0b6f008a5"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection09-directory.ps1",
+        "sha256": "b096605281216058d601cd97663fa20a58b5d02b0234814da4e83573f7fcab37"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-encoding.mjs",
+        "sha256": "d012bf6837fd8aba98aae5108cd03e957573befd41acaba79abb37c3b89d38a5"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-publication.mjs",
+        "sha256": "8f2b802ac285b08d65a28b88f0a43a15df7e49147d20ddc1f1af3168d92732e0"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-rejection.mjs",
+        "sha256": "5cea9fd75bbf2fcc9d95df4d3be12266a52c8bb28d158ff14935005ff8c95b13"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inventory-slot-policy.mjs",
+        "sha256": "639b45209a51e5d79eb1f209d4121e4a0e3651cf973d9fa6a816107f71e59b1e"
+      },
+      {
+        "path": "scripts/lib/h444-er1-native-evidence-publication.mjs",
+        "sha256": "9d666b4bb37ac9b922e0cfed77a13645d197e8aa0c170cb3dcde45077dfb5607"
+      },
+      {
+        "path": "scripts/lib/h444-er1-projection-sql.mjs",
+        "sha256": "fcc5bd8f024f4dd3ff4c22f05b041111a519f3d073f0483f97ff5337bd288639"
+      },
+      {
+        "path": "scripts/lib/hosted-recovery-readiness-policy.mjs",
+        "sha256": "753a235140a77e3c3e85f2eb3a6ca74957430e1848f1ec8be01770c3b0eb45d3"
+      },
+      {
+        "path": "scripts/lib/storage-admission-successor.mjs",
+        "sha256": "19a92df3f04760095a466341870c7f26e8043fed60f636533d26ea1e4ca47a5e"
+      },
+      {
+        "path": "scripts/lib/storage-authentic-certification.mjs",
+        "sha256": "e5b017010a7c8ad9a2e3fea05e26710e6ecfc48819f2ce5478dd69d0b179bad4"
+      },
+      {
+        "path": "scripts/lib/storage-h444-authorization.mjs",
+        "sha256": "c0cd43f8550cf425aab0d62395646a45b2fd0886e43334681c83707172dd9f55"
+      },
+      {
+        "path": "scripts/lib/storage-h444-exporter.mjs",
+        "sha256": "ec642fa4d9191a1da3864bf0cabd4221edcb9837cf3282f5924c4e868cf0c114"
+      },
+      {
+        "path": "scripts/lib/storage-h444-managed.mjs",
+        "sha256": "751defb6136e5fae800abf8ad4de5f3496d15b75f25e6a388287dd1494bae1bf"
+      },
+      {
+        "path": "scripts/lib/storage-h444-output.mjs",
+        "sha256": "e7db108488a93595d7466b3498e5d3cda0cefb0cc951201d77ebb7cb29bd1968"
+      },
+      {
+        "path": "scripts/lib/storage-h444-preserved-bodies.mjs",
+        "sha256": "29683413db846b777e1091de9a95b8ddc5f72cf3b155f7ff6f66c4ca00aa5ef7"
+      },
+      {
+        "path": "scripts/lib/storage-h444-principal.mjs",
+        "sha256": "63fcaffa712e1269c4f950f876135ca87a778f1914583bbeb47d9d4ad8b20ea8"
+      },
+      {
+        "path": "scripts/lib/storage-h444-process.mjs",
+        "sha256": "b9b4719312f397f47bc63c07c766568eed66d63693f1426dcd37d3642be64f32"
+      },
+      {
+        "path": "scripts/lib/storage-h444-secret-screen.mjs",
+        "sha256": "febb55db3e1d086e518038a5f6bec63657111697dc49dcec6107215ad700d6ae"
+      },
+      {
+        "path": "scripts/lib/storage-h444-windows.ps1",
+        "sha256": "e1010d7195e54facc5905548ce24ac5784f17bcd6ea7f0385a9ec8980d48a709"
+      },
+      {
+        "path": "scripts/lib/storage-hosted-release-contract.mjs",
+        "sha256": "b6117a7093253208a01d4da0b11d7437f376d07e338de4fb498f7f4c2a196610"
+      },
+      {
+        "path": "scripts/lib/storage-logical-restoration-certification.mjs",
+        "sha256": "03fe4b8dbfd8351b1c7e0de237eb398d6e72a2d8c75a8e649fb4e557635662a9"
+      },
+      {
+        "path": "scripts/lib/storage-quench-intervention.mjs",
+        "sha256": "a8bb09ed65074e28aca920f6f958b04366a61fbe3b1c71cd28b3b2d70aebb82f"
+      },
+      {
+        "path": "scripts/lib/storage-quench-successor.mjs",
+        "sha256": "d1c695b530ae1f9a24470e45dc2fd29acb18946694c5e54a1893c7dad3222bc2"
+      },
+      {
+        "path": "scripts/lib/storage-repository-snapshot.mjs",
+        "sha256": "31750807b3b593989fa7479b2e37788d59b945593ca41be9f8a5b1ae805035fd"
+      },
+      {
+        "path": "scripts/lib/storage-successor-release-contract.mjs",
+        "sha256": "f1463f42533191d95638dd6db18aff708391bd4c0e538d6d1963c567d3f972b4"
+      },
+      {
+        "path": "scripts/prepare-h444-er1-inspection09.mjs",
+        "sha256": "9ef2bfaab912ccf82b96aa0aab86ca8d114ab56071d141bc29f52ce3031b7c9c"
+      },
+      {
+        "path": "supabase/tests/catalog/canonical_baseline_v1_contract_rows.sql",
+        "sha256": "80525c5dbaf1f40fb3c0f88370f4a361075b8c7d0a36f397c4fad339899a3f7f"
+      },
+      {
+        "path": "supabase/tests/storage_authentic_predecessor.sql",
+        "sha256": "711f59ec75b92feef7a2b17258e36d4d9019f3ec7e209a15b33fc6e369d550f3"
+      },
+      {
+        "path": "supabase/tests/storage_successor_hosted_release_contract.sql",
+        "sha256": "5b6045de79421e87f85fddc3ea0281ba5f7f0de894f9cc6178b1709312e1f171"
+      }
+    ],
+    "programClosureSha256": "ea57e32dcdca0214aa22f8624576ca2e391f8e410b16ad368f85f404f02b0e9e",
+    "moduleGraphProofSha256": "f11e1d31ee40e6fcd94713494c95eec801d8ad2a84f4600a886c4cc56518f246",
+    "operatorProgramSha256": "868777fbd12efa80fee9bd0745724556c0c5d08b198248c027e9a7a7f737976a",
+    "publisherProgramClosureSha256": "1f1426484964fad6fc27f0461509c675b710aa3471af4786215ef25e9c5ca338",
+    "observerProgramClosureSha256": "cbaf3bcb35f5618322cb42906fab0463230e73c9151fb537817a8f38c7aebf01",
+    "runtimePins": {
+      "node": {
+        "absolutePath": "C:/Users/Iam11/AppData/Local/Volta/tools/image/node/20.20.0/node.exe",
+        "sha256": "fda2b2a8857735f7958ba9771a2b24734ff36434e85ae606bcf7744d41d7adc0"
+      },
+      "powershell": {
+        "absolutePath": "C:/WINDOWS/System32/WindowsPowerShell/v1.0/powershell.exe",
+        "sha256": "95ce2acbc6cd9d7f4a22759d39a8d40fc2a53ceeecf068ef856849f0d2076961"
+      }
+    }
+  },
+  "operationId": null,
+  "window": null,
+  "authorityIssued": false,
+  "grant": null,
+  "issuance": null,
+  "inspectionOrdinal": 9,
+  "namespace": "accepted-inspection-09",
+  "sourceCiphertextSha256": "9a5e730d9365b44dbc9e28664d4e5d4737acfc67233e3c974c5097085e8913ea",
+  "acquisitionCandidate": "2205f33d080581bea019728b64e63358b2a769f3",
+  "sourceIntakeNotAfter": "2026-12-20T20:50:28Z",
+  "recordingNotAfter": "2026-12-20T21:50:28Z",
+  "retentionNotAfter": "2026-12-21T02:23:21.0365844Z",
+  "maximumAttempts": 1,
+  "automaticRetries": 0,
+  "context": {
+    "accountContextSha256": "9f03b159eef0f4b7516e6827c743560d2400522a7fe4a6aee8c4ac1b390650e1",
+    "hostContextSha256": "9e3e957e202fff8fafb7c50e0ee1984d13facc3702f253a2865dc0eea24c4a5e"
+  },
+  "contextQualification": "HISTORICAL_OPAQUE_BINDING_REQUIRES_FRESH_FIXED_HELPER_VERIFICATION",
+  "inventoryProfile": "full-source-v2",
+  "inventoryRepresentation": "lossless-deflate-v1",
+  "maximumAggregateEncodedBytes": 33554432,
+  "maximumDecodedBytes": 138412032,
+  "fieldCommitments": {
+    "groups": 8,
+    "fields": 44,
+    "losslessRequired": true
+  },
+  "limits": {
+    "jobMemoryBytes": 1073741824,
+    "jobActiveProcesses": 4,
+    "maximumLogicalCpus": 3,
+    "hostReserveBytes": 2147483648,
+    "maximumDrainChecks": 16,
+    "jobFlags": 8712
+  },
+  "minimum08AuditPackageSha256": "0740b3fb13f1997e5374ae8b96157eda2ef51eee2229bacf671d0b5a003e51a3",
+  "minimum08AuditPackage": {
+    "schema": "forge.inspection08.minimum-audit-package.v1",
+    "candidate": "3d8b7ccc38cdfcafc97810619dd3a3195176b20d",
+    "programs": [
+      {
+        "path": "scripts/lib/h444-er1-inspection08-minimum-audit.mjs",
+        "sha256": "db803465a9952c0573ff9a46dc71e183561594efc842a29561730784a9783f69",
+        "gitSha256": "db803465a9952c0573ff9a46dc71e183561594efc842a29561730784a9783f69"
+      },
+      {
+        "path": "scripts/prepare-h444-er1-inspection08-minimum-audit.mjs",
+        "sha256": "48195f9fcb7ac56c45700df6529aedb3d78c2501297d5cacad03fb586deca9a3",
+        "gitSha256": "48195f9fcb7ac56c45700df6529aedb3d78c2501297d5cacad03fb586deca9a3"
+      },
+      {
+        "path": "scripts/test-h444-er1-inspection08-minimum-audit.mjs",
+        "sha256": "7910fe82336e2b8caee477a0e1e183cd80f58ab1205e4b36fc0606096eeac188",
+        "gitSha256": "7910fe82336e2b8caee477a0e1e183cd80f58ab1205e4b36fc0606096eeac188"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-minimum-closure.mjs",
+        "sha256": "a03182373d666cf99f2a1642f49d5146a42b6cc8f8031ab96a63439b0d84a8e1",
+        "gitSha256": "a03182373d666cf99f2a1642f49d5146a42b6cc8f8031ab96a63439b0d84a8e1"
+      },
+      {
+        "path": "scripts/lib/h444-er1-inspection08-late-contract.mjs",
+        "sha256": "9b9947d5b842088fc7d469dcacd89513ba34a65d6d2a9773ad675e7067a36e83",
+        "gitSha256": "9b9947d5b842088fc7d469dcacd89513ba34a65d6d2a9773ad675e7067a36e83"
+      }
+    ],
+    "sourceVectorSha256": "3541464a24db7501da6afffd23795a310d882e3380e2895d6f5d3b1960b028ad",
+    "runtimePins": {
+      "node": {
+        "path": "C:/Users/Iam11/AppData/Local/Volta/tools/image/node/20.20.0/node.exe",
+        "sha256": "fda2b2a8857735f7958ba9771a2b24734ff36434e85ae606bcf7744d41d7adc0"
+      },
+      "powershell": {
+        "path": "C:/WINDOWS/System32/WindowsPowerShell/v1.0/powershell.exe",
+        "sha256": "95ce2acbc6cd9d7f4a22759d39a8d40fc2a53ceeecf068ef856849f0d2076961"
+      }
+    },
+    "querySha256": "1b921dc6bf459e0c3d627b56f2fae4134262ddc05bbce19f3527d748c25ac4b7",
+    "readMapSha256": "66967f52c77c75e08831a069ad1d3d062e4c3c65e5521d1de4a85658c8e9df85",
+    "limits": {
+      "reserveBytes": 2147483648,
+      "collectionMs": 1800000,
+      "helperMs": 10000,
+      "helperWorkMs": 8000,
+      "stdoutBytes": 131072,
+      "stderrBytes": 4096,
+      "maximumCollections": 1,
+      "automaticRetries": 0,
+      "metadataNotAfter": "2026-12-20T18:00:00Z",
+      "recordingNotAfter": "2026-12-21T01:23:21.0365844Z",
+      "custodyNotAfter": "2026-12-21T02:23:21.0365844Z"
+    },
+    "adoptions": [
+      "REDUCED_4_CONTROL_8_ABSENCE_2_SLOT_2_DIRECTORY_1_BOOT_0_HISTORICAL_PID_GATE",
+      "LATER_KERNEL_BOOT_PROVES_CURRENT_CESSATION_ONLY",
+      "REPLACEMENT_OF_PRIOR_METADATA_JOB_MECHANICS",
+      "EXACT_REVIEWED_LAUNCHER_PROGRAM_AND_CONSOLE_HOST_ACCOUNTING",
+      "NARROW_EXCEPTION_TO_WINDOWS_TOOLING_HOLD_FOR_THIS_AUDIT_ONLY"
+    ],
+    "generatedProofSha256": "1d96e48c153a68c99b182334c2e15da4fb09d1ab91d843e3bf687bc210420cc1",
+    "generatedReviewSha256": "b91eaf635e250308cd0d50e333fa122742decd83866e435d35c052d067c3e0ef",
+    "authorityIssued": false,
+    "executionReady": false
+  },
+  "minimum08ProofDisposition": {
+    "generatedObservationStatus": "GENERATED_FIXTURE_VERIFIED_PENDING_INDEPENDENT_REVIEW",
+    "independentReviewStatus": "GENERATED_FIXTURE_VERIFIED_ONLY",
+    "generatedComponentSourceCandidate": "386921320ac0e81b4fb954c6a22f5dca30788947",
+    "qualifiedAgainstSourceCandidate": "3d8b7ccc38cdfcafc97810619dd3a3195176b20d",
+    "exactFiveSourceBytesUnchanged": true,
+    "wholeFinalCandidateRerunClaimed": false,
+    "generatedNativeCasesPassed": 3,
+    "generatedTestsPassed": 95,
+    "liveRuntimePassClaimed": false,
+    "original08ClosureClaimed": false,
+    "blockedControl": "EXACT_REVIEWED_LIVE_TWO_PROGRAM_ZERO_CONSOLE_LAUNCHER_NOT_ESTABLISHED",
+    "priorFailedRunsPreserved": true,
+    "noRetryAuthorizedByThisPackage": true,
+    "noMandatoryControlWaiverAllowed": true
+  },
+  "evidence": [
+    {
+      "name": "forge-current-public-worker-graph-1c88868a-2d0f-4beb-ab04-d71f17d9d402.json",
+      "sha256": "f11e1d31ee40e6fcd94713494c95eec801d8ad2a84f4600a886c4cc56518f246",
+      "bytes": 33239
+    },
+    {
+      "name": "forge-public-worker-graph-independent-review-5d67910a60321b5dd3ca48d0f070bc5f528d83d362d6596ae74c82e56264baf6.json",
+      "sha256": "5d67910a60321b5dd3ca48d0f070bc5f528d83d362d6596ae74c82e56264baf6",
+      "bytes": 3562
+    },
+    {
+      "name": "forge-inspection08-minimum-audit-package-0740b3fb13f1997e5374ae8b96157eda2ef51eee2229bacf671d0b5a003e51a3.json",
+      "sha256": "0740b3fb13f1997e5374ae8b96157eda2ef51eee2229bacf671d0b5a003e51a3",
+      "bytes": 3055
+    },
+    {
+      "name": "forge-minimum-audit-generated-verified-1d96e48c153a68c99b182334c2e15da4fb09d1ab91d843e3bf687bc210420cc1.json",
+      "sha256": "1d96e48c153a68c99b182334c2e15da4fb09d1ab91d843e3bf687bc210420cc1",
+      "bytes": 85695
+    },
+    {
+      "name": "forge-minimum-audit-generated-independent-review-b91eaf635e250308cd0d50e333fa122742decd83866e435d35c052d067c3e0ef.json",
+      "sha256": "b91eaf635e250308cd0d50e333fa122742decd83866e435d35c052d067c3e0ef",
+      "bytes": 24128
+    },
+    {
+      "name": "forge-inspector-existing-source-reuse-20261220.json",
+      "sha256": "457b26eece50ca5578e4c14e4acea3098f83a434f5b29904e65133906c128dc9",
+      "bytes": 4623
+    },
+    {
+      "name": "forge-public-worker-graph-user-context-qualification-20261220.json",
+      "sha256": "c0692c09ab0b1d2dd2e1d115fbad5fb9391461e26f7838b1f9413875dc31eab9",
+      "bytes": 2449
+    },
+    {
+      "name": "forge-ci-preparation-portability-637a3d7a-157a-4e22-babd-fb8d34d98945.json",
+      "sha256": "7a5731aee173fca08a4bdcaf92281ea99e02910d7021180503ceccf5bbef2c5c",
+      "bytes": 39112
+    },
+    {
+      "name": "forge-ci-preparation-portability-independent-result-review-605e0ed27ef89969251a1c2042bfe7138f23f01056d899ef397d141c1e9cb591.json",
+      "sha256": "605e0ed27ef89969251a1c2042bfe7138f23f01056d899ef397d141c1e9cb591",
+      "bytes": 4294
+    },
+    {
+      "name": "forge-h444-offline-environment-independent-review-4df6386f0f267b33681ad036b6898bac74aaa86dfc0fb24c52d1810574c98b1e.json",
+      "sha256": "4df6386f0f267b33681ad036b6898bac74aaa86dfc0fb24c52d1810574c98b1e",
+      "bytes": 3884
+    }
+  ],
+  "mandatoryUnverifiedControls": [
+    "NEW_EXACT_PACKAGE_OWNER_ADOPTION_AND_BOUNDED_METADATA08_GRANT",
+    "ACTUAL_LIVE_METADATA_LAUNCHER_TWO_PROGRAM_ZERO_CONSOLE_ACCOUNTING",
+    "ACTUAL_METADATA08_RESULT_RAW_PUBLICATION_AND_EXTERNAL_PARENT_CLOSE",
+    "INDEPENDENT_MINIMUM08_TERMINAL_ACCEPTANCE_WITH_HOLD_LATE_PRESERVED",
+    "NEW_SOURCE09_OWNER_GRANT_ISSUANCE_AND_PRECREATION_REVIEW",
+    "CURRENT_HOST_CONTEXT_PROTECTED_PATH_ACL_SERVING_EXCLUSIONS_AND_RESOURCES",
+    "ACTUAL_OBSERVER_PUBLISHER_PRESTART_LIVE_REVIEW_AND_PARENT_ACCEPTANCE"
+  ],
+  "sourceCandidateRule": {
+    "packageExcludedFromOwnExecutableVector": true,
+    "integratedCandidate": null,
+    "docsOnlySuccessorMustBeIndependentlyQualified": true,
+    "allExecutableAndBoundResourceBytesMustMatch": true,
+    "unknownFutureExecutableChangesAllowed": false
+  },
+  "preserved": {
+    "originalPackagesUnchanged": true,
+    "inspection03ProtectedSlotUnchanged": true,
+    "inspection05HoldLateUnchanged": true,
+    "inspection08HoldLateUnchanged": true,
+    "lateReviewDeficiencyNotReclassified": true,
+    "priorPublicGraphHold030912Unchanged": true,
+    "joeAnvilPhysicalAcceptanceUnchanged": true
+  },
+  "residualRiskTermsSha256": "182931a1e49c202c569162c6acd175d951898bd71a4a0a8d716e5c7acbd54b7d",
+  "pathControlMode": "owner-amended-unknown-exposures",
+  "residualRisks": [
+    "paging",
+    "hibernation",
+    "crash-dumps",
+    "volume-protection-unknown",
+    "host-logging-telemetry",
+    "same-account-elevated-access",
+    "incomplete-memory-erasure",
+    "sync-backup-exposure"
+  ],
+  "windowsFileSymlinkCase": "UNAVAILABLE_NOT_PASSED",
+  "certified": false,
+  "restorationAuthorized": false,
+  "productionAccessAuthorized": false,
+  "hostedChangesAuthorized": false,
+  "externalSpendingAuthorized": false,
+  "financialActivationAuthorized": false,
+  "deploymentAuthorized": false,
+  "certificationPassAuthorized": false
+}

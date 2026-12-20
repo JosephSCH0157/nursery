@@ -640,102 +640,44 @@ those claims false. Do not promote a generated result into production readiness.
 
 #### Generated native database and Storage continuation (December 20)
 
-The separate entrypoint `scripts/run-production-certification-database.mjs`
-extends the policy-only lane. It accepts generated fixtures only, never an
-authentic input, remote database URL, hosted credential or restoration command.
-Preparation is read-only:
+The separate entrypoint `scripts/run-production-certification-database.mjs` extends the policy-only lane. It accepts generated fixtures only, never an authentic input, remote database URL, hosted credential or restoration command. Preparation checks public source/tool bindings and Docker metadata, including `docker info` and cached-image inspection; it allocates no resources and accesses no private evidence. Docker must already be available under the canonical ownership policy.
 
 ```powershell
 node scripts/run-production-certification-database.mjs --prepare
 node --test scripts/test-production-certification-process.mjs scripts/test-production-certification-database.mjs
 ```
 
-Execution requires a prior independent source-review receipt bound to the exact
-candidate and normalized source vector, in the ignored public generated-receipt
-directory. Use `--execute --review=<receipt.json> --output=<new-proof.json>`;
-the paths must be beneath `artifacts/tmp/production-certification`. A review
-of generated execution is not confidential-access or restoration authorization.
+Execution requires a prior independent source-review receipt bound to the exact candidate and LF-normalized source vector in the ignored public generated-receipt directory. Use `--execute --review=<receipt.json> --output=<new-proof.json>` beneath `artifacts/tmp/production-certification`. Recheck clean HEAD, the source vector and frozen migration/configuration bytes after execution. Generated execution and its review confer no confidential-access, restoration or production authority.
 
-The fixed selector verifies frozen B1 bytes and the 54 identical shared-tail
-successors. Ordinary Supabase CLI **2.84.2** installs the governed 24-version
-prefix through `20261104071802`, establishes the canonical disposable Hearth/Luna
-prerequisites, then applies the remaining 31 versions through `20261211234322`.
-Both permissive and restrictive bootstrap-default lanes are required. The latter
-revokes exactly the six documented ambient postgres default grants before B1;
-it does not weaken application grants, RLS, functions or fixtures. No historical
-root replay, fake H marker, history repair or `--include-all` is permitted.
+The fixed selector verifies frozen B1 bytes and the 54 identical shared-tail successors. Ordinary Supabase CLI **2.84.2** installs the governed 24-version prefix through `20261104071802`, establishes the canonical disposable Hearth/Luna prerequisites, installs two more versions through the 26-version checkpoint `20261104212918`, then applies the remaining 29 through `20261211234322`. Both permissive and restrictive bootstrap-default lanes are required. Restrictive mode revokes exactly six documented ambient postgres defaults before any B1 application DDL; no application grants, RLS, functions or fixture assertions are weakened. Never replay historical roots, fabricate H markers, repair history or use `--include-all`.
 
-The CLI is the official public Linux archive with SHA256
-`620a5f6ea7b60f9b4fe112a5d72464ea0e53d04022035641674a2e6d121e0eb5`.
-Its cache is public ignored tooling, never recovered from private evidence.
-Configuration retains canonical bytes and records only the local `db.port`
-projection from 55322 to 5432 for the isolated loopback namespace.
+The CLI is the official public Linux archive with SHA256 `620a5f6ea7b60f9b4fe112a5d72464ea0e53d04022035641674a2e6d121e0eb5`. Its cache is public ignored tooling, never recovered from private evidence. Canonical configuration bytes remain pinned; the only local projection changes `db.port` from 55322 to 5432 for the isolated loopback namespace.
 
-All resources are task-owned, image-pinned, tmpfs-only, without host mounts,
-ports, external network, capabilities or writable roots. Auth is a migration-only
-process removed before the DB/Storage/runner phase. Memory caps are DB 2560 MiB,
-Storage 512 MiB and runner 768 MiB (3840 MiB concurrent maximum); Auth uses 256 MiB
-in its earlier phase. A separate 192 MiB executable `/tools` tmpfs holds only
-the pinned public CLI; data and temporary-file tmpfs mounts remain noexec.
-Generated-lane host/guest reserves are at least 512 MiB, distinct from any
-confidential inspection admission standard. Record actual cgroup memory peaks,
-CPU counters, OOM/state observations and phase timings; a declared cap is not
-measured consumption. Never restart Docker or unrelated services to pass.
+Bootstrap must preserve the pinned PostgreSQL image’s supported ICU provider and UTF-8 encoding. CLI 2.84.2 inherits its PG17 initialization arguments; manual initdb must not substitute libc defaults. Record and verify provider, locale, collation, ctype and encoding for all three initial databases before application DDL, retaining the stricter 0700 data-directory mode. Correct initialization rather than changing the reference, query ordering, ACLs or allowed differences.
 
-The complete path checks ordinary Storage HTTP creation, readback, replacement,
-metadata/owner/key/object identity, changed provider generation, unauthorized
-read/write/delete conservation, the owner's intentionally withheld direct-delete
-authority, and exact-object service cleanup. Quench uses explicitly
-generated prerequisite rows with all real constraints enabled, then the real
-current-tail decision RPC, fresh-session receipt and applicability readback,
-authorized replay, nonmember denial/RLS, immutable receipts and stale metadata
-and manifest invalidation. These are not thumbnail-rendering, external upload,
-provider dispatch, authentic recovery or physical-device acceptance claims.
+All resources are task-owned, image-pinned and tmpfs-only, without host mounts, published ports, external network, capabilities or writable roots. Auth is migration-only and is removed before the DB/Storage/runner phase. Caps are DB 2560 MiB, Storage 512 MiB and runner 768 MiB (3840 MiB concurrent maximum); earlier Auth uses 256 MiB. A 192 MiB executable `/tools` tmpfs holds only the pinned public CLI; data and temporary-file mounts remain noexec. Generated host/guest reserves are at least 512 MiB, distinct from confidential inspection admission. Record measured cgroup peaks, CPU counters, process/OOM observations and timings; label unmeasured phases explicitly. Never restart Docker or unrelated services to pass.
 
-Cross-lane application catalog equality is observed, with only the six intended
-ambient default-grant differences permitted. It is not a newly blessed expected
-catalog and cannot replace frozen authoritative catalog or authentic H evidence.
-Cleanup requires exact ownership/identity reconciliation, actual stop/removal
-and an absence check; an ambiguous create or unverifiable cleanup remains HOLD.
-Recheck HEAD, source vector and pinned migration membership after execution.
+An independent strict reference gate compares every catalog commitment at both checkpoints against the existing approved 24-version owner/Hearth and 26-version Hammer-canary references. It verifies original stored integrity and mechanically C-orders the same approved entries. Each capture leaves the connection-default search path unset and records its actual value; historical captures did not record the full path. Both privilege modes compare all entries, including every default ACL, against the same respective frozen expectation. Only the existing exact wrappers exception applies. A mismatch holds that qualification while independent full-tail checks continue; it never updates an expectation.
 
-An independent starting-prefix check compares all 24-version catalog commitments
-with the existing owner/Hearth aggregate-admission reference. It retains that
-reference's original integrity and mechanically reorders its approved entries
-for the native bytewise comparator. Capture preserves and records the fresh
-connection's default search path; it does not invent historical query context.
-Only the existing exact wrappers normalization applies. Both privilege modes
-compare every entry, including all default ACLs, against the same approved
-reference. A mismatch or capture failure holds this canonical qualification
-while independent full-tail tests continue; it never becomes a reference update.
+For complete same-context 26-to-55 evidence, the unchanged canonical-row query executes under repeatable-read **READ ONLY** with `search_path=pg_catalog`. Existing psql transfers the bounded result into fresh, unset-before-use `gset` variables. A separately explicit read-committed **READ WRITE** transaction stores each result in one newly allocated PostgreSQL large object. Exactly two generated snapshots are admitted, each at most 64 MiB; this is data-only fixture storage, not a read-only write or an authentic restoration. There are no new application schemas, grants, roles or global configuration changes.
 
-The legacy financial-repair fixture has an explicitly generated baseline
-profile: current signup/organization/workspace triggers establish prerequisites,
-and one source-bound historical **inactive draft DATA statement** is used inside
-the fixture's existing rollback transaction. No historical DDL or migration
-history is replayed. Preserve every original financial assertion and verify the
-draft and synthetic policy/evidence/exposure rows are absent before and after
-rollback. Canonical B1 data and financial activation state remain unchanged.
+Each snapshot binds its server-created OID, full byte count/hash, existing `supabase_admin` owner and owner-only SELECT/UPDATE effective ACL with `lo_compat_privileges=off`. Fresh admission immediately before both captures and after cleanup verifies the fixed PG17 internal primitives and rejects nonowner superusers or owner membership/inheritance. Actual read and one-byte write probes for postgres, anon, authenticated, service_role and supabase_storage_admin must each fail with SQLSTATE 42501 inside a read-write rollback transaction; read-only 25006 is not privilege evidence. Preserve the first snapshot unchanged through the forward tail.
 
-Bootstrap must also preserve the pinned PostgreSQL image's supported ICU locale
-provider and UTF-8 encoding. Supabase CLI 2.84.2 inherits that image's PG17
-initialization arguments; a manual initdb must not silently substitute its libc
-locale defaults. Record and verify provider, locale, collation, ctype and
-encoding for all three initial databases before application DDL. Preserve the
-stricter 0700 directory mode. Correct initialization rather than changing the
-reference, query sorting, ACLs or allowed catalog differences.
+Full normal-postgres and admin maps must agree before and after each LO-only phase and cleanup: complete memberships, original per-row hashes, aggregate and every retained default-ACL canonical value. Financial fingerprints must remain unchanged. Exact `lo_unlink` of both bound OIDs must succeed, followed by read-only absence of their metadata and data pages. Unknown creation, identity, privilege or unlink results remain HOLD, followed by exact-owned container cleanup; no new grant or alternate user may patch around failure.
 
-No approved full-55 expected catalog is supplied by these observations. A new
-complete expected contract still requires source-to-catalog review and governed
-adoption; the existing frozen reference and historical recovery hold remain.
+The complete final map and every added/changed/deleted canonical before/after body travel in **one** UTF-8 JSON document. A fixed dictionary shares exact text segments at literal backslash+n and comma-space delimiters; nested ordered references reconstruct all original bytes, including empty segments. Require a C-byte sorted unique, fully used dictionary and strict references/types/nulls. Validate every 64 MiB body and the 128 MiB combined expansion budget before any join, then apply the unchanged complete membership and canonical SHA256 assertions. The body is at most 8,388,607 bytes, reserving one psql LF within the unchanged 8 MiB stdout cap. Oversize results return one bounded measured HOLD with original/encoded sizes and category statistics; never split the payload, drop fields, substitute opaque digests or raise the cap. SQL retains its 30-second statement and existing transaction/resource limits.
 
-Existing PR Smoke run `49163772633` must be reused with its precise scope:
-`database:lineage` installed **24 versions** in both bootstrap modes; the financial
-alignment jobs installed **25 versions** through `20261104143249`. Restoring
-pending files for preflight did not apply them. The browser database installed
-all **55 versions in permissive mode**. The native39 restrictive recovery-DDL
-fixture was not restrictive B1 bootstrap. These earlier successful results remain
-valid for those scopes; they did not establish both-mode B1-55 convergence.
+The former file-writer path is not a passed alternative. Preserve its file-mode and unsupported-tool failures, and the later LO output-bound and encoding-timeout attempts, each with its actual disposition. The selected LO method does not relax file-mode assertions or retrospectively certify failed attempts. Preserve both obsolete fixed snapshot names as absence-only checks.
+
+The legacy financial-repair fixture uses a generated baseline profile: real signup/organization/workspace triggers establish prerequisites, and one source-bound historical **inactive draft DATA statement** runs inside the original rollback transaction. No historical DDL/history is replayed. Preserve every original financial assertion and verify all draft/policy/evidence/exposure fixture rows absent before and after rollback; canonical B1 data and activation state remain unchanged.
+
+The full path exercises Storage HTTP creation, readback, replacement, metadata/owner/key/object identity, changed provider generation and denied read/write/delete conservation. The owner’s direct-delete authority remains intentionally withheld; service cleanup is exact-object scoped. Quench uses generated prerequisite rows with real constraints, current-tail decision RPC, fresh-session immutable receipt/applicability readback, authorization before replay, tenant RLS and stale metadata/manifest rejection. These are not thumbnail-rendering, external upload, provider dispatch, authentic recovery, canonical cloud persistence or physical-device acceptance claims.
+
+The generated cross-lane comparator separately classifies the six predeclared ambient-default fixture differences; that classification never waives either strict frozen-reference gate. Native16 observed complete equality, including all nine default-ACL canonical rows, with zero differences. No observed hash becomes an authoritative expectation. Both-mode B1-55 runtime verification closes the local generated execution gap; a complete source-reviewed full-55 candidate remains subject to governed adoption. Frozen references and authentic H recovery holds remain intact.
+
+Existing PR Smoke run `49163772633` retains its precise scope: database-lineage installed 24 versions in both bootstrap modes; financial alignment installed 25 through `20261104143249`; the browser database installed all 55 in permissive mode. Restoring pending files did not apply them, and native39 restrictive recovery DDL was not restrictive B1 bootstrap. Preserve those completed results without promoting their scope.
+
+Cleanup requires exact resource ownership/identity, actual bounded removal and absence checks. Ambiguous creation or unverifiable cleanup stays HOLD. Preserve prior failures, accepted evidence and local recording acceptance; synthetic success does not remove authentic, hosted or deployment authorization boundaries.
 
 #### Inspection 08 minimum closure preparation boundary
 
