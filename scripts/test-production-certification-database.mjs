@@ -16,6 +16,7 @@ import {
  DATABASE_LOCALE_POLICY,DATABASE_BOOTSTRAP,verifyDatabaseImageLocale,verifyDatabaseRuntimeLocale,
  readApprovedCheckpointCatalog,DATABASE_CHECKPOINT_HEAD,DATABASE_CATALOG_SNAPSHOT_PATHS,DATABASE_CATALOG_SNAPSHOT_MAX_BYTES,
  databaseCatalogCheckpointSql,databaseCatalogDeltaSql,nativeGeneratedCatalogCheckpoint,validateGeneratedCatalogDelta,
+ DATABASE_CATALOG_SNAPSHOT_USER,DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,nativeGeneratedNormalCatalogCapture,requireCatalogRoleEquivalence,
 } from './lib/production-certification-database.mjs';
 import {LOCAL_WRAPPERS_FINGERPRINT_SHA256} from './lib/forge-catalog-production-normalization.mjs';
 import {catalogDocument,CATALOG_QUERY_SHA256} from './lib/storage-quench-intervention.mjs';
@@ -183,9 +184,9 @@ function deltaFixture(){
  const original=[catalog('tongs.a',{owner:'postgres',definition:'select 1',configuration:['search_path=pg_catalog']}),catalog('tongs.b',{rls:true,acl:['owner']}),catalog('tongs.c',{columns:['legacy']}),catalog('tongs.d',{dependencies:['x']}),catalog('*:postgres:r',{acl:['owner']},'default_acl')];
  const final=[original[0],catalog('tongs.b',{rls:false,acl:['owner'],definition:'UTF8 π🙂\nline'}),original[3],original[4],catalog('tongs.e',{owner:'postgres',complete:['new','fields']})];
  const native=rows=>{const doc=catalogDocument(rows);return{schema:'forge.generated-catalog-native-commitments.v1',canonicalQuerySha256:CATALOG_QUERY_SHA256,rowCount:rows.length,sourceRowCount:rows.length,sourceAggregateSha256:doc.contractSha256,rows:rows.map(r=>({...r,sha256:databaseSha(r.canonical),canonical:r.category==='default_acl'?r.canonical:null}))};};
- const before=nativeGeneratedCatalogCheckpoint({...native(original),captureSearchPath:'pg_catalog',snapshot:{path:DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26,bytes:123,sha256:'a'.repeat(64)}});
+ const before=nativeGeneratedCatalogCheckpoint({...native(original),captureCurrentUser:DATABASE_CATALOG_SNAPSHOT_USER,captureSessionUser:DATABASE_CATALOG_SNAPSHOT_USER,captureSearchPath:'pg_catalog',snapshot:{path:DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26,bytes:123,sha256:'a'.repeat(64)}});
  const part=r=>r?{sha256:databaseSha(r.canonical),canonical:r.canonical}:null;
- const value={schema:'forge.generated-catalog-complete-delta.v1',canonicalQuerySha256:CATALOG_QUERY_SHA256,captureSearchPath:'pg_catalog',beforeSnapshot:{...before.snapshot},afterSnapshot:{path:DATABASE_CATALOG_SNAPSHOT_PATHS.final55,bytes:234,sha256:'b'.repeat(64)},beforeSourceRowCount:before.catalog.objectCount,beforeSourceAggregateSha256:before.catalog.contractSha256,afterCatalog:native(final),
+ const value={schema:'forge.generated-catalog-complete-delta.v1',canonicalQuerySha256:CATALOG_QUERY_SHA256,captureCurrentUser:DATABASE_CATALOG_SNAPSHOT_USER,captureSessionUser:DATABASE_CATALOG_SNAPSHOT_USER,captureSearchPath:'pg_catalog',beforeSnapshot:{...before.snapshot},afterSnapshot:{path:DATABASE_CATALOG_SNAPSHOT_PATHS.final55,bytes:234,sha256:'b'.repeat(64)},beforeSourceRowCount:before.catalog.objectCount,beforeSourceAggregateSha256:before.catalog.contractSha256,afterCatalog:native(final),
   changes:[{category:'relation',identity:'tongs.b',change:'CHANGED',before:part(original[1]),after:part(final[1])},{category:'relation',identity:'tongs.c',change:'DELETED',before:part(original[2]),after:null},{category:'relation',identity:'tongs.e',change:'ADDED',before:null,after:part(final[4])}]};return{before,value};
 }
 test('same-context canonical delta preserves full changed/add/delete bodies and all original row commitments',()=>{
@@ -196,13 +197,31 @@ for(const[name,mutate]of Object.entries({
  missingBefore:v=>v.changes[0].before=null,extraCanonicalField:v=>v.changes[0].after.filtered=true,wrongKind:v=>v.changes[0].change='ADDED',
  beforeFileChanged:v=>v.beforeSnapshot.sha256='c'.repeat(64),otherSnapshotPath:v=>v.afterSnapshot.path='/tmp/other',
  oversizedSnapshot:v=>v.afterSnapshot.bytes=DATABASE_CATALOG_SNAPSHOT_MAX_BYTES+1,contextDrift:v=>v.captureSearchPath='public',beforeCountDrift:v=>v.beforeSourceRowCount--,
+ snapshotRoleDrift:v=>v.captureCurrentUser='postgres',snapshotSessionDrift:v=>v.captureSessionUser='postgres',
  beforeAggregateDrift:v=>v.beforeSourceAggregateSha256='c'.repeat(64),queryDrift:v=>v.canonicalQuerySha256='c'.repeat(64),missingUnchangedCommitment:v=>v.afterCatalog.rows.shift(),
 }))test('complete catalog delta rejects '+name,()=>{const{before,value}=deltaFixture();mutate(value);assert.throws(()=>validateGeneratedCatalogDelta(value,before));});
+test('normal-role capture validates the complete unchanged-query commitment map and exact caller context',()=>{
+ const{value}=deltaFixture(),input={...value.afterCatalog,captureCurrentUser:'postgres',captureSessionUser:'postgres',captureSearchPath:'pg_catalog'},result=nativeGeneratedNormalCatalogCapture(input);
+ assert.equal(result.catalog.objectCount,5);assert.deepEqual(result.authority,{currentUser:'postgres',sessionUser:'postgres',searchPath:'pg_catalog'});
+ for(const change of[{captureCurrentUser:'supabase_admin'},{captureSessionUser:'supabase_admin'},{captureSearchPath:'public'},{rowCount:4}])assert.throws(()=>nativeGeneratedNormalCatalogCapture({...input,...change}));
+ assert.ok(DATABASE_CATALOG_ROLE_COMMITMENTS_SQL.includes("'captureCurrentUser',current_user,'captureSessionUser',session_user"));
+ assert.ok(DATABASE_CATALOG_ROLE_COMMITMENTS_SQL.includes('SET LOCAL search_path=pg_catalog;'));assert.doesNotMatch(DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,/SET ROLE|ALTER ROLE|GRANT /);
+});
+test('privileged snapshot must equal every normal-role key and commitment without a new ACL exception',()=>{
+ const{before}=deltaFixture(),normal={authority:{currentUser:'postgres',sessionUser:'postgres',searchPath:'pg_catalog'},catalog:structuredClone(before.catalog)};
+ const result=requireCatalogRoleEquivalence(normal,before.catalog,before.authority);assert.equal(result.allMembershipAndCommitmentsEqual,true);assert.equal(result.noRoleOrGrantMutation,true);
+ for(const mutate of[n=>n.catalog.objectCount--,n=>n.catalog.contractSha256='0'.repeat(64),n=>n.catalog.entries[0].identity+='changed',n=>n.catalog.comparisonRows.find(r=>r.category==='default_acl').canonical+='changed',n=>n.authority.currentUser='supabase_admin']){
+  const changed=structuredClone(normal);mutate(changed);assert.throws(()=>requireCatalogRoleEquivalence(changed,before.catalog,before.authority));
+ }
+ assert.throws(()=>requireCatalogRoleEquivalence(normal,before.catalog,{...before.authority,sessionUser:'postgres'}));
+});
 test('binary snapshot SQL stays in fixed task-owned existing data tmpfs and complete unmodified catalog query context',()=>{
  const before=databaseCatalogCheckpointSql(),after=databaseCatalogDeltaSql();for(const sql of[before,after]){assert.match(sql,/REPEATABLE READ READ ONLY/);assert.match(sql,/SET LOCAL search_path=pg_catalog/);assert.match(sql,/WITH\(FORMAT BINARY\)/);assert.ok(sql.includes(DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26));assert.doesNotMatch(sql,/ALTER DEFAULT PRIVILEGES|migration repair|include-all|CREATE SCHEMA|DROP SCHEMA/);}
  assert.match(before,/pg_stat_file\([^\n]+,true\)\)\.size IS NOT NULL/);assert.doesNotMatch(before,/IF pg_stat_file\([^\n]+\) IS NOT NULL/);assert.match(before,/n IS NULL OR n<1/);assert.match(after,/n IS NULL OR n<1/);
  assert.match(after,/PRIMARY KEY\(category,identity\)/);assert.match(after,/FULL JOIN|full join/);assert.match(after,/canonical is distinct from/);assert.ok(after.indexOf('CREATE TEMP TABLE')<after.indexOf('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'));assert.match(after,/ROLLBACK;\s*DROP TABLE pg_temp\./);assert.ok(after.includes(DATABASE_CATALOG_SNAPSHOT_PATHS.final55));assert.equal(DATABASE_CATALOG_SNAPSHOT_MAX_BYTES*2,128*1024**2);
  const runner=readFileSync(new URL('./run-production-certification-database.mjs',import.meta.url),'utf8');assert.match(runner,/maximumStdout:8\*1024\*\*2/);assert.match(runner,/pendingAppliedAfter26:29/);
+ assert.match(runner,/sql\(databaseCatalogCheckpointSql\(\),\{user:DATABASE_CATALOG_SNAPSHOT_USER/);assert.match(runner,/sql\(databaseCatalogDeltaSql\(\),\{user:DATABASE_CATALOG_SNAPSHOT_USER/);
+ for(const label of ['checkpoint26-normal-role-complete-commitments','checkpoint55-normal-role-complete-commitments'])assert.ok(runner.includes(label));
 });
 test('read-only Quench contract must return exactly one typed true predicate, not merely exit zero',()=>{
  const row={contract_schema:'forge.quench-current-ci.v1',storage_contract_ok:true};assert.deepEqual(requireCurrentQuenchContract(row),row);

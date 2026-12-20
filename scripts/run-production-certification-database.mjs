@@ -26,6 +26,7 @@ import {
  DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL,readApprovedPrefixCatalog,compareApprovedPrefixCatalog,
  DATABASE_LOCALE_POLICY,verifyDatabaseImageLocale,verifyDatabaseRuntimeLocale,DATABASE_RUNTIME_LOCALE_SQL,
  readApprovedCheckpointCatalog,databaseCatalogCheckpointSql,nativeGeneratedCatalogCheckpoint,databaseCatalogDeltaSql,validateGeneratedCatalogDelta,databaseCatalogExistingFileProbeSql,
+ DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,DATABASE_CATALOG_SNAPSHOT_USER,nativeGeneratedNormalCatalogCapture,requireCatalogRoleEquivalence,
 } from './lib/production-certification-database.mjs';
 const iso=()=>new Date().toISOString();
 const successful=r=>r.actualClose&&r.code===0&&r.signal===null&&!r.killRequested&&r.inputComplete===true&&r.inputError===false&&r.stdoutEof===true&&r.stderrEof===true&&r.outputLimitExceeded===false;
@@ -236,18 +237,22 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
      proof.checkpoint26DefaultContext={captureSearchPath,defaultSearchPathLeftUnset:true,historicalSearchPathRecorded:false,base64OutputBytes:Buffer.byteLength(text)};
     }catch(error){proof.approvedCheckpoint26Gate={status:'CAPTURE_OR_COMPARISON_FAILED',reason:sanitize(error.message),canonicalQualificationHeld:true};}
     record('approved-checkpoint26-independent-gate',proof.approvedCheckpoint26Gate);
-    const checkpointText=await sql(databaseCatalogCheckpointSql(),{label:'checkpoint26-same-context-complete-snapshot'}),checkpoint=nativeGeneratedCatalogCheckpoint(JSON.parse(Buffer.from(checkpointText.replaceAll('\n',''),'base64').toString()));
+    const normal26Text=await sql(DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,{label:'checkpoint26-normal-role-complete-commitments'}),normal26=nativeGeneratedNormalCatalogCapture(JSON.parse(Buffer.from(normal26Text.replaceAll('\n',''),'base64').toString()));
+    const checkpointText=await sql(databaseCatalogCheckpointSql(),{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'checkpoint26-same-context-complete-snapshot'}),checkpoint=nativeGeneratedCatalogCheckpoint(JSON.parse(Buffer.from(checkpointText.replaceAll('\n',''),'base64').toString()));
+    record('checkpoint26-normal-admin-complete-equivalence',requireCatalogRoleEquivalence(normal26,checkpoint.catalog,checkpoint.authority));
     proof.checkpoint26PgCatalog=checkpoint;record('checkpoint26-complete-canonical-file',{...checkpoint.snapshot,sourceRowCount:checkpoint.catalog.objectCount,sourceAggregateSha256:checkpoint.catalog.contractSha256,captureSearchPath:checkpoint.captureSearchPath,base64OutputBytes:Buffer.byteLength(checkpointText)});
     const checkpointStat=await must('checkpoint26-owned-file-mode',['exec',db,'stat','-c','%a %h %u %g %s',checkpoint.snapshot.path]);assert.equal(checkpointStat,'600 1 100 101 '+checkpoint.snapshot.bytes,'private_task_owned_generated_snapshot');
-    let overwriteRejected=false;try{await sql(databaseCatalogExistingFileProbeSql(),{label:'checkpoint26-existing-file-rejection'});}catch(error){
+    let overwriteRejected=false;try{await sql(databaseCatalogExistingFileProbeSql(),{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'checkpoint26-existing-file-rejection'});}catch(error){
      const closed=result.commands.at(-1);assert.ok(closed.actualClose&&Number.isInteger(closed.code)&&closed.code>0&&closed.signal===null&&!closed.killRequested&&closed.inputComplete&&!closed.inputError&&closed.stdoutEof&&closed.stderrEof&&!closed.outputLimitExceeded,'expected_rejection_requires_actual_complete_close');
      assert.ok(error.message.includes('generated_catalog_snapshot_already_exists'),'only_exact_existing_file_rejection_is_expected');overwriteRejected=true;
     }assert.equal(overwriteRejected,true,'existing_generated_snapshot_must_never_be_overwritten');
-    const retainedSnapshot=await qjson(`select jsonb_build_object('sha256',encode(sha256(pg_read_binary_file(${quote(checkpoint.snapshot.path)})),'hex'),'creationIsNull',(pg_stat_file(${quote(checkpoint.snapshot.path)})).creation is null);`);assert.equal(retainedSnapshot.sha256,checkpoint.snapshot.sha256);record('existing-binary-snapshot-preserved-after-rejection',{...retainedSnapshot,exactExpectedRejection:true});
+    const retainedSnapshot=JSON.parse(await sql(`select jsonb_build_object('sha256',encode(sha256(pg_read_binary_file(${quote(checkpoint.snapshot.path)})),'hex'),'creationIsNull',(pg_stat_file(${quote(checkpoint.snapshot.path)})).creation is null);`,{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'fixed-checkpoint26-file-integrity'}));assert.equal(retainedSnapshot.sha256,checkpoint.snapshot.sha256);record('existing-binary-snapshot-preserved-after-rejection',{...retainedSnapshot,exactExpectedRejection:true});
     await install(plan.all);await migrate();
     assert.deepEqual((await sql('select version from supabase_migrations.schema_migrations order by version;')).split('\n'),plan.versions);
     await capture('tail');record('normal-CLI-full-tail',{count:55,pendingAppliedAfter24:2,pendingAppliedAfter26:29,head:plan.head,marker:await sql('select lineage from forge_meta.database_lineage where singleton;'),versionsSha256:databaseSha(plan.versions.join('\n'))});
-    const catalogText=await sql(databaseCatalogDeltaSql(),{label:'complete-native-catalog-and-canonical-delta'}),delta=validateGeneratedCatalogDelta(JSON.parse(Buffer.from(catalogText.replaceAll('\n',''),'base64').toString()),checkpoint);
+    const catalogText=await sql(databaseCatalogDeltaSql(),{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'complete-native-catalog-and-canonical-delta'}),delta=validateGeneratedCatalogDelta(JSON.parse(Buffer.from(catalogText.replaceAll('\n',''),'base64').toString()),checkpoint);
+    const normal55Text=await sql(DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,{label:'checkpoint55-normal-role-complete-commitments'}),normal55=nativeGeneratedNormalCatalogCapture(JSON.parse(Buffer.from(normal55Text.replaceAll('\n',''),'base64').toString()));
+    record('checkpoint55-normal-admin-complete-equivalence',requireCatalogRoleEquivalence(normal55,delta.catalog,delta.observations.authority));
     proof.catalog=delta.catalog;proof.catalogDelta=delta.observations;
     const finalStat=await must('checkpoint55-owned-file-mode',['exec',db,'stat','-c','%a %h %u %g %s',delta.observations.afterSnapshot.path]);assert.equal(finalStat,'600 1 100 101 '+delta.observations.afterSnapshot.bytes,'private_task_owned_generated_snapshot');
     record('complete-canonical-delta-summary',{beforeCount:checkpoint.catalog.objectCount,afterCount:proof.catalog.objectCount,changedKeys:delta.observations.changes.length,beforeSnapshotUnchanged:true,allChangedFieldsRetained:true,expectedFull55Adopted:false});
