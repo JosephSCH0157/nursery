@@ -19,6 +19,7 @@ import {
  databaseSha,databaseQuote as quote,readDatabaseSources,readDatabaseMigrationPlan,verifyPublicDatabaseCli,
  DATABASE_RESTRICT_DEFAULTS_SQL,databaseContainerName,databaseContainerArgs,verifyDatabaseContainer,
  DATABASE_INSTALL_FILES,DATABASE_NORMAL_CLI,DATABASE_HTTP_CLIENT,databaseJwt,verifyGeneratedCatalogConvergence,DATABASE_SOURCE_HASH_RULE,requireCurrentQuenchContract,
+ publicDatabaseToolChunks,DATABASE_TOOL_CHUNK_WRITER,
 } from './lib/production-certification-database.mjs';
 const iso=()=>new Date().toISOString();
 const successful=r=>r.actualClose&&r.code===0&&r.signal===null&&!r.killRequested&&r.inputComplete===true&&r.inputError===false&&r.stdoutEof===true&&r.stderrEof===true&&r.outputLimitExceeded===false;
@@ -182,11 +183,14 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     while(Date.now()<until){const r=await call('storage-ready',['exec',runner,'node','-e',"fetch('http://127.0.0.1:5000/status',{signal:AbortSignal.timeout(500)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"],{timeoutMs:2000});if(successful(r)){storageReady=true;break;}await delay(500);}
     assert.equal(storageReady,true,'storage_startup_60_second_bound');
     verifyPublicDatabaseCli(root);
-    await must('copy-pinned-public-cli',['cp',cli.path,runner+':/tools/supabase.tar.gz']);
+    let toolFrames=0;
+    for(const chunk of publicDatabaseToolChunks(readFileSync(cli.path))){
+     assert.equal(await must('stage-pinned-public-cli-frame',['exec','-i',runner,'node','-e',DATABASE_TOOL_CHUNK_WRITER],{input:Buffer.from(JSON.stringify(chunk)),timeoutMs:30000}),'PUBLIC_TOOL_CHUNK_STAGED');toolFrames++;
+    }
     assert.equal(await must('verify-copied-public-cli',['exec',runner,'node','-e',"const fs=require('node:fs'),c=require('node:crypto');process.stdout.write(c.createHash('sha256').update(fs.readFileSync('/tools/supabase.tar.gz')).digest('hex'));"]),cli.sha256);
     await must('extract-pinned-public-cli',['exec',runner,'tar','-xzf','/tools/supabase.tar.gz','-C','/tools','supabase']);
     assert.equal(await must('actual-linux-cli-version',['exec',runner,'/tools/supabase','--version']),'2.84.2');
-    record('actual-CLI',{version:'2.84.2',archiveSha256:cli.sha256,toolsTmpfsExecutable:true,dataTmpfsNoExec:true});
+    record('actual-CLI',{version:'2.84.2',archiveSha256:cli.sha256,toolFrames,archiveBytes:cli.bytes,maximumFrameBytes:8*1024**2,wholeArchiveVerifiedBeforeExtraction:true,toolsTmpfsExecutable:true,dataTmpfsNoExec:true});
     if(lane==='restrictive')await sql(DATABASE_RESTRICT_DEFAULTS_SQL,{user:'supabase_admin',label:'restrict-defaults-before-B1'});
     record('pre-B1-default-privileges',{mode:lane,revocationBeforeAnyApplicationMigration:lane==='restrictive',applicationHistoryAbsent:(await sql("select to_regclass('supabase_migrations.schema_migrations') is null;"))==='t'});
     assert.equal(await sql("select to_regclass('supabase_migrations.schema_migrations') is null;"),'t');

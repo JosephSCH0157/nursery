@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import * as crypto from 'node:crypto';
 import {
  DATABASE_RESTRICT_DEFAULTS_SQL,DATABASE_NORMAL_CLI,DATABASE_CLI_SHA256,
  readDatabaseMigrationPlan,databaseContainerArgs,databaseContainerName,
  verifyDatabaseContainer,verifyGeneratedCatalogConvergence,requireCurrentQuenchContract,
+ publicDatabaseToolChunks,DATABASE_TOOL_CHUNK_WRITER,DATABASE_CLI_BYTES,databaseSha,
 } from './lib/production-certification-database.mjs';
 import {NATIVE_IMAGE_PINS} from './lib/h444-er1-native-fixture.mjs';
 const operationId='11111111-2222-4333-8444-555555555555',candidateSha='a'.repeat(40),id='b'.repeat(64),anchorId='c'.repeat(64);
@@ -30,6 +33,31 @@ test('public CLI exact digest and fixed CLI local-only arguments',()=>{
  assert.ok(DATABASE_NORMAL_CLI.includes("'2.84.2'")===false); // Actual version is checked independently by launcher.
  for(const token of ['127.0.0.1:5432/postgres?sslmode=disable','--agent=no','--yes','/tools/supabase'])assert.ok(DATABASE_NORMAL_CLI.includes(token));
  for(const forbidden of ['--include-all','migration repair','schema_migrations'])assert.ok(!DATABASE_NORMAL_CLI.includes(forbidden));
+});
+test('pinned public archive transfers through ordered bounded stdin without relaxing readonly root',()=>{
+ const bytes=Buffer.alloc(DATABASE_CLI_BYTES,37),chunks=[...publicDatabaseToolChunks(bytes)];
+ assert.equal(chunks.length,4);assert.deepEqual(chunks.map(r=>r.offset),[0,8388608,16777216,25165824]);
+ assert.ok(chunks.every(r=>Buffer.byteLength(JSON.stringify(r))<16*1024**2));
+ let stored=null,outputs=0,closeCount=0;
+ const fs={writeFileSync:(path,body,options)=>{assert.equal(path,'/tools/supabase.tar.gz');assert.equal(options.flag,'wx');assert.equal(options.mode,384);assert.equal(stored,null);stored=Buffer.from(body);},
+  openSync:(path,mode)=>{assert.equal(path,'/tools/supabase.tar.gz');assert.equal(mode,'r+');assert.ok(stored);return 7;},
+  fstatSync:()=>({size:stored.length,nlink:1,isFile:()=>true}),
+  writeSync:(fd,body,offset,length,position)=>{assert.equal(fd,7);assert.equal(position,stored.length);assert.equal(offset,0);assert.equal(length,body.length);stored=Buffer.concat([stored,body]);return body.length;},closeSync:()=>closeCount++};
+ const apply=chunk=>runInNewContext(DATABASE_TOOL_CHUNK_WRITER,{
+  Buffer,require:name=>({'node:fs':fs,'node:crypto':crypto,'node:assert/strict':assert})[name],
+  process:{stdin:{on:(name,callback)=>{if(name==='data')callback(JSON.stringify(chunk));if(name==='end')callback();}},
+   stdout:{write:value=>{assert.equal(value,'PUBLIC_TOOL_CHUNK_STAGED');outputs++;}}},
+ });
+ assert.throws(()=>apply(chunks[1]));assert.equal(stored,null);
+ assert.throws(()=>apply({...chunks[0],total:DATABASE_CLI_BYTES+1}));assert.equal(stored,null);
+ assert.throws(()=>apply({...chunks[0],sha256:'0'.repeat(64)}));assert.equal(stored,null);
+ assert.throws(()=>apply({...chunks[0],base64:Buffer.alloc(1).toString('base64')}));assert.equal(stored,null);
+ apply(chunks[0]);const firstHash=databaseSha(stored);
+ assert.throws(()=>apply(chunks[0]));assert.equal(databaseSha(stored),firstHash);
+ assert.throws(()=>apply(chunks[2]));assert.equal(databaseSha(stored),firstHash);
+ for(const chunk of chunks.slice(1))apply(chunk);
+ assert.equal(stored.length,DATABASE_CLI_BYTES);assert.equal(databaseSha(stored),databaseSha(bytes));assert.equal(outputs,4);assert.ok(closeCount>=3);
+ assert.throws(()=>[...publicDatabaseToolChunks(Buffer.alloc(DATABASE_CLI_BYTES-1))]);
 });
 test('restrictive bootstrap removes six explicit ambient grants before B1',()=>{
  const rows=DATABASE_RESTRICT_DEFAULTS_SQL.split('\n');assert.equal(rows.length,6);

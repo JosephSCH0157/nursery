@@ -9,6 +9,7 @@ import {NATIVE_IMAGE_PINS} from './h444-er1-native-fixture.mjs';
 import {NATIVE_LUNA_PREFIX_VERSIONS} from './h444-er1-native-luna-fixture.mjs';
 
 export const DATABASE_CLI_SHA256='620a5f6ea7b60f9b4fe112a5d72464ea0e53d04022035641674a2e6d121e0eb5';
+export const DATABASE_CLI_BYTES=29936583;
 export const DATABASE_CLI_PATH='artifacts/tmp/production-tools/supabase-2.84.2-linux-amd64.tar.gz';
 export const DATABASE_PREFIX_HEAD='20261104071802';
 export const DATABASE_TAIL_HEAD='20261211234322';
@@ -72,7 +73,7 @@ export function readDatabaseMigrationPlan(root){
 }
 export function verifyPublicDatabaseCli(root){
  const file=resolve(root,DATABASE_CLI_PATH),item=lstatSync(file);
- assert.ok(item.isFile()&&!item.isSymbolicLink()&&item.nlink===1&&item.size>0&&item.size<=64*1024**2,'public_tool_file');
+ assert.ok(item.isFile()&&!item.isSymbolicLink()&&item.nlink===1&&item.size===DATABASE_CLI_BYTES,'exact_public_tool_file');
  assert.equal(realpathSync(file).toLowerCase(),file.toLowerCase(),'public_tool_location');
  assert.equal(databaseSha(readFileSync(file)),DATABASE_CLI_SHA256,'pinned_public_CLI_archive');
  return {path:file,bytes:item.size,sha256:DATABASE_CLI_SHA256,source:'official GitHub supabase/cli v2.84.2 release'};
@@ -143,6 +144,17 @@ export function databaseJwt(secret,role,sub){
 export const DATABASE_INSTALL_FILES=`const fs=require('node:fs'),crypto=require('node:crypto');let s='';process.stdin.on('data',c=>s+=c);process.stdin.on('end',()=>{const q=JSON.parse(s),d='/tmp/forge-generated-db/supabase';fs.mkdirSync(d+'/migrations',{recursive:true});if(fs.existsSync(d+'/config.toml')){if(fs.readFileSync(d+'/config.toml','utf8')!==q.config)throw Error('config_drift');}else fs.writeFileSync(d+'/config.toml',q.config,{flag:'wx'});for(const f of q.files){if(!/^\\d{14}_[a-zA-Z0-9_]+[.]sql$/.test(f.name))throw Error('migration_name');const b=Buffer.from(f.base64,'base64');if(crypto.createHash('sha256').update(b).digest('hex')!==f.sha256)throw Error('migration_hash');const p=d+'/migrations/'+f.name;if(fs.existsSync(p)){if(!fs.readFileSync(p).equals(b))throw Error('migration_drift');}else fs.writeFileSync(p,b,{flag:'wx'});}});`;
 export const DATABASE_NORMAL_CLI=`let s='';process.stdin.on('data',c=>s+=c);process.stdin.on('end',()=>{const q=JSON.parse(s);const{spawnSync}=require('node:child_process');const r=spawnSync('/tools/supabase',['db','push','--db-url','postgresql://postgres@127.0.0.1:5432/postgres?sslmode=disable','--workdir','/tmp/forge-generated-db','--yes','--agent=no'],{env:{PATH:process.env.PATH,HOME:'/tmp',PGPASSWORD:q.password,SUPABASE_DB_PASSWORD:q.password},encoding:'utf8',timeout:120000,maxBuffer:4194304});if(r.status!==0){process.stderr.write((r.stderr||r.stdout||'migration_failed').replaceAll(q.password,'[target-secret]'));process.exit(1);}process.stdout.write('NORMAL_CLI_MIGRATIONS_COMPLETE');});`;
 export const DATABASE_HTTP_CLIENT=`let s='';for await(const c of process.stdin)s+=c;const q=JSON.parse(s);if(!q.path.startsWith('/')||q.path.startsWith('//'))throw Error('fixed_local_path');const r=await fetch('http://127.0.0.1:5000'+q.path,{method:q.method,headers:{Authorization:'Bearer '+q.token,...q.headers},body:q.body===null?undefined:Buffer.from(q.body,'base64'),signal:AbortSignal.timeout(10000)});const b=Buffer.from(await r.arrayBuffer());if(b.length>1048576)throw Error('generated_response_bound');console.log(JSON.stringify({status:r.status,headers:{etag:r.headers.get('etag'),contentType:r.headers.get('content-type')},body:b.toString('base64')}));`;
+export function* publicDatabaseToolChunks(bytes){
+ assert.ok(Buffer.isBuffer(bytes)&&bytes.length===DATABASE_CLI_BYTES,'exact_public_tool_archive_length');
+ for(let offset=0;offset<bytes.length;offset+=8*1024**2){const chunk=bytes.subarray(offset,offset+8*1024**2);
+  const value={offset,total:bytes.length,sha256:databaseSha(chunk),base64:chunk.toString('base64')};
+  assert.ok(Buffer.byteLength(JSON.stringify(value))<16*1024**2,'bounded_public_tool_stdin_chunk');yield value;
+ }
+}
+// docker cp refuses read-only container rootfs even for a writable tmpfs. This
+// stdin writer preserves read-only root and writes only one fixed public-tool
+// pathname. Ordered chunks are transport frames, not separate approval output.
+export const DATABASE_TOOL_CHUNK_WRITER=`const fs=require('node:fs'),crypto=require('node:crypto'),assert=require('node:assert/strict');let s='';process.stdin.on('data',c=>s+=c);process.stdin.on('end',()=>{const q=JSON.parse(s);assert.ok(Number.isInteger(q.offset)&&q.offset>=0&&q.offset%8388608===0&&q.total===29936583);const b=Buffer.from(q.base64,'base64');assert.equal(b.length,Math.min(8388608,q.total-q.offset));assert.ok(b.length>0);assert.equal(crypto.createHash('sha256').update(b).digest('hex'),q.sha256);const p='/tools/supabase.tar.gz';if(q.offset===0)fs.writeFileSync(p,b,{flag:'wx',mode:384});else{const fd=fs.openSync(p,'r+');try{const st=fs.fstatSync(fd);assert.ok(st.isFile()&&st.nlink===1);assert.equal(st.size,q.offset);assert.equal(fs.writeSync(fd,b,0,b.length,q.offset),b.length);}finally{fs.closeSync(fd);}}process.stdout.write('PUBLIC_TOOL_CHUNK_STAGED');});`;
 
 // The fixture deliberately changes exactly six ambient postgres defaults. Every
 // application object and every unrelated default ACL must still converge. The
