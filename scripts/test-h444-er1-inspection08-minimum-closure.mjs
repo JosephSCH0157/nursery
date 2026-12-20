@@ -142,49 +142,67 @@ test('generated fixture rejects symlink/physical aliases and changed cleanup ide
 // No Windows process executes during the ordinary pure suite. Root must review
 // this exact source and command before explicitly selecting this fixture mode.
 const runOs = process.argv.includes('--generated-os-fixture');
-test('explicit generated ACL/cmdlet-resolution fixture observes actual close without querying boot', {skip: !runOs}, async () => {
+test('explicit generated ACL/cmdlet-resolution fixture observes actual close without querying boot', {skip: !runOs}, async t => {
   assert.equal(process.platform, 'win32'); assert.equal(process.version, 'v20.20.0');
   for (const pin of Object.values(MINIMUM_CLOSURE_RUNTIME_PINS)) assert.equal(minimumClosureSha256(fs.readFileSync(pin.path)), pin.sha256);
   assert.ok(freemem() >= 2147483648, 'GENERATED_OS_HOST_RESERVE');
   const parent = guardGeneratedTempParent(tmpdir());
   const runId = randomUUID(), dir = join(parent, 'forge-inspection08-minimum-generated-' + runId), file = join(dir, 'generated-control.json');
+  const receipt = {schema: 'forge.inspection08.minimum-generated-os-observation.v1', runId, queryLiteralSha256: MINIMUM_CLOSURE_OS_QUERY_SHA256,
+    status: 'HOLD', fixtureDirectoryCreatedAt: null, fixtureLeafCreatedAt: null, queryStartedAt: null, helper: null, queryVerifiedAt: null,
+    cleanup: {status: 'NOT_STARTED', startedAt: null, finishedAt: null}, bootQueried: false, protectedAccess: false, certified: false};
   assert.equal(fs.existsSync(dir), false, 'GENERATED_NEW_DIRECTORY_ONLY');
-  fs.mkdirSync(dir); const createdDirectory = fs.lstatSync(dir); assert.ok(createdDirectory.isDirectory() && !createdDirectory.isSymbolicLink());
+  fs.mkdirSync(dir); receipt.fixtureDirectoryCreatedAt = new Date().toISOString(); const createdDirectory = fs.lstatSync(dir); assert.ok(createdDirectory.isDirectory() && !createdDirectory.isSymbolicLink());
   assert.equal(fs.realpathSync(dir).toLowerCase(), dir.toLowerCase()); guardGeneratedTempParent(parent);
-  fs.writeFileSync(file, Buffer.alloc(36, 120), {flag: 'wx'}); const createdFile = fs.lstatSync(file);
+  fs.writeFileSync(file, Buffer.alloc(36, 120), {flag: 'wx'}); receipt.fixtureLeafCreatedAt = new Date().toISOString(); const createdFile = fs.lstatSync(file);
   sameGeneratedIdentity(createdDirectory, fs.lstatSync(dir), true); assert.ok(createdFile.isFile() && !createdFile.isSymbolicLink() && createdFile.nlink === 1 && createdFile.size === 36);
   const started = performance.now(), absoluteEnd = Date.now() + 10000;
-  let closed = false;
+  let closed = false, queryVerified = false;
   try {
     const result = await new Promise(resolveDone => {
       const environment = Object.fromEntries(['SystemRoot', 'WINDIR', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP'].filter(k => process.env[k]).map(k => [k, process.env[k]])); environment.PATH = 'C:/WINDOWS/System32';
+      receipt.queryStartedAt = new Date().toISOString();
       const child = spawn(MINIMUM_CLOSURE_RUNTIME_PINS.powershell.path, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', MINIMUM_CLOSURE_OS_QUERY_SCRIPT], {windowsHide: true, env: environment, stdio: ['pipe', 'pipe', 'pipe']});
-      let out = Buffer.alloc(0), stderrBytes = 0, killed = false, settled = false;
+      receipt.helper = {pid: child.pid ?? null, stdoutEndedAt: null, stderrEndedAt: null, actualCloseAt: null, actualClose: false, code: null, signal: null, killRequested: false, stdoutBytes: 0, stdoutCapturedBytes: 0, stdoutLimitExceeded: false, stderrBytes: 0, stdoutCapturedSha256: null, monotonicElapsedMs: null};
+      let out = Buffer.alloc(0), stdoutBytes = 0, stdoutLimitExceeded = false, stderrBytes = 0, killed = false, settled = false;
       const finish = (actualClose, code, signal) => {
         if (settled) return; settled = true; closed = actualClose; clearTimeout(timer); clearTimeout(endTimer); clearInterval(memory);
+        Object.assign(receipt.helper, {actualClose, code, signal, killRequested: killed, stdoutBytes, stdoutCapturedBytes: out.length, stdoutLimitExceeded, stderrBytes, stdoutCapturedSha256: minimumClosureSha256(out), monotonicElapsedMs: performance.now() - started});
         if (!actualClose) {for (const stream of [child.stdin, child.stdout, child.stderr]) stream.destroy(); child.unref();}
         resolveDone({code, signal, out, stderrBytes, killed});
       };
       const stop = () => {if (settled || killed) return; killed = true; try {child.kill();} catch { /* Unknown close stays HOLD. */ }};
       const timer = setTimeout(stop, 8000), endTimer = setTimeout(() => finish(false, null, null), 10000);
       const memory = setInterval(() => {if (freemem() < 2147483648) stop();}, 25);
-      child.stdout.on('data', b => {if (out.length + b.length > 4096) stop(); else out = Buffer.concat([out, b]);});
+      child.stdout.on('data', b => {stdoutBytes += b.length; if (stdoutBytes > 4096) {stdoutLimitExceeded = true; stop();} else out = Buffer.concat([out, b]);});
       child.stderr.on('data', b => {stderrBytes += b.length; if (stderrBytes > 4096) stop();});
+      child.stdout.on('end', () => {receipt.helper.stdoutEndedAt = new Date().toISOString();});
+      child.stderr.on('end', () => {receipt.helper.stderrEndedAt = new Date().toISOString();});
       child.on('error', () => child.pid ? stop() : finish(false, null, null));
-      child.on('close', (code, signal) => finish(true, code, signal));
+      child.on('close', (code, signal) => {receipt.helper.actualCloseAt = new Date().toISOString(); finish(true, code, signal);});
       child.stdin.on('error', stop);
       child.stdin.end(JSON.stringify({schema: 'forge.inspection08.minimum-generated-os-request.v1', mode: 'GENERATED_ACL_AND_COMMAND_RESOLUTION', runId, fixtureRoot: dir}));
     });
     assert.ok(closed && Date.now() <= absoluteEnd && performance.now() - started <= 10000); assert.equal(result.code, 0); assert.equal(result.signal, null); assert.equal(result.killed, false); assert.equal(result.stderrBytes, 0);
+    assert.ok(receipt.helper.stdoutEndedAt !== null && receipt.helper.stderrEndedAt !== null && receipt.helper.actualCloseAt !== null);
     const value = JSON.parse(result.out); assert.equal(value.status, 'GENERATED_ONLY'); assert.equal(value.aclObserved, true); assert.equal(value.bootQueried, false); assert.equal(value.protectedPathRead, false); assert.equal(value.contentRead, false); assert.equal(value.certified, false);
     assert.deepEqual(value.commands.map(r => r.name), ['Get-Item', 'Get-Acl', 'Get-CimInstance']); assert.ok(value.commands.every(r => r.commandType === 'Cmdlet'));
+    receipt.queryVerifiedAt = new Date().toISOString(); queryVerified = true;
   } finally {
     // Remove only the exact newly created disposable leaf/directory, after an
     // observed child close. No recursive or protected-path cleanup exists.
-    if (closed) {
-      guardGeneratedTempParent(parent); sameGeneratedIdentity(createdDirectory, fs.lstatSync(dir), true);
-      sameGeneratedIdentity(createdFile, fs.lstatSync(file)); assert.equal(fs.realpathSync(file).toLowerCase(), file.toLowerCase());
-      fs.unlinkSync(file); sameGeneratedIdentity(createdDirectory, fs.lstatSync(dir), true); fs.rmdirSync(dir);
+    receipt.cleanup.startedAt = new Date().toISOString(); receipt.cleanup.status = closed ? 'PRESERVED_IDENTITY_OR_CLEANUP_UNVERIFIED' : 'PRESERVED_CLOSURE_UNVERIFIED';
+    try {
+      if (closed) {
+        guardGeneratedTempParent(parent); sameGeneratedIdentity(createdDirectory, fs.lstatSync(dir), true);
+        sameGeneratedIdentity(createdFile, fs.lstatSync(file)); assert.equal(fs.realpathSync(file).toLowerCase(), file.toLowerCase());
+        fs.unlinkSync(file); sameGeneratedIdentity(createdDirectory, fs.lstatSync(dir), true); fs.rmdirSync(dir);
+        assert.equal(fs.existsSync(file), false); assert.equal(fs.existsSync(dir), false); receipt.cleanup.status = 'REMOVED_VERIFIED';
+      }
+    } finally {
+      receipt.cleanup.finishedAt = new Date().toISOString();
+      receipt.status = queryVerified && receipt.cleanup.status === 'REMOVED_VERIFIED' ? 'GENERATED_OS_FIXTURE_VERIFIED' : 'HOLD';
+      t.diagnostic('MINIMUM_GENERATED_OS_OBSERVATION ' + JSON.stringify(receipt));
     }
   }
 });
