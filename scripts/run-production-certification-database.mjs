@@ -14,6 +14,7 @@ import {deriveNativeInactiveRouteInsert,NATIVE_INACTIVE_ROUTE_SOURCE} from './li
 import {buildSyntheticNativeIdentitySeed,buildFiniteSyntheticCapacitySeed} from './lib/h444-er1-native-execution.mjs';
 import {currentQuenchCiContractSql} from './lib/quench-current-ci-contract.mjs';
 import {runProductionQuenchFixture} from './lib/production-certification-quench.mjs';
+import {catalogLoRoleAdmissionSql,validateCatalogLoRoleAdmission,catalogLoDenialSql,validateCatalogLoDenials,catalogLoCleanupSql,validateCatalogLoCleanup,catalogLoSnapshotJsonSql} from './lib/production-certification-catalog-lo.mjs';
 import {
  databaseSha,databaseQuote as quote,readDatabaseSources,readDatabaseMigrationPlan,verifyPublicDatabaseCli,
  DATABASE_RESTRICT_DEFAULTS_SQL,databaseContainerName,databaseContainerArgs,verifyDatabaseContainer,
@@ -25,9 +26,9 @@ import {
  DATABASE_DRAFT_POLICY_REFERENCE,DATABASE_FINANCIAL_FIXTURE_ABSENCE_SQL,requireFinancialFixtureAbsence,
  DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL,readApprovedPrefixCatalog,compareApprovedPrefixCatalog,
  DATABASE_LOCALE_POLICY,verifyDatabaseImageLocale,verifyDatabaseRuntimeLocale,DATABASE_RUNTIME_LOCALE_SQL,
- readApprovedCheckpointCatalog,databaseCatalogCheckpointSql,nativeGeneratedCatalogCheckpoint,databaseCatalogDeltaSql,validateGeneratedCatalogDelta,databaseCatalogExistingFileProbeSql,
+ readApprovedCheckpointCatalog,databaseCatalogCheckpointSql,nativeGeneratedCatalogCheckpoint,databaseCatalogDeltaSql,validateGeneratedCatalogDelta,
  DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,DATABASE_CATALOG_SNAPSHOT_USER,nativeGeneratedNormalCatalogCapture,requireCatalogRoleEquivalence,
- DATABASE_CATALOG_SNAPSHOT_PATHS,databaseCatalogCreateOnlyProbeSql,requireCatalogProgramRejection,requireCatalogWriterVersion,
+ DATABASE_OBSOLETE_CATALOG_PATHS,
 } from './lib/production-certification-database.mjs';
 const iso=()=>new Date().toISOString();
 const successful=r=>r.actualClose&&r.code===0&&r.signal===null&&!r.killRequested&&r.inputComplete===true&&r.inputError===false&&r.stdoutEof===true&&r.stderrEof===true&&r.outputLimitExceeded===false;
@@ -174,8 +175,10 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     assert.equal(await sql("select current_setting('cron.launch_active_jobs');",{user:'supabase_admin'}),'off');
     record('provider-runtime',await qjson("select jsonb_build_object('version',version(),'systemIdentifier',(select system_identifier::text from pg_control_system()),'cronActive',current_setting('cron.launch_active_jobs'));"));
     record('actual-provider-locale',verifyDatabaseRuntimeLocale(await qjson(DATABASE_RUNTIME_LOCALE_SQL)));
-    const writerVersion=requireCatalogWriterVersion(await must('fixed-snapshot-writer-version',['exec',db,'/usr/bin/dd','--version']));
-    record('fixed-snapshot-writer',{...writerVersion,imageBound:true,createExclusive:true,noFollow:true,creationMask:'077',insideExistingContainerLimits:true});
+    const admitLoRoles=async label=>{const actual=JSON.parse(await sql(catalogLoRoleAdmissionSql(),{user:DATABASE_CATALOG_SNAPSHOT_USER,label}));record(label+'-observed',actual);const value=validateCatalogLoRoleAdmission(actual);record(label+'-verified',{owner:value.owner,ownerOid:value.ownerOid,roleCount:value.roles.length,builtinCount:value.builtins.length,strictAdmissionPassed:true});return value;};
+    await admitLoRoles('private-catalog-LO-role-admission');
+    for(const path of DATABASE_OBSOLETE_CATALOG_PATHS)await must('obsolete-snapshot-file-absent',['exec',db,'sh','-c','test ! -e "$1" && test ! -L "$1"','--',path]);
+    record('obsolete-catalog-file-writer',{status:'NOT_PASSED_REPLACED_BY_PRIVATE_GENERATED_LO',bothFixedPathsAbsent:true,priorFailedEvidencePreserved:true});
     const password=randomBytes(32).toString('hex'),secret=randomBytes(32).toString('hex');secrets.push(password,secret);
     await sql(`alter role supabase_storage_admin password ${quote(password)};alter role postgres password ${quote(password)};alter role supabase_auth_admin password ${quote(password)};`,{user:'supabase_admin'});
     const auth=await create('auth');
@@ -240,42 +243,41 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
      proof.checkpoint26DefaultContext={captureSearchPath,defaultSearchPathLeftUnset:true,historicalSearchPathRecorded:false,base64OutputBytes:Buffer.byteLength(text)};
     }catch(error){proof.approvedCheckpoint26Gate={status:'CAPTURE_OR_COMPARISON_FAILED',reason:sanitize(error.message),canonicalQualificationHeld:true};}
     record('approved-checkpoint26-independent-gate',proof.approvedCheckpoint26Gate);
-    const normal26Text=await sql(DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,{label:'checkpoint26-normal-role-complete-commitments'}),normal26=nativeGeneratedNormalCatalogCapture(JSON.parse(Buffer.from(normal26Text.replaceAll('\n',''),'base64').toString()));
+    const normalCapture=async label=>nativeGeneratedNormalCatalogCapture(JSON.parse(Buffer.from((await sql(DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,{label})).replaceAll('\n',''),'base64').toString()));
+    const normal26=await normalCapture('checkpoint26-normal-role-complete-commitments'),loFinancial26=await sql(NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL);
+    const loAuthority26=await admitLoRoles('checkpoint26-private-LO-fresh-role-admission');
     const checkpointText=await sql(databaseCatalogCheckpointSql(),{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'checkpoint26-same-context-complete-snapshot'}),checkpoint=nativeGeneratedCatalogCheckpoint(JSON.parse(Buffer.from(checkpointText.replaceAll('\n',''),'base64').toString()));
     record('checkpoint26-normal-admin-complete-equivalence',requireCatalogRoleEquivalence(normal26,checkpoint.catalog,checkpoint.authority));
-    proof.checkpoint26PgCatalog=checkpoint;record('checkpoint26-complete-canonical-file',{...checkpoint.snapshot,sourceRowCount:checkpoint.catalog.objectCount,sourceAggregateSha256:checkpoint.catalog.contractSha256,captureSearchPath:checkpoint.captureSearchPath,base64OutputBytes:Buffer.byteLength(checkpointText)});
-    const checkpointStat=await must('checkpoint26-owned-file-mode',['exec',db,'stat','-c','%a %h %u %g %s',checkpoint.snapshot.path]);assert.equal(checkpointStat,'600 1 100 101 '+checkpoint.snapshot.bytes,'private_task_owned_generated_snapshot');
-    let overwriteRejected=false;try{await sql(databaseCatalogExistingFileProbeSql(),{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'checkpoint26-existing-file-rejection'});}catch(error){
-     const closed=result.commands.at(-1);assert.ok(closed.actualClose&&Number.isInteger(closed.code)&&closed.code>0&&closed.signal===null&&!closed.killRequested&&closed.inputComplete&&!closed.inputError&&closed.stdoutEof&&closed.stderrEof&&!closed.outputLimitExceeded,'expected_rejection_requires_actual_complete_close');
-     assert.ok(error.message.includes('generated_catalog_snapshot_already_exists'),'only_exact_existing_file_rejection_is_expected');overwriteRejected=true;
-    }assert.equal(overwriteRejected,true,'existing_generated_snapshot_must_never_be_overwritten');
-    const retainedSnapshot=JSON.parse(await sql(`select jsonb_build_object('sha256',encode(sha256(pg_read_binary_file(${quote(checkpoint.snapshot.path)})),'hex'),'creationIsNull',(pg_stat_file(${quote(checkpoint.snapshot.path)})).creation is null);`,{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'fixed-checkpoint26-file-integrity'}));assert.equal(retainedSnapshot.sha256,checkpoint.snapshot.sha256);record('existing-binary-snapshot-preserved-after-rejection',{...retainedSnapshot,exactExpectedRejection:true});
-    const snapshotHash=async()=>JSON.parse(await sql(`select jsonb_build_object('sha256',encode(sha256(pg_read_binary_file(${quote(checkpoint.snapshot.path)})),'hex'));`,{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'fixed-snapshot-conservation'})).sha256;
-    const rejectWriter=async path=>{let rejected=false,observed;try{await sql(databaseCatalogCreateOnlyProbeSql(path),{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'atomic-snapshot-writer-rejection'});}catch(error){observed=requireCatalogProgramRejection(result.commands.at(-1),error.message,path);rejected=true;}assert.equal(rejected,true,'atomic_snapshot_writer_must_reject_existing_object');assert.equal(await snapshotHash(),checkpoint.snapshot.sha256);return observed;};
-    const originalSnapshotIdentity=await must('existing-snapshot-identity',['exec',db,'stat','-c','%F|%d|%i|%h|%u|%g|%a|%s','--',checkpoint.snapshot.path]);
-    const originalFields=originalSnapshotIdentity.split('|');assert.equal(originalFields[0],'regular file');assert.deepEqual(originalFields.slice(3),['1','100','101','600',String(checkpoint.snapshot.bytes)]);
-    const existingRejection=await rejectWriter(checkpoint.snapshot.path);assert.equal(await must('existing-snapshot-identity-after-rejection',['exec',db,'stat','-c','%F|%d|%i|%h|%u|%g|%a|%s','--',checkpoint.snapshot.path]),originalSnapshotIdentity,'existing_snapshot_inode_and_mode_preserved');
-    record('atomic-writer-existing-file-rejection',{...existingRejection,beforeIdentity:originalSnapshotIdentity,afterIdentity:originalSnapshotIdentity,sha256:checkpoint.snapshot.sha256});
-    const negativePath=DATABASE_CATALOG_SNAPSHOT_PATHS.final55,sentinel=DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26+'.must-remain-absent';
-    const absence=()=>must('negative-snapshot-paths-absent',['exec',db,'sh','-c','test ! -e "$1" && test ! -L "$1" && test ! -e "$2" && test ! -L "$2"','--',negativePath,sentinel]);
-    const state=()=>must('negative-snapshot-fixture-identity',['exec',db,'stat','-c','%F|%d|%i|%h|%u|%g|%a|%s','--',negativePath]);
-    for(const kind of ['dangling','fifo']){
-     await absence();await must('create-owned-negative-'+kind,['exec',db,...(kind==='dangling'?['ln','-s','--',sentinel,negativePath]:['mkfifo','-m','600','--',negativePath])]);
-     const before=await state(),fields=before.split('|');assert.equal(fields.length,8);assert.equal(fields[0],kind==='dangling'?'symbolic link':'fifo');assert.deepEqual(fields.slice(3,7),['1','100','101',kind==='dangling'?'777':'600']);assert.match(fields[1],/^[0-9]+$/);assert.match(fields[2],/^[0-9]+$/);if(kind==='fifo')assert.equal(fields[7],'0');
-     if(kind==='dangling')assert.equal(await must('negative-snapshot-link-target',['exec',db,'readlink','--',negativePath]),sentinel);
-     const rejected=await rejectWriter(negativePath);assert.equal(await state(),before,'rejected_negative_fixture_identity_unchanged');
-     await must('negative-target-remains-absent',['exec',db,'sh','-c','test ! -e "$1" && test ! -L "$1"','--',sentinel]);
-     await must('unlink-exact-new-negative-fixture',['exec',db,'sh','-c','set -eu; test "$(stat -c "%F|%d|%i|%h|%u|%g|%a|%s" -- "$1")" = "$2"; if [ "$3" = dangling ]; then test -L "$1"; test "$(readlink -- "$1")" = "$4"; else test -p "$1"; fi; unlink -- "$1"','--',negativePath,before,kind,sentinel]);
-     await absence();record('atomic-writer-negative-'+kind,{...rejected,beforeIdentity:before,afterIdentity:before,linkTarget:kind==='dangling'?sentinel:null,originalSnapshotSha256:checkpoint.snapshot.sha256,sentinelRemainedAbsent:true,exactOwnedFixtureUnlinkedAndAbsent:true});
-    }
+    proof.checkpoint26PgCatalog=checkpoint;record('checkpoint26-complete-private-LO',{...checkpoint.snapshot,sourceRowCount:checkpoint.catalog.objectCount,sourceAggregateSha256:checkpoint.catalog.contractSha256,captureSearchPath:checkpoint.captureSearchPath,base64OutputBytes:Buffer.byteLength(checkpointText),loCapture:checkpoint.loCapture});
+    const verifySnapshot=async(snapshot,label)=>{const actual=JSON.parse(await sql('select '+catalogLoSnapshotJsonSql(snapshot.oid)+';',{user:DATABASE_CATALOG_SNAPSHOT_USER,label}));assert.deepEqual(actual,snapshot,'private_LO_bytes_owner_ACL_must_remain_exact');return actual;};
+    const denySnapshot=async(snapshot,label)=>{const value=validateCatalogLoDenials(JSON.parse(await sql(catalogLoDenialSql(snapshot),{user:DATABASE_CATALOG_SNAPSHOT_USER,label})),snapshot);await verifySnapshot(snapshot,label+'-unchanged');record(label,value);};
+    await denySnapshot(checkpoint.snapshot,'checkpoint26-private-LO-nonowner-denials');
+    record('checkpoint26-LO-only-catalog-conservation',requireCatalogRoleEquivalence(await normalCapture('checkpoint26-normal-role-after-LO-storage'),normal26.catalog,checkpoint.authority));
+    assert.equal(await sql(NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL),loFinancial26,'LO_storage_and_denials_preserve_financial_authority');
+    record('checkpoint26-LO-financial-conservation',{before:loFinancial26,after:loFinancial26,unchanged:true});
     await install(plan.all);await migrate();
     assert.deepEqual((await sql('select version from supabase_migrations.schema_migrations order by version;')).split('\n'),plan.versions);
     await capture('tail');record('normal-CLI-full-tail',{count:55,pendingAppliedAfter24:2,pendingAppliedAfter26:29,head:plan.head,marker:await sql('select lineage from forge_meta.database_lineage where singleton;'),versionsSha256:databaseSha(plan.versions.join('\n'))});
-    const catalogText=await sql(databaseCatalogDeltaSql(),{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'complete-native-catalog-and-canonical-delta'}),delta=validateGeneratedCatalogDelta(JSON.parse(Buffer.from(catalogText.replaceAll('\n',''),'base64').toString()),checkpoint);
-    const normal55Text=await sql(DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,{label:'checkpoint55-normal-role-complete-commitments'}),normal55=nativeGeneratedNormalCatalogCapture(JSON.parse(Buffer.from(normal55Text.replaceAll('\n',''),'base64').toString()));
+    const normal55Before=await normalCapture('checkpoint55-normal-role-before-LO-storage'),loFinancial55=await sql(NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL);
+    await verifySnapshot(checkpoint.snapshot,'checkpoint26-private-LO-retained-through-tail');
+    const loAuthority55=await admitLoRoles('checkpoint55-private-LO-fresh-role-admission');assert.deepEqual(loAuthority55,loAuthority26,'role_and_primitive_authority_must_remain_exact_through_tail');
+    const catalogText=await sql(databaseCatalogDeltaSql(checkpoint.snapshot),{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'complete-native-catalog-and-canonical-delta'}),delta=validateGeneratedCatalogDelta(JSON.parse(Buffer.from(catalogText.replaceAll('\n',''),'base64').toString()),checkpoint);
+    assert.notEqual(delta.observations.loCapture.nonce,checkpoint.loCapture.nonce,'fresh_distinct_capture_nonce');
+    record('checkpoint55-before-storage-normal-admin-complete-equivalence',requireCatalogRoleEquivalence(normal55Before,delta.catalog,delta.observations.authority));
+    const normal55=await normalCapture('checkpoint55-normal-role-complete-commitments');
     record('checkpoint55-normal-admin-complete-equivalence',requireCatalogRoleEquivalence(normal55,delta.catalog,delta.observations.authority));
     proof.catalog=delta.catalog;proof.catalogDelta=delta.observations;
-    const finalStat=await must('checkpoint55-owned-file-mode',['exec',db,'stat','-c','%a %h %u %g %s',delta.observations.afterSnapshot.path]);assert.equal(finalStat,'600 1 100 101 '+delta.observations.afterSnapshot.bytes,'private_task_owned_generated_snapshot');
+    await denySnapshot(delta.observations.afterSnapshot,'checkpoint55-private-LO-nonowner-denials');
+    await verifySnapshot(checkpoint.snapshot,'checkpoint26-private-LO-after-final-capture');
+    record('checkpoint55-LO-only-catalog-conservation',requireCatalogRoleEquivalence(await normalCapture('checkpoint55-normal-role-after-LO-denials'),normal55Before.catalog,delta.observations.authority));
+    assert.equal(await sql(NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL),loFinancial55,'final_LO_storage_and_denials_preserve_financial_authority');
+    record('checkpoint55-LO-financial-conservation',{before:loFinancial55,after:loFinancial55,unchanged:true});
+    const snapshots=[checkpoint.snapshot,delta.observations.afterSnapshot];
+    record('private-LO-exact-cleanup',validateCatalogLoCleanup(JSON.parse(await sql(catalogLoCleanupSql(snapshots),{user:DATABASE_CATALOG_SNAPSHOT_USER,label:'exact-two-private-LO-unlink-and-absence'})),snapshots));
+    record('private-LO-cleanup-catalog-conservation',requireCatalogRoleEquivalence(await normalCapture('checkpoint55-normal-role-after-LO-cleanup'),normal55Before.catalog,delta.observations.authority));
+    assert.equal(await sql(NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL),loFinancial55,'LO_cleanup_preserves_financial_authority');
+    assert.deepEqual(await admitLoRoles('private-LO-after-cleanup-role-admission'),loAuthority55,'role_and_primitive_authority_preserved_after_cleanup');
+    record('private-LO-cleanup-financial-conservation',{before:loFinancial55,after:loFinancial55,unchanged:true});
     record('complete-canonical-delta-summary',{beforeCount:checkpoint.catalog.objectCount,afterCount:proof.catalog.objectCount,changedKeys:delta.observations.changes.length,beforeSnapshotUnchanged:true,allChangedFieldsRetained:true,expectedFull55Adopted:false});
     proof.catalogRows=proof.catalog.comparisonRows;delete proof.catalog.comparisonRows;
     record('complete-catalog-commitment-transport',{base64OutputBytes:Buffer.byteLength(catalogText),objectCount:proof.catalog.objectCount,canonicalQuerySha256:proof.catalog.canonicalQuerySha256,allRowsCommitted:true});

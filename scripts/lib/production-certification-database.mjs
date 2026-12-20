@@ -9,6 +9,7 @@ import {NATIVE_IMAGE_PINS} from './h444-er1-native-fixture.mjs';
 import {NATIVE_LUNA_PREFIX_VERSIONS,NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL} from './h444-er1-native-luna-fixture.mjs';
 import {INTERVENTION_CATALOG_SQL,CATALOG_QUERY_SHA256} from './storage-quench-intervention.mjs';
 import {normalizeCatalogForProduction} from './forge-catalog-production-normalization.mjs';
+import {catalogLoCapturePrefix,catalogLoSnapshotJsonSql,catalogLoRowsSql,validateCatalogLoSnapshot,validateCatalogLoCaptureReceipt,CATALOG_LO_MAX_BYTES} from './production-certification-catalog-lo.mjs';
 
 export const DATABASE_CLI_SHA256='620a5f6ea7b60f9b4fe112a5d72464ea0e53d04022035641674a2e6d121e0eb5';
 export const DATABASE_CLI_BYTES=29936583;
@@ -16,8 +17,10 @@ export const DATABASE_CLI_PATH='artifacts/tmp/production-tools/supabase-2.84.2-l
 export const DATABASE_PREFIX_HEAD='20261104071802';
 export const DATABASE_CHECKPOINT_HEAD='20261104212918';
 export const DATABASE_CHECKPOINT_EXPECTED_PATH='docs/database/baseline/v1-hammer-canary-renewal-tooling-compatibility/successor-catalog-fingerprint.json';
-export const DATABASE_CATALOG_SNAPSHOT_PATHS=Object.freeze({prefix26:'/var/lib/postgresql/data/forge-generated-catalog-26-pgcat.bin',final55:'/var/lib/postgresql/data/forge-generated-catalog-55-pgcat.bin'});
-export const DATABASE_CATALOG_SNAPSHOT_MAX_BYTES=64*1024**2;
+// The obsolete file method is not admitted by this image. Keep its two names
+// solely for an explicit absence check; no file-writer proof is claimed.
+export const DATABASE_OBSOLETE_CATALOG_PATHS=Object.freeze(['/var/lib/postgresql/data/forge-generated-catalog-26-pgcat.bin','/var/lib/postgresql/data/forge-generated-catalog-55-pgcat.bin']);
+export const DATABASE_CATALOG_SNAPSHOT_MAX_BYTES=CATALOG_LO_MAX_BYTES;
 export const DATABASE_TAIL_HEAD='20261211234322';
 export const DATABASE_LOCALE_POLICY=Object.freeze({
  imageInitdbArguments:'--allow-group-access --locale-provider=icu --encoding=UTF-8 --icu-locale=en_US.UTF-8',
@@ -118,6 +121,7 @@ export function currentNonSpendingFinancialFixture(source,policyReference){
 export const DATABASE_SOURCE_PATHS=Object.freeze([
  'scripts/lib/production-certification-database.mjs','scripts/run-production-certification-database.mjs',
  'scripts/test-production-certification-database.mjs',
+ 'scripts/test-production-certification-catalog-lo.mjs',
  'scripts/lib/production-certification-quench.mjs','scripts/run-production-certification-linux.mjs',
  'scripts/lib/h444-er1-native-auth-bootstrap.mjs','scripts/lib/h444-er1-native-luna-fixture.mjs',
  'scripts/lib/h444-er1-native-inactive-route-fixture.mjs','scripts/lib/h444-er1-native-execution.mjs',
@@ -279,47 +283,23 @@ export const DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL=DATABASE_CATALOG_COMMITMENT
 export const DATABASE_CATALOG_SNAPSHOT_USER='supabase_admin';
 export const DATABASE_CATALOG_ROLE_COMMITMENTS_SQL=DATABASE_CATALOG_COMMITMENTS_SQL.replace("'rows',jsonb_agg",
  "'captureCurrentUser',current_user,'captureSessionUser',session_user,'captureSearchPath',current_setting('search_path'),'rows',jsonb_agg");
-const CATALOG_COMPLETE_ROWS_SQL=`select value->>'category' category,value->>'identity' identity,value->>'canonical' canonical from jsonb_array_elements((${INTERVENTION_CATALOG_SQL})::jsonb) value`;
-const snapshotMissingSql=path=>`DO $generated_catalog$ BEGIN IF (pg_stat_file(${databaseQuote(path)},true)).size IS NOT NULL THEN RAISE EXCEPTION 'generated_catalog_snapshot_already_exists'; END IF; END $generated_catalog$;`;
-const snapshotBoundSql=path=>`DO $generated_catalog$ DECLARE n bigint:=(pg_stat_file(${databaseQuote(path)})).size; BEGIN IF n IS NULL OR n<1 OR n>${DATABASE_CATALOG_SNAPSHOT_MAX_BYTES} THEN RAISE EXCEPTION 'generated_catalog_snapshot_size_rejected'; END IF; END $generated_catalog$;`;
-const snapshotJsonSql=path=>`jsonb_build_object('path',${databaseQuote(path)},'bytes',(pg_stat_file(${databaseQuote(path)})).size,'sha256',encode(sha256(pg_read_binary_file(${databaseQuote(path)})),'hex'))`;
-// PostgreSQL17 COPY-to-file replaces umask with0022. The fixed GNU writer
-// instead creates with O_CREAT|O_EXCL|O_NOFOLLOW under077 before any byte.
-export function databaseCatalogSnapshotProgram(path){
- assert.ok(Object.values(DATABASE_CATALOG_SNAPSHOT_PATHS).includes(path),'fixed_generated_snapshot_path');
- return 'umask 077; exec /usr/bin/dd bs=65536 conv=excl oflag=nofollow status=none of='+path;
-}
-export function requireCatalogWriterVersion(text){
- assert.ok(typeof text==='string'&&Buffer.byteLength(text)<=8192,'bounded_GNU_writer_version');const header=text.split(/\r?\n/)[0],match=/^dd \((?:GNU )?coreutils\) ([0-9]+\.[0-9]+(?:\.[0-9]+)?)$/.exec(header);
- assert.ok(match&&text.includes('Free Software Foundation, Inc.')&&text.includes('License GPLv3+: GNU GPL version 3 or later'),'only_GNU_coreutils_writer');
- return{program:'/usr/bin/dd',versionHeader:header,version:match[1],implementation:'GNU coreutils'};
-}
-const snapshotDestinationSql=path=>'PROGRAM '+databaseQuote(databaseCatalogSnapshotProgram(path));
-export function databaseCatalogCreateOnlyProbeSql(path){return `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;SET LOCAL statement_timeout='30s';COPY(SELECT 'NEGATIVE_TEST_MUST_NOT_REPLACE')TO ${snapshotDestinationSql(path)} WITH(FORMAT BINARY);ROLLBACK;`;}
-export function requireCatalogProgramRejection(result,diagnostic,path){
- assert.ok(result.actualClose&&result.code===3&&result.signal===null&&!result.killRequested&&result.inputComplete&&!result.inputError&&result.stdoutEof&&result.stderrEof&&!result.outputLimitExceeded,'snapshot_rejection_complete_SQL_close');
- assert.ok(diagnostic.includes('program "'+databaseCatalogSnapshotProgram(path)+'" failed')&&/(?:^|\n)DETAIL:\s+child process exited with exit code 1(?:\r?\n|$)/.test(diagnostic),'only_exact_create_only_program_rejection');
- return{actualSqlCloseVerified:true,writerNonzeroExit:1,existingObjectPreservedRequired:true};
-}
 export function databaseCatalogCheckpointSql(){
- const path=DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26,copy=`${snapshotMissingSql(path)}\nCOPY (select category,identity,canonical from (${CATALOG_COMPLETE_ROWS_SQL}) generated_catalog_rows order by category COLLATE "C",identity COLLATE "C") TO ${snapshotDestinationSql(path)} WITH(FORMAT BINARY);\n${snapshotBoundSql(path)}\n`;
- return DATABASE_CATALOG_COMMITMENTS_SQL.replace('WITH frozen_rows AS MATERIALIZED(',copy+'WITH frozen_rows AS MATERIALIZED(')
-  .replace("'rows',jsonb_agg",`'snapshot',${snapshotJsonSql(path)},'captureCurrentUser',current_user,'captureSessionUser',session_user,'captureSearchPath',current_setting('search_path'),'rows',jsonb_agg`);
+ const capture=catalogLoCapturePrefix('prefix26',INTERVENTION_CATALOG_SQL);
+ return capture.sql+'\n'+DATABASE_CATALOG_COMMITMENTS_SQL
+  .replace(`SELECT value->>'category' category,value->>'identity' identity,value->>'canonical' canonical\n FROM jsonb_array_elements((${INTERVENTION_CATALOG_SQL})::jsonb) value`,catalogLoRowsSql('prefix26'))
+  .replace("'rows',jsonb_agg",`'snapshot',${catalogLoSnapshotJsonSql('prefix26')},${capture.receiptFieldsSql},'captureCurrentUser',current_user,'captureSessionUser',session_user,'captureSearchPath',current_setting('search_path'),'rows',jsonb_agg`)
+  +'\n'+capture.clearSql;
 }
-export function databaseCatalogExistingFileProbeSql(){const path=DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26;return `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;SET LOCAL statement_timeout='30s';${snapshotMissingSql(path)}\nCOPY(SELECT 'NEGATIVE_TEST_MUST_NOT_REPLACE')TO ${snapshotDestinationSql(path)} WITH(FORMAT BINARY);ROLLBACK;`;}
-export function databaseCatalogDeltaSql(){
- const before=DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26,after=DATABASE_CATALOG_SNAPSHOT_PATHS.final55;
- return `SET statement_timeout='30s';SET lock_timeout='2s';SET idle_in_transaction_session_timeout='30s';SET transaction_timeout='60s';
+export function databaseCatalogDeltaSql(beforeSnapshot){
+ validateCatalogLoSnapshot(beforeSnapshot);const capture=catalogLoCapturePrefix('final55',INTERVENTION_CATALOG_SQL);
+ return `${capture.sql}
+SET statement_timeout='30s';SET lock_timeout='2s';SET idle_in_transaction_session_timeout='30s';SET transaction_timeout='60s';
 CREATE TEMP TABLE forge_generated_catalog_before(category text COLLATE "C" NOT NULL,identity text COLLATE "C" NOT NULL,canonical text NOT NULL,PRIMARY KEY(category,identity));
 CREATE TEMP TABLE forge_generated_catalog_after(LIKE pg_temp.forge_generated_catalog_before INCLUDING ALL);
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL search_path=pg_catalog;
-${snapshotBoundSql(before)}
-COPY pg_temp.forge_generated_catalog_before FROM ${databaseQuote(before)} WITH(FORMAT BINARY);
-INSERT INTO pg_temp.forge_generated_catalog_after ${CATALOG_COMPLETE_ROWS_SQL};
-${snapshotMissingSql(after)}
-COPY (select category,identity,canonical from pg_temp.forge_generated_catalog_after order by category COLLATE "C",identity COLLATE "C") TO ${snapshotDestinationSql(after)} WITH(FORMAT BINARY);
-${snapshotBoundSql(after)}
+INSERT INTO pg_temp.forge_generated_catalog_before ${catalogLoRowsSql(beforeSnapshot.oid)};
+INSERT INTO pg_temp.forge_generated_catalog_after ${catalogLoRowsSql('final55')};
 WITH before_summary AS(select count(*) row_count,encode(sha256(convert_to(string_agg(category||'|'||identity||'|'||encode(sha256(convert_to(canonical,'UTF8')),'hex'),E'\n' ORDER BY(category||'|'||identity)COLLATE "C"),'UTF8')),'hex') aggregate_sha256 from pg_temp.forge_generated_catalog_before),
  after_summary AS(select count(*) row_count,encode(sha256(convert_to(string_agg(category||'|'||identity||'|'||encode(sha256(convert_to(canonical,'UTF8')),'hex'),E'\n' ORDER BY(category||'|'||identity)COLLATE "C"),'UTF8')),'hex') aggregate_sha256 from pg_temp.forge_generated_catalog_after),
  committed AS(select category,identity,encode(sha256(convert_to(canonical,'UTF8')),'hex') sha256,case when category='default_acl' then canonical else null end canonical from pg_temp.forge_generated_catalog_after),
@@ -329,22 +309,21 @@ WITH before_summary AS(select count(*) row_count,encode(sha256(convert_to(string
  case when a.category is null then null else jsonb_build_object('sha256',encode(sha256(convert_to(a.canonical,'UTF8')),'hex'),'canonical',a.canonical) end "after"
  from pg_temp.forge_generated_catalog_before b full join pg_temp.forge_generated_catalog_after a using(category,identity) where b.canonical is distinct from a.canonical)
 SELECT encode(convert_to(jsonb_build_object('schema','forge.generated-catalog-complete-delta.v1','canonicalQuerySha256','${CATALOG_QUERY_SHA256}',
- 'captureCurrentUser',current_user,'captureSessionUser',session_user,'captureSearchPath',current_setting('search_path'),'beforeSnapshot',${snapshotJsonSql(before)},'afterSnapshot',${snapshotJsonSql(after)},
+ 'captureCurrentUser',current_user,'captureSessionUser',session_user,'captureSearchPath',current_setting('search_path'),'beforeSnapshot',${catalogLoSnapshotJsonSql(beforeSnapshot.oid)},'afterSnapshot',${catalogLoSnapshotJsonSql('final55')},${capture.receiptFieldsSql},
  'beforeSourceRowCount',(select row_count from before_summary),'beforeSourceAggregateSha256',(select aggregate_sha256 from before_summary),
  'afterCatalog',(select jsonb_build_object('schema','forge.generated-catalog-native-commitments.v1','canonicalQuerySha256','${CATALOG_QUERY_SHA256}',
  'rowCount',count(*),'sourceRowCount',(select row_count from after_summary),'sourceAggregateSha256',(select aggregate_sha256 from after_summary),
  'rows',jsonb_agg(to_jsonb(c)order by category COLLATE "C",identity COLLATE "C"))from committed c),
  'changes',coalesce((select jsonb_agg(to_jsonb(d)order by category COLLATE "C",identity COLLATE "C")from changes d),'[]'::jsonb))::text,'UTF8'),'base64');
 ROLLBACK;
-DROP TABLE pg_temp.forge_generated_catalog_before,pg_temp.forge_generated_catalog_after;`;
-}
-export function validateCatalogSnapshot(value,path){
- assert.deepEqual(Object.keys(value??{}).sort(),['bytes','path','sha256']);assert.equal(value.path,path);assert.ok(Number.isSafeInteger(value.bytes)&&value.bytes>0&&value.bytes<=DATABASE_CATALOG_SNAPSHOT_MAX_BYTES);assert.match(value.sha256,/^[a-f0-9]{64}$/);return value;
+DROP TABLE pg_temp.forge_generated_catalog_before,pg_temp.forge_generated_catalog_after;
+${capture.clearSql}`;
 }
 export function nativeGeneratedCatalogCheckpoint(value){
- const{snapshot,captureSearchPath,captureCurrentUser,captureSessionUser,...catalog}=value;assert.equal(captureSearchPath,'pg_catalog');
- assert.equal(captureCurrentUser,DATABASE_CATALOG_SNAPSHOT_USER);assert.equal(captureSessionUser,DATABASE_CATALOG_SNAPSHOT_USER);validateCatalogSnapshot(snapshot,DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26);
- return{snapshot,captureSearchPath,authority:{currentUser:captureCurrentUser,sessionUser:captureSessionUser,searchPath:captureSearchPath},catalog:nativeGeneratedCatalogDocument(catalog)};
+ const{snapshot,loCapture,captureSearchPath,captureCurrentUser,captureSessionUser,...catalog}=value;assert.equal(captureSearchPath,'pg_catalog');
+ assert.equal(captureCurrentUser,DATABASE_CATALOG_SNAPSHOT_USER);assert.equal(captureSessionUser,DATABASE_CATALOG_SNAPSHOT_USER);validateCatalogLoSnapshot(snapshot);validateCatalogLoCaptureReceipt(loCapture,snapshot);assert.equal(loCapture.stage,'prefix26');
+ const result=nativeGeneratedCatalogDocument(catalog);assert.equal(loCapture.readOnly.rowCount,result.objectCount);
+ return{snapshot,loCapture,captureSearchPath,authority:{currentUser:captureCurrentUser,sessionUser:captureSessionUser,searchPath:captureSearchPath},catalog:result};
 }
 export function nativeGeneratedNormalCatalogCapture(value){
  const{captureCurrentUser,captureSessionUser,captureSearchPath,...catalog}=value;assert.equal(captureCurrentUser,'postgres');assert.equal(captureSessionUser,'postgres');assert.equal(captureSearchPath,'pg_catalog');
@@ -358,11 +337,13 @@ export function requireCatalogRoleEquivalence(normal,adminCatalog,adminAuthority
  return{normalAuthority:normal.authority,adminAuthority,objectCount:normal.catalog.objectCount,contractSha256:normal.catalog.contractSha256,allMembershipAndCommitmentsEqual:true,noRoleOrGrantMutation:true};
 }
 export function validateGeneratedCatalogDelta(value,before){
- assert.deepEqual(Object.keys(value??{}).sort(),['afterCatalog','afterSnapshot','beforeSnapshot','beforeSourceAggregateSha256','beforeSourceRowCount','canonicalQuerySha256','captureCurrentUser','captureSearchPath','captureSessionUser','changes','schema']);
+ assert.deepEqual(Object.keys(value??{}).sort(),['afterCatalog','afterSnapshot','beforeSnapshot','beforeSourceAggregateSha256','beforeSourceRowCount','canonicalQuerySha256','captureCurrentUser','captureSearchPath','captureSessionUser','changes','loCapture','schema']);
  assert.equal(value.schema,'forge.generated-catalog-complete-delta.v1');assert.equal(value.canonicalQuerySha256,CATALOG_QUERY_SHA256);assert.equal(value.captureSearchPath,'pg_catalog');
  assert.equal(value.captureCurrentUser,DATABASE_CATALOG_SNAPSHOT_USER);assert.equal(value.captureSessionUser,DATABASE_CATALOG_SNAPSHOT_USER);
- validateCatalogSnapshot(value.beforeSnapshot,DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26);validateCatalogSnapshot(value.afterSnapshot,DATABASE_CATALOG_SNAPSHOT_PATHS.final55);assert.deepEqual(value.beforeSnapshot,before.snapshot,'pre_tail_snapshot_bytes_must_not_change');
- assert.equal(value.beforeSourceRowCount,before.catalog.objectCount);assert.equal(value.beforeSourceAggregateSha256,before.catalog.contractSha256);const after=nativeGeneratedCatalogDocument(value.afterCatalog);
+ validateCatalogLoSnapshot(value.beforeSnapshot);validateCatalogLoSnapshot(value.afterSnapshot);assert.notEqual(value.beforeSnapshot.oid,value.afterSnapshot.oid,'two_distinct_server_created_LOs');assert.deepEqual(value.beforeSnapshot,before.snapshot,'pre_tail_snapshot_bytes_must_not_change');
+ assert.equal(value.afterSnapshot.ownerOid,value.beforeSnapshot.ownerOid,'same_existing_snapshot_owner');
+ validateCatalogLoCaptureReceipt(value.loCapture,value.afterSnapshot);assert.equal(value.loCapture.stage,'final55');assert.notEqual(value.loCapture.nonce,before.loCapture.nonce,'fresh_capture_nonce');
+ assert.equal(value.beforeSourceRowCount,before.catalog.objectCount);assert.equal(value.beforeSourceAggregateSha256,before.catalog.contractSha256);const after=nativeGeneratedCatalogDocument(value.afterCatalog);assert.equal(value.loCapture.readOnly.rowCount,after.objectCount);
  const key=row=>row.category+'|'+row.identity,left=new Map(before.catalog.entries.map(row=>[key(row),row])),right=new Map(after.entries.map(row=>[key(row),row]));
  const expected=[...new Set([...left.keys(),...right.keys()])].filter(k=>left.get(k)?.sha256!==right.get(k)?.sha256).sort((a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b)));
  assert.ok(Array.isArray(value.changes));assert.equal(value.changes.length,expected.length,'complete_catalog_delta_membership');
@@ -370,7 +351,7 @@ export function validateGeneratedCatalogDelta(value,before){
   assert.equal(row.change,!left.has(k)?'ADDED':!right.has(k)?'DELETED':'CHANGED');
   for(const[name,map]of[['before',left],['after',right]]){const source=map.get(k);if(!source){assert.equal(row[name],null);continue;}assert.deepEqual(Object.keys(row[name]??{}).sort(),['canonical','sha256']);assert.equal(typeof row[name].canonical,'string');assert.equal(row[name].sha256,source.sha256);assert.equal(databaseSha(row[name].canonical),source.sha256,'complete_changed_canonical_UTF8_commitment');}
  }
- return{catalog:after,observations:{schema:value.schema,captureSearchPath:value.captureSearchPath,authority:{currentUser:value.captureCurrentUser,sessionUser:value.captureSessionUser,searchPath:value.captureSearchPath},beforeSnapshot:value.beforeSnapshot,afterSnapshot:value.afterSnapshot,
+ return{catalog:after,observations:{schema:value.schema,loCapture:value.loCapture,captureSearchPath:value.captureSearchPath,authority:{currentUser:value.captureCurrentUser,sessionUser:value.captureSessionUser,searchPath:value.captureSearchPath},beforeSnapshot:value.beforeSnapshot,afterSnapshot:value.afterSnapshot,
   beforeSourceRowCount:value.beforeSourceRowCount,beforeSourceAggregateSha256:value.beforeSourceAggregateSha256,afterSourceRowCount:after.objectCount,afterSourceAggregateSha256:after.contractSha256,
   changes:value.changes,completeDeltaMembershipVerified:true,allOriginalCanonicalFieldsCommitted:true,expectedFull55Adopted:false}};
 }
