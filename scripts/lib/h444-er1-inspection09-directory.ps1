@@ -1,4 +1,5 @@
-# Future owner-approved inspection09 metadata creation only. No acquisition,
+# Retired v1 launcher. Reject before stdin or filesystem access.
+exit 1
 # inventory, DPAPI, Job, deletion, ACL repair, retry, or arbitrary target path.
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'

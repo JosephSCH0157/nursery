@@ -557,15 +557,9 @@ refused. The exact failed assertion was not retained, and the fixed diagnostic
 metadata provides grouped reasons only.
 
 Current NoJob/Job-zero, named-process absence, slot/final disposition and a
-verified authentic inventory remain unestablished. Prepare its bounded
-metadata-only audit from independently reviewed permission package
-`9e9145a33df7ca5e2560bb82c71afcdccabd29d2b9226ce339311f197acfc87f`.
-The reform order **does not approve that exact package or execute the audit**.
-Exact-package owner authorization and independently reviewed executable/runtime,
-fixture and preflight bindings are still required before protected observations.
-The current 12-program graph and compiled query binding require an exact
-successor decision; prior package approval cannot be reused as program
-substitution authority.
+verified authentic inventory remain unestablished. The earlier bounded audit proposal
+`9e9145a33df7ca5e2560bb82c71afcdccabd29d2b9226ce339311f197acfc87f`
+is historical. See Current H444 preparation and acceptance below.
 The general administrative contract's 16-session maximum does not expand this
 exact successor: its proposed scope permits **one metadata collection only** and
 at most 16 explicitly initiated publication attempts from that same held,
@@ -683,56 +677,85 @@ Existing PR Smoke run `49163772633` retains its precise scope: database-lineage 
 
 Cleanup requires exact resource ownership/identity, actual bounded removal and absence checks. Ambiguous creation or unverifiable cleanup stays HOLD. Preserve prior failures, accepted evidence and local recording acceptance; synthetic success does not remove authentic, hosted or deployment authorization boundaries.
 
-#### Inspection 08 minimum closure preparation boundary
+#### Current H444 preparation and acceptance
 
-`scripts/prepare-h444-er1-inspection08-minimum-closure.mjs --prepare` prepares
-a source-bound proposal only. Its pure validators cover four exact control
-records, eight absence-only controls, the protected zero-byte pending slot,
-final-name absence, directory/ancestor identity and ACL facts, positive NoJob
-causality and a proposed context-bound later kernel-boot witness. No historical
-PID enumeration is proposed. Later boot can establish cessation of unrecorded
-old helpers; it cannot fabricate their actual exit times or timely closure.
+Use `node scripts/prepare-h444-certification.mjs --prepare linux` for generated
+production work. Use the same command with `custody08` or `inspection09` for
+separate, non-issuing authorization drafts. The two minimum preparation CLIs
+and the 09 preparation CLI route here. To verify, feed the unchanged UTF-8 LF
+output on stdin to `--verify` with the same lane. The verifier regenerates from
+the current commit, compares the entire canonical package and rejects source
+drift. Git bindings identify preparation sources only. They cannot replace raw
+executable, runtime, fixture and independent preflight bindings at admission.
+Run `pnpm test:certification:policy` for the integration checks.
 
-The OS literal can operate only on one generated temporary fixture. It cannot
-query live boot state, protected records or original slots. A live collector,
-private publication adapter, independent actual observations and owner adoption
-of the reduced mandatory closure contract remain prerequisites. No supplied
-fixture or preparation PASS resolves the live reservation gate. Original 08
-HOLD/LATE, missing observations and the consumed `5875066c…` audit are immutable.
-Do not repair or rerun the superseded Windows inspection framework.
+The reform through 06c23128 and Linux realignment through 5f218119 govern.
+The v1 minimum collector copied its session dates into every package. Its
+external successor assembler also copied the one-shot source and recording
+dates, required joint intake and printed new-decision language unconditionally.
+JS and native validators enforced the same dates. The administrative v3
+procedure was separate. The 557255e6 draft, its inner 673df256 draft, older
+proposals and their external builders are historical only. The synchronous
+assembler hook rejects regeneration. V1 model checks remain for evidence
+interpretation. Live entry, reads and creation are retired. No missed clock,
+consumed reservation, prior HOLD/LATE or late review changes.
 
-The separate `inspection08-minimum-audit` successor prepares the finite
-collection implementation. Its default invocation is source preparation:
+- **Linux** uses the generated runners above, their own isolation, image,
+  process, resource and cleanup checks. No historical host observation, Windows
+  launcher, console count, private input or 08 closure gates this work.
+- **Custody 08** remains HOLD/LATE and closure unverified. Windows is relevant
+  only for the original local filesystem identities, ACLs and kernel context.
+  A container cannot attest these facts. Use independently verified retained
+  evidence first. The proposed reduced map binds four controls, eight absences,
+  two directories and ancestors, pending zero-byte slot attributes and final
+  absence, positive NoJob causality and one context-bound later boot. A later
+  boot can support current cessation only. Preserve missing original exits and
+  Job-zero as unknown. Require verified actual helper, collector and launcher
+  closure, protected publication identity and independent terminal review.
+  Reduction from the existing 40-record/51-PID contract requires explicit
+  adoption, exact metadata authority and independent executable preflight.
+  Do not reopen the acquisition or consume another inspection to close 08.
+- The two concurrent owned actors and zero console hosts constrain private
+  handle inheritance, output exposure and unobserved survivors for that
+  proposed collector. Its sequential helpers establish no transitive count.
+  A wrapper may itself consume a slot. Count all task-owned descendants and
+  consoles through actual closure. The exact numbers are implementation bounds,
+  not product dependencies. No equivalent replacement has been established
+  or adopted. Keep collection held. Windows remediation remains suspended.
+- **Inspection 09** has no admitted executor. Resolve actual custody independently,
+  qualify a supported environment and exact bindings, then require fresh owner
+  source authority and a separately scoped prospective administrative grant
+  before confidential access. The existing DPAPI CurrentUser seal requires
+  the original user context. Linux cannot independently unseal it. Preserve
+  existing confidential supervision pending reviewed, approved equivalence.
+  The v1 five-minute issuance interval is historical. Preserve actual dynamic
+  observation freshness and operational limits separately. Inventory does not certify
+  historical recovery, full-tail convergence or cloud persistence.
 
-```powershell
-node scripts/prepare-h444-er1-inspection08-minimum-audit.mjs --prepare
-node --test scripts/test-h444-er1-inspection08-minimum-audit.mjs scripts/test-h444-er1-inspection09-authority.mjs
-```
+`--check-bounds custody08` and `--check-bounds inspection09` accept canonical
+two-space JSON plus LF on stdin with exactly `draft` and `proposal`. Supply UTC
+`notBefore`, `workEndsAt`, `cleanupEndsAt`, `metadataNotAfter` and
+`privatePublicationNotAfter`, plus `confidentialAccessNotAfter` only for 09.
+These are proposed outer bounds only. A valid comparison stays HOLD. Actual
+issuance requires fresh, independently bound scope, valid retention and
+unexpired authority at every access. No cap extends an existing permission.
+Keep the 30-minute operational envelope, helper cleanup margin, 09 dispatch
+and cleanup split, one collection for the proposed 08 scope and zero retries.
 
-Actual collection still requires a new exact owner adoption/grant, independent
-source and executable preflight, sufficient real host memory and proven launcher
-accounting. Potentially blocking metadata IO runs in sequential bounded children;
-the immutable raw-byte predicate stays unchanged. The fixed PS PRE phase may
-query one boot property; POST cannot query it again. Protected create-only
-publication and actual child/collector/launcher closure are separate facts.
-Nominal two-program-actor design does not prove transitive process or console
-counts. Missing mandatory evidence holds collection; no budget is raised.
+For prospective v3 cases, use the administrative procedure above and
+`node scripts/record-h444-er1-administrative-closure.mjs --record-supplied-metadata`
+on already held sanitized controls. Record actual times even after private
+rights expire. No arbitrary public review cutoff applies. No private read,
+publication, new attempt or retroactive 08 grant follows. Private publication
+requires its own still-valid permission and custody. Unresolved facts stay held.
 
-`accepted-inspection09-one-shot-v1` is a forward administrative intake, not a
-renewal of expired 04/standing permissions. Preparation rebinds current actor and
-issuance programs while retaining qualified reader, codec and Job safeguards.
-Namespace 09 is fixed; availability is unverified until authorized preflight.
-The private directory/record creator is an execution tool, not a source-only
-package builder. It requires exact new authority and pre-byte physical/ACL and
-account guards. Never invoke it merely to inspect current private state.
-
-No fresh audit/inspection ID, window, owner grant, protected create receipt or
-actual minimum-closure review is issued by preparation. All consumed reservations,
-HOLD/LATE outcomes and prior review deficiencies remain preserved. A generated
-result cannot clear the original reservation or authorize authentic source
-access. The eventual owner decision must bind both preparation packages, every
-applicable absolute cutoff and the actual independently accepted closure before
-any source read. No restoration or release authority follows from inspection.
+For a technical correction use `--assess-replacement LANE PRIOR_SHA256` with
+the independently retained prior package digest and canonical stdin containing
+`previous`, `current` and the administrative routine correction `review`.
+Compare scope, authority, safeguards and acceptance terms. Record generated
+tests and independent review of both binding vectors. Missing review holds the
+correction. Equivalent corrections need new bindings and no additional owner
+decision. A material change requires adoption. Neither result issues access.
 
 #### Production relevance and minimum remaining evidence
 

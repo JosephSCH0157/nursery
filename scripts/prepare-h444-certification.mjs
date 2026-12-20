@@ -1,0 +1,184 @@
+// Public, non-issuing packages. No live mode or caller-supplied path, clock or policy.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {
+  administrativeTime, administrativeBytes, parseAdministrativeBytes, H444_ADMIN_CUSTODY_CAP,
+  H444_REFORM_ORDER_SHA256, H444_ADMIN_SCHEMA, routineCorrectionAssessment,
+} from './lib/h444-er1-administrative-closure.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const sha = b => createHash('sha256').update(b).digest('hex');
+const git = (...args) => execFileSync('git', args, {
+  cwd: root, timeout: 10000, maxBuffer: 1048576, windowsHide: true, stdio: ['ignore','pipe','pipe'],
+});
+const common = ['scripts/prepare-h444-certification.mjs','scripts/lib/h444-er1-administrative-closure.mjs',
+  'scripts/record-h444-er1-administrative-closure.mjs','AGENTS.md','docs/database/DATABASE_OPERATIONS.md'];
+const lanes = ['linux','custody08','inspection09'];
+
+async function contract(lane) {
+  if (lane === 'linux') {
+    const linux = await import('./lib/production-certification-linux.mjs');
+    return {
+      files: ['scripts/run-production-certification-linux.mjs','scripts/lib/production-certification-linux.mjs',
+        'scripts/run-production-certification-database.mjs','scripts/lib/production-certification-database.mjs',
+        'scripts/lib/production-certification-catalog-lo.mjs','scripts/lib/production-certification-quench.mjs',
+        ...linux.LINUX_SOURCE_FILES],
+      authorityContract: 'DOCKER_LINUX_GENERATED_ONLY',
+      dataScope: 'DISPOSABLE_FIXTURES_NO_AUTHENTIC_INPUT',
+      safeguards: {policyImage: linux.LINUX_IMAGE_ID, policyMemoryBytes: linux.LINUX_MEMORY_BYTES,
+        policyPidLimit: linux.LINUX_PIDS_LIMIT, databaseLimits: 'NATIVE_RUNNER_PER_ROLE',
+        requirePinnedImages: true, requireIsolation: true, requireOwnedCleanupEvidence: true},
+      acceptanceSemantics: {historicalRecoveryCertified: false, releaseAuthorized: false},
+    };
+  }
+  const custody = {originalStatus: 'HOLD', originalTimeliness: 'LATE', originalJobZeroVerified: null,
+    currentCessation: 'CLOSURE_UNVERIFIED', slotDisposition: 'UNVERIFIED', standingGateCleared: false};
+  const deadlines = {retentionNotAfter: H444_ADMIN_CUSTODY_CAP, metadataNotAfter: null,
+    privatePublicationNotAfter: null, confidentialAccessNotAfter: null,
+    publicReview: 'HELD_SANITIZED_CONTROLS_ONLY_ACTUAL_TIMES_NO_ACCESS_OR_PUBLICATION_RIGHT'};
+  if (lane === 'custody08') {
+    const m = await import('./lib/h444-er1-inspection08-minimum-audit.mjs');
+    const l = m.AUDIT_LIMITS;
+    return {
+      files: [...m.AUDIT_FILES],
+      authorityContract: {purpose: 'HISTORICAL_LOCAL_METADATA_ONLY', deadlines,
+        adoptionRequired: m.AUDIT_ADOPTIONS, separateExactGrantRequired: true},
+      dataScope: {proposedReadMapSha256: m.AUDIT_READ_MAP_SHA256, generatedOnlyQuerySha256: m.AUDIT_QUERY_SHA256,
+        historicalOperation: m.AUDIT_READ_MAP.operationId, acquisitionAccess: false, inventoryAccess: false},
+      safeguards: {maximumCollections: l.maximumCollections, collectionIncludingCleanupMs: l.collectionMs,
+        helperMs: l.helperMs, helperWorkMs: l.helperWorkMs, reserveBytes: l.reserveBytes,
+        stdoutBytes: l.stdoutBytes, stderrBytes: l.stderrBytes, maximumOwnedProgramActors: 2,
+        maximumConsoleHosts: 0, launcherAccounting: 'UNVERIFIED', independentPreflightRequired: true,
+        runtimePins: m.AUDIT_RUNTIME_PINS, collector: 'SUPERSEDED_NO_LIVE_ENTRY'},
+      acceptanceSemantics: {...custody, independentTerminalRequired: true, timelyClosureCertified: false},
+    };
+  }
+  assert.equal(lane, 'inspection09');
+  return {
+    files: [],
+    authorityContract: {purpose: 'AUTHENTIC_INVENTORY_HELD', deadlines, prospectiveGrantRequired: true,
+      freshOwnerAuthorityRequired: true, maximumAttempts: 1},
+    dataScope: 'NO_SOURCE_ADMITTED',
+    safeguards: {executor: 'NONE_ADMITTED', requireOriginalUserUnseal: true, retainConfidentialSupervision: true, requireIndependentReview: true,
+      requireExactSourceAndRuntimeBindings: true, requireCustodyClosure: true,
+      maximumWindowMs: 1800000, maximumDispatchMs: 1500000, minimumCleanupMs: 300000},
+    acceptanceSemantics: {...custody, verifiedInventory: false, historicalRecoveryCertified: false},
+  };
+}
+
+export async function prepareCertification(lane) {
+  assert.ok(lanes.includes(lane));
+  const {files, ...terms} = await contract(lane);
+  const candidate = git('rev-parse','HEAD').toString().trim();
+  assert.match(candidate, /^[a-f0-9]{40}$/);
+  // Bind committed sources, never a user-selected tree or historical proposal.
+  const paths = [...common,...files].sort();
+  const rows = git('ls-tree','-z',candidate,'--',...paths).toString().split('\0').slice(0,-1);
+  const bindings = rows.map(row => {
+    const [,blob,path] = /^100(?:644|755) blob ([a-f0-9]{40})\t(.+)$/.exec(row);
+    return {path,blob};
+  });
+  assert.deepEqual(bindings.map(x => x.path), paths);
+  git('diff','--quiet',candidate,'--',...paths);
+  assert.equal(git('rev-parse','HEAD').toString().trim(), candidate);
+  return {schema: 'forge.h444.certification-preparation.v2', lane, candidate,
+    procedureOrderSha256: H444_REFORM_ORDER_SHA256, administrativeTerminal: H444_ADMIN_SCHEMA,
+    status: lane === 'linux' ? 'GENERATED_ONLY' : 'HOLD', ...terms,
+    bindings, bindingsSha256: sha(administrativeBytes(bindings)),
+    operationId: null, window: null, grant: null, authorityIssued: false, automaticRetries: 0,
+    privateMetadataObserved: false, authenticDispatchAuthorized: false, certified: false};
+}
+
+export async function verifyCertification(lane, bytes) {
+  const value = parseAdministrativeBytes(bytes);
+  assert.deepEqual(value, await prepareCertification(lane), 'CURRENT_POLICY_AND_BINDINGS_REQUIRED');
+  return value;
+}
+
+// Never treats this comparison as an access grant. The previously reviewed
+// package hash must come from the independent record, outside the two drafts.
+export async function assessReplacement(lane, previousBytes, expectedPreviousSha256, nextBytes, review) {
+  assert.equal(sha(previousBytes), expectedPreviousSha256);
+  const old = parseAdministrativeBytes(previousBytes);
+  const current = await verifyCertification(lane, nextBytes);
+  assert.equal(old.schema, current.schema);
+  assert.equal(old.lane, lane);
+  assert.equal(old.bindingsSha256, sha(administrativeBytes(old.bindings)));
+  function terms({bindings, bindingsSha256, candidate, authorityContract, dataScope, safeguards,
+    acceptanceSemantics, ...policy}) {
+    return {bindingsSha256, authorityContract: {authorityContract, policy}, dataScope, safeguards, acceptanceSemantics};
+  }
+  return routineCorrectionAssessment(terms(old), terms(current), review);
+}
+
+// Validate proposed access bounds separately from review of already held
+// controls. No approved-at value or validation result can dispatch or publish.
+export async function checkProposedWindow(lane, draftBytes, proposal, at = new Date().toISOString()) {
+  const draft = await verifyCertification(lane, draftBytes);
+  assert.ok(lane === 'custody08' || lane === 'inspection09');
+  const metadataOnly = lane === 'custody08';
+  const keys = ['notBefore','workEndsAt','cleanupEndsAt','metadataNotAfter','privatePublicationNotAfter'];
+  if (!metadataOnly) keys.push('confidentialAccessNotAfter');
+  assert.deepEqual(Object.keys(proposal).sort(), keys.sort());
+  const t = Object.fromEntries(keys.map(k => [k, administrativeTime(proposal[k])]));
+  const ms = n => BigInt(n) * 1000000n;
+  const cap = administrativeTime(draft.authorityContract.deadlines.retentionNotAfter);
+  const limits = draft.safeguards;
+  assert.ok(administrativeTime(at) < t.workEndsAt && t.notBefore < t.workEndsAt, 'EXPIRED_OR_EMPTY');
+  assert.ok(t.cleanupEndsAt - t.notBefore <= ms(metadataOnly ? limits.collectionIncludingCleanupMs : limits.maximumWindowMs));
+  assert.ok(t.cleanupEndsAt - t.workEndsAt >= ms(metadataOnly ? limits.helperMs : limits.minimumCleanupMs));
+  assert.ok(t.cleanupEndsAt <= t.metadataNotAfter && t.metadataNotAfter <= t.privatePublicationNotAfter &&
+    t.privatePublicationNotAfter <= cap, 'CUSTODY_CAP');
+  if (!metadataOnly) {
+    assert.ok(t.workEndsAt - t.notBefore <= ms(limits.maximumDispatchMs));
+    assert.ok(t.cleanupEndsAt <= t.confidentialAccessNotAfter && t.confidentialAccessNotAfter <= cap);
+  }
+  return {status: 'HOLD', boundsConsistent: true, authorityIssued: false, reviewDeadline: null,
+    authenticDispatchAuthorized: false, privatePublicationAuthorized: false};
+}
+
+async function input() {
+  const chunks = [];
+  let size = 0;
+  const timer = setTimeout(() => process.stdin.destroy(new Error('INPUT_TIMEOUT')), 10000);
+  try {
+    for await (const chunk of process.stdin) {
+      size += chunk.length;
+      assert.ok(size <= 1048576);
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+  } finally { clearTimeout(timer); }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const [mode,lane] = process.argv.slice(2);
+    assert.ok(lanes.includes(lane));
+    let result;
+    if (mode === '--assess-replacement') {
+      assert.equal(process.argv.length, 5);
+      const request = parseAdministrativeBytes(await input());
+      assert.deepEqual(Object.keys(request).sort(), ['current','previous','review']);
+      result = await assessReplacement(lane, administrativeBytes(request.previous), process.argv[4],
+        administrativeBytes(request.current), request.review);
+    } else {
+      assert.equal(process.argv.length, 4);
+      assert.ok(['--prepare','--verify','--check-bounds'].includes(mode));
+      if (mode === '--check-bounds') {
+        const request = parseAdministrativeBytes(await input());
+        assert.deepEqual(Object.keys(request).sort(), ['draft','proposal']);
+        result = await checkProposedWindow(lane, administrativeBytes(request.draft), request.proposal);
+      } else {
+        result = mode === '--prepare' ? await prepareCertification(lane) : await verifyCertification(lane, await input());
+      }
+    }
+    process.stdout.write(administrativeBytes(result));
+  } catch {
+    process.stdout.write('{"status":"HOLD","reason":"CURRENT_POLICY_OR_BINDING_UNVERIFIED","authorityIssued":false}\n');
+    process.exitCode = 1;
+  }
+}

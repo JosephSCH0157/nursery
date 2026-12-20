@@ -1,6 +1,4 @@
-// One new inspection09 authority profile. Pure validators do not perform IO.
-// The runtime reader below is called only by an explicitly approved future
-// operator; importing this module never observes private files or creates work.
+// V1 evidence validators only. No live pre-byte admission or private reads.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {lstatSync,readFileSync,realpathSync,openSync,fstatSync,closeSync} from 'node:fs';
@@ -11,6 +9,7 @@ import {freemem} from 'node:os';
 import {performance} from 'node:perf_hooks';
 import {validateAuditHeldResult,validateAuditParentReceipt} from './h444-er1-inspection08-minimum-audit.mjs';
 
+const retired = () => assert.fail('SUPERSEDED_INSPECTION09_V1');
 export const INSPECTION09_PROFILE='accepted-inspection09-one-shot-v1';
 export const INSPECTION09_BASE=resolve('D:/nursery/nursery/.git/forge-private-evidence/h444-er1-native-proof-2205f33d-20261213');
 export const INSPECTION09_OUTPUT=join(INSPECTION09_BASE,'accepted-inspection-09');
@@ -171,6 +170,7 @@ export function inspection09PreByteNames(role){assert.ok(INSPECTION09_PREBYTE_RO
 // This gate observes only fixed directories/named metadata, never ciphertext,
 // inspection slots/content, historical process identities, or arbitrary paths.
 export async function verifyInspection09PreByteControls(pkg,role){
+ retired();
  assert.ok(INSPECTION09_PREBYTE_ROLES.includes(role));assert.equal(pkg.profile,INSPECTION09_PROFILE);assert.equal(pkg.sourceIntakeNotAfter,INSPECTION09_SOURCE_NOT_AFTER);assert.equal(pkg.recordingNotAfter,INSPECTION09_RECORDING_NOT_AFTER);
  assert.ok(Date.now()<Date.parse(INSPECTION09_SOURCE_NOT_AFTER));assert.equal(process.platform,'win32');assert.equal(process.version,'v20.20.0');assert.equal(resolve(process.execPath).toLowerCase(),resolve(NODE).toLowerCase());
  const root=resolve('D:/nursery/nursery'),pins=new Map(pkg.sourceBindings.programs.map(x=>[x.path,x.sha256]));
@@ -197,6 +197,7 @@ export async function verifyInspection09PreByteControls(pkg,role){
 // Each byte is checked before parse; no directory enumeration or contents of
 // an acquisition, inventory, slot or unknown path are read here.
 export function readInspection09Record(name,expectedSha256){assert.ok(Object.values(INSPECTION09_FILES).includes(name),'inspection09_named_metadata_only');hash(expectedSha256);
+ retired();
  const file=join(INSPECTION09_BASE,name),bytes=readInspection09BoundedFile(file);assert.equal(inspection09Sha(bytes),expectedSha256);return{bytes,value:parseInspection09Record(bytes)};
 }
 function readInspection09BoundedFile(file){

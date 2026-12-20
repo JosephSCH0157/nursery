@@ -1,5 +1,4 @@
-// A prospective, metadata-only successor. Importing this module performs no IO.
-// The live entry requires a NEW owner-adopted contract and exact execution grant.
+// Historical v1 limits and result validation. Only generated fixtures may run.
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import {win32, dirname, resolve} from 'node:path';
@@ -88,6 +87,7 @@ try {
  $text=[Console]::In.ReadToEnd();N ([Text.Encoding]::UTF8.GetByteCount($text)-le 65536);$q=$text|Microsoft.PowerShell.Utility\ConvertFrom-Json
  N ($q.schema-ceq 'forge.inspection08.minimum-audit-os-request.v1'-and ($q.phase-ceq 'ADMIT'-or $q.phase-ceq 'PRE'-or $q.phase-ceq 'POST'-or $q.phase-ceq 'PUBLISH'))
  N ($q.operationId-cmatch '^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$');$end=[DateTimeOffset]::Parse($q.notAfter);Clock
+ N ($q.generatedOnly-is [bool]-and $q.generatedOnly-eq $true)
  $isGenerated=$q.generatedOnly-eq $true;$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
  if($isGenerated){N ($null-eq $q.authorization);$fixture=[IO.Path]::Combine([IO.Path]::GetTempPath(),'forge-minimum-audit-'+$q.operationId);N ([IO.Path]::GetFullPath($q.fixtureRoot)-ceq $fixture);$base=[IO.Path]::Combine($fixture,'base');$output=[IO.Path]::Combine($base,'output');$target=[IO.Path]::Combine($fixture,'audit-output')}
  else{N ($null-eq $q.fixtureRoot);$auth=$q.authorization;foreach($name in @('package','owner','amendment','preflight')){$raw=[Convert]::FromBase64String($auth.($name+'Bytes'));N ((D $raw)-ceq $auth.($name+'Sha256'))}
@@ -169,6 +169,7 @@ export function verifyAuditHelperReceipt(h, end, maximumBytes) {
 // All potentially blocking private IO belongs to a single bounded child. The
 // watchdog records actual EOF/close; kill requested or unknown close is HOLD.
 export async function runAuditChild(kind, request, stopAt, remainingBytes = AUDIT_LIMITS.stdoutBytes) {
+  need(request?.generatedOnly === true, 'AUDIT_V1_RETIRED');
   need(['NODE', 'POWERSHELL'].includes(kind) && remainingBytes > 0 && remainingBytes <= AUDIT_LIMITS.stdoutBytes, 'AUDIT_CHILD_KIND');
   const available = freemem(), headroomObservedAt = now(); need(available >= AUDIT_LIMITS.reserveBytes, 'AUDIT_RESOURCE_ADMISSION'); const startedAt = now(), mono = performance.now(), end = Math.min(Date.now() + 10000, utc(stopAt));
   need(end - Date.now() > 2000, 'AUDIT_HELPER_WINDOW'); const input = Buffer.from(JSON.stringify(request)); need(input.length <= 65536, 'AUDIT_PUBLIC_INPUT_BOUND');
@@ -212,6 +213,7 @@ function validateIdentity(v) { exact(v, ['deviceId', 'inodeId', 'bytes', 'links'
 function validateMarker(v, name) {exact(v, ['name', 'identity', 'sha256']); need(v.name === name, 'AUDIT_MARKER_NAME'); validateIdentity(v.identity); need(v.identity.links === 1 && v.identity.bytes > 0 && v.identity.bytes < 1024, 'AUDIT_MARKER_LENGTH'); hash(v.sha256);}
 
 export async function runAuditWorker(request) {
+  need(request?.generatedOnly === true, 'AUDIT_V1_RETIRED');
   exact(request, ['schema', 'phase', 'operationId', 'generatedOnly', 'fixtureRoot', 'authorization', 'window', 'startedAt', 'headroom', 'creationParent', 'allocationIdentity', 'pre', 'identities', 'helpers', 'publication', 'generatedFault']);
   need(request.schema === 'forge.inspection08.minimum-audit-worker-request.v1' && typeof request.generatedOnly === 'boolean' && ['ALLOCATE', 'READ', 'VERIFY', 'FINAL'].includes(request.phase), 'AUDIT_WORKER_PHASE'); uuid(request.operationId);
   const bundle = unwireAuditAuthorization(request.authorization), admission = request.generatedOnly ? null : validateAuditAuthorization(bundle);
@@ -258,6 +260,7 @@ export async function runAuditWorker(request) {
 }
 
 export async function collectMinimumAudit({authorization = null, generatedOnly = false, fixtureRoot = null, operationId = null, generatedFault = null} = {}) {
+  need(generatedOnly === true, 'AUDIT_V1_RETIRED');
   need(typeof generatedOnly === 'boolean', 'AUDIT_MODE');
   const admission = generatedOnly ? null : validateAuditAuthorization(authorization); if (generatedOnly) { uuid(operationId); validateAuditGeneratedRoot(fixtureRoot, operationId); need(authorization === null, 'AUDIT_GENERATED_AUTHORITY'); } else operationId = admission.owner.operationId;
   need(generatedFault === null || generatedOnly && ['NODE_READ_STALL', 'PUBLISH_REJECT'].includes(generatedFault), 'AUDIT_GENERATED_FAULT_SCOPE');

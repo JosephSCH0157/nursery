@@ -262,3 +262,5 @@ scripts/lib/h444-er1-inspection09-directory.ps1 text eol=lf
 scripts/test-h444-er1-inspection09-authority.mjs text eol=lf
 docs/database/proposals/h444-er1-inspection09-one-shot-package.json text eol=lf
 docs/database/certification/baseline-v1-current55-expected-v1.json text eol=lf
+scripts/prepare-h444-certification.mjs text eol=lf
+scripts/test-h444-certification.mjs text eol=lf
