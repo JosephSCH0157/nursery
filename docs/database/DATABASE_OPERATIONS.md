@@ -451,13 +451,17 @@ configuration to satisfy these checks. The owner's personal workload is not a
 reason to begin a workstation infrastructure investigation.
 
 The nested Windows/libuv compatibility work concerns local certification
-tooling. The fixed broker/verifier candidate uses the same pinned Node and
-PowerShell runtimes, binds three distinct Node/broker/verifier process identities
-inside the existing maximum-four-process, 1 GiB, three-CPU Job, and retains the
-10-second absolute and monotonic helper ceiling. Its shared-console path requires
-an existing, nonzero, hidden broker console before starting the verifier; the
-verifier must establish that it inherited that same hidden console before any
-private-metadata proof. Source review does not establish native execution.
+tooling. The corrected path keeps the pinned Node and PowerShell broker, and uses
+the [fixed console-free query source](../../scripts/lib/h444-er1-metadata-kernel-query.cs)
+and [bounded builder](../../scripts/lib/h444-er1-metadata-verifier.mjs). The
+12-program source graph and separate binding identify the exact source,
+compiler/configuration, three installed .NET Framework files, build provenance,
+GUI executable and receipt. Bind three distinct Node/broker/verifier identities
+inside the existing maximum-four-process, 1 GiB, three-CPU Job. Retain the
+10-second absolute and monotonic helper ceiling. A GUI PE header or static source
+review alone is insufficient: the verifier must establish actual absence of its
+console, the complete bounded Job membership, limits and context before any
+private-metadata proof.
 
 The December 20 generated R9 diagnostic retained two `CONHOST` actors in an
 incomplete process-list prefix; the five-assigned/four-listed result remained
@@ -466,11 +470,36 @@ observed a completed console API call with no own console handle. It stopped at
 that mandatory guard before verifier creation, kernel approval or the file
 identity probe. Its valid failed-run receipt established Node exit and Job zero
 at `2026-12-20T04:51:21.3092833Z`, before its `04:51:58.865Z` cleanup end; that
-closure is not a successful native proof. Preserve both outcomes. The complete
-metadata native proof, including the failure/stall cases, remains required;
-earlier resource-component proofs and API-reported empty exits cannot replace
-it. These tooling observations do not renew any original execution or custody
-clock or establish a production vulnerability.
+closure is not a successful native proof. All earlier generated HOLDs, unused
+preparations and review records through R11 retain their original dispositions.
+API-reported empty exits and prior component proofs cannot replace missing
+execution evidence.
+
+The reviewed console-free build completed in 6.692 seconds within its unchanged
+20-second work/10-second cleanup window. Generated R12
+(`98faeae1-8142-4400-89dd-4576141f6684`) then established the complete native
+proof on the exact 14-member fixture source vector and binary binding: normal
+completion, a blocked Node event loop, and a synchronous pipe/helper stall.
+Each case observed the console-free verifier, all three required actors within
+four Job members, unchanged limits, actual helper closes, Node exit and Job zero
+before its own cleanup deadline. Each also passed 20 compiled-parser cases and
+the disposable 29-byte native/Node file-identity comparison. The longest query
+broker interval was 916.8078 milliseconds, below 10 seconds; kernel receipts were
+1,600–1,601 bytes within the unchanged 2,048-byte cap. Final raw proof SHA-256 is
+`e354a9709381b24b5f50aaf0ecae0a06091e7c74c16477bc96a29a0bc1a73775`.
+Independent review completed at `05:40:55.385Z` and was published at
+`05:41:54.731Z`, explicitly as later administrative review of held generated
+evidence. It does not claim execution, cleanup or review happened earlier.
+
+Two separate, exact generated-identity observations found their named processes
+absent at their recorded times: 19 PID numbers at `04:30:38.203–04:30:39.057Z`,
+and 20 different numbers at `04:56:40.964–04:56:41.864Z`. They are not one
+simultaneous snapshot or a guarantee of future absence. Three earlier generated
+Node identities were not retained and remain UNKNOWN. Neither observation
+establishes Job zero or timely historical closure. These tooling results do not
+renew original execution/custody clocks, clear Inspection 08, authorize a
+protected audit, certify authentic recovery or establish a production
+vulnerability.
 
 #### Closure states and continuation
 
@@ -534,6 +563,9 @@ metadata-only audit from independently reviewed permission package
 The reform order **does not approve that exact package or execute the audit**.
 Exact-package owner authorization and independently reviewed executable/runtime,
 fixture and preflight bindings are still required before protected observations.
+The current 12-program graph and compiled query binding require an exact
+successor decision; prior package approval cannot be reused as program
+substitution authority.
 The general administrative contract's 16-session maximum does not expand this
 exact successor: its proposed scope permits **one metadata collection only** and
 at most 16 explicitly initiated publication attempts from that same held,

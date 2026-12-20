@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {types} from 'node:util';
 import {administrativeTime as time} from './h444-er1-administrative-closure.mjs';
+import {validateMetadataQueryBinding} from './h444-er1-metadata-verifier.mjs';
 
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const hash=v=>assert.match(v??'',/^[a-f0-9]{64}$/);
@@ -13,9 +14,9 @@ function exact(v,keys){assert.ok(v&&typeof v==='object'&&!types.isProxy(v)&&Obje
 const LIMITS={jobMemoryBytes:1073741824,activeProcesses:4,maximumLogicalCpus:3,jobFlags:8712,hostReserveBytes:2147483648,admissionBytes:3221225472,maximumStdoutBytes:65536,maximumStderrBytes:4096,terminationMilliseconds:10000};
 
 function actor(raw,anchor,phase,e,now){
- exact(raw,['requestBytes','parentCloseBytes']);exact(anchor,['requestSha256','closeSha256','recordSha256','executionPackageSha256']);hash(anchor.executionPackageSha256);if(anchor.recordSha256!==null)hash(anchor.recordSha256);
+ exact(raw,['requestBytes','parentCloseBytes']);exact(anchor,['requestSha256','closeSha256','recordSha256','executionPackageSha256','queryVerifierSha256']);hash(anchor.executionPackageSha256);hash(anchor.queryVerifierSha256);if(anchor.recordSha256!==null)hash(anchor.recordSha256);
  const r=parse(raw.requestBytes,anchor.requestSha256),c=parse(raw.parentCloseBytes,anchor.closeSha256);
- assert.equal(r.schema,'forge.h444-er1.metadata-job.v1');assert.equal(r.profile,'inspection08-metadata','generated_job_cannot_close_authentic_gate');assert.equal(r.phase,phase);assert.equal(r.operationId,e.auditOperationId);assert.equal(r.ownerAuthorizationSha256,e.ownerAuthorizationSha256);assert.equal(r.executionPackageSha256,anchor.executionPackageSha256);assert.equal(r.authenticInputRead,false);assert.equal(r.automaticRetries,0);assert.equal(r.certified,false);assert.deepEqual(r.limits,LIMITS);
+ assert.equal(r.schema,'forge.h444-er1.metadata-job.v1');assert.equal(r.profile,'inspection08-metadata','generated_job_cannot_close_authentic_gate');assert.equal(r.phase,phase);assert.equal(r.operationId,e.auditOperationId);assert.equal(r.ownerAuthorizationSha256,e.ownerAuthorizationSha256);assert.equal(r.executionPackageSha256,anchor.executionPackageSha256);assert.equal(r.authenticInputRead,false);assert.equal(r.automaticRetries,0);assert.equal(r.certified,false);assert.deepEqual(r.limits,LIMITS);validateMetadataQueryBinding(r.queryVerifier);assert.equal(sha(Buffer.from(canonical(r.queryVerifier))),anchor.queryVerifierSha256,'metadata_query_external_binding');
  assert.equal(r.sourceRoot.replaceAll('\\','/').toLowerCase(),'d:/nursery/nursery');assert.equal(r.auditorPath,'scripts/audit-h444-er1-inspection08-late-metadata.mjs');
  const w=r.window;exact(w,['notBefore','workStopsAt','cleanupNotAfter','custodyNotAfter']);const start=time(w.notBefore),issue=time(r.issuedAt),stop=time(w.workStopsAt),end=time(w.cleanupNotAfter);assert.ok(start<=issue&&issue<stop&&end-stop===10000000000n&&end-start<=1800000000000n&&end<=time(w.custodyNotAfter)&&time(w.custodyNotAfter)<=time(e.custodyNotAfter),'metadata_actor_bounded_actual_window');assert.ok(end<=time(phase==='collect'?e.metadataNotAfter:e.recordingNotAfter),'metadata_actor_phase_authority');
  assert.equal(c.requestCanonicalJson,raw.requestBytes.toString('utf8'),'metadata_saved_exact_request_required');assert.equal(c.schema,'forge.h444-er1.metadata-supervisor-close.v1');assert.equal(c.actualClose,true,'metadata_parent_actual_close_required');assert.equal(c.sourceAccessAuthorized,false);assert.equal(c.certified,false);assert.ok(Number.isSafeInteger(c.pid)&&c.pid>0);assert.ok(Number.isSafeInteger(c.code)||typeof c.signal==='string');assert.equal(c.receiptShapeRejected,false);assert.equal(c.stderrBytes,0);assert.ok(issue<=time(c.startedAt)&&time(c.startedAt)<stop&&time(c.startedAt)<=time(c.finishedAt)&&time(c.finishedAt)<=now,'metadata_actor_actual_parent_times');

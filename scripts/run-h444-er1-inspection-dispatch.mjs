@@ -46,7 +46,7 @@ function requireOperatorAdmission(libs,packet,{workload='METADATA_HELPER',phase=
 // Exact direct imports plus their local transitive imports. These are verified
 // as public source bytes before the first dynamic parent import executes.
 export const INSPECTION_PARENT_PROGRAMS=Object.freeze([...Object.values(MODULES),
- 'scripts/lib/h444-er1-administrative-closure.mjs','scripts/lib/h444-er1-inspection08-late-contract.mjs','scripts/lib/h444-er1-inspection08-late-reform.mjs','scripts/lib/h444-er1-inspection08-late-supervisor-closure.mjs',
+ 'scripts/lib/h444-er1-administrative-closure.mjs','scripts/lib/h444-er1-inspection08-late-contract.mjs','scripts/lib/h444-er1-inspection08-late-reform.mjs','scripts/lib/h444-er1-inspection08-late-supervisor-closure.mjs','scripts/lib/h444-er1-metadata-verifier.mjs',
  'scripts/lib/h444-er1-inspection-stage-receipts.mjs','scripts/lib/h444-er1-inventory-rejection.mjs',HOST,DIRECTORY_HELPER]);
 const RESOURCES=Object.freeze(['node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js',
  'node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json','docs/database/certification/storage-full-tail-446.json',
