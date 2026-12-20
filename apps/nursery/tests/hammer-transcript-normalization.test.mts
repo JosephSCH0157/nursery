@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import fsPromises from "node:fs/promises";
 import { createHammerPrepMiddleware } from "../scripts/mw-hammer-prep";
+import { createRecordingGuard, type AdmittedLocalMediaReader } from "../scripts/hammer-dev-media-guard";
 
 type FetchCall = {
   url: string;
@@ -116,7 +117,6 @@ async function main(): Promise<void> {
   process.env.TONGS_SUPABASE_ANON_KEY = "test-anon-key";
   delete process.env.HAMMER_OPENAI_TRANSCRIBE_TIMEOUT_MS;
 
-  const middleware = createHammerPrepMiddleware();
   const ffmpegServer = await startForgeFfmpegStub({
     responseBody: Buffer.from("RIFFfake-transcript-wave", "utf8"),
     events,
@@ -124,6 +124,23 @@ async function main(): Promise<void> {
   process.env.HAMMER_FORGE_FFMPEG_BASE_URL = ffmpegServer.baseUrl;
   process.env.HAMMER_FORGE_FFMPEG_SERVICE_TOKEN_CURRENT = "test-worker-service-token-0000000000000001";
   process.env.HAMMER_TRANSCRIPT_AUDIO_TRANSCODE_BACKEND = "forge";
+  const tempRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), "hammer-transcript-normalization-"));
+  const fixtureGuard = process.platform === "win32" ? createRecordingGuard([tempRoot]) : undefined;
+  const fixtureNames = new Set(["source.wav", "source.webm", "source-audio.webm"]);
+  // The portable branch tests normalization using only these generated inputs.
+  // Windows exercises the real physical admission guard for the same root.
+  const readLocalMedia: AdmittedLocalMediaReader = fixtureGuard?.readMedia ?? (async (request) => {
+    assert.equal(request.root, tempRoot);
+    assert.equal(typeof request.relativePath, "string");
+    const absolutePath = path.resolve(tempRoot, request.relativePath!);
+    assert.equal(path.dirname(absolutePath), tempRoot);
+    assert.ok(fixtureNames.has(path.basename(absolutePath)));
+    if (request.absolutePath) assert.equal(path.resolve(request.absolutePath), absolutePath);
+    const bytes = await fsPromises.readFile(absolutePath);
+    assert.ok(bytes.length <= request.maximumBytes);
+    return { bytes, absolutePath, root: tempRoot, relativePath: path.basename(absolutePath) };
+  });
+  const middleware = createHammerPrepMiddleware({ readLocalMedia });
   const server = await listenServer((req, res) => {
     middleware(req, res, (error) => {
       if (error) {
@@ -137,7 +154,6 @@ async function main(): Promise<void> {
     });
   });
 
-  const tempRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), "hammer-transcript-normalization-"));
   try {
     const mediaName = "source.wav";
     await fsPromises.writeFile(path.join(tempRoot, mediaName), Buffer.from("fake-audio-bytes"));
@@ -358,6 +374,7 @@ async function main(): Promise<void> {
     } else {
       process.env.HAMMER_FORGE_FFMPEG_SERVICE_TOKEN_CURRENT = originalForgeFfmpegServiceToken;
     }
+    await fixtureGuard?.dispose();
     await fsPromises.rm(tempRoot, { recursive: true, force: true });
     await server.close();
     await ffmpegServer.close();
