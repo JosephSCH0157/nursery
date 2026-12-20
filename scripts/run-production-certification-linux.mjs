@@ -50,20 +50,40 @@ export function readGeneratedSources(root) {
 
 // A CLI timeout does not imply that its Docker container stopped. Finally below
 // independently identifies and closes only the task-owned container.
-export function dockerCommand(args, {timeoutMs = 10000, maximumStdout = 262144} = {}) {
+export function dockerCommand(args, {timeoutMs = 10000, maximumStdout = 262144,
+  input = null, captureGeneratedStderr = false, spawnProcess = spawn} = {}) {
   return new Promise(resolveResult => {
+    assert.ok(Array.isArray(args) && args.every(arg => typeof arg === 'string'));
+    assert.ok(Number.isInteger(timeoutMs) && timeoutMs > 0 && timeoutMs <= 900000, 'bounded_cli_timeout');
+    assert.ok(Number.isInteger(maximumStdout) && maximumStdout > 0 && maximumStdout <= 16777216,
+      'bounded_cli_output');
+    assert.equal(typeof captureGeneratedStderr, 'boolean');
+    assert.equal(typeof spawnProcess, 'function');
+    assert.ok(input === null || typeof input === 'string' || Buffer.isBuffer(input), 'bounded_cli_input');
+    const inputBytes = input === null ? 0 : Buffer.byteLength(input);
+    assert.ok(inputBytes <= 16777216, 'bounded_cli_input');
+    const supplied = input === null ? null : Buffer.from(input);
     const transport = localDockerTransport();
-    let out = Buffer.alloc(0), stderrBytes = 0, killed = false, done = false, grace;
-    const startedAt = iso();
-    const child = spawn(transport.executable, [...transport.prefix, ...args], {
-      windowsHide: true, env: transport.environment, stdio: ['ignore', 'pipe', 'pipe']});
+    let out = Buffer.alloc(0), errors = Buffer.alloc(0), stderrBytes = 0;
+    let killed = false, done = false, grace, stdoutEof = false, stderrEof = false;
+    let inputComplete = supplied === null, inputError = false, outputLimitExceeded = false;
+    const startedAt = iso(), monotonicStart = process.hrtime.bigint();
+    const child = spawnProcess(transport.executable, [...transport.prefix, ...args], {
+      windowsHide: true, env: transport.environment, stdio: [supplied ? 'pipe' : 'ignore', 'pipe', 'pipe']});
     const finish = (actualClose, code, signal) => {
       if (done) return; done = true; clearTimeout(timer); clearTimeout(grace);
       if (!actualClose) {
+        child.stdin?.destroy();
         child.stdout.destroy(); child.stderr.destroy(); child.unref();
       }
+      supplied?.fill(0);
       resolveResult({startedAt, finishedAt: iso(), endpoint: transport.endpoint, actualClose, code, signal,
-        killRequested: killed, stderrBytes, stdout: out.toString('utf8'), stdoutSha256: sha(out)});
+        elapsedMilliseconds: Number(process.hrtime.bigint() - monotonicStart) / 1e6,
+        processAdapter: spawnProcess === spawn ? 'LOCAL_DOCKER_CLI' : 'GENERATED_PROCESS_ADAPTER',
+        killRequested: killed, inputBytes, inputComplete, inputError, stdoutEof, stderrEof,
+        outputLimitExceeded, stderrBytes, stdout: out.toString('utf8'), stdoutSha256: sha(out),
+        ...(captureGeneratedStderr ? {generatedStderr: errors.toString('utf8'),
+          generatedStderrSha256: sha(errors)} : {})});
     };
     const stop = () => {
       if (done || killed) return; killed = true;
@@ -72,17 +92,32 @@ export function dockerCommand(args, {timeoutMs = 10000, maximumStdout = 262144} 
     };
     const timer = setTimeout(stop, timeoutMs);
     child.stdout.on('data', bytes => {
-      if (out.length + bytes.length > maximumStdout) stop();
+      if (out.length + bytes.length > maximumStdout) { outputLimitExceeded = true; stop(); }
       else out = Buffer.concat([out, bytes]);
     });
-    child.stderr.on('data', bytes => { stderrBytes += bytes.length; if (stderrBytes > 16384) stop(); });
+    child.stdout.once('end', () => { stdoutEof = true; });
+    child.stderr.once('end', () => { stderrEof = true; });
+    child.stderr.on('data', bytes => {
+      stderrBytes += bytes.length;
+      if (captureGeneratedStderr && errors.length < 16384) {
+        errors = Buffer.concat([errors, bytes.subarray(0, 16384 - errors.length)]);
+      }
+      if (stderrBytes > 16384) { outputLimitExceeded = true; stop(); }
+    });
     child.once('error', () => finish(false, null, null));
     child.once('close', (code, signal) => finish(true, code, signal));
+    if (supplied) {
+      child.stdin.once('finish', () => { inputComplete = true; });
+      child.stdin.once('error', () => { inputError = true; inputComplete = false; stop(); });
+      child.stdin.end(supplied);
+    }
   });
 }
 
 function successful(result) {
-  return result.actualClose && result.code === 0 && result.signal === null && !result.killRequested;
+  return result.actualClose && result.code === 0 && result.signal === null && !result.killRequested
+    && result.inputComplete !== false && result.inputError !== true
+    && result.stdoutEof !== false && result.stderrEof !== false && !result.outputLimitExceeded;
 }
 function inspected(result) {
   assert.ok(successful(result), 'docker_inspection_failed');

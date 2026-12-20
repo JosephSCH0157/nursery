@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {
+ DATABASE_RESTRICT_DEFAULTS_SQL,DATABASE_NORMAL_CLI,DATABASE_CLI_SHA256,
+ readDatabaseMigrationPlan,databaseContainerArgs,databaseContainerName,
+ verifyDatabaseContainer,verifyGeneratedCatalogConvergence,requireCurrentQuenchContract,
+} from './lib/production-certification-database.mjs';
+import {NATIVE_IMAGE_PINS} from './lib/h444-er1-native-fixture.mjs';
+const operationId='11111111-2222-4333-8444-555555555555',candidateSha='a'.repeat(40),id='b'.repeat(64),anchorId='c'.repeat(64);
+const expected={operationId,lane:'permissive',kind:'runner',candidateSha,id,anchorId};
+function inspection(options=expected){
+ const args=databaseContainerArgs(options),get=name=>args[args.indexOf(name)+1];
+ return {Id:options.id,Name:'/'+databaseContainerName(options.operationId,options.lane,options.kind),Image:options.kind==='db'?NATIVE_IMAGE_PINS.postgres:options.kind==='auth'?NATIVE_IMAGE_PINS.auth:NATIVE_IMAGE_PINS.storage,
+  Config:{User:get('--user'),Labels:{'forge.production.database.operation':options.operationId,'forge.production.database.candidate':options.candidateSha,'forge.production.database.lane':options.lane}},
+  Mounts:[],HostConfig:{NetworkMode:get('--network'),Privileged:false,ReadonlyRootfs:true,Binds:null,PortBindings:null,
+   LogConfig:{Type:'none'},RestartPolicy:{Name:'no'},CapDrop:['ALL'],SecurityOpt:['no-new-privileges:true'],
+   Memory:Number(get('--memory').slice(0,-1))*1024**2,MemorySwap:Number(get('--memory-swap').slice(0,-1))*1024**2,
+   NanoCpus:Number(get('--cpus'))*1e9,PidsLimit:256,Ulimits:[{Name:'core',Soft:0,Hard:0}],
+   Tmpfs:Object.fromEntries(args.flatMap((v,i)=>v==='--tmpfs'?[args[i+1]]:[]).map(v=>[v.slice(0,v.indexOf(':')),v.slice(v.indexOf(':')+1)]))}};
+}
+test('fixed selector proves frozen B1 plus shared tail, exact24 prefix and31 pending',()=>{
+ const plan=readDatabaseMigrationPlan(process.cwd());assert.equal(plan.all.length,55);assert.equal(plan.prefix.length,24);
+ assert.equal(plan.all.filter(r=>!plan.prefix.includes(r)).length,31);assert.equal(plan.lineage,'baseline-v1');
+ assert.ok(plan.all.every(r=>r.version==='20261021020814'||r.version>='20261022000000'));
+ assert.equal(plan.config.match(/^port = 5432$/gm)?.length,1);assert.equal(plan.canonicalConfigurationSha256,'855f55f7c2bf89aa84b80a0d6712fac47064bb9520eaca822df66895fdd64ad5');
+});
+test('public CLI exact digest and fixed CLI local-only arguments',()=>{
+ assert.equal(DATABASE_CLI_SHA256,'620a5f6ea7b60f9b4fe112a5d72464ea0e53d04022035641674a2e6d121e0eb5');
+ assert.ok(DATABASE_NORMAL_CLI.includes("'2.84.2'")===false); // Actual version is checked independently by launcher.
+ for(const token of ['127.0.0.1:5432/postgres?sslmode=disable','--agent=no','--yes','/tools/supabase'])assert.ok(DATABASE_NORMAL_CLI.includes(token));
+ for(const forbidden of ['--include-all','migration repair','schema_migrations'])assert.ok(!DATABASE_NORMAL_CLI.includes(forbidden));
+});
+test('restrictive bootstrap removes six explicit ambient grants before B1',()=>{
+ const rows=DATABASE_RESTRICT_DEFAULTS_SQL.split('\n');assert.equal(rows.length,6);
+ for(const kind of ['tables','sequences','functions'])assert.equal(rows.filter(r=>r.includes('on '+kind+' ')).length,2);
+ assert.ok(rows.every(r=>r.endsWith('from anon, authenticated, service_role;')));
+});
+for(const kind of ['db','auth','storage','runner'])test('exact no-egress tmpfs containment '+kind,()=>{
+ const options={...expected,kind};assert.equal(verifyDatabaseContainer(inspection(options),options),true);
+ const args=databaseContainerArgs(options);assert.ok(args.includes('--pull=never'));assert.ok(!args.includes('-p'));assert.ok(!args.includes('--mount'));
+});
+for(const [name,mutate]of Object.entries({
+ wrongId:i=>i.Id='d'.repeat(64),wrongOwner:i=>i.Config.Labels['forge.production.database.operation']='other',
+ writableRoot:i=>i.HostConfig.ReadonlyRootfs=false,hostBind:i=>i.Mounts=[{Type:'bind'}],
+ unexpectedPort:i=>i.HostConfig.PortBindings={'5000/tcp':[{}]},wrongNetwork:i=>i.HostConfig.NetworkMode='bridge',
+ expandedToolTmpfs:i=>i.HostConfig.Tmpfs['/tools']=i.HostConfig.Tmpfs['/tools'].replace('201326592','402653184'),
+ noResourceBound:i=>i.HostConfig.Memory=0,
+ addedCapability:i=>i.HostConfig.CapAdd=['SYS_ADMIN'],extraSecurity:i=>i.HostConfig.SecurityOpt.push('seccomp=unconfined'),
+ hostPid:i=>i.HostConfig.PidMode='host',hostDevice:i=>i.HostConfig.Devices=[{}],borrowedVolume:i=>i.HostConfig.VolumesFrom=['other'],
+}))test('containment rejects '+name,()=>{const info=inspection();mutate(info);assert.throws(()=>verifyDatabaseContainer(info,expected));});
+test('cleanup identity verification does not waive exact resource ownership',()=>{
+ const info=inspection();info.HostConfig.ReadonlyRootfs=false;assert.equal(verifyDatabaseContainer(info,expected,false),true);
+ info.Id='d'.repeat(64);assert.throws(()=>verifyDatabaseContainer(info,expected,false));
+});
+const catalog=(identity,canonical,category='relation')=>({category,identity,canonical:JSON.stringify(canonical)});
+test('full catalog equality accepted without invented expected catalog',()=>{
+ const rows=[catalog('tongs.x',{owner:'postgres'})];assert.deepEqual(verifyGeneratedCatalogConvergence(rows,rows),{applicationObjectsConverged:true,defaultAclDifferences:[],fullCatalogEqual:true});
+});
+test('read-only Quench contract must return exactly one typed true predicate, not merely exit zero',()=>{
+ const row={contract_schema:'forge.quench-current-ci.v1',storage_contract_ok:true};assert.deepEqual(requireCurrentQuenchContract(row),row);
+ for(const value of [null,[],[row],{...row,storage_contract_ok:false},{...row,storage_contract_ok:'t'},{...row,extra:true},{...row,contract_schema:'wrong'}])assert.throws(()=>requireCurrentQuenchContract(value));
+});
+test('only the explicit ambient postgres default grant removal is permitted',()=>{
+ const make=acl=>catalog('*:postgres:r',{schema:null,owner:'postgres',object_type:'r',acl},'default_acl');
+ const a=[make(['postgres=arwdDxtm/postgres','anon=arwdDxtm/postgres'])],b=[];
+ assert.equal(verifyGeneratedCatalogConvergence(a,b).defaultAclDifferences.length,1);
+ assert.throws(()=>verifyGeneratedCatalogConvergence(a,[make(['postgres=arwdDxtm/postgres','authenticated=r/postgres'])]));
+ assert.throws(()=>verifyGeneratedCatalogConvergence([catalog('tongs.a',{owner:'postgres'})],[]));
+ assert.throws(()=>verifyGeneratedCatalogConvergence([catalog('tongs:postgres:r',{schema:'tongs',owner:'postgres',object_type:'r',acl:[]},'default_acl')],[]));
+});
+test('inspection and authentic source paths cannot be supplied through entry point',()=>{
+ const source=readFileSync(new URL('./run-production-certification-database.mjs',import.meta.url),'utf8');
+ assert.ok(source.includes("v==='--prepare'||v==='--execute'||v.startsWith('--review=')||v.startsWith('--output=')"));
+ assert.ok(!source.includes('forge-private-evidence'));assert.ok(!source.includes('accepted-acquisition'));assert.ok(!source.includes('migration repair'));
+});
+
+// Dynamic import waits only for the sibling independently owned fixture module.
+test('independent review rejects stale candidate, invalid publication and self review',async()=>{
+ const {verifyDatabaseSourceReview}=await import('./run-production-certification-database.mjs');
+ const fields={candidateSha,sourceBindingSha256:'d'.repeat(64),now:Date.parse('2026-12-20T12:00:00Z')};
+ const review={schema:'forge.production-generated-database-source-review.v1',verdict:'APPROVED_GENERATED_ONLY',candidateSha,sourceBindingSha256:fields.sourceBindingSha256,independent:true,reviewer:'independent-peer',reviewedAt:'2026-12-20T11:00:00Z'};
+ assert.equal(verifyDatabaseSourceReview(review,fields),true);
+ for(const change of [{candidateSha:'e'.repeat(40)},{sourceBindingSha256:'f'.repeat(64)},{independent:false},{reviewer:'database-operator'},{reviewedAt:'2026-12-20T13:00:00Z'}])assert.throws(()=>verifyDatabaseSourceReview({...review,...change},fields));
+});
+test('documented prepare is read-only mode; mixed, duplicate and unsupported flags are rejected',async()=>{
+ const {parseGeneratedDatabaseArguments}=await import('./run-production-certification-database.mjs');
+ assert.equal(parseGeneratedDatabaseArguments(['--prepare']).execute,false);
+ assert.equal(parseGeneratedDatabaseArguments([]).execute,false);
+ assert.equal(parseGeneratedDatabaseArguments(['--execute','--review=public.json']).execute,true);
+ for(const args of [['--prepare','--execute'],['--prepare','--prepare'],['--execute'],['--prepare','--output='],['--review=one','--review=two'],['--authentic'],['--restore']])assert.throws(()=>parseGeneratedDatabaseArguments(args));
+});
+test('entire Storage fixture validates lifecycle, denial conservation and immutable canonical identity',async()=>{
+ const {runStorageFixture}=await import('./run-production-certification-database.mjs');
+ const ids={actor:'owner',otherActor:'other',workpiece:'workpiece'},identity={ids};let state=null,body=null,n=0;const observations=[];
+ const sql=async query=>query.includes('from storage.objects')?(query.includes('count(*)')?String(state?1:0):JSON.stringify(state)):'fixed-financial-fingerprint';
+ const http=async(path,request={})=>{
+  const owner=request.role==='authenticated'&&request.sub===ids.actor;
+  if(request.method==='DELETE'&&request.role==='service_role'){state=null;body=null;return{status:200};}
+  if(!owner)return{status:403};
+  if(request.method==='DELETE')return{status:200};
+  if(request.method==='POST'){
+   n++;body=request.body;const metadata=JSON.parse(Buffer.from(request.headers['x-metadata'],'base64'));
+   state={id:'11111111-2222-4333-8444-555555555555',version:'generation-'+n,userMetadata:metadata,bytes:body.length,owner:'owner',bucket:'forge-workpieces',name:'workpieces/workpiece/stt/generated-current-tail.bin'};return{status:200};
+  }
+  return{status:200,body:body.toString('base64')};
+ };
+ await runStorageFixture({sql,http,record:(name,value)=>observations.push({name,value}),identity,operationId,lane:'permissive'});
+ assert.equal(n,2);assert.equal(state,null);assert.ok(observations.some(r=>r.name==='Storage-canonical-identity-integrity'));assert.equal(observations.filter(r=>r.name==='Storage-tenant-isolation').length,2);
+});

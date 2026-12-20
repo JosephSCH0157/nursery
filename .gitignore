@@ -46,3 +46,7 @@ tmp_asr_*/
 # machine-local package and browser automation caches
 .pnpm-store/
 .playwright-mcp/
+
+# Public pinned tools and generated disposable certification receipts.
+/artifacts/tmp/production-tools/
+/artifacts/tmp/production-certification/

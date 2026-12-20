@@ -638,6 +638,93 @@ verification lane. It does **not** execute application SQL, Supabase Storage HTT
 an authentic import or current-tail historical convergence. Reports always keep
 those claims false. Do not promote a generated result into production readiness.
 
+#### Generated native database and Storage continuation (December 20)
+
+The separate entrypoint `scripts/run-production-certification-database.mjs`
+extends the policy-only lane. It accepts generated fixtures only, never an
+authentic input, remote database URL, hosted credential or restoration command.
+Preparation is read-only:
+
+```powershell
+node scripts/run-production-certification-database.mjs --prepare
+node --test scripts/test-production-certification-process.mjs scripts/test-production-certification-database.mjs
+```
+
+Execution requires a prior independent source-review receipt bound to the exact
+candidate and normalized source vector, in the ignored public generated-receipt
+directory. Use `--execute --review=<receipt.json> --output=<new-proof.json>`;
+the paths must be beneath `artifacts/tmp/production-certification`. A review
+of generated execution is not confidential-access or restoration authorization.
+
+The fixed selector verifies frozen B1 bytes and the 54 identical shared-tail
+successors. Ordinary Supabase CLI **2.84.2** installs the governed 24-version
+prefix through `20261104071802`, establishes the canonical disposable Hearth/Luna
+prerequisites, then applies the remaining 31 versions through `20261211234322`.
+Both permissive and restrictive bootstrap-default lanes are required. The latter
+revokes exactly the six documented ambient postgres default grants before B1;
+it does not weaken application grants, RLS, functions or fixtures. No historical
+root replay, fake H marker, history repair or `--include-all` is permitted.
+
+The CLI is the official public Linux archive with SHA256
+`620a5f6ea7b60f9b4fe112a5d72464ea0e53d04022035641674a2e6d121e0eb5`.
+Its cache is public ignored tooling, never recovered from private evidence.
+Configuration retains canonical bytes and records only the local `db.port`
+projection from 55322 to 5432 for the isolated loopback namespace.
+
+All resources are task-owned, image-pinned, tmpfs-only, without host mounts,
+ports, external network, capabilities or writable roots. Auth is a migration-only
+process removed before the DB/Storage/runner phase. Memory caps are DB 2560 MiB,
+Storage 512 MiB and runner 768 MiB (3840 MiB concurrent maximum); Auth uses 256 MiB
+in its earlier phase. A separate 192 MiB executable `/tools` tmpfs holds only
+the pinned public CLI; data and temporary-file tmpfs mounts remain noexec.
+Generated-lane host/guest reserves are at least 512 MiB, distinct from any
+confidential inspection admission standard. Record actual cgroup memory peaks,
+CPU counters, OOM/state observations and phase timings; a declared cap is not
+measured consumption. Never restart Docker or unrelated services to pass.
+
+The complete path checks ordinary Storage HTTP creation, readback, replacement,
+metadata/owner/key/object identity, changed provider generation, unauthorized
+read/write/delete conservation, the owner's intentionally withheld direct-delete
+authority, and exact-object service cleanup. Quench uses explicitly
+generated prerequisite rows with all real constraints enabled, then the real
+current-tail decision RPC, fresh-session receipt and applicability readback,
+authorized replay, nonmember denial/RLS, immutable receipts and stale metadata
+and manifest invalidation. These are not thumbnail-rendering, external upload,
+provider dispatch, authentic recovery or physical-device acceptance claims.
+
+Cross-lane application catalog equality is observed, with only the six intended
+ambient default-grant differences permitted. It is not a newly blessed expected
+catalog and cannot replace frozen authoritative catalog or authentic H evidence.
+Cleanup requires exact ownership/identity reconciliation, actual stop/removal
+and an absence check; an ambiguous create or unverifiable cleanup remains HOLD.
+Recheck HEAD, source vector and pinned migration membership after execution.
+
+Existing PR Smoke run `49163772633` must be reused with its precise scope:
+`database:lineage` installed **24 versions** in both bootstrap modes; the financial
+alignment jobs installed **25 versions** through `20261104143249`. Restoring
+pending files for preflight did not apply them. The browser database installed
+all **55 versions in permissive mode**. The native39 restrictive recovery-DDL
+fixture was not restrictive B1 bootstrap. These earlier successful results remain
+valid for those scopes; they did not establish both-mode B1-55 convergence.
+
+#### Inspection 08 minimum closure preparation boundary
+
+`scripts/prepare-h444-er1-inspection08-minimum-closure.mjs --prepare` prepares
+a source-bound proposal only. Its pure validators cover four exact control
+records, eight absence-only controls, the protected zero-byte pending slot,
+final-name absence, directory/ancestor identity and ACL facts, positive NoJob
+causality and a proposed context-bound later kernel-boot witness. No historical
+PID enumeration is proposed. Later boot can establish cessation of unrecorded
+old helpers; it cannot fabricate their actual exit times or timely closure.
+
+The OS literal can operate only on one generated temporary fixture. It cannot
+query live boot state, protected records or original slots. A live collector,
+private publication adapter, independent actual observations and owner adoption
+of the reduced mandatory closure contract remain prerequisites. No supplied
+fixture or preparation PASS resolves the live reservation gate. Original 08
+HOLD/LATE, missing observations and the consumed `5875066c…` audit are immutable.
+Do not repair or rerun the superseded Windows inspection framework.
+
 #### Production relevance and minimum remaining evidence
 
 | Requirement | Classification and minimum evidence |
