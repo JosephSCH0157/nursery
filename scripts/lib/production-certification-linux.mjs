@@ -127,4 +127,3 @@ export function verifyLinuxContainer({inspection,imageId,runId,expectedMounts}={
  const sourceBindings=environment(c.Env,expected);
  return Object.freeze({...identity,sourceBindings,generatedOnly:true,authenticInputRead:false,certified:false});
 }
-
