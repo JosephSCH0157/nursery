@@ -19,12 +19,13 @@ import {
  DATABASE_RESTRICT_DEFAULTS_SQL,databaseContainerName,databaseContainerArgs,verifyDatabaseContainer,
  DATABASE_INSTALL_FILES,DATABASE_NORMAL_CLI,DATABASE_HTTP_CLIENT,databaseJwt,verifyGeneratedCatalogConvergence,DATABASE_SOURCE_HASH_RULE,requireCurrentQuenchContract,
  publicDatabaseToolChunks,DATABASE_TOOL_CHUNK_WRITER,
- DATABASE_CATALOG_COMMITMENTS_SQL,nativeGeneratedCatalogDocument,
+ nativeGeneratedCatalogDocument,
  generatedDatabaseCommandFailure,
  currentNonSpendingFinancialFixture,
  DATABASE_DRAFT_POLICY_REFERENCE,DATABASE_FINANCIAL_FIXTURE_ABSENCE_SQL,requireFinancialFixtureAbsence,
  DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL,readApprovedPrefixCatalog,compareApprovedPrefixCatalog,
  DATABASE_LOCALE_POLICY,verifyDatabaseImageLocale,verifyDatabaseRuntimeLocale,DATABASE_RUNTIME_LOCALE_SQL,
+ readApprovedCheckpointCatalog,databaseCatalogCheckpointSql,nativeGeneratedCatalogCheckpoint,databaseCatalogDeltaSql,validateGeneratedCatalogDelta,databaseCatalogExistingFileProbeSql,
 } from './lib/production-certification-database.mjs';
 const iso=()=>new Date().toISOString();
 const successful=r=>r.actualClose&&r.code===0&&r.signal===null&&!r.killRequested&&r.inputComplete===true&&r.inputError===false&&r.stdoutEof===true&&r.stderrEof===true&&r.outputLimitExceeded===false;
@@ -66,7 +67,7 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
  const sourceBindingSha256=databaseSha(JSON.stringify(sources));
  const result={schema:'forge.production-generated-database-proof.v1',evidenceKind:'GENERATED_LINUX_B1_ONLY',operationId,candidateSha,
   startedAt:iso(),finishedAt:null,status:'PREPARED',sourceBindingSha256,sourceHashRule:DATABASE_SOURCE_HASH_RULE,sources,cli:{...cli,path:'public ignored tool cache'},
-  lineage:'baseline-v1',prefixVersions:plan.prefix.map(r=>r.version),tailVersions:plan.versions,
+  lineage:'baseline-v1',prefixVersions:plan.prefix.map(r=>r.version),checkpointVersions:plan.checkpoint26.map(r=>r.version),tailVersions:plan.versions,
   canonicalConfigurationSha256:plan.canonicalConfigurationSha256,localConfigurationSha256:plan.localConfigurationSha256,configurationProjection:plan.projection,
   lanes:[],commands:[],cleanup:[],limitations:['No authentic historical root or restoration executed.','Generated cross-lane catalogs are observations, not an authoritative expected H/B1 catalog.'],
   authenticInputAccessed:false,historicalRestorationCertified:false,certificationPass:false,deploymentAuthorized:false};
@@ -226,11 +227,30 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     const luna=readFileSync(join(root,'supabase/tests/fixtures/canonical_luna_provider_alignment_authority.sql'),'utf8');
     await sql("set forge.provider_alignment_fixture='disposable-baseline-v1';\n"+luna,{label:'guarded-generated-Luna-predecessor'});
     await capture('post-fixture');await metrics('prefix');
+    await install(plan.checkpoint26);await migrate();
+    assert.deepEqual((await sql('select version from supabase_migrations.schema_migrations order by version;')).split('\n'),plan.checkpoint26.map(r=>r.version));
+    try{
+     const text=await sql(DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL,{label:'approved-checkpoint26-default-context'}),{captureSearchPath,...payload}=JSON.parse(Buffer.from(text.replaceAll('\n',''),'base64').toString());
+     const actual=nativeGeneratedCatalogDocument(payload);delete actual.comparisonRows;proof.checkpoint26DefaultCatalog=actual;
+     proof.approvedCheckpoint26Gate=compareApprovedPrefixCatalog(actual,readApprovedCheckpointCatalog(root),captureSearchPath);
+     proof.checkpoint26DefaultContext={captureSearchPath,defaultSearchPathLeftUnset:true,historicalSearchPathRecorded:false,base64OutputBytes:Buffer.byteLength(text)};
+    }catch(error){proof.approvedCheckpoint26Gate={status:'CAPTURE_OR_COMPARISON_FAILED',reason:sanitize(error.message),canonicalQualificationHeld:true};}
+    record('approved-checkpoint26-independent-gate',proof.approvedCheckpoint26Gate);
+    const checkpointText=await sql(databaseCatalogCheckpointSql(),{label:'checkpoint26-same-context-complete-snapshot'}),checkpoint=nativeGeneratedCatalogCheckpoint(JSON.parse(Buffer.from(checkpointText.replaceAll('\n',''),'base64').toString()));
+    proof.checkpoint26PgCatalog=checkpoint;record('checkpoint26-complete-canonical-file',{...checkpoint.snapshot,sourceRowCount:checkpoint.catalog.objectCount,sourceAggregateSha256:checkpoint.catalog.contractSha256,captureSearchPath:checkpoint.captureSearchPath,base64OutputBytes:Buffer.byteLength(checkpointText)});
+    const checkpointStat=await must('checkpoint26-owned-file-mode',['exec',db,'stat','-c','%a %h %u %g %s',checkpoint.snapshot.path]);assert.equal(checkpointStat,'600 1 100 101 '+checkpoint.snapshot.bytes,'private_task_owned_generated_snapshot');
+    let overwriteRejected=false;try{await sql(databaseCatalogExistingFileProbeSql(),{label:'checkpoint26-existing-file-rejection'});}catch(error){
+     const closed=result.commands.at(-1);assert.ok(closed.actualClose&&Number.isInteger(closed.code)&&closed.code>0&&closed.signal===null&&!closed.killRequested&&closed.inputComplete&&!closed.inputError&&closed.stdoutEof&&closed.stderrEof&&!closed.outputLimitExceeded,'expected_rejection_requires_actual_complete_close');
+     assert.ok(error.message.includes('generated_catalog_snapshot_already_exists'),'only_exact_existing_file_rejection_is_expected');overwriteRejected=true;
+    }assert.equal(overwriteRejected,true,'existing_generated_snapshot_must_never_be_overwritten');
+    const retainedSnapshot=await qjson(`select jsonb_build_object('sha256',encode(sha256(pg_read_binary_file(${quote(checkpoint.snapshot.path)})),'hex'),'creationIsNull',(pg_stat_file(${quote(checkpoint.snapshot.path)})).creation is null);`);assert.equal(retainedSnapshot.sha256,checkpoint.snapshot.sha256);record('existing-binary-snapshot-preserved-after-rejection',{...retainedSnapshot,exactExpectedRejection:true});
     await install(plan.all);await migrate();
     assert.deepEqual((await sql('select version from supabase_migrations.schema_migrations order by version;')).split('\n'),plan.versions);
-    await capture('tail');record('normal-CLI-full-tail',{count:55,pendingApplied:31,head:plan.head,marker:await sql('select lineage from forge_meta.database_lineage where singleton;'),versionsSha256:databaseSha(plan.versions.join('\n'))});
-    const catalogText=await sql(DATABASE_CATALOG_COMMITMENTS_SQL,{label:'complete-native-catalog-commitments'});
-    proof.catalog=nativeGeneratedCatalogDocument(JSON.parse(Buffer.from(catalogText.replaceAll('\n',''),'base64').toString()));
+    await capture('tail');record('normal-CLI-full-tail',{count:55,pendingAppliedAfter24:2,pendingAppliedAfter26:29,head:plan.head,marker:await sql('select lineage from forge_meta.database_lineage where singleton;'),versionsSha256:databaseSha(plan.versions.join('\n'))});
+    const catalogText=await sql(databaseCatalogDeltaSql(),{label:'complete-native-catalog-and-canonical-delta'}),delta=validateGeneratedCatalogDelta(JSON.parse(Buffer.from(catalogText.replaceAll('\n',''),'base64').toString()),checkpoint);
+    proof.catalog=delta.catalog;proof.catalogDelta=delta.observations;
+    const finalStat=await must('checkpoint55-owned-file-mode',['exec',db,'stat','-c','%a %h %u %g %s',delta.observations.afterSnapshot.path]);assert.equal(finalStat,'600 1 100 101 '+delta.observations.afterSnapshot.bytes,'private_task_owned_generated_snapshot');
+    record('complete-canonical-delta-summary',{beforeCount:checkpoint.catalog.objectCount,afterCount:proof.catalog.objectCount,changedKeys:delta.observations.changes.length,beforeSnapshotUnchanged:true,allChangedFieldsRetained:true,expectedFull55Adopted:false});
     proof.catalogRows=proof.catalog.comparisonRows;delete proof.catalog.comparisonRows;
     record('complete-catalog-commitment-transport',{base64OutputBytes:Buffer.byteLength(catalogText),objectCount:proof.catalog.objectCount,canonicalQuerySha256:proof.catalog.canonicalQuerySha256,allRowsCommitted:true});
     record('ambient-default-ACL',proof.catalogRows.filter(r=>r.category==='default_acl'));
@@ -268,7 +288,7 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
   assert.ok(result.cleanup.every(r=>r.status==='REMOVED_VERIFIED'),'unresolved_creation_or_cleanup_HOLD');
   result.finalSourceAndMigrationGuard={observedAt:iso(),candidateSha,sourceBindingSha256,exactUnchanged:true};
   result.generatedCurrentTailVerified=true;
-  result.canonicalPrefixQualified=result.lanes.every(row=>row.approvedPrefixGate?.status==='PASS_APPROVED_PREFIX');
+  result.canonicalPrefixQualified=result.lanes.every(row=>row.approvedPrefixGate?.status==='PASS_APPROVED_PREFIX'&&row.approvedCheckpoint26Gate?.status==='PASS_APPROVED_PREFIX');
   result.status=result.canonicalPrefixQualified?'GENERATED_VERIFIED':'GENERATED_VERIFIED_CANONICAL_PREFIX_HELD';
  }catch(e){result.status='FAILED';result.reason=sanitize(e.message);}
  finally{result.finishedAt=iso();}

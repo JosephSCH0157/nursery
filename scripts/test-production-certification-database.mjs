@@ -14,6 +14,8 @@ import {
  requireFinancialFixtureAbsence,DATABASE_DRAFT_POLICY_REFERENCE,
  DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL,DATABASE_CATALOG_COMMITMENTS_SQL,readApprovedPrefixCatalog,compareApprovedPrefixCatalog,
  DATABASE_LOCALE_POLICY,DATABASE_BOOTSTRAP,verifyDatabaseImageLocale,verifyDatabaseRuntimeLocale,
+ readApprovedCheckpointCatalog,DATABASE_CHECKPOINT_HEAD,DATABASE_CATALOG_SNAPSHOT_PATHS,DATABASE_CATALOG_SNAPSHOT_MAX_BYTES,
+ databaseCatalogCheckpointSql,databaseCatalogDeltaSql,nativeGeneratedCatalogCheckpoint,validateGeneratedCatalogDelta,
 } from './lib/production-certification-database.mjs';
 import {LOCAL_WRAPPERS_FINGERPRINT_SHA256} from './lib/forge-catalog-production-normalization.mjs';
 import {catalogDocument,CATALOG_QUERY_SHA256} from './lib/storage-quench-intervention.mjs';
@@ -171,6 +173,36 @@ test('approved prefix reuses exact frozen expectation and wrapper-only exception
 });
 test('full catalog equality accepted without invented expected catalog',()=>{
  const rows=[catalog('tongs.x',{owner:'postgres'})];assert.deepEqual(verifyGeneratedCatalogConvergence(rows,rows),{applicationObjectsConverged:true,defaultAclDifferences:[],fullCatalogEqual:true});
+});
+test('approved26 remains the exact frozen default-context reference with all nine ACLs',()=>{
+ const reference=readApprovedCheckpointCatalog(process.cwd());assert.equal(reference.rawSha256,'fef1a6263a81f9facefd485958b489573b18c2dca08f7dd1c54ae26086f24e0e');assert.equal(reference.cAggregateSha256,'ed55b1897bea55053c58b6dd8f4c47a16cc9dbfe729de3ccb09052fbf1ddebb9');assert.equal(reference.entries.filter(r=>r.category==='default_acl').length,9);
+ assert.equal(compareApprovedPrefixCatalog({objectCount:reference.entries.length,entries:reference.entries,contractSha256:reference.cAggregateSha256},reference,'"$user", public').status,'PASS_APPROVED_PREFIX');
+ const plan=readDatabaseMigrationPlan(process.cwd());assert.equal(plan.checkpoint26.length,26);assert.equal(plan.checkpoint26.at(-1).version,DATABASE_CHECKPOINT_HEAD);assert.equal(plan.all.length-plan.checkpoint26.length,29);
+});
+function deltaFixture(){
+ const original=[catalog('tongs.a',{owner:'postgres',definition:'select 1',configuration:['search_path=pg_catalog']}),catalog('tongs.b',{rls:true,acl:['owner']}),catalog('tongs.c',{columns:['legacy']}),catalog('tongs.d',{dependencies:['x']}),catalog('*:postgres:r',{acl:['owner']},'default_acl')];
+ const final=[original[0],catalog('tongs.b',{rls:false,acl:['owner'],definition:'UTF8 π🙂\nline'}),original[3],original[4],catalog('tongs.e',{owner:'postgres',complete:['new','fields']})];
+ const native=rows=>{const doc=catalogDocument(rows);return{schema:'forge.generated-catalog-native-commitments.v1',canonicalQuerySha256:CATALOG_QUERY_SHA256,rowCount:rows.length,sourceRowCount:rows.length,sourceAggregateSha256:doc.contractSha256,rows:rows.map(r=>({...r,sha256:databaseSha(r.canonical),canonical:r.category==='default_acl'?r.canonical:null}))};};
+ const before=nativeGeneratedCatalogCheckpoint({...native(original),captureSearchPath:'pg_catalog',snapshot:{path:DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26,bytes:123,sha256:'a'.repeat(64)}});
+ const part=r=>r?{sha256:databaseSha(r.canonical),canonical:r.canonical}:null;
+ const value={schema:'forge.generated-catalog-complete-delta.v1',canonicalQuerySha256:CATALOG_QUERY_SHA256,captureSearchPath:'pg_catalog',beforeSnapshot:{...before.snapshot},afterSnapshot:{path:DATABASE_CATALOG_SNAPSHOT_PATHS.final55,bytes:234,sha256:'b'.repeat(64)},beforeSourceRowCount:before.catalog.objectCount,beforeSourceAggregateSha256:before.catalog.contractSha256,afterCatalog:native(final),
+  changes:[{category:'relation',identity:'tongs.b',change:'CHANGED',before:part(original[1]),after:part(final[1])},{category:'relation',identity:'tongs.c',change:'DELETED',before:part(original[2]),after:null},{category:'relation',identity:'tongs.e',change:'ADDED',before:null,after:part(final[4])}]};return{before,value};
+}
+test('same-context canonical delta preserves full changed/add/delete bodies and all original row commitments',()=>{
+ const{before,value}=deltaFixture(),result=validateGeneratedCatalogDelta(value,before);assert.equal(result.catalog.objectCount,5);assert.equal(result.observations.completeDeltaMembershipVerified,true);assert.equal(result.observations.expectedFull55Adopted,false);assert.equal(result.observations.changes[0].after.canonical,value.changes[0].after.canonical);assert.equal(result.catalog.comparisonRows.filter(r=>r.category==='default_acl').length,1);
+});
+for(const[name,mutate]of Object.entries({
+ missingChanged:v=>v.changes.pop(),duplicateKey:v=>v.changes[1]=v.changes[0],changedNonAclField:v=>v.changes[0].after.canonical+=' altered',
+ missingBefore:v=>v.changes[0].before=null,extraCanonicalField:v=>v.changes[0].after.filtered=true,wrongKind:v=>v.changes[0].change='ADDED',
+ beforeFileChanged:v=>v.beforeSnapshot.sha256='c'.repeat(64),otherSnapshotPath:v=>v.afterSnapshot.path='/tmp/other',
+ oversizedSnapshot:v=>v.afterSnapshot.bytes=DATABASE_CATALOG_SNAPSHOT_MAX_BYTES+1,contextDrift:v=>v.captureSearchPath='public',beforeCountDrift:v=>v.beforeSourceRowCount--,
+ beforeAggregateDrift:v=>v.beforeSourceAggregateSha256='c'.repeat(64),queryDrift:v=>v.canonicalQuerySha256='c'.repeat(64),missingUnchangedCommitment:v=>v.afterCatalog.rows.shift(),
+}))test('complete catalog delta rejects '+name,()=>{const{before,value}=deltaFixture();mutate(value);assert.throws(()=>validateGeneratedCatalogDelta(value,before));});
+test('binary snapshot SQL stays in fixed task-owned existing data tmpfs and complete unmodified catalog query context',()=>{
+ const before=databaseCatalogCheckpointSql(),after=databaseCatalogDeltaSql();for(const sql of[before,after]){assert.match(sql,/REPEATABLE READ READ ONLY/);assert.match(sql,/SET LOCAL search_path=pg_catalog/);assert.match(sql,/WITH\(FORMAT BINARY\)/);assert.ok(sql.includes(DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26));assert.doesNotMatch(sql,/ALTER DEFAULT PRIVILEGES|migration repair|include-all|CREATE SCHEMA|DROP SCHEMA/);}
+ assert.match(before,/pg_stat_file\([^\n]+,true\)\)\.size IS NOT NULL/);assert.doesNotMatch(before,/IF pg_stat_file\([^\n]+\) IS NOT NULL/);assert.match(before,/n IS NULL OR n<1/);assert.match(after,/n IS NULL OR n<1/);
+ assert.match(after,/PRIMARY KEY\(category,identity\)/);assert.match(after,/FULL JOIN|full join/);assert.match(after,/canonical is distinct from/);assert.ok(after.indexOf('CREATE TEMP TABLE')<after.indexOf('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'));assert.match(after,/ROLLBACK;\s*DROP TABLE pg_temp\./);assert.ok(after.includes(DATABASE_CATALOG_SNAPSHOT_PATHS.final55));assert.equal(DATABASE_CATALOG_SNAPSHOT_MAX_BYTES*2,128*1024**2);
+ const runner=readFileSync(new URL('./run-production-certification-database.mjs',import.meta.url),'utf8');assert.match(runner,/maximumStdout:8\*1024\*\*2/);assert.match(runner,/pendingAppliedAfter26:29/);
 });
 test('read-only Quench contract must return exactly one typed true predicate, not merely exit zero',()=>{
  const row={contract_schema:'forge.quench-current-ci.v1',storage_contract_ok:true};assert.deepEqual(requireCurrentQuenchContract(row),row);
