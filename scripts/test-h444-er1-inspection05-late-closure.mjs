@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {resolve} from 'node:path';
 import * as late from './lib/h444-er1-inspection05-late-closure.mjs';
 import * as standing from './lib/h444-er1-standing-inspection-authority.mjs';
 import * as method from './audit-h444-er1-inspection05-late-metadata.mjs';
@@ -53,7 +54,10 @@ test('normal standing session remains expired and no production order is replace
 });
 
 test('public method and pure gate agree on every bound name, hash, PID and runtime',()=>{
- assert.deepEqual(method.LATE05_KNOWN_PIDS,late.INSPECTION05_NAMED_PIDS);assert.deepEqual(method.LATE05_RECORDS,late.INSPECTION05_NAMED_RECORDS);assert.deepEqual(method.LATE05_ABSENT,late.INSPECTION05_ABSENT_RECORDS);assert.deepEqual(method.LATE05_SLOT,late.INSPECTION05_SLOT);assert.deepEqual(method.LATE05_PROGRAM_PATHS,late.INSPECTION05_PROGRAM_PATHS);assert.deepEqual(method.LATE05_RUNTIME,late.INSPECTION05_RUNTIME_PINS);assert.equal(method.LATE05_OWNER_RECORD_SHA,late.INSPECTION05_LATE_OWNER_RECORD_SHA256);assert.equal(method.LATE05_OWNER_TEXT_SHA,late.INSPECTION05_LATE_OWNER_TEXT_SHA256);assert.equal(method.LATE05_POLICY_SHA,late.INSPECTION05_STANDING_POLICY_SHA256);
+ // The Windows method resolves its literals on import; off-host tests compare
+ // that representation without changing the pure contract's Windows pins.
+ const resolvedRuntime=Object.fromEntries(Object.entries(late.INSPECTION05_RUNTIME_PINS).map(([role,pin])=>[role,{...pin,absolutePath:resolve(pin.absolutePath.replaceAll('\\','/'))}]));
+ assert.deepEqual(method.LATE05_KNOWN_PIDS,late.INSPECTION05_NAMED_PIDS);assert.deepEqual(method.LATE05_RECORDS,late.INSPECTION05_NAMED_RECORDS);assert.deepEqual(method.LATE05_ABSENT,late.INSPECTION05_ABSENT_RECORDS);assert.deepEqual(method.LATE05_SLOT,late.INSPECTION05_SLOT);assert.deepEqual(method.LATE05_PROGRAM_PATHS,late.INSPECTION05_PROGRAM_PATHS);assert.deepEqual(method.LATE05_RUNTIME,resolvedRuntime);if(process.platform==='win32')assert.deepEqual(method.LATE05_RUNTIME,late.INSPECTION05_RUNTIME_PINS);assert.equal(method.LATE05_OWNER_RECORD_SHA,late.INSPECTION05_LATE_OWNER_RECORD_SHA256);assert.equal(method.LATE05_OWNER_TEXT_SHA,late.INSPECTION05_LATE_OWNER_TEXT_SHA256);assert.equal(method.LATE05_POLICY_SHA,late.INSPECTION05_STANDING_POLICY_SHA256);
 });
 
 test('complete pure closure verifies five raw records without granting another inspection',()=>{
