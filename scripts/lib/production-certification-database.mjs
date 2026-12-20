@@ -317,13 +317,17 @@ WITH before_summary AS(select count(*) row_count,encode(sha256(convert_to(string
  'rowCount',count(*),'sourceRowCount',(select row_count from after_summary),'sourceAggregateSha256',(select aggregate_sha256 from after_summary),
  'rows',jsonb_agg(to_jsonb(c)order by category COLLATE "C",identity COLLATE "C"))from committed c),
  'changes',coalesce((select jsonb_agg(to_jsonb(d)order by category COLLATE "C",identity COLLATE "C")from changes d),'[]'::jsonb)) document),
- canonical_parts AS MATERIALIZED(SELECT p.part->>'canonical' canonical FROM original_document,
- LATERAL jsonb_array_elements(document->'changes') r,
- LATERAL(VALUES(r->'before'),(r->'after'))p(part) WHERE p.part<>'null'::jsonb),
+ canonical_parts AS MATERIALIZED(SELECT r.change_ordinal,p.side,p.part->>'canonical' canonical FROM original_document,
+ LATERAL jsonb_array_elements(document->'changes')WITH ORDINALITY r(c,change_ordinal),
+ LATERAL(VALUES(0,r.c->'before'),(1,r.c->'after'))p(side,part) WHERE p.part<>'null'::jsonb),
+ canonical_chunks AS MATERIALIZED(SELECT p.change_ordinal,p.side,l.line_ordinal,s.chunk_ordinal,s.segment COLLATE "C" segment FROM canonical_parts p,
+ LATERAL unnest(${catalogSplitSql('p.canonical',"chr(92)||'n'")})WITH ORDINALITY l(line,line_ordinal),
+ LATERAL unnest(${catalogSplitSql('l.line',"', '")})WITH ORDINALITY s(segment,chunk_ordinal)),
  segment_dictionary AS MATERIALIZED(SELECT segment,row_number()OVER(ORDER BY segment COLLATE "C")-1 id FROM(
- SELECT DISTINCT segment COLLATE "C" segment FROM canonical_parts,
- LATERAL unnest(${catalogSplitSql('canonical',"chr(92)||'n'")})l(line),
- LATERAL unnest(${catalogSplitSql('line',"', '")})s(segment))unique_segments),
+ SELECT DISTINCT segment FROM canonical_chunks)unique_segments),
+ referenced_chunks AS MATERIALIZED(SELECT c.change_ordinal,c.side,c.line_ordinal,c.chunk_ordinal,d.id FROM canonical_chunks c JOIN segment_dictionary d USING(segment)),
+ referenced_lines AS MATERIALIZED(SELECT change_ordinal,side,line_ordinal,jsonb_agg(id ORDER BY chunk_ordinal)refs FROM referenced_chunks GROUP BY change_ordinal,side,line_ordinal),
+ canonical_references AS MATERIALIZED(SELECT change_ordinal,side,jsonb_agg(refs ORDER BY line_ordinal)refs FROM referenced_lines GROUP BY change_ordinal,side),
  compact_document AS(SELECT document,jsonb_build_object('schema','forge.generated-catalog-complete-delta-wire.v2',
  'canonicalSegments',coalesce((SELECT jsonb_agg(segment ORDER BY id)FROM segment_dictionary),'[]'::jsonb),
  'canonicalQuerySha256',document->'canonicalQuerySha256','capture',jsonb_build_array(document->'captureCurrentUser',document->'captureSessionUser',document->'captureSearchPath'),
@@ -332,15 +336,11 @@ WITH before_summary AS(select count(*) row_count,encode(sha256(convert_to(string
  'afterCatalog',jsonb_build_array(document#>'{afterCatalog,rowCount}',document#>'{afterCatalog,sourceRowCount}',document#>'{afterCatalog,sourceAggregateSha256}',
  (SELECT jsonb_agg(jsonb_build_array(r->'category',r->'identity',r->'sha256',r->'canonical')ORDER BY ordinal) FROM jsonb_array_elements(document#>'{afterCatalog,rows}') WITH ORDINALITY t(r,ordinal))),
  'changes',(SELECT coalesce(jsonb_agg(jsonb_build_array(r->'category',r->'identity',r->'change',
- CASE WHEN r->'before'='null'::jsonb THEN 'null'::jsonb ELSE jsonb_build_array(r#>'{before,sha256}',
- (SELECT jsonb_agg((SELECT jsonb_agg(d.id ORDER BY s.ordinal)FROM unnest(${catalogSplitSql('l.line',"', '")})WITH ORDINALITY s(segment,ordinal)
- JOIN segment_dictionary d ON d.segment=s.segment COLLATE "C")ORDER BY l.ordinal)
- FROM unnest(${catalogSplitSql("r#>>'{before,canonical}'","chr(92)||'n'")})WITH ORDINALITY l(line,ordinal))) END,
- CASE WHEN r->'after'='null'::jsonb THEN 'null'::jsonb ELSE jsonb_build_array(r#>'{after,sha256}',
- (SELECT jsonb_agg((SELECT jsonb_agg(d.id ORDER BY s.ordinal)FROM unnest(${catalogSplitSql('l.line',"', '")})WITH ORDINALITY s(segment,ordinal)
- JOIN segment_dictionary d ON d.segment=s.segment COLLATE "C")ORDER BY l.ordinal)
- FROM unnest(${catalogSplitSql("r#>>'{after,canonical}'","chr(92)||'n'")})WITH ORDINALITY l(line,ordinal))) END)ORDER BY ordinal),'[]'::jsonb)
- FROM jsonb_array_elements(document->'changes')WITH ORDINALITY t(r,ordinal))) compact FROM original_document),
+ CASE WHEN r->'before'='null'::jsonb THEN 'null'::jsonb ELSE jsonb_build_array(r#>'{before,sha256}',b.refs) END,
+ CASE WHEN r->'after'='null'::jsonb THEN 'null'::jsonb ELSE jsonb_build_array(r#>'{after,sha256}',a.refs) END)ORDER BY ordinal),'[]'::jsonb)
+ FROM jsonb_array_elements(document->'changes')WITH ORDINALITY t(r,ordinal)
+ LEFT JOIN canonical_references b ON b.change_ordinal=t.ordinal AND b.side=0
+ LEFT JOIN canonical_references a ON a.change_ordinal=t.ordinal AND a.side=1)) compact FROM original_document),
  measured AS(SELECT document,compact,octet_length(convert_to(document::text,'UTF8')) original_bytes,octet_length(convert_to(compact::text,'UTF8')) compact_bytes FROM compact_document)
 SELECT CASE WHEN compact_bytes<=${DATABASE_CATALOG_OUTPUT_MAX_BYTES-1} THEN compact ELSE jsonb_build_object('schema','forge.generated-catalog-delta-output-hold.v1','status','HOLD_OUTPUT_LIMIT',
  'originalBytes',original_bytes,'compactBytes',compact_bytes,'limitBytes',${DATABASE_CATALOG_OUTPUT_MAX_BYTES},'sourceRows',(SELECT row_count FROM after_summary),'changeRows',(SELECT count(*)FROM changes),

@@ -213,7 +213,8 @@ test('both fixed delimiters preserve empty, consecutive, leading, trailing and e
   const{value}=deltaFixture();value.changes[0].before={sha256:databaseSha(text),canonical:text};value.changes[0].after={sha256:databaseSha(text+'changed'),canonical:text+'changed'};
   const expanded=decodeGeneratedCatalogDeltaWire(JSON.stringify(compactDeltaFixture(value)));assert.deepEqual(expanded,value);assert.equal(databaseSha(expanded.changes[0].before.canonical),value.changes[0].before.sha256);
  }
- const sql=databaseCatalogDeltaSql(snapshotFixture());assert.equal((sql.match(/chr\(92\)\|\|'n'/g)??[]).length,3);assert.equal((sql.match(/THEN ARRAY\[''\]::text\[\]/g)??[]).length,6);
+ const sql=databaseCatalogDeltaSql(snapshotFixture());assert.equal((sql.match(/chr\(92\)\|\|'n'/g)??[]).length,1);assert.equal((sql.match(/THEN ARRAY\[''\]::text\[\]/g)??[]).length,2);
+ const wire=sql.slice(sql.indexOf(' compact_document AS('),sql.indexOf(' measured AS('));assert.doesNotMatch(wire,/unnest\(|JOIN segment_dictionary/);assert.match(sql,/referenced_chunks AS MATERIALIZED/);assert.match(sql,/jsonb_agg\(id ORDER BY chunk_ordinal\)/);assert.match(sql,/jsonb_agg\(refs ORDER BY line_ordinal\)/);assert.match(wire,/b.side=0/);assert.match(wire,/a.side=1/);
 });
 for(const[name,mutate]of Object.entries({duplicateSegment:v=>v.canonicalSegments.splice(0,0,v.canonicalSegments[0]),
  reversedDictionary:v=>v.canonicalSegments.reverse(),unusedSegment:v=>v.canonicalSegments.push('\uffffunused'),invalidUTF8:v=>v.canonicalSegments.push('\ud800'),
