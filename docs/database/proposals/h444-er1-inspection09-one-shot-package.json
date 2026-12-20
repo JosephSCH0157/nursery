@@ -1,12 +1,12 @@
 {
   "schema": "forge.h444-er1.inspection09-one-shot-package.v1",
   "profile": "accepted-inspection09-one-shot-v1",
-  "preparedAt": "2026-12-20T15:23:30.487Z",
+  "preparedAt": "2026-12-20T16:35:44.735Z",
   "status": "DRAFT_NOT_DISPATCHABLE",
   "dispatchReady": false,
   "signingDisposition": "CONDITIONAL_OWNER_DECISION_WITH_MANDATORY_LIVE_PREFLIGHT_HOLD",
   "minimumGeneratedNativeComponentPassAccepted": true,
-  "sourceCandidate": "3d8b7ccc38cdfcafc97810619dd3a3195176b20d",
+  "sourceCandidate": "f3d9da467cb4c1171c334fbf15fd5be82486280e",
   "sourceBindingSha256": "335537a38954786e42ac3920671139b4fa53c6890c439bd3234869c870dd6f03",
   "sourceBindings": {
     "programs": [
@@ -1149,10 +1149,10 @@
     "maximumDrainChecks": 16,
     "jobFlags": 8712
   },
-  "minimum08AuditPackageSha256": "0740b3fb13f1997e5374ae8b96157eda2ef51eee2229bacf671d0b5a003e51a3",
+  "minimum08AuditPackageSha256": "a050debd55ac93c6e8fef5bb7466d933d18fe1723fac04b43a91cecd9e4fde23",
   "minimum08AuditPackage": {
     "schema": "forge.inspection08.minimum-audit-package.v1",
-    "candidate": "3d8b7ccc38cdfcafc97810619dd3a3195176b20d",
+    "candidate": "f3d9da467cb4c1171c334fbf15fd5be82486280e",
     "programs": [
       {
         "path": "scripts/lib/h444-er1-inspection08-minimum-audit.mjs",
@@ -1222,7 +1222,7 @@
     "generatedObservationStatus": "GENERATED_FIXTURE_VERIFIED_PENDING_INDEPENDENT_REVIEW",
     "independentReviewStatus": "GENERATED_FIXTURE_VERIFIED_ONLY",
     "generatedComponentSourceCandidate": "386921320ac0e81b4fb954c6a22f5dca30788947",
-    "qualifiedAgainstSourceCandidate": "3d8b7ccc38cdfcafc97810619dd3a3195176b20d",
+    "qualifiedAgainstSourceCandidate": "f3d9da467cb4c1171c334fbf15fd5be82486280e",
     "exactFiveSourceBytesUnchanged": true,
     "wholeFinalCandidateRerunClaimed": false,
     "generatedNativeCasesPassed": 3,
@@ -1246,8 +1246,8 @@
       "bytes": 3562
     },
     {
-      "name": "forge-inspection08-minimum-audit-package-0740b3fb13f1997e5374ae8b96157eda2ef51eee2229bacf671d0b5a003e51a3.json",
-      "sha256": "0740b3fb13f1997e5374ae8b96157eda2ef51eee2229bacf671d0b5a003e51a3",
+      "name": "forge-inspection08-minimum-audit-package-a050debd55ac93c6e8fef5bb7466d933d18fe1723fac04b43a91cecd9e4fde23.json",
+      "sha256": "a050debd55ac93c6e8fef5bb7466d933d18fe1723fac04b43a91cecd9e4fde23",
       "bytes": 3055
     },
     {
@@ -1259,11 +1259,6 @@
       "name": "forge-minimum-audit-generated-independent-review-b91eaf635e250308cd0d50e333fa122742decd83866e435d35c052d067c3e0ef.json",
       "sha256": "b91eaf635e250308cd0d50e333fa122742decd83866e435d35c052d067c3e0ef",
       "bytes": 24128
-    },
-    {
-      "name": "forge-inspector-existing-source-reuse-20261220.json",
-      "sha256": "457b26eece50ca5578e4c14e4acea3098f83a434f5b29904e65133906c128dc9",
-      "bytes": 4623
     },
     {
       "name": "forge-public-worker-graph-user-context-qualification-20261220.json",
@@ -1284,6 +1279,41 @@
       "name": "forge-h444-offline-environment-independent-review-4df6386f0f267b33681ad036b6898bac74aaa86dfc0fb24c52d1810574c98b1e.json",
       "sha256": "4df6386f0f267b33681ad036b6898bac74aaa86dfc0fb24c52d1810574c98b1e",
       "bytes": 3884
+    },
+    {
+      "name": "forge-inspector-existing-source-reuse-v2-79b1481cf112159989cd4c1bcd27ec0aed3324a051b506b15f64cc88d2194505.json",
+      "sha256": "79b1481cf112159989cd4c1bcd27ec0aed3324a051b506b15f64cc88d2194505",
+      "bytes": 8260
+    },
+    {
+      "name": "forge-inspector-existing-source-reuse-v2-independent-review-dae840dddfd49a43594f84b52c7bf6203e0f23b6ff493e91b697e935952ab5c2.json",
+      "sha256": "dae840dddfd49a43594f84b52c7bf6203e0f23b6ff493e91b697e935952ab5c2",
+      "bytes": 8369
+    },
+    {
+      "name": "forge-h444-linux-fixture-portability-c05926b5-7cb4-4333-b3bc-a9237dee076c.json",
+      "sha256": "80ad98d688f32b10180094db0d103fc7d14d8570a82e4d05d0def62eaaae472e",
+      "bytes": 35013
+    },
+    {
+      "name": "forge-h444-linux-fixture-portability-independent-result-review-0ace76dcffde3eb37b8e9016d705b0c475595a11ee4d42d0dc37d7cb9694c67d.json",
+      "sha256": "0ace76dcffde3eb37b8e9016d705b0c475595a11ee4d42d0dc37d7cb9694c67d",
+      "bytes": 3739
+    },
+    {
+      "name": "forge-anvil-unsupported-platform-startup-code-review-91e2a31b5b04d488e679354c37128357cdc77fcd38b794304cfa6bf0d5dfd7ef.json",
+      "sha256": "91e2a31b5b04d488e679354c37128357cdc77fcd38b794304cfa6bf0d5dfd7ef",
+      "bytes": 5479
+    },
+    {
+      "name": "forge-independent-hearth-sequencing-code-review-fb0de5bcd380eb9d942f57f7045ab92d4769e1f22f8b16542c7ebb4b0f290119.json",
+      "sha256": "fb0de5bcd380eb9d942f57f7045ab92d4769e1f22f8b16542c7ebb4b0f290119",
+      "bytes": 4572
+    },
+    {
+      "name": "forge-current55-complete-source-delta-review-eea0d9d7b03b792bebbf61bd990ac454cd6297b83f68fc5b3b2b87dfb138654d.json",
+      "sha256": "eea0d9d7b03b792bebbf61bd990ac454cd6297b83f68fc5b3b2b87dfb138654d",
+      "bytes": 25251
     }
   ],
   "mandatoryUnverifiedControls": [
