@@ -717,6 +717,14 @@ history is replayed. Preserve every original financial assertion and verify the
 draft and synthetic policy/evidence/exposure rows are absent before and after
 rollback. Canonical B1 data and financial activation state remain unchanged.
 
+Bootstrap must also preserve the pinned PostgreSQL image's supported ICU locale
+provider and UTF-8 encoding. Supabase CLI 2.84.2 inherits that image's PG17
+initialization arguments; a manual initdb must not silently substitute its libc
+locale defaults. Record and verify provider, locale, collation, ctype and
+encoding for all three initial databases before application DDL. Preserve the
+stricter 0700 directory mode. Correct initialization rather than changing the
+reference, query sorting, ACLs or allowed catalog differences.
+
 No approved full-55 expected catalog is supplied by these observations. A new
 complete expected contract still requires source-to-catalog review and governed
 adoption; the existing frozen reference and historical recovery hold remain.

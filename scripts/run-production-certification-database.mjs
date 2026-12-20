@@ -24,6 +24,7 @@ import {
  currentNonSpendingFinancialFixture,
  DATABASE_DRAFT_POLICY_REFERENCE,DATABASE_FINANCIAL_FIXTURE_ABSENCE_SQL,requireFinancialFixtureAbsence,
  DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL,readApprovedPrefixCatalog,compareApprovedPrefixCatalog,
+ DATABASE_LOCALE_POLICY,verifyDatabaseImageLocale,verifyDatabaseRuntimeLocale,DATABASE_RUNTIME_LOCALE_SQL,
 } from './lib/production-certification-database.mjs';
 const iso=()=>new Date().toISOString();
 const successful=r=>r.actualClose&&r.code===0&&r.signal===null&&!r.killRequested&&r.inputComplete===true&&r.inputError===false&&r.stdoutEof===true&&r.stderrEof===true&&r.outputLimitExceeded===false;
@@ -94,6 +95,7 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
    assert.equal(image.Id,imageId);assert.equal(image.Os,'linux');assert.equal(image.Architecture,'amd64');
    // Provider image-declared volumes must not become unbounded anonymous volumes.
    result.commands.push({name:'cached-image-volumes',imageId,volumes:Object.keys(image.Config.Volumes??{})});
+   if(imageId===NATIVE_IMAGE_PINS.postgres)result.providerBootstrapConfiguration={imageId,observedImageLocaleDefaults:verifyDatabaseImageLocale(image.Config.Env),appliedPolicy:DATABASE_LOCALE_POLICY};
   }
   if(!execute){result.status='PREPARED_CACHED_LINUX';return result;}
   assert.equal(git('status','--porcelain=v1'),'','source_checkout_must_be_clean');
@@ -168,6 +170,7 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     await waitFile(db,'/tmp/forge-generated-provider-ready','provider');
     assert.equal(await sql("select current_setting('cron.launch_active_jobs');",{user:'supabase_admin'}),'off');
     record('provider-runtime',await qjson("select jsonb_build_object('version',version(),'systemIdentifier',(select system_identifier::text from pg_control_system()),'cronActive',current_setting('cron.launch_active_jobs'));"));
+    record('actual-provider-locale',verifyDatabaseRuntimeLocale(await qjson(DATABASE_RUNTIME_LOCALE_SQL)));
     const password=randomBytes(32).toString('hex'),secret=randomBytes(32).toString('hex');secrets.push(password,secret);
     await sql(`alter role supabase_storage_admin password ${quote(password)};alter role postgres password ${quote(password)};alter role supabase_auth_admin password ${quote(password)};`,{user:'supabase_admin'});
     const auth=await create('auth');

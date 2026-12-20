@@ -13,6 +13,7 @@ import {
  currentNonSpendingFinancialFixture,
  requireFinancialFixtureAbsence,DATABASE_DRAFT_POLICY_REFERENCE,
  DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL,DATABASE_CATALOG_COMMITMENTS_SQL,readApprovedPrefixCatalog,compareApprovedPrefixCatalog,
+ DATABASE_LOCALE_POLICY,DATABASE_BOOTSTRAP,verifyDatabaseImageLocale,verifyDatabaseRuntimeLocale,
 } from './lib/production-certification-database.mjs';
 import {LOCAL_WRAPPERS_FINGERPRINT_SHA256} from './lib/forge-catalog-production-normalization.mjs';
 import {catalogDocument,CATALOG_QUERY_SHA256} from './lib/storage-quench-intervention.mjs';
@@ -76,6 +77,19 @@ test('restrictive bootstrap removes six explicit ambient grants before B1',()=>{
  const rows=DATABASE_RESTRICT_DEFAULTS_SQL.split('\n');assert.equal(rows.length,6);
  for(const kind of ['tables','sequences','functions'])assert.equal(rows.filter(r=>r.includes('on '+kind+' ')).length,2);
  assert.ok(rows.every(r=>r.endsWith('from anon, authenticated, service_role;')));
+});
+test('manual bootstrap preserves pinned provider ICU defaults and strict0700, rejecting locale drift',()=>{
+ const environment=['LANG=en_US.UTF-8','LC_ALL=en_US.UTF-8','POSTGRES_INITDB_ARGS='+DATABASE_LOCALE_POLICY.imageInitdbArguments];
+ assert.equal(verifyDatabaseImageLocale(environment).LANG,'en_US.UTF-8');
+ assert.throws(()=>verifyDatabaseImageLocale(environment.map(v=>v.startsWith('LC_ALL=')?'LC_ALL=C':v)));
+ const value={serverEncoding:'UTF8',serverVersionNum:'170006',databases:['postgres','template0','template1'].map(name=>({name,provider:'i',providerLocale:'en-US',collate:'en_US.UTF-8',ctype:'en_US.UTF-8'}))};
+ assert.deepEqual(verifyDatabaseRuntimeLocale(value),value);
+ for(const change of [{provider:'c'},{providerLocale:'fr-FR'},{collate:'C'},{ctype:'C'}]){
+  const changed=structuredClone(value);Object.assign(changed.databases[0],change);assert.throws(()=>verifyDatabaseRuntimeLocale(changed));
+ }
+ assert.throws(()=>verifyDatabaseRuntimeLocale({...value,serverEncoding:'SQL_ASCII'}));
+ assert.ok(DATABASE_BOOTSTRAP.includes(DATABASE_LOCALE_POLICY.explicitInitdbArguments));
+ assert.ok(!DATABASE_BOOTSTRAP.includes('--allow-group-access'));assert.ok(DATABASE_BOOTSTRAP.includes("stat -c '%a'"));
 });
 test('current financial fixture changes only mandatory owner prerequisites and preserves every financial assertion',()=>{
  const source=readFileSync(new URL('../supabase/tests/non_spending_financial_repairs.sql',import.meta.url),'utf8'),reference=readFileSync(DATABASE_DRAFT_POLICY_REFERENCE),compiled=currentNonSpendingFinancialFixture(source,reference);

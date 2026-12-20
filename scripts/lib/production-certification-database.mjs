@@ -15,6 +15,31 @@ export const DATABASE_CLI_BYTES=29936583;
 export const DATABASE_CLI_PATH='artifacts/tmp/production-tools/supabase-2.84.2-linux-amd64.tar.gz';
 export const DATABASE_PREFIX_HEAD='20261104071802';
 export const DATABASE_TAIL_HEAD='20261211234322';
+export const DATABASE_LOCALE_POLICY=Object.freeze({
+ imageInitdbArguments:'--allow-group-access --locale-provider=icu --encoding=UTF-8 --icu-locale=en_US.UTF-8',
+ environmentLocale:'en_US.UTF-8',provider:'i',providerLocale:'en-US',encoding:'UTF8',
+ explicitInitdbArguments:'--locale-provider=icu --locale=en_US.UTF-8 --icu-locale=en_US.UTF-8 --encoding=UTF-8',
+ strictDataDirectoryMode:'0700',groupAccessOmitted:true,
+ cliSource:'https://raw.githubusercontent.com/supabase/cli/v2.84.2/internal/db/start/start.go',
+ canonicalizationSource:'https://raw.githubusercontent.com/postgres/postgres/REL_17_STABLE/src/bin/initdb/initdb.c',
+});
+export function verifyDatabaseImageLocale(environment){
+ const all=Object.fromEntries(environment.map(value=>[value.slice(0,value.indexOf('=')),value.slice(value.indexOf('=')+1)]));
+ assert.equal(all.POSTGRES_INITDB_ARGS,DATABASE_LOCALE_POLICY.imageInitdbArguments);
+ for(const key of ['LANG','LC_ALL'])assert.equal(all[key],DATABASE_LOCALE_POLICY.environmentLocale);
+ return {POSTGRES_INITDB_ARGS:all.POSTGRES_INITDB_ARGS,LANG:all.LANG,LC_ALL:all.LC_ALL};
+}
+export function verifyDatabaseRuntimeLocale(value){
+ assert.equal(value?.serverEncoding,DATABASE_LOCALE_POLICY.encoding);assert.ok(Number(value.serverVersionNum)>=170000&&Number(value.serverVersionNum)<180000);
+ assert.deepEqual(value.databases.map(row=>row.name),['postgres','template0','template1']);
+ for(const row of value.databases){assert.equal(row.provider,DATABASE_LOCALE_POLICY.provider);assert.equal(row.providerLocale,DATABASE_LOCALE_POLICY.providerLocale);
+  assert.equal(row.collate,DATABASE_LOCALE_POLICY.environmentLocale);assert.equal(row.ctype,DATABASE_LOCALE_POLICY.environmentLocale);}
+ return value;
+}
+export const DATABASE_RUNTIME_LOCALE_SQL=`select jsonb_build_object('serverEncoding',current_setting('server_encoding'),
+ 'serverVersionNum',current_setting('server_version_num'),'databases',jsonb_agg(jsonb_build_object('name',d.datname,
+ 'provider',d.datlocprovider,'providerLocale',coalesce(to_jsonb(d)->>'datlocale',to_jsonb(d)->>'daticulocale'),
+ 'collate',d.datcollate,'ctype',d.datctype) order by d.datname)) from pg_database d where d.datname in('postgres','template0','template1');`;
 export const databaseSha=bytes=>createHash('sha256').update(bytes).digest('hex');
 export const databaseQuote=value=>"'"+String(value).replaceAll("'","''")+"'";
 export const DATABASE_SOURCE_HASH_RULE='SHA256 of UTF-8 source with CRLF normalized to LF; no other normalization. Binding is SHA256 of JSON sorted path/hash rows.';
@@ -151,7 +176,8 @@ umask 077
 test "$(id -u)" = 100
 while [ ! -f /tmp/forge-generated-isolation-approved ]; do sleep 0.1; done
 test -z "$(ls -A /var/lib/postgresql/data)"
-initdb -D /var/lib/postgresql/data --username=supabase_admin --auth-local=trust --auth-host=scram-sha-256 > /tmp/initdb.out 2>&1
+initdb -D /var/lib/postgresql/data --username=supabase_admin --auth-local=trust --auth-host=scram-sha-256 ${DATABASE_LOCALE_POLICY.explicitInitdbArguments} > /tmp/initdb.out 2>&1
+test "$(stat -c '%a' /var/lib/postgresql/data)" = 700
 printf "\\ninclude = '/etc/postgresql-custom/supautils.conf'\\n" >> /var/lib/postgresql/data/postgresql.conf
 pg_ctl -D /var/lib/postgresql/data -o "-c listen_addresses=127.0.0.1 -c unix_socket_directories=/var/run/postgresql -c shared_preload_libraries=pg_stat_statements,pg_cron,pg_net,pg_tle -c session_preload_libraries=supautils -c cron.database_name=postgres -c cron.launch_active_jobs=off -c logging_collector=off -c log_statement=none -c log_min_messages=panic -c log_min_error_statement=panic -c ssl=off -c max_connections=50 -c shared_buffers=128MB" -l /tmp/postgres.out -w start
 POSTGRES_DB=postgres POSTGRES_HOST=/var/run/postgresql POSTGRES_PASSWORD='' /docker-entrypoint-initdb.d/migrate.sh > /tmp/platform-bootstrap.out 2>&1
