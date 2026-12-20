@@ -193,6 +193,10 @@ for (const [name, change] of [
 
 const selected = process.argv.includes('--generated-os-fixture');
 let generatedDispatchHeld = false;
+test('ACL rule principals use the SID identity overload at every generated/live publisher site', () => {
+  assert.equal((AUDIT_QUERY_SCRIPT.match(/FileSystemAccessRule\]::new\(\[Security\.Principal\.SecurityIdentifier\]::new\(/g) || []).length, 3);
+  assert.doesNotMatch(AUDIT_QUERY_SCRIPT, /FileSystemAccessRule\]::new\(\$(?:s|who),/);
+});
 function safeGeneratedContinuation(expected, proof, cleanup) {
   return expected === true && Array.isArray(proof?.helpers) && proof.helpers.length > 0 && proof.helpers.every(h => h.actualClose === true && h.stdoutEnded === true && h.stderrEnded === true) && cleanup.status === 'REMOVED_VERIFIED';
 }
@@ -213,16 +217,31 @@ async function generatedOsCase(t, generatedFault) {
   assert.doesNotMatch(parent + '/', /[\\/](?:\.git|forge-private-evidence|accepted-inspection[^\\/]*)[\\/]/i);
   const operationId = randomUUID(), root = validateAuditGeneratedRoot(join(parent, 'forge-minimum-audit-' + operationId), operationId), model = makeAuditGeneratedFixture();
   const identity = s => ({deviceId: String(s.dev), inodeId: String(s.ino), links: Number(s.nlink), bytes: Number(s.size)});
-  const directories = new Map();
-  for (const dir of [root, join(root, 'base'), join(root, 'base/output')]) {fs.mkdirSync(dir); directories.set(dir, identity(fs.lstatSync(dir, {bigint: true})));}
-  const source = join(root, 'base/output'), inputReceipts = [];
-  for (const [name, body] of [...Object.entries(model.observation.records), [AUDIT_READ_MAP.slots[0].name, Buffer.alloc(0)]]) {
-    const fd = fs.openSync(join(source, name), 'wx'); let owned;
-    try {fs.writeSync(fd, body); fs.fsyncSync(fd); owned = identity(fs.fstatSync(fd, {bigint: true}));} finally {fs.closeSync(fd);}
-    inputReceipts.push({name, identity: owned, sha256: auditSha256(body)});
-  }
+  const directories = new Map(), source = join(root, 'base/output'), inputReceipts = [], creationReceipts = [];
   let proof = null, expectedOutcomeVerified = false, cleanup = {status: 'PRESERVED_UNTIL_KNOWN_CLOSURE', startedAt: null, finishedAt: null};
-  try { proof = await collectMinimumAudit({generatedOnly: true, fixtureRoot: root, operationId, generatedFault});
+  const recordCreation = entry => {
+    const receipt = {schema: 'forge.inspection08.generated-creation-observation.v1', generatedOnly: true, operationId, sequence: creationReceipts.length + 1, observedAt: new Date().toISOString(), root, ...entry};
+    const line = Buffer.from('# MINIMUM_AUDIT_GENERATED_CREATION ' + JSON.stringify(receipt) + '\n');
+    assert.ok(line.length <= 4096); creationReceipts.push(receipt);
+    // Emit before dispatch so an ADMIT/setup failure cannot lose known IDs.
+    // External capture must still verify this actual write and its own close.
+    assert.equal(fs.writeSync(process.stdout.fd, line), line.length);
+  };
+  try {
+    for (const dir of [root, join(root, 'base'), source]) {
+      fs.mkdirSync(dir); const owned = identity(fs.lstatSync(dir, {bigint: true})); directories.set(dir, owned);
+      recordCreation({kind: 'DIRECTORY_CREATED', relativePath: dir.slice(root.length), identity: owned, sha256: null});
+    }
+    for (const [name, body] of [...Object.entries(model.observation.records), [AUDIT_READ_MAP.slots[0].name, Buffer.alloc(0)]]) {
+      const fd = fs.openSync(join(source, name), 'wx'); let owned;
+      try {
+        recordCreation({kind: 'FILE_CREATED_BEFORE_WRITE', relativePath: 'base/output/' + name, identity: identity(fs.fstatSync(fd, {bigint: true})), sha256: null});
+        assert.equal(fs.writeSync(fd, body), body.length); fs.fsyncSync(fd); owned = identity(fs.fstatSync(fd, {bigint: true}));
+      } finally {fs.closeSync(fd);}
+      inputReceipts.push({name, identity: owned, sha256: auditSha256(body)});
+      recordCreation({kind: 'FILE_CLOSED_AFTER_FLUSH', relativePath: 'base/output/' + name, identity: owned, sha256: auditSha256(body)});
+    }
+    proof = await collectMinimumAudit({generatedOnly: true, fixtureRoot: root, operationId, generatedFault});
     assert.equal(proof.generatedOnly, true); assert.equal(proof.certified, false); assert.ok(proof.aggregateSanitizedChildStdoutBytes <= AUDIT_LIMITS.stdoutBytes);
     if (generatedFault === null) {
       assert.equal(proof.status, 'COLLECTED_AND_PUBLISHED_PENDING_INDEPENDENT_REVIEW');
@@ -257,7 +276,7 @@ async function generatedOsCase(t, generatedFault) {
     }
     } finally {
       generatedDispatchHeld = !safeGeneratedContinuation(expectedOutcomeVerified, proof, cleanup);
-      t.diagnostic('MINIMUM_AUDIT_GENERATED_OBSERVATION ' + JSON.stringify({generatedFault, proof, cleanup, laterGeneratedDispatchHeld: generatedDispatchHeld, bootQueried: false, protectedAccess: false, certified: false}));
+      t.diagnostic('MINIMUM_AUDIT_GENERATED_OBSERVATION ' + JSON.stringify({generatedFault, creationReceipts, proof, cleanup, laterGeneratedDispatchHeld: generatedDispatchHeld, bootQueried: false, protectedAccess: false, certified: false}));
     }
   }
 }
