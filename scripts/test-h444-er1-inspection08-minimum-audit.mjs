@@ -192,7 +192,21 @@ for (const [name, change] of [
 ]) test(name + ' cannot be accepted as parent closure', () => {const f = parentModel(); change(f.p); assert.throws(() => validateAuditParentReceipt(f.p, f.h, f.digest, f.bytes));});
 
 const selected = process.argv.includes('--generated-os-fixture');
+let generatedDispatchHeld = false;
+function safeGeneratedContinuation(expected, proof, cleanup) {
+  return expected === true && Array.isArray(proof?.helpers) && proof.helpers.length > 0 && proof.helpers.every(h => h.actualClose === true && h.stdoutEnded === true && h.stderrEnded === true) && cleanup.status === 'REMOVED_VERIFIED';
+}
+test('an unknown prior helper or cleanup prevents every later generated dispatch', () => {
+  const p = {helpers: [{actualClose: true, stdoutEnded: true, stderrEnded: true}]}, clean = {status: 'REMOVED_VERIFIED'};
+  assert.equal(safeGeneratedContinuation(true, p, clean), true);
+  assert.equal(safeGeneratedContinuation(false, p, clean), false);
+  assert.equal(safeGeneratedContinuation(true, {helpers: [{...p.helpers[0], actualClose: false}]}, clean), false);
+  assert.equal(safeGeneratedContinuation(true, {helpers: [{...p.helpers[0], stdoutEnded: false}]}, clean), false);
+  assert.equal(safeGeneratedContinuation(true, p, {status: 'PRESERVED_UNKNOWN_OR_REPLACED_IDENTITY'}), false);
+});
 async function generatedOsCase(t, generatedFault) {
+  assert.equal(generatedDispatchHeld, false, 'GENERATED_SEQUENCE_HELD_NO_FURTHER_DISPATCH');
+  generatedDispatchHeld = true; // Setup uncertainty must hold every later case.
   assert.equal(process.platform, 'win32'); assert.ok(freemem() >= AUDIT_LIMITS.reserveBytes);
   for (const pin of Object.values(AUDIT_RUNTIME_PINS)) assert.equal(auditSha256(fs.readFileSync(pin.path)), pin.sha256);
   const parent = resolve(tmpdir()); for (let p = parent;; p = dirname(p)) {const s = fs.lstatSync(p); assert.ok(s.isDirectory() && !s.isSymbolicLink()); assert.equal(fs.realpathSync(p).toLowerCase(), p.toLowerCase()); if (dirname(p) === p) break;}
@@ -207,7 +221,7 @@ async function generatedOsCase(t, generatedFault) {
     try {fs.writeSync(fd, body); fs.fsyncSync(fd); owned = identity(fs.fstatSync(fd, {bigint: true}));} finally {fs.closeSync(fd);}
     inputReceipts.push({name, identity: owned, sha256: auditSha256(body)});
   }
-  let proof = null, cleanup = {status: 'PRESERVED_UNTIL_KNOWN_CLOSURE', startedAt: null, finishedAt: null};
+  let proof = null, expectedOutcomeVerified = false, cleanup = {status: 'PRESERVED_UNTIL_KNOWN_CLOSURE', startedAt: null, finishedAt: null};
   try { proof = await collectMinimumAudit({generatedOnly: true, fixtureRoot: root, operationId, generatedFault});
     assert.equal(proof.generatedOnly, true); assert.equal(proof.certified, false); assert.ok(proof.aggregateSanitizedChildStdoutBytes <= AUDIT_LIMITS.stdoutBytes);
     if (generatedFault === null) {
@@ -223,7 +237,9 @@ async function generatedOsCase(t, generatedFault) {
       if (generatedFault === 'NODE_READ_STALL') {assert.equal(proof.helpers.at(-1).phase, 'READ'); assert.equal(proof.helpers.at(-1).killRequested, true); assert.equal(fs.existsSync(join(root, 'audit-output/sanitized-result.json')), false);}
       else {assert.equal(proof.helpers.at(-1).phase, 'PUBLISH'); assert.equal(proof.helpers.at(-1).code, 1); assert.equal(fs.existsSync(join(root, 'audit-output/sanitized-result.json')), false);}
     }
+    expectedOutcomeVerified = true;
   } finally {
+    try {
     if (proof?.allocationIdentity && proof.helpers.every(h => h.actualClose)) {
       cleanup.startedAt = new Date().toISOString(); const out = join(root, 'audit-output'); directories.set(out, proof.allocationIdentity);
       const outputReceipts = [...proof.ownedOutputs]; if (proof.final) outputReceipts.push({name: 'sanitized-result.json', identity: proof.final.identity, sha256: proof.final.sha256});
@@ -239,7 +255,10 @@ async function generatedOsCase(t, generatedFault) {
         checkedDirectory(join(root, 'base')); fs.rmdirSync(join(root, 'base')); checkedDirectory(root); fs.rmdirSync(root); assert.equal(fs.existsSync(root), false); cleanup.status = 'REMOVED_VERIFIED';
       } catch (e) {cleanup.status = 'PRESERVED_UNKNOWN_OR_REPLACED_IDENTITY'; throw e;} finally {cleanup.finishedAt = new Date().toISOString();}
     }
-    t.diagnostic('MINIMUM_AUDIT_GENERATED_OBSERVATION ' + JSON.stringify({generatedFault, proof, cleanup, bootQueried: false, protectedAccess: false, certified: false}));
+    } finally {
+      generatedDispatchHeld = !safeGeneratedContinuation(expectedOutcomeVerified, proof, cleanup);
+      t.diagnostic('MINIMUM_AUDIT_GENERATED_OBSERVATION ' + JSON.stringify({generatedFault, proof, cleanup, laterGeneratedDispatchHeld: generatedDispatchHeld, bootQueried: false, protectedAccess: false, certified: false}));
+    }
   }
 }
 for (const [label, fault] of [['normal complete path', null], ['owned READ worker stall', 'NODE_READ_STALL'], ['publication rejection leaves final name absent', 'PUBLISH_REJECT']])
