@@ -22,7 +22,7 @@ const node=resolve('C:/Users/Iam11/AppData/Local/Volta/tools/image/node/20.20.0/
 const nodeHash='fda2b2a8857735f7958ba9771a2b24734ff36434e85ae606bcf7744d41d7adc0';
 const parentPaths=['h444-er1-standing-inspection-authority.mjs','h444-er1-inventory-rejection.mjs','h444-er1-inspection-handoff.mjs','h444-er1-confidential-supervisor.mjs','h444-er1-inventory-slot.mjs',
  'h444-er1-inventory-slot-policy.mjs','h444-er1-native-evidence-publication.mjs',
- 'h444-er1-host-headroom.mjs','h444-er1-execution-admission.mjs','h444-er1-administrative-closure.mjs','h444-er1-inspection08-late-contract.mjs','h444-er1-inspection08-late-reform.mjs','h444-er1-inspection08-late-supervisor-closure.mjs','h444-er1-inspection-stage-receipts.mjs','h444-er1-confidential-host-observation.ps1','storage-h444-windows.ps1'];
+ 'h444-er1-host-headroom.mjs','h444-er1-execution-admission.mjs','h444-er1-administrative-closure.mjs','h444-er1-inspection08-late-contract.mjs','h444-er1-inspection08-late-reform.mjs','h444-er1-inspection08-late-supervisor-closure.mjs','h444-er1-metadata-verifier.mjs','h444-er1-inspection-stage-receipts.mjs','h444-er1-confidential-host-observation.ps1','storage-h444-windows.ps1'];
 function fixture(phase='dispatch'){
  const programs=['h444-er1-confidential-worker.mjs','h444-er1-confidential-supervisor.ps1',
   'h444-er1-confidential-inspection-worker.mjs'].map(p=>({path:'scripts/lib/'+p,sha256:h(1)})).sort((a,b)=>a.path.localeCompare(b.path));
@@ -66,6 +66,11 @@ function mutate(p,fn){fn(p);if(p.request)p.expected.packageSha256=sha(canonical(
 test('pure preparation and dispatch metadata validation never calls execution',()=>{
  const p=fixture(),copy=check(p);assert.deepEqual(copy,p);assert.notEqual(copy,p);copy.window.notBefore='changed';assert.notEqual(p.window.notBefore,'changed');
  assert.equal(check(fixture('prepare-slot'),'prepare-slot').schema,INSPECTION_SLOT_PREPARATION_SCHEMA);
+});
+
+test('the verifier dependency must be explicitly pinned before parent admission',()=>{
+ const p=fixture();p.operatorPrograms=p.operatorPrograms.filter(r=>r.path!=='scripts/lib/h444-er1-metadata-verifier.mjs');
+ assert.throws(()=>check(p),/required_parent_program_pin/);
 });
 test('CLI requires one phase, exact04 packet and explicit two reviewed digests',()=>{
  const args=['--dispatch','--profile','accepted-inspection04-v1','--packet',join(OUT,'operator-packet.json'),'--packet-sha256',h(1),'--owner-approval-sha256',h(2)];
