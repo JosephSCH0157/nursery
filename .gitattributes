@@ -240,3 +240,6 @@ scripts/test-h444-er1-metadata-verifier.mjs text eol=lf
 scripts/test-h444-er1-reform-review-timing.mjs text eol=lf
 scripts/test-h444-er1-resource-supervision-native.mjs text eol=lf
 scripts/test-h444-er1-supervisor-protocol-ps.mjs text eol=lf
+scripts/lib/production-certification-linux.mjs text eol=lf
+scripts/run-production-certification-linux.mjs text eol=lf
+scripts/test-production-certification-linux*.mjs text eol=lf

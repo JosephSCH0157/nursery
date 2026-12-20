@@ -583,6 +583,120 @@ adapter does not resolve the current gate or establish readiness for a future
 authentic dispatch. Reviewed intake bindings and unexpired source authority
 remain prerequisites to any such operation.
 
+### Production-focused certification realignment — 2026-12-20 UTC
+
+The owner's **Forge Production-Focused Certification Realignment** order
+(SHA256 `e003119ade01c09c18671dccfe2e75f0fc198ea018a600925f54079ec15c15ed`)
+suspends further Windows-specific inspection-tooling remediation. Preserve its
+Windows implementation/results and all failed packages. Substantive authority,
+custody, closure and acceptance requirements in the preceding canonical section
+remain operative unless explicitly amended by the owner.
+Do not repair its PowerShell digest alias, CLR/Job supervision, console-host or
+handoff machinery as part of the replacement approach. These failures have not
+established a production application vulnerability.
+
+The December 20 metadata audit under package `5875066c…` consumed its one
+collection and returned HOLD at `NATIVE_ACL_AND_EXACT_PID_QUERY`. Independent
+review verified termination of its **new** metadata Job at
+`2026-12-20T07:16:37.5522824Z`. Original Inspection 08 remains HOLD/LATE with
+closure unverified. Neither this realignment nor a Linux test clears it, resets
+its marker, renews confidential access or permits a further private observation.
+
+#### Selected local execution lane
+
+Use the already running Docker **Linux** engine with the existing cached
+`node:20.20.0-bookworm` image, fixed image ID
+`sha256:65b74d0fb42134c49530a8c34e9f3e4a2fb8e1f99ac4a0eb4e6f314b426183a2`.
+It supplies the same Node version used by Forge's Linux CI. WSL Ubuntu is
+installed and stopped; its runtime has not been qualified and it is not selected.
+No Docker Desktop launch, restart, repair or configuration change is permitted.
+
+```powershell
+node scripts/run-production-certification-linux.mjs --prepare
+node scripts/run-production-certification-linux.mjs --generated-only
+```
+
+The entrypoint checks `docker info` before Docker-dependent work, never pulls or
+builds an image, and accepts no authentic input, connection, credential, target,
+decryption or restoration flag. It creates one task-owned fixture container,
+verifies its configuration before starting it, and verifies cleanup afterward.
+The container has no network or host ports, a read-only root and five individually
+bound read-only public code files, UID/GID 1000, no capabilities, no-new-privileges,
+512 MiB memory, two CPUs, 64 PIDs and a bounded disposable `/tmp` tmpfs. No checkout,
+`.git`, private-evidence directory, Docker socket, acquisition or environment
+file is mounted. No clone or runnable source snapshot is created.
+These are generated-lane resource caps, not an adopted authentic-execution policy
+or a waiver of existing confidential-process limits. Every Docker command binds
+the local Desktop Linux named pipe on Windows or `/var/run/docker.sock` on Linux;
+remote/context/TLS/config environment overrides fail closed. Ambient Docker
+contexts cannot redirect creation or cleanup to a hosted daemon.
+
+Existing platform-neutral recovery validators and generated six-control tests
+run unchanged. Additional in-container assertions verify the real Linux runtime,
+effective restrictions and source digests. This establishes a portable generated
+verification lane. It does **not** execute application SQL, Supabase Storage HTTP,
+an authentic import or current-tail historical convergence. Reports always keep
+those claims false. Do not promote a generated result into production readiness.
+
+#### Production relevance and minimum remaining evidence
+
+| Requirement | Classification and minimum evidence |
+| --- | --- |
+| Tenant isolation, authentication and authorization | Production security requirement. Exact-candidate RLS/Data API and cross-tenant positive/negative tests; actual deployment exposure must be distinguished from source integration. No new production defect was established by the Windows failures. |
+| Financial accounting and spending controls | Financial/data-integrity requirement. Preserve genuine Test state, canonical accounting/admission and identical Test/Live product paths. Require relevant failure/concurrency/regression evidence; no financial activation or external execution. |
+| H/B1 current-tail migration convergence | Data-integrity/certification requirement. Preserve real history, frozen H/B1 bytes, ordered shared-tail membership, owners/ACL/RLS and configuration provenance in both privilege lanes. Older prefix certificates do not certify H468/B1-55. |
+| Canonical Storage identity, content and persistence | Production functionality/data-integrity requirement. Qualify existing original-object verification, then establish the selected restoration method's actual application/FK/accounting/tenant/CAS/brand/provenance behavior and required HTTP readback. Synthetic model tests cannot discharge this. |
+| Authenticated application lifecycle and Quench | Production functionality/security requirement. Reuse unchanged accepted paths; obtain missing exact-candidate authenticated reload/persistence, authorization, publication/recovery and integrated results. No real publish or provider spending is authorized here. |
+| Six ER-1 recovery controls | Substantive data/security requirements if that route is adopted: canonical identity/content, financial semantics, tenant/quarantine, stale-writer protection, brand authority and immutable provenance. Keep all six; do not substitute a platform change for their evidence. |
+| Inspection 08 process/access cessation and protected artifact disposition | Necessary custody obligation, separate from product functionality. Independently establish what actually launched, actual cessation/owned-helper closure, and stable protected artifact identity/disposition. Preserve unknown historical observations. Further protected reads require new exact-scope authority. |
+| Accepted acquisition custody/retention | Necessary custody requirement. Preserve accepted evidence and exclusions, with actual retention cap `2026-12-21T02:23:21.0365844Z`. No implicit extension, transfer, decryption or restoration. |
+| Windows Job/console/CLR/PowerShell and native-path implementation | Windows-specific implementation limitations. Repair suspended; do not reproduce these mechanisms in Linux or automatically classify them as production defects. Retain the original results and applicable evidence protections. |
+| Fixed 40-record/51-PID collection and five-record publication shape | Inspection implementation/administrative requirements, not independently demonstrated product dependencies. A reduced causal closure proof is a **proposed** replacement; mandatory existing gates remain until owner adoption and independent procedure review. A listener snapshot alone is insufficient. |
+| Late review or missed historical administrative deadline | Preserved administrative deficiency. Actual later evidence can establish later facts under valid authority; it cannot make the old operation timely or successful. |
+
+#### Evidence reuse and amendment boundary
+
+Reuse authentic Gate 5F **411-to-415 migration-history metadata** restoration,
+original **475-object / 447,475-byte** Storage verification, verified successor
+bytes 445–450, qualified fresh B1 evidence, native synthetic recovery/control and
+media evidence, unchanged application/financial regressions and Joe's Anvil
+physical acceptance in their recorded scopes. No Anvil device retest is required
+by this tooling change. Local recording acceptance remains distinct from
+canonical cloud persistence.
+
+Gate 5F did not import customer/financial rows or Storage objects. Original
+Storage point verification was not a transaction-consistent H444 export or target
+restoration. Accepted acquisition 02 is not a completed import receipt.
+Successor/fresh-B1/synthetic proofs do not establish authentic current-tail H/B1
+convergence. Existing Linux PR Smoke run `49163772633` passed at exact candidate
+`5cddf21b256262463f249d0246a96c3bcc8b9ab2`, including the whole-workspace integration,
+build, fast/media and real Hearth Ready/Anvil persistence browser jobs; frozen
+verification run `49163892057` also passed. Reuse those actual results for their
+unchanged source scopes, not as an exact-current-candidate or authentic recovery
+certificate. Integrated Daybreak source corrections
+must retain per-finding disposition; scan omission is not closure or deployment.
+
+The owner must explicitly adopt any change to mandatory acceptance standards:
+for example ER-1's relocation of Storage-delivery acceptance to final recovery,
+a reduced Inspection 08 closure contract, generation-translation acceptance or
+replacement of a physical-backup certification requirement. The Linux generated
+lane changes none of those gates. Do not edit frozen contracts or silently
+broaden legacy executors to make them pass.
+
+The shortest continuation is to qualify retained evidence, approve only the
+necessary acceptance amendment and narrowly scoped custody/closure observations,
+then review one Linux target-specific authentic execution package for remaining
+historical/Storage claims. That later package must bind actual reviewed programs,
+isolation, source identity, current migration inventory, custody, costs and cleanup
+before any transfer or authentic use. Current source authority is expired; unused
+09/10 names do not renew it. Only after substantive evidence and exact-candidate
+integration/CI are complete may the owner consider release authorization.
+
+This order authorizes local implementation and generated verification only.
+No authentic transfer/decryption/restoration, hosted migration, deployment,
+financial activation, external spending or certification PASS is authorized.
+The production deployment hold remains in force.
+
 ## 4. Create a disposable fresh database
 
 Choose an unused local port range and a destination that does not exist:
