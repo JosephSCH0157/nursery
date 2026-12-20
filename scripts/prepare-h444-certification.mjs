@@ -21,17 +21,26 @@ const lanes = ['linux','custody08','inspection09'];
 async function contract(lane) {
   if (lane === 'linux') {
     const linux = await import('./lib/production-certification-linux.mjs');
+    const db = await import('./lib/production-certification-database.mjs');
+    const {NATIVE_IMAGE_PINS} = await import('./lib/h444-er1-native-fixture.mjs');
+    const reference = execFileSync('git',['show','HEAD:' + db.DATABASE_CURRENT55_EXPECTED_PATH],
+      {cwd: root, timeout: 10000, maxBuffer: 8388608, windowsHide: true});
+    assert.equal(sha(reference), db.DATABASE_CURRENT55_EXPECTED_RAW_SHA256);
+    const migrations = JSON.parse(reference).sourceProvenance.source55Pins;
+    assert.equal(migrations.length,55);
+    const sources = db.readDatabaseSources(root);
     return {
-      files: ['scripts/run-production-certification-linux.mjs','scripts/lib/production-certification-linux.mjs',
-        'scripts/run-production-certification-database.mjs','scripts/lib/production-certification-database.mjs',
-        'scripts/lib/production-certification-catalog-lo.mjs','scripts/lib/production-certification-quench.mjs',
-        ...linux.LINUX_SOURCE_FILES],
+      files: [...new Set([...sources, ...migrations].map(x => x.path).concat(linux.LINUX_SOURCE_FILES))],
       authorityContract: 'DOCKER_LINUX_GENERATED_ONLY',
       dataScope: 'DISPOSABLE_FIXTURES_NO_AUTHENTIC_INPUT',
       safeguards: {policyImage: linux.LINUX_IMAGE_ID, policyMemoryBytes: linux.LINUX_MEMORY_BYTES,
-        policyPidLimit: linux.LINUX_PIDS_LIMIT, databaseLimits: 'NATIVE_RUNNER_PER_ROLE',
+        policyPidLimit: linux.LINUX_PIDS_LIMIT, policyNanoCpus: linux.LINUX_NANO_CPUS,
+        databaseLimitsMiBAndCpu: db.DATABASE_BUDGETS, databaseImages: NATIVE_IMAGE_PINS,
+        cliSha256: db.DATABASE_CLI_SHA256, catalogOutputLimitBytes: db.DATABASE_CATALOG_OUTPUT_MAX_BYTES,
         requirePinnedImages: true, requireIsolation: true, requireOwnedCleanupEvidence: true},
-      acceptanceSemantics: {historicalRecoveryCertified: false, releaseAuthorized: false},
+      acceptanceSemantics: {catalogReferenceSha256: db.DATABASE_CURRENT55_EXPECTED_RAW_SHA256,
+        head: db.DATABASE_TAIL_HEAD, migrationCount: migrations.length,
+        historicalRecoveryCertified: false, releaseAuthorized: false},
     };
   }
   const custody = {originalStatus: 'HOLD', originalTimeliness: 'LATE', originalJobZeroVerified: null,

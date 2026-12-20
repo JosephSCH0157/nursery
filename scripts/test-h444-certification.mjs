@@ -31,6 +31,9 @@ for (const lane of ['linux','custody08','inspection09']) {
     assert.doesNotMatch(bytes.toString(),/2026-12-20T(18:00:00|20:50:28|21:50:28)|2026-12-21T01:23:21/);
     if (lane === 'linux') {
       assert.equal(draft.status,'GENERATED_ONLY');
+      assert.equal(draft.bindings.filter(x=>x.path.includes('/migrations/') && x.path.split('/').pop().slice(0,14)>='20261021000000').length,55);
+      assert.ok(draft.bindings.some(x=>x.path.endsWith('/forge-catalog-production-normalization.mjs')));
+      assert.equal(draft.safeguards.databaseLimitsMiBAndCpu.db.memory,2560);
       assert.doesNotMatch(bytes.toString(),/windows|powershell|console|ownedprogramactors|inspection0[89]|custody08|DPAPI/i);
     } else {
       assert.equal(draft.status,'HOLD');
