@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {administrativeBytes as raw, administrativeSha256 as digest, parseAdministrativeBytes,
   H444_ADMIN_CUSTODY_CAP} from './lib/h444-er1-administrative-closure.mjs';
 import {checkProposedWindow, verifyCertification} from './prepare-h444-certification.mjs';
+import {prepareMinimumClosure} from './prepare-h444-er1-inspection08-minimum-closure.mjs';
 import {prepareMinimumAudit} from './prepare-h444-er1-inspection08-minimum-audit.mjs';
 import {collectMinimumAudit, runAuditWorker, runAuditChild} from './lib/h444-er1-inspection08-minimum-audit.mjs';
 import {verifyInspection09PreByteControls} from './lib/h444-er1-inspection09-authority.mjs';
@@ -51,6 +52,7 @@ test('old commands route to the current lanes, old assembly and live modes canno
     const r = run(['scripts/prepare-h444-er1-inspection'+name+'.mjs','--prepare']);
     assert.deepEqual(r, name === '09' ? prepare('inspection09') : bytes);
   }
+  assert.throws(()=>prepareMinimumClosure(),/SUPERSEDED/);
   assert.throws(()=>prepareMinimumAudit(),/SUPERSEDED/);
   await assert.rejects(collectMinimumAudit(),/RETIRED/);
   await assert.rejects(runAuditWorker({generatedOnly:false}),/RETIRED/);

@@ -14,7 +14,7 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 const git = (...args) => execFileSync('git', args, {
   cwd: root, timeout: 10000, maxBuffer: 1048576, windowsHide: true, stdio: ['ignore','pipe','pipe'],
 });
-const common = ['scripts/prepare-h444-certification.mjs','scripts/lib/h444-er1-administrative-closure.mjs',
+const common = ['scripts/prepare-h444-certification.mjs','scripts/test-h444-certification.mjs','scripts/lib/h444-er1-administrative-closure.mjs',
   'scripts/record-h444-er1-administrative-closure.mjs','AGENTS.md','docs/database/DATABASE_OPERATIONS.md'];
 const lanes = ['linux','custody08','inspection09'];
 
@@ -52,7 +52,7 @@ async function contract(lane) {
     const m = await import('./lib/h444-er1-inspection08-minimum-audit.mjs');
     const l = m.AUDIT_LIMITS;
     return {
-      files: [...m.AUDIT_FILES],
+      files: [...m.AUDIT_FILES, 'scripts/prepare-h444-er1-inspection08-minimum-closure.mjs'],
       authorityContract: {purpose: 'HISTORICAL_LOCAL_METADATA_ONLY', deadlines,
         adoptionRequired: m.AUDIT_ADOPTIONS, separateExactGrantRequired: true},
       dataScope: {proposedReadMapSha256: m.AUDIT_READ_MAP_SHA256, generatedOnlyQuerySha256: m.AUDIT_QUERY_SHA256,
@@ -67,7 +67,8 @@ async function contract(lane) {
   }
   assert.equal(lane, 'inspection09');
   return {
-    files: [],
+    files: ['scripts/prepare-h444-er1-inspection09.mjs', 'scripts/lib/h444-er1-inspection09-authority.mjs',
+      'scripts/lib/h444-er1-inspection09-directory.ps1'],
     authorityContract: {purpose: 'AUTHENTIC_INVENTORY_HELD', deadlines, prospectiveGrantRequired: true,
       freshOwnerAuthorityRequired: true, maximumAttempts: 1},
     dataScope: 'NO_SOURCE_ADMITTED',
