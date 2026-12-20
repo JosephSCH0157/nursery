@@ -13,6 +13,8 @@ export const LINUX_RECOVERY_SCHEMA='forge.h444-linux-generated-recovery-sequence
 export const RETAINED_NATIVE17_SHA256='f4285f47942d31f3174b70f438bd4be5377344269bd551737ae3285c8c930e9a';
 export const LINUX_RECOVERY_PHASES=Object.freeze([...EXECUTOR_PROGRAM_ROLES]);
 export const LINUX_RECOVERY_SOURCE_FILES=Object.freeze(['scripts/lib/h444-linux-recovery-executor.mjs','scripts/test-h444-linux-recovery-executor.mjs','scripts/prepare-h444-linux-recovery.mjs']);
+// These two pure imports are outside the retained database foundation vector.
+export const LINUX_RECOVERY_BINDING_FILES=Object.freeze([...LINUX_RECOVERY_SOURCE_FILES,'scripts/lib/h444-er1-authentic-executor-package.mjs','scripts/lib/storage-recovery-protocol.mjs']);
 const prohibited=['authenticInput','restoration','productionAccess','hostedChanges','spending','financialActivation','deployment','certificationPass'];
 const hash=v=>assert.match(v??'',/^[a-f0-9]{64}$/);
 const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');

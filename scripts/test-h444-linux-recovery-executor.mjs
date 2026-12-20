@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {CONTROL_NAMES} from './lib/storage-recovery-protocol.mjs';
-import {LINUX_RECOVERY_SCHEMA,LINUX_RECOVERY_PHASES,missingAuthenticLinuxRequirements,validateGeneratedLinuxRecoveryPlan,executeGeneratedLinuxRecovery,qualifyRetainedLinuxDatabaseProof,RETAINED_NATIVE17_SHA256} from './lib/h444-linux-recovery-executor.mjs';
+import {LINUX_RECOVERY_SCHEMA,LINUX_RECOVERY_PHASES,LINUX_RECOVERY_BINDING_FILES,LINUX_RECOVERY_SOURCE_FILES,missingAuthenticLinuxRequirements,validateGeneratedLinuxRecoveryPlan,executeGeneratedLinuxRecovery,qualifyRetainedLinuxDatabaseProof,RETAINED_NATIVE17_SHA256} from './lib/h444-linux-recovery-executor.mjs';
 const H='a'.repeat(64),C='b'.repeat(40),sha=v=>createHash('sha256').update(v).digest('hex');
 function fixture(){
  const p={schema:LINUX_RECOVERY_SCHEMA,evidenceKind:'synthetic-fixture',candidate:C,operationId:'generated-linux-12345678',targetName:'forge-generated-recovery-12345678',
@@ -15,6 +15,10 @@ test('preparation retains every missing authentic group/44 fields and no invente
  const r=missingAuthenticLinuxRequirements();assert.equal(r.sourceGroups.length,8);assert.equal(r.sourceGroups.reduce((n,g)=>n+Object.keys(g.fieldCommitments).length,0),44);
  assert.ok(r.sourceGroups.every(g=>g.status==='UNOBSERVED'&&Object.values(g.fieldCommitments).every(v=>v===null)));assert.equal(Object.keys(r.executorRoles).length,11);
  assert.equal(r.sourceDelivery.adopted,false);assert.equal(r.sourceDelivery.implementationSha256,null);assert.equal(r.sourceDelivery.recipientIdentity,null);assert.equal(r.actualPendingMigrationSet,null);assert.equal(r.authenticExecutionAuthorized,false);
+});
+test('executor provenance includes both imported policy dependencies outside the retained database closure',()=>{
+ assert.equal(LINUX_RECOVERY_SOURCE_FILES.length,3);assert.equal(LINUX_RECOVERY_BINDING_FILES.length,5);assert.equal(new Set(LINUX_RECOVERY_BINDING_FILES).size,5);
+ for(const path of ['scripts/lib/h444-er1-authentic-executor-package.mjs','scripts/lib/storage-recovery-protocol.mjs'])assert.ok(LINUX_RECOVERY_BINDING_FILES.includes(path));
 });
 test('complete generated adapter sequence preserves ordering, commitments and all six controls without a native/PASS claim',async()=>{
  const f=fixture(),r=await executeGeneratedLinuxRecovery(f.p,f.adapters);assert.deepEqual(f.calls,LINUX_RECOVERY_PHASES);assert.equal(r.status,'GENERATED_ADAPTER_SEQUENCE_CHECKED');
