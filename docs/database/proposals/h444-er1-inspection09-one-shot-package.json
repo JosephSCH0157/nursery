@@ -1,12 +1,12 @@
 {
   "schema": "forge.h444-er1.inspection09-one-shot-package.v1",
   "profile": "accepted-inspection09-one-shot-v1",
-  "preparedAt": "2026-12-20T16:35:44.735Z",
+  "preparedAt": "2026-12-20T17:02:47.591Z",
   "status": "DRAFT_NOT_DISPATCHABLE",
   "dispatchReady": false,
   "signingDisposition": "CONDITIONAL_OWNER_DECISION_WITH_MANDATORY_LIVE_PREFLIGHT_HOLD",
   "minimumGeneratedNativeComponentPassAccepted": true,
-  "sourceCandidate": "f3d9da467cb4c1171c334fbf15fd5be82486280e",
+  "sourceCandidate": "b3ba13aa14178d91bd96b4b168bc74049821c4fd",
   "sourceBindingSha256": "335537a38954786e42ac3920671139b4fa53c6890c439bd3234869c870dd6f03",
   "sourceBindings": {
     "programs": [
@@ -1149,10 +1149,10 @@
     "maximumDrainChecks": 16,
     "jobFlags": 8712
   },
-  "minimum08AuditPackageSha256": "a050debd55ac93c6e8fef5bb7466d933d18fe1723fac04b43a91cecd9e4fde23",
+  "minimum08AuditPackageSha256": "673df25694f3752908a18f90bfe3180fa5afca7519de2192a915bd31ae61ab8d",
   "minimum08AuditPackage": {
     "schema": "forge.inspection08.minimum-audit-package.v1",
-    "candidate": "f3d9da467cb4c1171c334fbf15fd5be82486280e",
+    "candidate": "b3ba13aa14178d91bd96b4b168bc74049821c4fd",
     "programs": [
       {
         "path": "scripts/lib/h444-er1-inspection08-minimum-audit.mjs",
@@ -1222,7 +1222,7 @@
     "generatedObservationStatus": "GENERATED_FIXTURE_VERIFIED_PENDING_INDEPENDENT_REVIEW",
     "independentReviewStatus": "GENERATED_FIXTURE_VERIFIED_ONLY",
     "generatedComponentSourceCandidate": "386921320ac0e81b4fb954c6a22f5dca30788947",
-    "qualifiedAgainstSourceCandidate": "f3d9da467cb4c1171c334fbf15fd5be82486280e",
+    "qualifiedAgainstSourceCandidate": "b3ba13aa14178d91bd96b4b168bc74049821c4fd",
     "exactFiveSourceBytesUnchanged": true,
     "wholeFinalCandidateRerunClaimed": false,
     "generatedNativeCasesPassed": 3,
@@ -1246,8 +1246,8 @@
       "bytes": 3562
     },
     {
-      "name": "forge-inspection08-minimum-audit-package-a050debd55ac93c6e8fef5bb7466d933d18fe1723fac04b43a91cecd9e4fde23.json",
-      "sha256": "a050debd55ac93c6e8fef5bb7466d933d18fe1723fac04b43a91cecd9e4fde23",
+      "name": "forge-inspection08-minimum-audit-package-673df25694f3752908a18f90bfe3180fa5afca7519de2192a915bd31ae61ab8d.json",
+      "sha256": "673df25694f3752908a18f90bfe3180fa5afca7519de2192a915bd31ae61ab8d",
       "bytes": 3055
     },
     {
