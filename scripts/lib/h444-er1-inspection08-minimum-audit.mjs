@@ -104,7 +104,7 @@ try {
   $base='D:\nursery\nursery\.git\forge-private-evidence\h444-er1-native-proof-2205f33d-20261213';$output=[IO.Path]::Combine($base,'accepted-inspection-08');$target=[IO.Path]::Combine('D:\nursery\nursery\.git\forge-private-evidence','minimum-custody-audit-'+$q.operationId)
  }
  $map=('` + mapJson + String.raw`'|Microsoft.PowerShell.Utility\ConvertFrom-Json)
- if($q.phase-ceq 'ADMIT'){$parent=[IO.Path]::GetDirectoryName($target);Physical $parent;if($isGenerated){$null=Protect $parent};$acl=Private $parent $true;Clock;[Console]::Out.WriteLine((@{schema='forge.inspection08.minimum-audit-parent-admission.v1';generatedOnly=$isGenerated;inheritableOwnerSystemOnly=$true;aclSha256=$acl;observedAt=[DateTimeOffset]::UtcNow.ToString('o')}|Microsoft.PowerShell.Utility\ConvertTo-Json -Compress));exit 0}
+ if($q.phase-ceq 'ADMIT'){$parent=[IO.Path]::GetDirectoryName($target);Physical $parent;if($isGenerated){$null=Protect $parent};$acl=Private $parent $true;Clock;[Console]::Out.WriteLine((@{schema='forge.inspection08.minimum-audit-parent-admission.v1';generatedOnly=$isGenerated;inheritableOwnerSystemOnly=$true;aclSha256=$acl;observedAt=[DateTime]::UtcNow.ToString('o')}|Microsoft.PowerShell.Utility\ConvertTo-Json -Compress));exit 0}
  if($q.phase-ceq 'PUBLISH'){
   Physical $target;$null=Private $target $true;N ($q.generatedFault-eq $null-or ($isGenerated-and $q.generatedFault-ceq 'PUBLISH_REJECT'));N ($q.generatedFault-cne 'PUBLISH_REJECT')
   $body=[Convert]::FromBase64String($q.publicationBody);N ($body.Length-gt 0-and $body.Length-le 65536-and $body.Length-eq $q.publicationBytes);N ((D $body)-ceq $q.publicationSha256)
@@ -113,18 +113,18 @@ try {
   $security=[Security.AccessControl.FileSecurity]::new();$security.SetOwner([Security.Principal.SecurityIdentifier]::new($sid));$security.SetAccessRuleProtection($true,$false);foreach($who in @($sid,'S-1-5-18')){$security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($who),'FullControl','Allow'))}
   $file=[IO.Path]::Combine($target,'sanitized-result.json');$s=[IO.FileStream]::new($file,[IO.FileMode]::CreateNew,[Security.AccessControl.FileSystemRights]::FullControl,[IO.FileShare]::None,4096,[IO.FileOptions]::None,$security)
   try{Clock;$before=CheckAcl ($s.GetAccessControl());N ($s.Length-eq 0);$s.Write($body,0,$body.Length);$s.Flush($true);Clock;$s.Position=0;$back=New-Object byte[] $body.Length;$offset=0;while($offset-lt $back.Length){Clock;$n=$s.Read($back,$offset,$back.Length-$offset);N ($n-gt 0);$offset+=$n};N ($s.ReadByte()-eq -1-and (D $back)-ceq $q.publicationSha256-and (CheckAcl ($s.GetAccessControl()))-ceq $before);[Array]::Clear($back,0,$back.Length)}finally{$s.Dispose();[Array]::Clear($body,0,$body.Length)}
-  Clock;[Console]::Out.WriteLine((@{schema='forge.inspection08.minimum-audit-publication.v1';sha256=$q.publicationSha256;bytes=[int]$q.publicationBytes;aclSha256=$before;atomicProtectedCreate=$true;sameHandleAclBeforeWrite=$true;sameHandleReadback=$true;publishedAt=[DateTimeOffset]::UtcNow.ToString('o');publisherOwnCloseClaimed=$false}|Microsoft.PowerShell.Utility\ConvertTo-Json -Compress));exit 0
+  Clock;[Console]::Out.WriteLine((@{schema='forge.inspection08.minimum-audit-publication.v1';sha256=$q.publicationSha256;bytes=[int]$q.publicationBytes;aclSha256=$before;atomicProtectedCreate=$true;sameHandleAclBeforeWrite=$true;sameHandleReadback=$true;publishedAt=[DateTime]::UtcNow.ToString('o');publisherOwnCloseClaimed=$false}|Microsoft.PowerShell.Utility\ConvertTo-Json -Compress));exit 0
  }
  Physical $target;if($q.phase-ceq 'PRE'){ $null=Protect $target }else{$null=Private $target $true}
  $rows=@();foreach($v in @(@{id='base';p=$base},@{id='output';p=$output})+@($map.controls|Microsoft.PowerShell.Core\ForEach-Object {@{id=$_.name;p=[IO.Path]::Combine($output,$_.name)}})+@(@{id='pending';p=[IO.Path]::Combine($output,$map.slots[0].name)})){
-  Clock;Physical $v.p;if($isGenerated-and $q.phase-ceq 'PRE'){$null=Protect $v.p};$rows+=@{id=$v.id;aclSha256=(Private $v.p);observedAt=[DateTimeOffset]::UtcNow.ToString('o')}
+  Clock;Physical $v.p;if($isGenerated-and $q.phase-ceq 'PRE'){$null=Protect $v.p};$rows+=@{id=$v.id;aclSha256=(Private $v.p);observedAt=[DateTime]::UtcNow.ToString('o')}
  }
  foreach($v in $map.absent){Clock;$parent=if($v.area-ceq 'base'){$base}else{$output};Absent ([IO.Path]::Combine($parent,$v.name))};Absent ([IO.Path]::Combine($output,$map.slots[1].name))
  $boot=$null;$context=$null;if($q.phase-ceq 'PRE'){if($isGenerated){$boot='2026-12-20T00:00:00.0000000Z';$context=$q.generatedContext}else{
   $context=$liveContext
   $os=@(CimCmdlets\Get-CimInstance -ClassName Win32_OperatingSystem -Property LastBootUpTime);N ($os.Count-eq 1);$boot=$os[0].LastBootUpTime.ToUniversalTime().ToString('o')
  }}
- Clock;[Console]::Out.WriteLine((@{schema='forge.inspection08.minimum-audit-os-receipt.v1';phase=$q.phase;generatedOnly=$isGenerated;rows=$rows;absentVerified=$true;finalAbsent=$true;bootAt=$boot;context=$context;bootQueried=($q.phase-ceq 'PRE'-and -not $isGenerated);observedAt=[DateTimeOffset]::UtcNow.ToString('o');outputAclSha256=(Private $target)}|Microsoft.PowerShell.Utility\ConvertTo-Json -Compress -Depth 8))
+ Clock;[Console]::Out.WriteLine((@{schema='forge.inspection08.minimum-audit-os-receipt.v1';phase=$q.phase;generatedOnly=$isGenerated;rows=$rows;absentVerified=$true;finalAbsent=$true;bootAt=$boot;context=$context;bootQueried=($q.phase-ceq 'PRE'-and -not $isGenerated);observedAt=[DateTime]::UtcNow.ToString('o');outputAclSha256=(Private $target)}|Microsoft.PowerShell.Utility\ConvertTo-Json -Compress -Depth 8))
 }catch{[Console]::Out.WriteLine('{"status":"HOLD","reason":"ALLOWLISTED_OS_METADATA_REJECTED"}');exit 1}`;
 export const AUDIT_QUERY_SHA256 = H(Buffer.from(AUDIT_QUERY_SCRIPT));
 assert.ok(Buffer.byteLength(AUDIT_QUERY_SCRIPT) <= 24576, 'AUDIT_FIXED_COMMAND_BOUND');

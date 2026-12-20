@@ -9,7 +9,7 @@ import {randomUUID} from 'node:crypto';
 import {AUDIT_FILES, AUDIT_LIMITS, AUDIT_ADOPTIONS, AUDIT_RUNTIME_PINS, AUDIT_READ_MAP,
   AUDIT_READ_MAP_SHA256, AUDIT_QUERY_SCRIPT, AUDIT_QUERY_SHA256, auditBytes, auditSha256,
   validateAuditAuthorization, validateAuditGeneratedRoot, verifyAuditHelperReceipt,
-  validateAuditOsReceipt, validateAuditHeldResult, validateAuditParentReceipt, makeAuditGeneratedFixture, collectMinimumAudit} from './lib/h444-er1-inspection08-minimum-audit.mjs';
+  validateAuditOsReceipt, validateAuditCreationParent, validateAuditHeldResult, validateAuditParentReceipt, makeAuditGeneratedFixture, collectMinimumAudit} from './lib/h444-er1-inspection08-minimum-audit.mjs';
 import {parseAuditArguments} from './prepare-h444-er1-inspection08-minimum-audit.mjs';
 import {LATE08_BINDINGS as C} from './lib/h444-er1-inspection08-late-contract.mjs';
 import {evaluateMinimumClosureFacts} from './lib/h444-er1-inspection08-minimum-closure.mjs';
@@ -196,6 +196,13 @@ let generatedDispatchHeld = false;
 test('ACL rule principals use the SID identity overload at every generated/live publisher site', () => {
   assert.equal((AUDIT_QUERY_SCRIPT.match(/FileSystemAccessRule\]::new\(\[Security\.Principal\.SecurityIdentifier\]::new\(/g) || []).length, 3);
   assert.doesNotMatch(AUDIT_QUERY_SCRIPT, /FileSystemAccessRule\]::new\(\$(?:s|who),/);
+});
+test('OS receipt producers use canonical UTC Z while offset timestamps remain rejected', () => {
+  assert.doesNotMatch(AUDIT_QUERY_SCRIPT, /\[DateTimeOffset\]::UtcNow\.ToString\('o'\)/);
+  assert.equal((AUDIT_QUERY_SCRIPT.match(/\[DateTime\]::UtcNow\.ToString\('o'\)/g) || []).length, 4);
+  const value = {schema: 'forge.inspection08.minimum-audit-parent-admission.v1', generatedOnly: true, inheritableOwnerSystemOnly: true, aclSha256: 'a'.repeat(64), observedAt: '2026-12-20T12:00:00.1234567Z'};
+  assert.equal(validateAuditCreationParent(value, true), value);
+  assert.throws(() => validateAuditCreationParent({...value, observedAt: '2026-12-20T12:00:00.1234567+00:00'}, true));
 });
 function safeGeneratedContinuation(expected, proof, cleanup) {
   return expected === true && Array.isArray(proof?.helpers) && proof.helpers.length > 0 && proof.helpers.every(h => h.actualClose === true && h.stdoutEnded === true && h.stderrEnded === true) && cleanup.status === 'REMOVED_VERIFIED';
