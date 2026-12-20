@@ -196,8 +196,8 @@ function deltaFixture(){
  const value={schema:'forge.generated-catalog-complete-delta.v1',canonicalQuerySha256:CATALOG_QUERY_SHA256,captureCurrentUser:DATABASE_CATALOG_SNAPSHOT_USER,captureSessionUser:DATABASE_CATALOG_SNAPSHOT_USER,captureSearchPath:'pg_catalog',beforeSnapshot:{...before.snapshot},afterSnapshot,loCapture:captureFixture('final55',afterSnapshot,final.length),beforeSourceRowCount:before.catalog.objectCount,beforeSourceAggregateSha256:before.catalog.contractSha256,afterCatalog:native(final),
   changes:[{category:'relation',identity:'tongs.b',change:'CHANGED',before:part(original[1]),after:part(final[1])},{category:'relation',identity:'tongs.c',change:'DELETED',before:part(original[2]),after:null},{category:'relation',identity:'tongs.e',change:'ADDED',before:null,after:part(final[4])}]};return{before,value};
 }
-function compactDeltaFixture(value){const part=v=>v===null?null:[v.sha256,v.canonical];return{
- schema:'forge.generated-catalog-complete-delta-wire.v1',canonicalQuerySha256:value.canonicalQuerySha256,
+function compactDeltaFixture(value){const split=text=>text.split('\\n').map(line=>line.split(', ')),pool=[...new Set(value.changes.flatMap(r=>[r.before,r.after].filter(Boolean).flatMap(p=>split(p.canonical).flat())))].sort((a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b))),index=new Map(pool.map((text,i)=>[text,i])),part=v=>v===null?null:[v.sha256,split(v.canonical).map(line=>line.map(text=>index.get(text)))];return{
+ schema:'forge.generated-catalog-complete-delta-wire.v2',canonicalSegments:pool,canonicalQuerySha256:value.canonicalQuerySha256,
  capture:[value.captureCurrentUser,value.captureSessionUser,value.captureSearchPath],snapshots:[value.beforeSnapshot,value.afterSnapshot],loCapture:value.loCapture,
  beforeSource:[value.beforeSourceRowCount,value.beforeSourceAggregateSha256],
  afterCatalog:[value.afterCatalog.rowCount,value.afterCatalog.sourceRowCount,value.afterCatalog.sourceAggregateSha256,value.afterCatalog.rows.map(r=>[r.category,r.identity,r.sha256,r.canonical])],
@@ -207,6 +207,24 @@ test('single compact wire roundtrips every original field, type, null, hash, mem
  const{before,value}=deltaFixture(),wire=compactDeltaFixture(value),text=JSON.stringify(wire),expanded=decodeGeneratedCatalogDeltaWire(text);
  assert.deepEqual(expanded,value);assert.equal(validateGeneratedCatalogDelta(expanded,before).observations.completeDeltaMembershipVerified,true);
  assert.ok(Buffer.byteLength(text)<Buffer.byteLength(JSON.stringify(value)));assert.equal(expanded.changes[0].after.canonical,value.changes[0].after.canonical);
+});
+test('both fixed delimiters preserve empty, consecutive, leading, trailing and embedded segments exactly',()=>{
+ for(const text of ['', '\\n','\\n\\n',', ',', , ','\\n, \\n','start\\n\\nend','"quoted, comma", unicode π🙂\\n','actual\nLF, literal\\n']){
+  const{value}=deltaFixture();value.changes[0].before={sha256:databaseSha(text),canonical:text};value.changes[0].after={sha256:databaseSha(text+'changed'),canonical:text+'changed'};
+  const expanded=decodeGeneratedCatalogDeltaWire(JSON.stringify(compactDeltaFixture(value)));assert.deepEqual(expanded,value);assert.equal(databaseSha(expanded.changes[0].before.canonical),value.changes[0].before.sha256);
+ }
+ const sql=databaseCatalogDeltaSql(snapshotFixture());assert.equal((sql.match(/chr\(92\)\|\|'n'/g)??[]).length,3);assert.equal((sql.match(/THEN ARRAY\[''\]::text\[\]/g)??[]).length,6);
+});
+for(const[name,mutate]of Object.entries({duplicateSegment:v=>v.canonicalSegments.splice(0,0,v.canonicalSegments[0]),
+ reversedDictionary:v=>v.canonicalSegments.reverse(),unusedSegment:v=>v.canonicalSegments.push('\uffffunused'),invalidUTF8:v=>v.canonicalSegments.push('\ud800'),
+ negativeRef:v=>v.changes[0][3][1][0][0]=-1,unknownRef:v=>v.changes[0][3][1][0][0]=v.canonicalSegments.length,
+ fractionalRef:v=>v.changes[0][3][1][0][0]=.5,stringRef:v=>v.changes[0][3][1][0][0]='0',
+ emptyLines:v=>v.changes[0][3][1]=[],emptyChunks:v=>v.changes[0][3][1][0]=[],wrongLineType:v=>v.changes[0][3][1][0]='line',
+}))test('dictionary rejects '+name,()=>{const wire=compactDeltaFixture(deltaFixture().value);mutate(wire);assert.throws(()=>expandGeneratedCatalogDeltaWire(wire));});
+test('dictionary checks per-body and all-body UTF8 expansion budgets before joining',()=>{
+ const build=n=>{const wire=compactDeltaFixture(deltaFixture().value);wire.canonicalSegments=['x'.repeat(1024**2)];for(const row of wire.changes)for(const part of [row[3],row[4]])if(part)part[1]=[Array(n).fill(0)];return wire;};
+ assert.throws(()=>expandGeneratedCatalogDeltaWire(build(65)),/decoded_canonical_body_snapshot_budget/);
+ assert.throws(()=>expandGeneratedCatalogDeltaWire(build(33)),/decoded_canonical_aggregate_snapshot_budget/);
 });
 for(const[name,mutate]of Object.entries({unknownField:v=>v.hidden=true,missingField:v=>delete v.loCapture,
  shortRow:v=>v.afterCatalog[3][0].pop(),longRow:v=>v.afterCatalog[3][0].push(null),shortCapture:v=>v.capture.pop(),
@@ -220,25 +238,29 @@ test('wire uses UTF8 byte budget including exactly one psql LF and preserves mea
  const{value}=deltaFixture(),wire=compactDeltaFixture(value),base=JSON.stringify(wire),suffix=' '.repeat(DATABASE_CATALOG_OUTPUT_MAX_BYTES-1-Buffer.byteLength(base));
  assert.deepEqual(decodeGeneratedCatalogDeltaWire(base+suffix),value,'body at limit minus one reserves psql LF');
  assert.throws(()=>decodeGeneratedCatalogDeltaWire(base+suffix+' '),/aggregate_limit/);
- const multiWire=structuredClone(wire);multiWire.changes[0][4][1]+='π🙂';const multiBase=JSON.stringify(multiWire),multi=multiBase+' '.repeat(DATABASE_CATALOG_OUTPUT_MAX_BYTES-1-Buffer.byteLength(multiBase));
- assert.equal(decodeGeneratedCatalogDeltaWire(multi).changes[0].after.canonical,value.changes[0].after.canonical+'π🙂');assert.throws(()=>decodeGeneratedCatalogDeltaWire(multi+' '),/aggregate_limit/);
- const hold={schema:'forge.generated-catalog-delta-output-hold.v1',status:'HOLD_OUTPUT_LIMIT',originalBytes:12000000,compactBytes:9000000,limitBytes:DATABASE_CATALOG_OUTPUT_MAX_BYTES,sourceRows:17145,changeRows:800};
+ const multiWire=structuredClone(wire);multiWire.canonicalSegments[multiWire.canonicalSegments.length-1]+='π🙂';const multiExpanded=expandGeneratedCatalogDeltaWire(multiWire),multiBase=JSON.stringify(multiWire),multi=multiBase+' '.repeat(DATABASE_CATALOG_OUTPUT_MAX_BYTES-1-Buffer.byteLength(multiBase));
+ assert.deepEqual(decodeGeneratedCatalogDeltaWire(multi),multiExpanded);assert.throws(()=>decodeGeneratedCatalogDeltaWire(multi+' '),/aggregate_limit/);
+ const hold={schema:'forge.generated-catalog-delta-output-hold.v1',status:'HOLD_OUTPUT_LIMIT',originalBytes:12000000,compactBytes:9000000,limitBytes:DATABASE_CATALOG_OUTPUT_MAX_BYTES,sourceRows:17145,changeRows:800,categoryBytes:[['function',800,11000000]],dictionaryBytes:8000000,dictionarySegments:2000};
  assert.throws(()=>expandGeneratedCatalogDeltaWire(hold),e=>e.message.includes('9000000')&&e.message.includes('17145'));
  assert.throws(()=>expandGeneratedCatalogDeltaWire({...hold,compactBytes:2}));
  const sql=databaseCatalogDeltaSql(snapshotFixture());assert.ok(sql.includes('compact_bytes<=8388607'));assert.ok(sql.includes("octet_length(convert_to(compact::text,'UTF8'))"));
 });
 
-test('large wire preserves a catalog at least as large as the recorded snapshot and complete changed bodies',()=>{
+test('large wire preserves a catalog at least as large as the recorded snapshot and complete changed bodies',t=>{
  const count=17145,source=Array.from({length:count},(_,i)=>catalog('tongs.generated_'+String(i).padStart(5,'0'),{owner:'postgres',payload:'x'.repeat(850),unicode:'π🙂',nested:{all:['retained',i],nullValue:null}}));
- const final=source.slice(0,-145).map((r,i)=>i<500?catalog(r.identity,{owner:'postgres',payload:'y'.repeat(850),unicode:'π🙂',nested:{all:['retained',i],nullValue:null}}):r);
+ const dependency=n=>JSON.stringify(Array.from({length:n},(_,i)=>({from:'tongs.source_'+String(i).padStart(5,'0'),to:'tongs.target_'+String(i).padStart(5,'0'),type:'normal'}))).replaceAll(',',', ');
+ source[0]={category:'dependency_set',identity:'public+tongs',canonical:dependency(30000)};
+ const final=source.slice(0,-145).map((r,i)=>i===0?{...r,canonical:dependency(31000)}:i<500?catalog(r.identity,{owner:'postgres',payload:'y'.repeat(850),unicode:'π🙂',nested:{all:['retained',i],nullValue:null}}):r);
  for(let i=0;i<145;i++)final.push(catalog('tongs.new_'+String(i).padStart(5,'0'),{allFields:['new',i],body:'z'.repeat(850)}));
  const native=rows=>{const document=catalogDocument(rows);return{schema:'forge.generated-catalog-native-commitments.v1',canonicalQuerySha256:CATALOG_QUERY_SHA256,rowCount:rows.length,sourceRowCount:rows.length,sourceAggregateSha256:document.contractSha256,rows:rows.map(r=>({...r,sha256:databaseSha(r.canonical),canonical:null}))};};
  const raw=JSON.stringify(source),snapshot=snapshotFixture(20000,databaseSha(raw),Buffer.byteLength(raw)),afterRaw=JSON.stringify(final),afterSnapshot=snapshotFixture(20001,databaseSha(afterRaw),Buffer.byteLength(afterRaw));assert.ok(snapshot.bytes>=15749745);assert.ok(snapshot.bytes<DATABASE_CATALOG_SNAPSHOT_MAX_BYTES);
  const before=nativeGeneratedCatalogCheckpoint({...native(source),snapshot,loCapture:captureFixture('prefix26',snapshot,count),captureCurrentUser:'supabase_admin',captureSessionUser:'supabase_admin',captureSearchPath:'pg_catalog'});
  const left=new Map(source.map(r=>[r.identity,r])),right=new Map(final.map(r=>[r.identity,r])),part=r=>r?{sha256:databaseSha(r.canonical),canonical:r.canonical}:null;
- const changes=[...new Set([...left.keys(),...right.keys()])].sort().filter(k=>left.get(k)?.canonical!==right.get(k)?.canonical).map(k=>({category:'relation',identity:k,change:!left.has(k)?'ADDED':!right.has(k)?'DELETED':'CHANGED',before:part(left.get(k)),after:part(right.get(k))}));
+ const changes=[...new Set([...left.keys(),...right.keys()])].sort().filter(k=>left.get(k)?.canonical!==right.get(k)?.canonical).map(k=>({category:(left.get(k)??right.get(k)).category,identity:k,change:!left.has(k)?'ADDED':!right.has(k)?'DELETED':'CHANGED',before:part(left.get(k)),after:part(right.get(k))}));
  const value={schema:'forge.generated-catalog-complete-delta.v1',canonicalQuerySha256:CATALOG_QUERY_SHA256,captureCurrentUser:'supabase_admin',captureSessionUser:'supabase_admin',captureSearchPath:'pg_catalog',beforeSnapshot:snapshot,afterSnapshot,loCapture:captureFixture('final55',afterSnapshot,count),beforeSourceRowCount:count,beforeSourceAggregateSha256:before.catalog.contractSha256,afterCatalog:native(final),changes};
  const text=JSON.stringify(compactDeltaFixture(value)),decoded=decodeGeneratedCatalogDeltaWire(text);assert.deepEqual(decoded,value);const result=validateGeneratedCatalogDelta(decoded,before);assert.equal(result.catalog.objectCount,count);assert.equal(result.observations.changes.length,790);assert.ok(Buffer.byteLength(text)+1<=DATABASE_CATALOG_OUTPUT_MAX_BYTES);
+ assert.ok(Buffer.byteLength(JSON.stringify(value))>DATABASE_CATALOG_OUTPUT_MAX_BYTES,'unshared_complete_document_exceeds_fixed_limit');
+ t.diagnostic(JSON.stringify({sourceRows:count,sourceBytes:snapshot.bytes,completeOriginalBytes:Buffer.byteLength(JSON.stringify(value)),dictionaryWireBytes:Buffer.byteLength(text),changedBodies:790,segments:JSON.parse(text).canonicalSegments.length}));
  const altered=JSON.parse(text);altered.changes[0][4][1]+='corrupt';assert.throws(()=>validateGeneratedCatalogDelta(expandGeneratedCatalogDeltaWire(altered),before));
 });
 

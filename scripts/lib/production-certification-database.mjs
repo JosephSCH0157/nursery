@@ -284,6 +284,7 @@ export const DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL=DATABASE_CATALOG_COMMITMENT
 export const DATABASE_CATALOG_SNAPSHOT_USER='supabase_admin';
 export const DATABASE_CATALOG_ROLE_COMMITMENTS_SQL=DATABASE_CATALOG_COMMITMENTS_SQL.replace("'rows',jsonb_agg",
  "'captureCurrentUser',current_user,'captureSessionUser',session_user,'captureSearchPath',current_setting('search_path'),'rows',jsonb_agg");
+const catalogSplitSql=(expression,delimiter)=>`CASE WHEN ${expression}='' THEN ARRAY['']::text[] ELSE string_to_array(${expression},${delimiter}) END`;
 export function databaseCatalogCheckpointSql(){
  const capture=catalogLoCapturePrefix('prefix26',INTERVENTION_CATALOG_SQL);
  return capture.sql+'\n'+DATABASE_CATALOG_COMMITMENTS_SQL
@@ -316,19 +317,36 @@ WITH before_summary AS(select count(*) row_count,encode(sha256(convert_to(string
  'rowCount',count(*),'sourceRowCount',(select row_count from after_summary),'sourceAggregateSha256',(select aggregate_sha256 from after_summary),
  'rows',jsonb_agg(to_jsonb(c)order by category COLLATE "C",identity COLLATE "C"))from committed c),
  'changes',coalesce((select jsonb_agg(to_jsonb(d)order by category COLLATE "C",identity COLLATE "C")from changes d),'[]'::jsonb)) document),
- compact_document AS(SELECT document,jsonb_build_object('schema','forge.generated-catalog-complete-delta-wire.v1',
+ canonical_parts AS MATERIALIZED(SELECT p.part->>'canonical' canonical FROM original_document,
+ LATERAL jsonb_array_elements(document->'changes') r,
+ LATERAL(VALUES(r->'before'),(r->'after'))p(part) WHERE p.part<>'null'::jsonb),
+ segment_dictionary AS MATERIALIZED(SELECT segment,row_number()OVER(ORDER BY segment COLLATE "C")-1 id FROM(
+ SELECT DISTINCT segment COLLATE "C" segment FROM canonical_parts,
+ LATERAL unnest(${catalogSplitSql('canonical',"chr(92)||'n'")})l(line),
+ LATERAL unnest(${catalogSplitSql('line',"', '")})s(segment))unique_segments),
+ compact_document AS(SELECT document,jsonb_build_object('schema','forge.generated-catalog-complete-delta-wire.v2',
+ 'canonicalSegments',coalesce((SELECT jsonb_agg(segment ORDER BY id)FROM segment_dictionary),'[]'::jsonb),
  'canonicalQuerySha256',document->'canonicalQuerySha256','capture',jsonb_build_array(document->'captureCurrentUser',document->'captureSessionUser',document->'captureSearchPath'),
  'snapshots',jsonb_build_array(document->'beforeSnapshot',document->'afterSnapshot'),'loCapture',document->'loCapture',
  'beforeSource',jsonb_build_array(document->'beforeSourceRowCount',document->'beforeSourceAggregateSha256'),
  'afterCatalog',jsonb_build_array(document#>'{afterCatalog,rowCount}',document#>'{afterCatalog,sourceRowCount}',document#>'{afterCatalog,sourceAggregateSha256}',
  (SELECT jsonb_agg(jsonb_build_array(r->'category',r->'identity',r->'sha256',r->'canonical')ORDER BY ordinal) FROM jsonb_array_elements(document#>'{afterCatalog,rows}') WITH ORDINALITY t(r,ordinal))),
  'changes',(SELECT coalesce(jsonb_agg(jsonb_build_array(r->'category',r->'identity',r->'change',
- CASE WHEN r->'before'='null'::jsonb THEN 'null'::jsonb ELSE jsonb_build_array(r#>'{before,sha256}',r#>'{before,canonical}') END,
- CASE WHEN r->'after'='null'::jsonb THEN 'null'::jsonb ELSE jsonb_build_array(r#>'{after,sha256}',r#>'{after,canonical}') END)ORDER BY ordinal),'[]'::jsonb)
+ CASE WHEN r->'before'='null'::jsonb THEN 'null'::jsonb ELSE jsonb_build_array(r#>'{before,sha256}',
+ (SELECT jsonb_agg((SELECT jsonb_agg(d.id ORDER BY s.ordinal)FROM unnest(${catalogSplitSql('l.line',"', '")})WITH ORDINALITY s(segment,ordinal)
+ JOIN segment_dictionary d ON d.segment=s.segment COLLATE "C")ORDER BY l.ordinal)
+ FROM unnest(${catalogSplitSql("r#>>'{before,canonical}'","chr(92)||'n'")})WITH ORDINALITY l(line,ordinal))) END,
+ CASE WHEN r->'after'='null'::jsonb THEN 'null'::jsonb ELSE jsonb_build_array(r#>'{after,sha256}',
+ (SELECT jsonb_agg((SELECT jsonb_agg(d.id ORDER BY s.ordinal)FROM unnest(${catalogSplitSql('l.line',"', '")})WITH ORDINALITY s(segment,ordinal)
+ JOIN segment_dictionary d ON d.segment=s.segment COLLATE "C")ORDER BY l.ordinal)
+ FROM unnest(${catalogSplitSql("r#>>'{after,canonical}'","chr(92)||'n'")})WITH ORDINALITY l(line,ordinal))) END)ORDER BY ordinal),'[]'::jsonb)
  FROM jsonb_array_elements(document->'changes')WITH ORDINALITY t(r,ordinal))) compact FROM original_document),
  measured AS(SELECT document,compact,octet_length(convert_to(document::text,'UTF8')) original_bytes,octet_length(convert_to(compact::text,'UTF8')) compact_bytes FROM compact_document)
 SELECT CASE WHEN compact_bytes<=${DATABASE_CATALOG_OUTPUT_MAX_BYTES-1} THEN compact ELSE jsonb_build_object('schema','forge.generated-catalog-delta-output-hold.v1','status','HOLD_OUTPUT_LIMIT',
- 'originalBytes',original_bytes,'compactBytes',compact_bytes,'limitBytes',${DATABASE_CATALOG_OUTPUT_MAX_BYTES},'sourceRows',(SELECT row_count FROM after_summary),'changeRows',(SELECT count(*)FROM changes)) END FROM measured;
+ 'originalBytes',original_bytes,'compactBytes',compact_bytes,'limitBytes',${DATABASE_CATALOG_OUTPUT_MAX_BYTES},'sourceRows',(SELECT row_count FROM after_summary),'changeRows',(SELECT count(*)FROM changes),
+ 'categoryBytes',coalesce((SELECT jsonb_agg(jsonb_build_array(category,n,bytes)ORDER BY category COLLATE "C")FROM(SELECT category,count(*)n,
+ sum(coalesce(octet_length(convert_to("before"->>'canonical','UTF8')),0)+coalesce(octet_length(convert_to("after"->>'canonical','UTF8')),0))bytes FROM changes GROUP BY category)scoped_category_stats),'[]'::jsonb),
+ 'dictionarySegments',(SELECT count(*)FROM segment_dictionary),'dictionaryBytes',(SELECT coalesce(sum(octet_length(convert_to(segment,'UTF8'))),0)FROM segment_dictionary)) END FROM measured;
 ROLLBACK;
 DROP TABLE pg_temp.forge_generated_catalog_before,pg_temp.forge_generated_catalog_after;
 ${capture.clearSql}`;
@@ -373,20 +391,31 @@ export function validateGeneratedCatalogDelta(value,before){
 // there is no filtering, partial publication or additional output channel.
 export function expandGeneratedCatalogDeltaWire(value){
  if(value?.schema==='forge.generated-catalog-delta-output-hold.v1'){
-  assert.deepEqual(Object.keys(value).sort(),['changeRows','compactBytes','limitBytes','originalBytes','schema','sourceRows','status']);
-  for(const field of ['changeRows','compactBytes','limitBytes','originalBytes','sourceRows'])assert.ok(Number.isSafeInteger(value[field])&&value[field]>=0);
+  assert.deepEqual(Object.keys(value).sort(),['categoryBytes','changeRows','compactBytes','dictionaryBytes','dictionarySegments','limitBytes','originalBytes','schema','sourceRows','status']);
+  for(const field of ['changeRows','compactBytes','dictionaryBytes','dictionarySegments','limitBytes','originalBytes','sourceRows'])assert.ok(Number.isSafeInteger(value[field])&&value[field]>=0);
+  assert.ok(Array.isArray(value.categoryBytes)&&value.categoryBytes.length<=32);let previousCategory='',changedRows=0,canonicalBytes=0;for(const row of value.categoryBytes){assert.ok(Array.isArray(row)&&row.length===3);assert.match(row[0],/^[a-z_]{1,64}$/);assert.ok(row[0]>previousCategory);previousCategory=row[0];for(const n of row.slice(1))assert.ok(Number.isSafeInteger(n)&&n>=0);changedRows+=row[1];canonicalBytes+=row[2];}
+  assert.equal(changedRows,value.changeRows);assert.ok(canonicalBytes<=2*DATABASE_CATALOG_SNAPSHOT_MAX_BYTES&&value.dictionaryBytes<=canonicalBytes);
   assert.equal(value.limitBytes,DATABASE_CATALOG_OUTPUT_MAX_BYTES);assert.ok(value.compactBytes>=value.limitBytes);assert.equal(value.status,'HOLD_OUTPUT_LIMIT');
   throw Error('complete_catalog_delta_output_HOLD '+JSON.stringify(value));
  }
- assert.deepEqual(Object.keys(value??{}).sort(),['afterCatalog','beforeSource','canonicalQuerySha256','capture','changes','loCapture','schema','snapshots']);
- assert.equal(value.schema,'forge.generated-catalog-complete-delta-wire.v1');
+ assert.deepEqual(Object.keys(value??{}).sort(),['afterCatalog','beforeSource','canonicalQuerySha256','canonicalSegments','capture','changes','loCapture','schema','snapshots']);
+ assert.equal(value.schema,'forge.generated-catalog-complete-delta-wire.v2');
  const tuple=(v,n)=>{assert.ok(Array.isArray(v)&&v.length===n,'complete_catalog_wire_tuple');return v;};
  const[captureCurrentUser,captureSessionUser,captureSearchPath]=tuple(value.capture,3),[beforeSnapshot,afterSnapshot]=tuple(value.snapshots,2),[beforeSourceRowCount,beforeSourceAggregateSha256]=tuple(value.beforeSource,2);
  const[rowCount,sourceRowCount,sourceAggregateSha256,rows]=tuple(value.afterCatalog,4);assert.ok(Array.isArray(rows));assert.ok(Array.isArray(value.changes));
- const part=v=>{if(v===null)return null;const[sha256,canonical]=tuple(v,2);return{sha256,canonical};};
- return{schema:'forge.generated-catalog-complete-delta.v1',canonicalQuerySha256:value.canonicalQuerySha256,captureCurrentUser,captureSessionUser,captureSearchPath,beforeSnapshot,afterSnapshot,loCapture:value.loCapture,beforeSourceRowCount,beforeSourceAggregateSha256,
+ assert.ok(Array.isArray(value.canonicalSegments));const used=new Set(),segments=value.canonicalSegments,segmentBytes=[],pendingParts=[];let prior=null,expandedBytes=0;
+ for(const text of segments){assert.equal(typeof text,'string');const bytes=Buffer.from(text,'utf8');assert.equal(bytes.toString('utf8'),text,'well_formed_UTF8_segment');if(prior!==null)assert.ok(Buffer.compare(prior,bytes)<0,'unique_C_sorted_segments');prior=bytes;segmentBytes.push(bytes.length);}
+ const part=v=>{if(v===null)return null;const[sha256,lines]=tuple(v,2);assert.ok(Array.isArray(lines)&&lines.length>0,'complete_ordered_canonical_lines');let bytes=2*(lines.length-1);
+  for(const line of lines){assert.ok(Array.isArray(line)&&line.length>0,'complete_ordered_canonical_segments');bytes+=2*(line.length-1);for(const ref of line){assert.ok(Number.isSafeInteger(ref)&&ref>=0&&ref<segments.length,'valid_segment_reference');used.add(ref);bytes+=segmentBytes[ref];assert.ok(bytes<=DATABASE_CATALOG_SNAPSHOT_MAX_BYTES,'decoded_canonical_body_snapshot_budget');}}
+  expandedBytes+=bytes;assert.ok(expandedBytes<=2*DATABASE_CATALOG_SNAPSHOT_MAX_BYTES,'decoded_canonical_aggregate_snapshot_budget');
+  const output={sha256,canonical:null};pendingParts.push({output,lines,bytes});return output;};
+ const result={schema:'forge.generated-catalog-complete-delta.v1',canonicalQuerySha256:value.canonicalQuerySha256,captureCurrentUser,captureSessionUser,captureSearchPath,beforeSnapshot,afterSnapshot,loCapture:value.loCapture,beforeSourceRowCount,beforeSourceAggregateSha256,
   afterCatalog:{schema:'forge.generated-catalog-native-commitments.v1',canonicalQuerySha256:value.canonicalQuerySha256,rowCount,sourceRowCount,sourceAggregateSha256,rows:rows.map(v=>{const[category,identity,sha256,canonical]=tuple(v,4);return{category,identity,sha256,canonical};})},
   changes:value.changes.map(v=>{const[category,identity,change,before,after]=tuple(v,5);return{category,identity,change,before:part(before),after:part(after)};})};
+ assert.equal(used.size,segments.length,'all_dictionary_segments_must_be_used');
+ // Every reference and both aggregate budgets are accepted before any join.
+ for(const{output,lines,bytes}of pendingParts){output.canonical=lines.map(line=>line.map(ref=>segments[ref]).join(', ')).join('\\n');assert.equal(Buffer.byteLength(output.canonical,'utf8'),bytes);}
+ return result;
 }
 export function decodeGeneratedCatalogDeltaWire(text){
  assert.equal(typeof text,'string');assert.ok(Buffer.byteLength(text,'utf8')+1<=DATABASE_CATALOG_OUTPUT_MAX_BYTES,'complete_wire_plus_psql_LF_must_fit_aggregate_limit');

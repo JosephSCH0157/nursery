@@ -280,7 +280,7 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     record('private-LO-cleanup-financial-conservation',{before:loFinancial55,after:loFinancial55,unchanged:true});
     record('complete-canonical-delta-summary',{beforeCount:checkpoint.catalog.objectCount,afterCount:proof.catalog.objectCount,changedKeys:delta.observations.changes.length,beforeSnapshotUnchanged:true,allChangedFieldsRetained:true,expectedFull55Adopted:false});
     proof.catalogRows=proof.catalog.comparisonRows;delete proof.catalog.comparisonRows;
-    record('complete-catalog-commitment-transport',{outputBytes:Buffer.byteLength(catalogText),encoding:'UTF8_JSON_LOSSLESS_TUPLES',singleAggregateLimitBytes:8*1024**2,objectCount:proof.catalog.objectCount,canonicalQuerySha256:proof.catalog.canonicalQuerySha256,allRowsCommitted:true});
+    record('complete-catalog-commitment-transport',{outputBytes:Buffer.byteLength(catalogText),encoding:'UTF8_JSON_LOSSLESS_TUPLES_AND_SEGMENT_DICTIONARY',singleAggregateLimitBytes:8*1024**2,objectCount:proof.catalog.objectCount,canonicalQuerySha256:proof.catalog.canonicalQuerySha256,allRowsCommitted:true});
     record('ambient-default-ACL',proof.catalogRows.filter(r=>r.category==='default_acl'));
     const financialBefore=await sql(NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL);
     for(const path of ['supabase/tests/provider_request_financial_alignment.sql','supabase/tests/non_spending_financial_repairs.sql']){
