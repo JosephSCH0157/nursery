@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
-import {resolve} from 'node:path';
+import {resolve,dirname,relative} from 'node:path';
+import {PUBLISHER_PROGRAM_PATHS as ADAPTER_PROGRAM_PATHS} from './run-h444-er1-review-publisher.mjs';
 import {runInspectionReviewPublisher,validatePublisherConfig,validatePublisherProgramBytes,validatePublisherParentPrograms,PUBLISHER_PROGRAM_PATHS,PUBLISHER_FILES} from './lib/h444-er1-review-publisher.mjs';
 import {HANDOFF_FILES,inspectionPacketCoreSha256,createInspectionWaitingReceipt,validateInspectionLiveReview} from './lib/h444-er1-inspection-handoff.mjs';
 import {parsePublisherArguments,PUBLISHER_PROGRAM_PATHS as BOOTSTRAP_PATHS} from './run-h444-er1-review-publisher.mjs';
@@ -138,3 +139,5 @@ $actual=$true}catch{};if($actual -ne $case.accept){throw 'CASE_MISMATCH'};$pass+
 `;
  requireH444HostHeadroom();assert.ok(Buffer.byteLength(program)<=65536);const result=spawnSync('C:/WINDOWS/System32/WindowsPowerShell/v1.0/powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command','$fixedPublicProbe=[Console]::In.ReadToEnd(); & ([scriptblock]::Create($fixedPublicProbe))'],{input:program,encoding:'utf8',timeout:10000,maxBuffer:131072,windowsHide:true,env:Object.fromEntries(['SystemRoot','WINDIR','USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','TMP'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]))});assert.equal(result.error?.code,undefined,'public_probe_process_error');assert.equal(result.status,0,result.stderr.slice(0,2048));assert.equal(result.stderr,'');assert.equal(result.stdout.trim(),String(cases.length));
 });
+
+test('publisher bootstrap binds its complete current static transitive import closure before execution',()=>{assert.deepEqual(ADAPTER_PROGRAM_PATHS,PUBLISHER_PROGRAM_PATHS);const root=resolve('.'),names=new Set(PUBLISHER_PROGRAM_PATHS);for(const path of names){if(!path.endsWith('.mjs'))continue;const source=readFileSync(path,'utf8');for(const match of source.matchAll(/^import[^\n]*from\s*['"](\.[^'"]+)['"]/gm)){const target=relative(root,resolve(dirname(path),match[1])).replaceAll('\\','/');assert.ok(names.has(target),'unbound local publisher import '+target);}}});

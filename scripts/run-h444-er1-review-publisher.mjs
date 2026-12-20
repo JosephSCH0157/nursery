@@ -14,7 +14,7 @@ const NODE=resolve('C:/Users/Iam11/AppData/Local/Volta/tools/image/node/20.20.0/
 const NODE_SHA='fda2b2a8857735f7958ba9771a2b24734ff36434e85ae606bcf7744d41d7adc0',PS_SHA='95ce2acbc6cd9d7f4a22759d39a8d40fc2a53ceeecf068ef856849f0d2076961';
 // This bootstrap list is checked before importing any local executable module.
 export const PUBLISHER_PROGRAM_PATHS=Object.freeze([SELF,'scripts/lib/h444-er1-review-publisher.mjs',HELPER,'scripts/lib/h444-er1-inspection-handoff.mjs',
- 'scripts/lib/h444-er1-native-evidence-publication.mjs','scripts/lib/h444-er1-host-headroom.mjs','scripts/lib/h444-er1-standing-inspection-authority.mjs'].sort((a,b)=>a.localeCompare(b)));
+ 'scripts/lib/h444-er1-native-evidence-publication.mjs','scripts/lib/h444-er1-host-headroom.mjs','scripts/lib/h444-er1-standing-inspection-authority.mjs',"scripts/lib/h444-er1-administrative-closure.mjs","scripts/lib/h444-er1-inspection08-late-contract.mjs","scripts/lib/h444-er1-inspection08-late-reform.mjs","scripts/lib/h444-er1-inspection08-late-supervisor-closure.mjs"].sort((a,b)=>a.localeCompare(b)));
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
 const hash=v=>assert.match(v??'',/^[a-f0-9]{64}$/);

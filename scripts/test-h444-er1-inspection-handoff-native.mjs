@@ -17,6 +17,8 @@ export const HANDOFF_CASES=Object.freeze([
 export const HANDOFF_ROOT=resolve('D:/nursery/nursery');
 export const HANDOFF_BASE=join(HANDOFF_ROOT,'.git/forge-private-evidence/h444-er1-native-proof-2205f33d-20261213');
 export const HANDOFF_LIMITS=Object.freeze({memoryBytes:1073741824,activeProcesses:4,maximumLogicalCpus:3,hostReserveBytes:2147483648});
+export function validateStaticReviewTimestamp(reviewedAt,now=Date.now()){assert.equal(typeof reviewedAt,'string');assert.match(reviewedAt,/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/);const at=Date.parse(reviewedAt);assert.ok(Number.isFinite(at)&&Number.isFinite(now)&&at<=now,'actual_source_bound_review_time');return true;}
+
 const NODE=resolve('C:/Users/Iam11/AppData/Local/Volta/tools/image/node/20.20.0/node.exe');
 const PS=resolve('C:/WINDOWS/System32/WindowsPowerShell/v1.0/powershell.exe');
 const NODE_SHA='fda2b2a8857735f7958ba9771a2b24734ff36434e85ae606bcf7744d41d7adc0';
@@ -162,7 +164,7 @@ export async function loadHandoffReview(file,expectedSha,{fresh=false}={}){
  assert.equal(review.schema,'forge.h444-er1-offline-canonical-handoff-code-review.v1');assert.equal(review.scope,'CODE_ONLY');assert.equal(review.status,'APPROVED_SYNTHETIC_ONLY');
  assert.equal(review.reviewAgent,'/root/final_stage_review');assert.equal(review.reviewer,'independent-native-reviewer');assert.equal(review.acceptedSourceReadAuthorized,false);
  assert.deepEqual(review.cases,HANDOFF_CASES);assert.deepEqual(review.limits,HANDOFF_LIMITS);assert.match(review.repositoryCandidate,/^[a-f0-9]{40}$/);
- if(fresh)assert.ok(Date.now()>=Date.parse(review.reviewedAt)&&Date.now()-Date.parse(review.reviewedAt)<300000,'fresh_code_review_before_prepare');
+ void fresh;validateStaticReviewTimestamp(review.reviewedAt);
  assert.ok(Array.isArray(review.sourcePrograms)&&review.sourcePrograms.length>0&&review.sourcePrograms.length<=150);const seen=new Set();
  const sourceCheck=()=>{for(const p of review.sourcePrograms){exact(p,['path','sha256']);hash(p.sha256);assert.equal(sha(regularBytes(publicPath(p.path),16*1024*1024)),p.sha256,'reviewed_source_changed');}};
  for(const p of review.sourcePrograms){assert.ok(!seen.has(p.path));seen.add(p.path);}

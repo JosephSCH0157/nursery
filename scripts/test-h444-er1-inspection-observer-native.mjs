@@ -7,6 +7,8 @@ import {resolve,join,dirname,basename} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
+export function validateStaticReviewTimestamp(reviewedAt,now=Date.now()){assert.equal(typeof reviewedAt,'string');assert.match(reviewedAt,/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/);const at=Date.parse(reviewedAt);assert.ok(Number.isFinite(at)&&Number.isFinite(now)&&at<=now,'actual_source_bound_review_time');return true;}
+
 const ROOT=resolve('D:/nursery/nursery'),BASE=join(ROOT,'.git/forge-private-evidence/h444-er1-native-proof-2205f33d-20261213');
 const LIMITS=Object.freeze({memoryBytes:1073741824,activeProcesses:4,maximumLogicalCpus:3,hostReserveBytes:2147483648});
 const SELF='scripts/test-h444-er1-inspection-observer-native.mjs',LAUNCHER='scripts/run-h444-er1-inspection-dispatch.mjs';
@@ -30,7 +32,7 @@ function local(c,name){assert.match(name,/^[a-zA-Z0-9-]+[.]json$/);assert.equal(
 async function loadReview(o){const r=readJson(join(BASE,o['--review-file']));assert.equal(r.sha256,o['--review-sha256']);const v=r.value;
  assert.equal(v.schema,'forge.h444-er1-generic-observer-native-code-review.v1');assert.equal(v.runId,o['--run-id']);assert.equal(v.scope,'CODE_ONLY');assert.equal(v.status,'APPROVED_SYNTHETIC_ONLY');assert.equal(v.reviewAgent,'/root/final_stage_review');assert.equal(v.acceptedSourceReadAuthorized,false);
  assert.deepEqual(v.modes,MODES);assert.deepEqual(v.limits,LIMITS);assert.equal(v.runnerSha256,sha(readBytes(publicPath(SELF))));
- if(['prepare','auto'].includes(o['--phase']))assert.ok(Date.now()>=Date.parse(v.reviewedAt)&&Date.now()-Date.parse(v.reviewedAt)<300000);
+ validateStaticReviewTimestamp(v.reviewedAt);
  assert.ok(Array.isArray(v.sourcePrograms)&&v.sourcePrograms.length>0&&v.sourcePrograms.length<=150);const seen=new Set();
  for(const p of v.sourcePrograms){assert.deepEqual(Object.keys(p).sort(),['path','sha256']);hash(p.sha256);assert.ok(!seen.has(p.path));seen.add(p.path);}
  for(const p of [SELF,'scripts/test-h444-er1-inspection-handoff-native.mjs',...Object.values(MODULES)])assert.ok(seen.has(p));

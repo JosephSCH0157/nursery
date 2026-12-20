@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {LATE08_BINDINGS as C} from './lib/h444-er1-inspection08-late-contract.mjs';
+import {validateLate08SuccessorAdmission,assertLate08SuccessorPhase,assertLate08SanitizedRecordingAuthority,prepareLate08SuccessorContract,late08ReformBytes,LATE08_SUCCESSOR_SCOPE_SHA256,LATE08_SUCCESSOR_SCOPE} from './lib/h444-er1-inspection08-late-reform.mjs';
+import {metadataParentProofName,metadataAuthorityPublicName} from './lib/h444-er1-metadata-supervisor.mjs';
+import {late08PublicPayloadName,LATE08_DESTINATIONS,LATE08_READ_DEFINITIONS} from './lib/h444-er1-inspection08-late-runtime.mjs';
+import {makeLate08SuccessorGeneratedFixture as specimen,refreshLate08GeneratedFixture as refresh} from './lib/h444-er1-inspection08-late-generated-fixture.mjs';
+const sha=b=>createHash('sha256').update(b).digest('hex'),h=s=>sha(Buffer.from(s));
+const admitted=(f,options={})=>validateLate08SuccessorAdmission(f.bundle,{at:f.at,expectedOwnerAuthorizationSha256:f.expectedOwnerAuthorizationSha256,...options});
+test('successor preparation issues neither a grant nor a live audit',()=>{const p=prepareLate08SuccessorContract();assert.equal(p.auditOperationId,null);assert.equal(p.metadataNotAfter,null);assert.equal(p.recordingNotAfter,null);assert.equal(p.executionReady,false);assert.equal(p.ownerApprovalRequired,true);assert.equal(p.sourceAccessAuthorityRenewed,false);});
+
+test('preapproval public patterns match actual producers while private bounds stay unchanged',()=>{const digest='a'.repeat(64),scope=LATE08_SUCCESSOR_SCOPE;assert.equal(metadataParentProofName(digest),scope.publicParentProofPattern.replace('{rawSha256}',digest));for(const [kind,pattern]of Object.entries(scope.publicAuthorityRecordPatterns))assert.equal(metadataAuthorityPublicName(kind,digest),pattern.replace('{rawSha256}',digest));for(const [kind,pattern]of Object.entries(scope.publicClosureDraftPatterns))assert.equal(late08PublicPayloadName(kind,digest),pattern.replace('{rawSha256}',digest));assert.equal(late08PublicPayloadName('audit',digest),scope.publicSnapshotName);assert.deepEqual(scope.metadata,C.metadata);assert.equal(scope.metadata.length+scope.unknownMetadata.length,40);assert.equal(LATE08_READ_DEFINITIONS.length,40);assert.deepEqual([...scope.metadata,...scope.unknownMetadata].map(r=>r.area+'/'+r.name).sort(),LATE08_READ_DEFINITIONS.map(r=>r.area+'/'+r.name).sort());assert.deepEqual(scope.processIds,C.knownPids);assert.equal(scope.processIds.length,51);assert.deepEqual([scope.pendingInventory,scope.finalInventory],[C.slot.pendingName,C.slot.finalName]);assert.deepEqual(scope.destinations,LATE08_DESTINATIONS);assert.equal(Object.keys(scope.destinations).length,5);assert.equal(scope.publicControlReceiptsContainSourceContent,false);});
+test('explicit generated successor authority can admit metadata after old cleanup without projecting clocks',()=>{const f=specimen(),a=admitted(f);assert.equal(a.plan.auditWindow.notBefore,'2026-12-20T06:00:00.000Z');assert.deepEqual(a.plan.originalWindow,C.originalWindow);assert.equal(a.execution.sourceAccessAuthorityRenewed,false);assert.equal(a.owner.maximumAudits,1);});
+test('expired collection still permits only granted held-recording authority',()=>{const f=specimen(),a=admitted(f);assert.throws(()=>assertLate08SuccessorPhase(a,{at:'2026-12-20T13:00:00Z',phase:'collect'}));assert.equal(assertLate08SuccessorPhase(a,{at:'2026-12-20T13:00:00Z',phase:'record'}),f.records.execution.recordingNotAfter);assert.throws(()=>assertLate08SuccessorPhase(a,{at:f.records.execution.recordingNotAfter,phase:'record'}));});
+test('harmless HOLD recording is separately grant bound and never permits expired collection',()=>{const f=specimen(),a=admitted(f),at='2026-12-20T13:00:00Z';assert.equal(assertLate08SanitizedRecordingAuthority(a,{at}),f.records.execution.recordingNotAfter);assert.throws(()=>assertLate08SuccessorPhase(a,{at,phase:'collect'}));for(const at of [f.records.execution.recordingNotAfter,C.limits.retentionNotAfter,'2026-12-22T00:00:00Z'])assert.throws(()=>assertLate08SanitizedRecordingAuthority(a,{at}));assert.throws(()=>assertLate08SanitizedRecordingAuthority({...a},{at}));});
+test('history-only validation never grants new collection or publication',()=>{const f=specimen(),a=admitted(f,{at:'2026-12-22T00:00:00Z',phase:'history'});for(const phase of ['collect','record'])assert.throws(()=>assertLate08SuccessorPhase(a,{at:f.at,phase}));});
+test('unvalidated/copy profile cannot mint authority',()=>{const f=specimen(),a=admitted(f);assert.throws(()=>assertLate08SuccessorPhase({...a},{at:f.at,phase:'collect'}));assert.throws(()=>assertLate08SuccessorPhase({}, {at:f.at,phase:'record'}));});
+for(const [name,change]of [
+ ['reform implementation order is not audit approval',f=>f.records.owner.schema='certification-procedure-reform'],
+ ['old9e91 approval is not successor approval',f=>f.records.owner.schema='forge.h444-er1.inspection08.late-owner-authorization.v1'],
+ ['unapproved successor',f=>f.records.owner.approved=false],
+ ['metadata grant cannot outlive custody',f=>f.records.execution.metadataNotAfter='2026-12-22T00:00:00Z'],
+ ['recording grant cannot outlive custody',f=>f.records.execution.recordingNotAfter='2026-12-22T00:00:00Z'],
+ ['recording cannot terminate before metadata',f=>f.records.execution.recordingNotAfter='2026-12-20T08:00:00Z'],
+ ['grant cannot renew confidential source access',f=>f.records.execution.sourceAccessAuthorityRenewed=true],
+ ['one audit cannot become two',f=>f.records.execution.maximumAudits=2],
+ ['automatic retry remains forbidden',f=>f.records.execution.automaticRetries=1],
+ ['drop historical PID target denied',f=>f.records.execution.scope.processIds.pop()],
+ ['expand privileged private path scope denied',f=>f.records.execution.scope.metadata[0].name='evidence.h444enc'],
+ ['resource ceiling change denied',f=>f.records.execution.scope.jobMemoryBytes=2147483648],
+ ['wrong runtime pin denied',f=>f.records.execution.runtimePins.node.sha256=h('wrong')],
+ ['unknown source helper denied',f=>f.records.execution.programs.push({path:'scripts/unknown.mjs',sha256:h('wrong')})],
+ ['unreviewed closed read map denied',f=>f.records.preflight.closedReadMapReviewed=false],
+ ['noncanonical executable reviewer denied',f=>f.records.preflight.reviewAgent='/root'],
+ ['31 minute workload denied',f=>f.records.plan.auditWindow.expiresAt='2026-12-20T06:31:00Z'],
+ ['confidential deadline rewriting denied',f=>f.records.plan.originalWindow.expiresAt='2026-12-20T06:25:00Z'],
+])test(name,()=>{const f=specimen();change(f);refresh(f);assert.throws(()=>admitted(f));});
+test('external exact owner commitment is mandatory',()=>{const f=specimen();assert.throws(()=>admitted(f,{expectedOwnerAuthorizationSha256:h('unapproved')}));assert.throws(()=>admitted(f,{expectedOwnerAuthorizationSha256:null}));});
+test('routine replacement needs independent bindings, not repeated owner signature',()=>{const f=specimen(),originalOwnerSha=f.expectedOwnerAuthorizationSha256,approvedPackage=f.records.owner.exactPackageSha256,e=f.records.execution;e.programs[0].sha256=h('GENERATED_CORRECTED_SOURCE');e.sourceReviewSha256=h('GENERATED_NEW_SOURCE_REVIEW');e.syntheticProofSha256=h('GENERATED_NEW_PROOF');e.dependencyClosureSha256=sha(Buffer.from(JSON.stringify(e.programs)));const currentBindingSha256=sha(late08ReformBytes({programs:e.programs,runtimePins:e.runtimePins,dependencyClosureSha256:e.dependencyClosureSha256,syntheticProofSha256:e.syntheticProofSha256,sourceReviewSha256:e.sourceReviewSha256}));e.replacementReview={schema:'forge.h444-er1.inspection08.ordinary-replacement-review.v1',reviewAgent:'/root/final_stage_review',reviewedAt:'2026-12-20T05:58:30Z',classification:'ORDINARY_TOOLING_CORRECTION',ownerApprovedPackageSha256:approvedPackage,currentBindingSha256,scopeSha256:LATE08_SUCCESSOR_SCOPE_SHA256,revisionOrdinal:5,authorityUnchanged:true,safeguardsUnchanged:true,acceptanceSemanticsUnchanged:true};refresh(f,{replacement:true});const a=admitted(f);assert.equal(f.expectedOwnerAuthorizationSha256,originalOwnerSha);assert.notEqual(a.raw.execution,approvedPackage);assert.equal(a.owner.exactPackageSha256,approvedPackage);
+ for(const [key,v]of [['authorityUnchanged',false],['safeguardsUnchanged',false],['acceptanceSemanticsUnchanged',false],['currentBindingSha256',h('wrong')],['reviewAgent','/root'],['revisionOrdinal',13]]){const old=e.replacementReview[key];e.replacementReview[key]=v;refresh(f,{replacement:true});assert.throws(()=>admitted(f));e.replacementReview[key]=old;}
+ e.metadataNotAfter='2026-12-20T15:00:00Z';refresh(f,{replacement:true});assert.throws(()=>admitted(f));
+});

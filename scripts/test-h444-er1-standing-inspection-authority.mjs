@@ -6,11 +6,13 @@ import * as actual from './lib/h444-er1-standing-inspection-authority.mjs';
 import {inspectionProfileOutput,parseInspectionDispatchArgs} from './run-h444-er1-inspection-dispatch.mjs';
 import {inspectionObserverDirectory} from './run-h444-er1-inspection-observer.mjs';
 import {parseStandingPreparationArgs,validateStandingPrecreationReview,observeStandingPreparationPostcondition} from './prepare-h444-er1-standing-inspection.mjs';
+import {administrativeFixture,rebindAdministrativeFixture} from './fixtures/h444-er1-administrative-closure-fixture.mjs';
+import {createAdministrativeTerminal,createAdministrativePackagePolicy,administrativeLedgerName} from './lib/h444-er1-administrative-closure.mjs';
 const sha=b=>createHash('sha256').update(b).digest('hex'),h='a'.repeat(64),j='b'.repeat(64),candidate='c'.repeat(40);
 // No owner order is copied into a public test fixture. Only the order digest
 // constant is substituted in this isolated pure-policy module; production's
 // literal digest is separately tested to reject this synthetic order.
-const text='SYNTHETIC STANDING ORDER\r\n',source=readFileSync(new URL('./lib/h444-er1-standing-inspection-authority.mjs',import.meta.url),'utf8');
+const text='SYNTHETIC STANDING ORDER\r\n',source=readFileSync(new URL('./lib/h444-er1-standing-inspection-authority.mjs',import.meta.url),'utf8').replace("'./h444-er1-administrative-closure.mjs'",JSON.stringify(new URL('./lib/h444-er1-administrative-closure.mjs',import.meta.url).href)).replace("'./h444-er1-inspection08-late-reform.mjs'",JSON.stringify(new URL('./lib/h444-er1-inspection08-late-reform.mjs',import.meta.url).href)).replace("'./h444-er1-inspection08-late-supervisor-closure.mjs'",JSON.stringify(new URL('./lib/h444-er1-inspection08-late-supervisor-closure.mjs',import.meta.url).href));
 assert.equal(source.split(actual.STANDING_ORDER_SHA256).length,2);
 const policy=await import('data:text/javascript;base64,'+Buffer.from(source.replace(actual.STANDING_ORDER_SHA256,sha(text))+'\n//# sourceURL=standing-policy-synthetic.mjs').toString('base64'));
 const now='2026-12-16T01:01:00Z',at='2026-12-16T01:00:00Z',context={...actual.STANDING_CONTEXT};
@@ -114,4 +116,29 @@ test('renewed base append seals only revision two after the exact late HOLD and 
 test('fresh renewal append is create-only and rejects unaccounted additional consumption',async()=>{
  const f=await renewedFixture();for(const kind of ['source-bindings','package','independent-code-review','revision','reservation'])f.records.delete(f.p.standingLedgerName(kind,2));f.records.delete(f.p.standingLedgerName('renewal'));const options={now:f.renewedAt,readRecord:f.readRecord};const checked=f.p.validateStandingLedgerAppend('renewal',0,f.renewal,options);assert.equal(checked.name,'autonomous-standing-renewal-20261219.json');assert.equal(checked.sha256,f.renewalSha256);
  f.records.set(f.p.standingLedgerName('reservation',2),bytes(f.reservation));assert.throws(()=>f.p.validateStandingLedgerAppend('renewal',0,f.renewal,options),/standing_no_unaccounted_renewed_reservation/);f.records.delete(f.p.standingLedgerName('reservation',2));f.records.set(f.p.standingLedgerName('revision',2),bytes(f.revision));assert.throws(()=>f.p.validateStandingLedgerAppend('renewal',0,f.renewal,options),/standing_no_unaccounted_renewed_revision/);
+});
+
+test('unchanged bound precreation review does not expire after five minutes; live creation still has original authority window',()=>{
+ const f=fixture(),observed=policy.readStandingAuthority(f.authority,f.options),review={schema:'forge.h444-er1-standing-precreation-review.v1',reviewAgent:'/root/final_stage_review',verdict:'APPROVED_PROTECTED_DIRECTORY_CREATION_ONLY',reviewedAt:now,standingAuthority:f.authority,operationId:f.reservation.operationId,window:f.reservation.window,outputDirectorySha256:sha(policy.standingOutput(1)),packageSha256:f.revision.packageSha256,sourceBindingSha256:f.revision.sourceBindingSha256,repositoryCandidate:candidate,creatorProgramSha256:h,authorityProgramSha256:h,context,servingExclusionEvidenceSha256:h,pathControlAmendmentSha256:h,acceptedInputRead:false,certified:false};
+ assert.equal(validateStandingPrecreationReview(review,observed,f.authority,{creatorSha256:h,authoritySha256:h,now:'2026-12-16T01:10:00Z'}),true);
+ assert.throws(()=>validateStandingPrecreationReview({...review,reviewedAt:'2026-12-16T00:59:59Z'},observed,f.authority,{creatorSha256:h,authoritySha256:h,now:'2026-12-16T01:10:00Z'}));
+ assert.throws(()=>policy.readStandingAuthority(f.authority,{...f.options,now:f.reservation.window.dispatchBefore}),/window_closed/);
+});
+
+test('actual standing revision gate accepts independently bound late administrative closure without renewing confidential access',async()=>{
+ const f=await renewedFixture(),a=administrativeFixture({late:true,success:false});
+ const reservation={...f.reservation,reservedAt:'2026-12-20T02:00:00Z',window:{...a.options.reservation.window}},g=a.bundle.authority;
+ Object.assign(g,{operationId:reservation.operationId,attemptOrdinal:2,sessionSha256:reservation.sessionSha256,originalWindow:reservation.window});g.scope.slotAttributeNames=[`partial-${g.operationId}.h444enc`,`h444-er1-inspection-${g.operationId}.h444enc`];
+ const pkg={...f.pkg,metadataVerification:createAdministrativePackagePolicy(g)},pkgSha=f.put('package',2,pkg),code={...f.review,packageSha256:pkgSha},revision={...f.revision,packageSha256:pkgSha,independentCodeReviewSha256:f.put('independent-code-review',2,code)},revisionSha=f.put('revision',2,revision);
+ reservation.revisionSha256=revisionSha;const reservationSha=f.put('reservation',2,reservation);g.reservationSha256=reservationSha;g.approvedPackageSha256=pkgSha;a.bundle.authorityReview.approvedPackageSha256=pkgSha;
+ for(const x of [a.bundle.session,a.bundle.observation,a.bundle.independentReview])x.operationId=g.operationId;
+ a.options={...a.options,reservation,reservationSha256:reservationSha,approvedPackageSha256:pkgSha,packagePolicy:pkg.metadataVerification,at:'2026-12-20T02:42:00Z'};rebindAdministrativeFixture(a);
+ const binding={...f.binding,revisionOrdinal:3},options={now:a.options.at,readRecord:f.readRecord};
+ assert.throws(()=>f.p.validateStandingLedgerAppend('source-bindings',3,binding,options),/closure_missing|ledger_member_missing/);
+ const put=(kind,value,sequence)=>f.records.set(administrativeLedgerName(kind,2,sequence),bytes(value));
+ put('authority',g);put('authority-review',a.bundle.authorityReview);put('session',a.bundle.session,1);put('review',a.bundle.independentReview,1);put('terminal',createAdministrativeTerminal(a.bundle,a.options));
+ assert.equal(f.p.validateStandingLedgerAppend('source-bindings',3,binding,options).name,f.p.standingLedgerName('source-bindings',3));
+ const consumedAuthority=f.p.standingAuthorityFor({sessionSha256:reservation.sessionSha256,reservation,reservationSha256:reservationSha,revisionSha256:revisionSha});assert.throws(()=>f.p.readStandingAuthority(consumedAuthority,{...options,now:'2026-12-20T02:42:00Z'}),/window_closed|administratively_closed/);
+ const originalSession=f.records.get(administrativeLedgerName('session',2,1));a.bundle.session.sequence=2;rebindAdministrativeFixture(a);put('session',a.bundle.session,2);put('review',a.bundle.independentReview,2);put('terminal',createAdministrativeTerminal(a.bundle,a.options));assert.equal(f.p.validateStandingLedgerAppend('source-bindings',3,binding,options).name,f.p.standingLedgerName('source-bindings',3));f.records.delete(administrativeLedgerName('session',2,1));assert.throws(()=>f.p.validateStandingLedgerAppend('source-bindings',3,binding,options),/session_sequence_gap/);f.records.set(administrativeLedgerName('session',2,1),originalSession);a.bundle.session.sequence=1;rebindAdministrativeFixture(a);put('review',a.bundle.independentReview,1);put('terminal',createAdministrativeTerminal(a.bundle,a.options));
+ a.bundle.observation.termination.helperCloses[0].actualClose=null;rebindAdministrativeFixture(a);put('review',a.bundle.independentReview,1);put('terminal',createAdministrativeTerminal(a.bundle,a.options));assert.throws(()=>f.p.validateStandingLedgerAppend('source-bindings',3,binding,options),/unverified_closure_still_HOLD/);
 });

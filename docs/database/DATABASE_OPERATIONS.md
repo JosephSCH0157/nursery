@@ -366,6 +366,191 @@ snapshot identity and byte reconciliation. The original synthetic route remains
 isolated; synthetic tests do not authorize a live connection. This capability
 does not provide an approved source package or remove the acquisition hold.
 
+### H444-ER-1 execution and administrative closure — 2026-12-20 UTC
+
+This section is the operating procedure for the owner's **Certification
+Procedure Reform and Operational Reliability** implementation order (raw order
+SHA-256 `737e899e2724eb62fb166c12c649036ba1f5d98cdaa197169acecbc4a35634fb`).
+It separates confidential execution from subsequent administrative verification.
+It does not authorize an authentic inspection, decryption, restoration, hosted
+change, production deployment, financial activation, spending or certification
+PASS. Historical packages, consumed operations, failed checks, late reviews and
+accepted evidence remain unchanged. The release hold and Joe's physical Anvil
+acceptance remain in force; local recording acceptance does not certify canonical
+cloud persistence or historical/full-tail recovery.
+
+The [administrative closure contract](../../scripts/lib/h444-er1-administrative-closure.mjs)
+validates prospective metadata authority, bounded collection, independent review
+and append-only terminal evidence. It does not itself grant confidential access
+or certify an actual operation. The [bounded recording entrypoint](../../scripts/record-h444-er1-administrative-closure.mjs)
+validates already supplied control metadata and emits a derived record to stdout;
+it does not perform live observations or write a private ledger. Actual private
+publication requires independently reviewed admission and protected CreateNew
+publisher adapters; an unbound writer or shell redirection is not a substitute.
+
+#### Deadline classes and retained limits
+
+| Purpose | Required treatment |
+| --- | --- |
+| Confidential access, credentials and authorized execution | Enforce the exact approved start, dispatch cutoff and end. Existing inspection grants remain at most 25 minutes for dispatch plus at least five minutes for termination/cleanup within a 30-minute operation. An administrative session never restarts a worker, renews a credential or extends confidential access. |
+| Standing execution and custody authority | Preserve the grant's actual epoch, work/cleanup deadlines, retention cap, consumed reservations and revision allowance. The December 19 renewal's work and cleanup limits remain `2026-12-20T03:19:40Z` and `2026-12-20T04:19:40Z`; accepted-evidence custody remains capped at `2026-12-21T02:23:21.0365844Z`. This reform authorizes offline development and testing independently; it does not renew those confidential execution grants. |
+| Resource/process limits | Retain the 1 GiB/four-process/three-CPU Job, no breakaway, supervised termination, bounded drains and output limits. Keep bounded input/startup, helper and shutdown waits. A requested termination is not proof that a process closed or that the Job reached zero. |
+| Dynamic security observations | Keep the 30-second freshness requirement for host headroom and live parent/reviewer identity at admission. Recheck physical paths, identities, ACLs and exact source/runtime bindings at the applicable operation boundary. |
+| Static preparation and code review | Complete before reservation/window issuance and the live parent wait. Exact unchanged reviewed bytes do not acquire a five-minute administrative expiry. A change in a binding requires documented replacement bindings and independent review; a stale dynamic observation requires a fresh observation. |
+| Live handoff and metadata helpers | Keep the bounded 300-second live handoff and 10-second native metadata-query cap. Move model work, command construction and static review out of the live wait rather than arbitrarily increasing these limits. A late/invalid approval cannot start confidential execution. |
+| Administrative observations | Use a separately granted, exact-scope metadata authority and a bounded collection session, independent of the expired execution clock. Each session is at most 30 minutes and ends by the metadata grant and custody limits. Permit at most 16 explicitly initiated sessions under the same unchanged grant; record their sequence and outcomes. A further session is not automatic and never consumes or renews a confidential inspection reservation. |
+| Later review and append-only records | A bounded control snapshot collected under valid metadata authority may be reviewed and published after the collection session with its actual observation, review and publication times. Private publication must still finish before custody and the explicit record-write grant expire. Late verification remains late; it does not require reopening the acquisition or extending execution/data retention. A public historical fact may be recorded later without new protected reads, but cannot resolve expired custody. |
+
+Static code review precedes issuance. The separate operation-specific
+precreation review binds the real reservation, UUID, window and context; it must
+not be backdated before those values exist. That review has no arbitrary
+five-minute age limit while its exact bindings remain unchanged. Current
+physical/ACL, context and resource checks still precede directory creation, and
+live admission observations retain their independent freshness requirements.
+
+The retained operational limits have measured headroom. The six historical
+handoff cases include successful live exchanges of 3.508–3.713 seconds and a
+deliberately late publication at 301.149 seconds, correctly rejected by the
+300-second parent. The R4 fourteen-case generated inspector proof took 394.038
+seconds overall; independent review/post-ACL occurred before its earliest
+expiry, but its final metadata read left only 0.400 seconds. These are distinct
+workloads: they support moving administrative work outside the execution
+deadline, not increasing confidential access. Recorded Windows ACL helpers took
+approximately 0.85–1.10 seconds; their 10-second cap already provides substantial
+headroom. Preserve those original timings and failures in their existing
+historical records; a later passing test does not repair them.
+
+Earlier synthetic harness entrypoints retain historical compatibility profiles,
+including aggregate earliest-expiry and original-window checks. Those profiles
+and their observed failures remain useful regression evidence; they are not
+additional authorization gates for this version-3 post-execution metadata
+procedure. Do not infer that every legacy timer was removed, invoke an old
+profile to reopen protected evidence, or relabel an old late observation as
+timely because the new administrative path supports later verification.
+
+#### Memory-aware admission and supervision
+
+Observe the Windows host directly before reserving an authentic inspection or
+issuing its execution window. Require **3 GiB available** for new inspector
+admission: the existing 2 GiB supervision/termination reserve plus the maximum
+1 GiB Job budget. This is an admission requirement, not an increased Job limit.
+The same 3 GiB admission applies to the new supervised 1 GiB metadata Job;
+it is distinct from a standalone metadata helper.
+Recheck at dispatch/worker creation and retain the **2 GiB running floor** and
+**2 GiB minimum before metadata helpers**. Do not substitute Linux guest memory
+for host availability or use an observation older than the permitted freshness
+limit.
+
+Insufficient prelaunch memory produces a deferred HOLD without consuming an
+inspection reservation. During execution, resource pressure produces an
+accurate HOLD and the reviewed bounded termination path; preserve actual close,
+Job-zero, stage and artifact evidence. If termination or artifact protection
+cannot be verified, closure remains unverified. No agent may stop unrelated
+applications or alter Windows, Docker Desktop, paging, gaming, service or host
+configuration to satisfy these checks. The owner's personal workload is not a
+reason to begin a workstation infrastructure investigation.
+
+The nested Windows/libuv compatibility work concerns local certification
+tooling. The fixed broker/verifier candidate uses the same pinned Node and
+PowerShell runtimes, binds three distinct Node/broker/verifier process identities
+inside the existing maximum-four-process, 1 GiB, three-CPU Job, and retains the
+10-second absolute and monotonic helper ceiling. Its shared-console path requires
+an existing, nonzero, hidden broker console before starting the verifier; the
+verifier must establish that it inherited that same hidden console before any
+private-metadata proof. Source review does not establish native execution.
+
+The December 20 generated R9 diagnostic retained two `CONHOST` actors in an
+incomplete process-list prefix; the five-assigned/four-listed result remained
+rejected. Generated R11 (`23c89a68-0176-466d-813e-17832e419c3b`) subsequently
+observed a completed console API call with no own console handle. It stopped at
+that mandatory guard before verifier creation, kernel approval or the file
+identity probe. Its valid failed-run receipt established Node exit and Job zero
+at `2026-12-20T04:51:21.3092833Z`, before its `04:51:58.865Z` cleanup end; that
+closure is not a successful native proof. Preserve both outcomes. The complete
+metadata native proof, including the failure/stall cases, remains required;
+earlier resource-component proofs and API-reported empty exits cannot replace
+it. These tooling observations do not renew any original execution or custody
+clock or establish a production vulnerability.
+
+#### Closure states and continuation
+
+| State | Evidence and consequence |
+| --- | --- |
+| `SUCCESS_VERIFIED` | Required successful execution, output integrity and actual process/artifact closure are independently established under their applicable authorities. This is not an authentic recovery or release certificate by itself. |
+| `FAILED_VERIFIED_CLOSED` | The operation failed, and independent evidence establishes actual cessation/closure and the permitted artifact disposition. Preserve the failure; another authentic attempt still requires valid unused authority, reviewed correction evidence and fresh admission. |
+| `LATE_ADMINISTRATIVE_VERIFIED` | A later, authorized metadata observation and review establishes current administrative closure. Preserve the original HOLD/failure, missed deadline, actual timestamps and any historical uncertainty. Do not claim timely execution or certification success. |
+| `CLOSURE_UNVERIFIED` | Process termination, an owned helper close, Job state, custody, output identity or another required fact is unresolved. Further authentic execution remains HOLD; a blanket positive statement cannot override a contradictory or unknown observation. |
+| `SECURITY_INCIDENT` | Evidence establishes unauthorized continued access, a custody breach or another actual security/confidentiality failure. Preserve the evidence and hold affected execution. Unknown closure alone is not proof of an incident. |
+
+A prospective metadata grant must be issued and independently reviewed before
+the operation's confidential source access. It must identify its operation and
+source authority,
+allowed records/attributes, known process identities, permitted output names,
+collection limits and retention boundary. Use a closed, deny-by-default input
+map; no implicit/transitive reader may enumerate private directories or reopen
+older inspections, acquisition contents or inventory payloads. Preserve
+physical-location, reparse/link, pre/post identity and owner/SYSTEM ACL guards.
+Keep operator/reviewer separation. Newly measured metadata hashes must not be
+called preexisting commitments, and current PID absence must not be presented
+as absence at the original deadline.
+
+After a collection session expires, do not continue protected observations under
+that expired session. An explicitly initiated later bounded session may reuse
+the same still-valid prospective metadata grant, subject to its remaining
+16-session budget, exact scope and custody deadline. Ordinary continuation under
+that unchanged grant needs no new owner signature per session. Recording a late
+review from an already held, allowlisted control snapshot does not renew data
+access; private publication still requires unexpired custody and record-write
+authority. Use the separately named version-3 administrative terminal, retaining
+the original version-1 records and timestamps unchanged. A late public historical
+record cannot grant a private publication right or resolve expired custody.
+Confidential artifacts or unresolved termination continue to block new
+authentic execution; no administrative transition resets an operation or retries
+the inspection.
+
+Routine tooling corrections within unchanged authority, confidentiality
+protections and acceptance semantics require recorded changes, appropriate
+generated-fixture tests, independent review and exact replacement artifact
+bindings. They do not require a separate owner approval for every technical
+correction. Material changes to data access, safeguards or certification
+standards still require explicit owner approval. Retain superseded packages and
+the original evidence rather than rewriting them.
+
+#### Inspection 08 remains held
+
+Inspection 08's operation `a3802733-9dea-493b-a2df-c31ea87216a0` retains its
+original HOLD and expired `2026-12-19T21:30:28.759Z` end. The public record shows
+the publisher actually closed with code 1 at `21:14:31.759Z`; the parent reported
+WAITING then HOLD and actually closed at `21:19:22.589Z`. The first retained
+later low-memory sample is `21:23:19.581Z`. That later condition prevented
+administrative verification; it does not establish why the publisher originally
+refused. The exact failed assertion was not retained, and the fixed diagnostic
+metadata provides grouped reasons only.
+
+Current NoJob/Job-zero, named-process absence, slot/final disposition and a
+verified authentic inventory remain unestablished. Prepare its bounded
+metadata-only audit from independently reviewed permission package
+`9e9145a33df7ca5e2560bb82c71afcdccabd29d2b9226ce339311f197acfc87f`.
+The reform order **does not approve that exact package or execute the audit**.
+Exact-package owner authorization and independently reviewed executable/runtime,
+fixture and preflight bindings are still required before protected observations.
+The general administrative contract's 16-session maximum does not expand this
+exact successor: its proposed scope permits **one metadata collection only** and
+at most 16 explicitly initiated publication attempts from that same held,
+allowlisted snapshot. A failed or expired collection does not authorize another
+collection. Publication continuation cannot reopen protected records, repeat
+source access or reset the original inspection.
+Do not apply prospective authority retroactively, consume reservations 09/10 to
+test administrative machinery, access the accepted acquisition, delete a slot
+or manufacture timely closure. Preserve every original deficiency and the
+previous late-review publication record.
+
+The pure standing-authority adapter can verify supplied Inspection 08 closure
+fixtures; it is not wired into live reservations 09/10 intake. Passing that
+adapter does not resolve the current gate or establish readiness for a future
+authentic dispatch. Reviewed intake bindings and unexpired source authority
+remain prerequisites to any such operation.
+
 ## 4. Create a disposable fresh database
 
 Choose an unused local port range and a destination that does not exist:

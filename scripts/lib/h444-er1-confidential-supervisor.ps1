@@ -7,10 +7,29 @@ $receipt = [ordered]@{schema='forge.h444-er1-confidential-job.v1';status='HOLD';
 $job=$null;$child=$null;$outPump=$null;$errPump=$null;$result=$null;$natural=$false;$config=$null
 $receipt.deadlineReached=$false;$receipt.stdoutOverflowObserved=$false;$receipt.stdoutBytesObserved=0;$receipt.stderrBytesObserved=0
 $receipt.drainCheckCount=0;$receipt.maximumDrainActiveProcessesObserved=0;$receipt.orphanActiveProcessesObserved=$null;$receipt.publicResultRejected=$false;$receipt.jobKillRequested=$false
+$receipt.resourcePressureObserved=$false;$receipt.resourcePressureInjected=$false;$receipt.runtimeHostCheckCount=0;$receipt.runtimeHostAvailableBytesMinimum=$null
+$receipt.resourceAdmissionRejected=$false;$receipt.resourceAdmissionRequiredBytes=$null;$receipt.resourceAdmissionAvailableBytes=$null
+$syntheticPressureFixture=$false
 function Ensure($condition) { if (-not $condition) { throw 'CONFIDENTIAL_POLICY_REJECTED' } }
 function RequireHostReserve {
-  $available=[H444HostMemory]::Available();Ensure ($available -ge [uint64]2147483648)
+  $available=[H444HostMemory]::Available();$receipt.initialHostAvailableBytes=$available;$receipt.resourceAdmissionRequiredBytes=2147483648;$receipt.resourceAdmissionAvailableBytes=$available
+  if($available -lt [uint64]2147483648){$receipt.resourceAdmissionRejected=$true;throw 'RESOURCE_ADMISSION_REJECTED'}
   $available
+}
+function RequireJobAdmission {
+  # Admission includes the full one-GiB Job ceiling as well as the unchanged
+  # two-GiB supervisor/termination reserve. It does not raise the Job cap.
+  $available=[H444HostMemory]::Available();$receipt.resourceAdmissionRequiredBytes=3221225472;$receipt.resourceAdmissionAvailableBytes=$available
+  if($available -lt [uint64]3221225472){$receipt.resourceAdmissionRejected=$true;throw 'RESOURCE_ADMISSION_REJECTED'}
+  $available
+}
+function CheckRuntimeHostReserve {
+  $available=[H444HostMemory]::Available();$receipt.runtimeHostCheckCount++
+  if($null -eq $receipt.runtimeHostAvailableBytesMinimum -or $available -lt $receipt.runtimeHostAvailableBytesMinimum){$receipt.runtimeHostAvailableBytesMinimum=$available}
+  # A generated-fixture fault only reduces permission and is labeled. The real
+  # observed host bytes remain truthful, and all real resource checks still run.
+  $injected=($syntheticPressureFixture -and $receipt.gateOpened -and $available -ge [uint64]2147483648)
+  if($available -lt [uint64]2147483648 -or $injected){$receipt.resourcePressureObserved=$true;$receipt.resourcePressureInjected=$injected;throw 'RESOURCE_PRESSURE'}
 }
 function ValidateInspectionStageReceipts($value) {
   Ensure ($null -ne $value -and $value -is [System.Management.Automation.PSCustomObject] -and $value -isnot [Array])
@@ -136,6 +155,8 @@ public static class H444HostMemory {
   Ensure ($config.schema -eq $receipt.schema -and $config.candidate -eq '2205f33d080581bea019728b64e63358b2a769f3')
   Ensure ($config.operationId -cmatch '^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$')
   Ensure ($config.maximumAttempts -eq 1 -and $config.automaticRetries -eq 0)
+  $pressureFixture=$config.payload.PSObject.Properties['resourcePressureFixture']
+  if($null -ne $pressureFixture){Ensure ($config.evidenceKind -ceq 'synthetic-offline' -and $pressureFixture.Value -is [bool]);$syntheticPressureFixture=$pressureFixture.Value}
   foreach($key in @('packageSha256','independentReviewSha256','programClosureSha256','moduleGraphProofSha256')){Ensure ($config.$key -cmatch '^[a-f0-9]{64}$')}
   $receipt.operationId=$config.operationId;$receipt.candidate=$config.candidate;$receipt.programClosureSha256=$config.programClosureSha256
   foreach($key in @('notBefore','dispatchBefore','expiresAt')){Ensure ($config.window.$key -cmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$')}
@@ -265,7 +286,7 @@ public sealed class H444SuspendedWorker:IDisposable {
 }
 '@
   $logical=[Environment]::ProcessorCount;$rate=[uint32][Math]::Min(10000,[Math]::Floor(30000/$logical));Ensure ($rate -ge 1)
-  $receipt.precreationHostAvailableBytes=RequireHostReserve
+  $receipt.precreationHostAvailableBytes=RequireJobAdmission
   $job=[H444OwnedJob]::new($rate);$receipt.phase='JOB_CREATED'
   $receipt.logicalProcessors=$logical;$receipt.cpuRate=$rate;$receipt.jobFlags=0x2208;$receipt.jobMemoryLimit=1073741824;$receipt.jobProcessLimit=4
   $info=New-Object Diagnostics.ProcessStartInfo;$info.FileName=$config.executables.node.absolutePath
@@ -275,7 +296,7 @@ public sealed class H444SuspendedWorker:IDisposable {
   $info.EnvironmentVariables.Clear()
   foreach($k in @('SystemRoot','WINDIR','USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','TMP')){$v=[Environment]::GetEnvironmentVariable($k);if($null -ne $v){$info.EnvironmentVariables[$k]=$v}}
   $info.EnvironmentVariables['PATH']=[IO.Path]::GetDirectoryName($info.FileName)+';'+$env:SystemRoot+'\System32;'+$env:SystemRoot+'\System32\WindowsPowerShell\v1.0'
-  $receipt.preworkerHostAvailableBytes=RequireHostReserve
+  $receipt.preworkerHostAvailableBytes=RequireJobAdmission
   $receipt.phase='WORKER_STARTING';$child=[H444SuspendedWorker]::new()
   try{Ensure ($child.StartSuspended($info))}finally{if($child.Started){$receipt.workerCreated=$true;$receipt.workerPid=$child.Id}}
   $receipt.phase='WORKER_STARTED'
@@ -291,14 +312,15 @@ public sealed class H444SuspendedWorker:IDisposable {
   $job.Assign($child.Handle);$receipt.jobAssigned=$true;$receipt.phase='JOB_ASSIGNED'
   Ensure ($child.Resume())
   $ready=$false;$gateDeadline=[DateTimeOffset]::UtcNow.AddSeconds(10)
-  while(-not $ready){Ensure ([DateTimeOffset]::UtcNow -lt $gateDeadline -and [DateTimeOffset]::UtcNow -lt $cutoff -and -not $child.HasExited -and -not $outPump.Overflow -and $errPump.Count -eq 0);$line=$outPump.Next();if($null -ne $line){$event=$line|ConvertFrom-Json;Ensure ($event.type -ceq 'READY' -and $event.schema -ceq $receipt.schema);$ready=$true}else{Start-Sleep -Milliseconds 10}}
+  while(-not $ready){CheckRuntimeHostReserve;Ensure ([DateTimeOffset]::UtcNow -lt $gateDeadline -and [DateTimeOffset]::UtcNow -lt $cutoff -and -not $child.HasExited -and -not $outPump.Overflow -and $errPump.Count -eq 0);$line=$outPump.Next();if($null -ne $line){$event=$line|ConvertFrom-Json;Ensure ($event.type -ceq 'READY' -and $event.schema -ceq $receipt.schema);$ready=$true}else{Start-Sleep -Milliseconds 10}}
   $pids=@($job.Pids());Ensure ($job.Active() -eq 1 -and $pids.Count -eq 1 -and $pids[0] -eq $child.Id);$receipt.phase='READY'
   $gateBinding=@{jobAssignedBeforeImport=$true;nonBreakawayJob=$true;sourceRoot=$root;programClosureSha256=$config.programClosureSha256;packageSha256=$config.packageSha256;independentReviewSha256=$config.independentReviewSha256;moduleGraphProofSha256=$config.moduleGraphProofSha256}
   if($config.evidenceKind -eq 'accepted-read-only'){$gateBinding.outputDirectory=$config.payload.outputDirectory}
   $packet=@{type='OPEN_GATE';schema=$receipt.schema;processor=$config.executables.processor;payload=$config.payload;binding=$gateBinding}|ConvertTo-Json -Depth 60 -Compress
-  SendPrivate $packet;$receipt.gateOpened=$true;$receipt.phase='GATED'
+  CheckRuntimeHostReserve;SendPrivate $packet;$receipt.gateOpened=$true;$receipt.phase='GATED'
   $lastSequence=0;$lastStageFrame=$null
   while($true){
+    CheckRuntimeHostReserve
     if([DateTimeOffset]::UtcNow -ge $cutoff){$receipt.deadlineReached=$true;throw 'DISPATCH_DEADLINE_REACHED'}
     Ensure (-not $outPump.Overflow -and -not $errPump.Overflow -and $errPump.Count -eq 0)
     $line=$outPump.Next()
@@ -339,7 +361,7 @@ public sealed class H444SuspendedWorker:IDisposable {
   # the owned Job and prove zero BEFORE disposing the accounting handle.
   $receipt.orphanActiveProcessesObserved=$job.Active();Ensure ($receipt.orphanActiveProcessesObserved -eq 0)
   $natural=$true;$receipt.reason='NATURAL_CLOSE';$receipt.phase='NATURAL_CLOSE'
-}catch { $receipt.status='HOLD';$receipt.reason='CONFIDENTIAL_EXECUTION_REJECTED' }
+}catch { $receipt.status='HOLD';$receipt.reason=if($receipt.resourcePressureObserved){'RESOURCE_PRESSURE'}elseif($receipt.resourceAdmissionRejected){'RESOURCE_ADMISSION_REJECTED'}else{'CONFIDENTIAL_EXECUTION_REJECTED'} }
 finally {
   if($null -ne $outPump){$receipt.stdoutOverflowObserved=$outPump.Overflow;$receipt.stdoutBytesObserved=$outPump.Count}
   if($null -ne $errPump){$receipt.stderrBytesObserved=$errPump.Count}

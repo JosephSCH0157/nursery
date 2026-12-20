@@ -208,3 +208,32 @@ apps/nursery/dist/anvil/** linguist-generated=true
 
 # Keep reviewed certification metadata byte-stable across checkout transitions.
 .gitattributes text eol=lf
+
+# Prospective H444 procedure reform binds these executable and fixture bytes.
+# Keep exact LF checkout bytes without rewriting historical evidence.
+scripts/audit-h444-er1-inspection08-late-metadata.mjs text eol=lf
+scripts/fixtures/h444-er1-administrative-closure-fixture.mjs text eol=lf
+scripts/lib/h444-er1-administrative-closure.mjs text eol=lf
+scripts/lib/h444-er1-execution-admission.mjs text eol=lf
+scripts/lib/h444-er1-host-headroom.mjs text eol=lf
+scripts/lib/h444-er1-inspection08-late-contract.mjs text eol=lf
+scripts/lib/h444-er1-inspection08-late-generated-fixture.mjs text eol=lf
+scripts/lib/h444-er1-inspection08-late-reform.mjs text eol=lf
+scripts/lib/h444-er1-inspection08-late-runtime.mjs text eol=lf
+scripts/lib/h444-er1-inspection08-late-supervisor-closure.mjs text eol=lf
+scripts/lib/h444-er1-metadata-supervisor.mjs text eol=lf
+scripts/lib/h444-er1-metadata-supervisor.ps1 text eol=lf
+scripts/record-h444-er1-administrative-closure.mjs text eol=lf
+scripts/test-h444-er1-administrative-closure.mjs text eol=lf
+scripts/test-h444-er1-execution-admission.mjs text eol=lf
+scripts/test-h444-er1-inspection08-late-contract.mjs text eol=lf
+scripts/test-h444-er1-inspection08-late-native-syntax.mjs text eol=lf
+scripts/test-h444-er1-inspection08-late-reform.mjs text eol=lf
+scripts/test-h444-er1-inspection08-late-runtime.mjs text eol=lf
+scripts/test-h444-er1-inspection08-late-supervisor-closure.mjs text eol=lf
+scripts/test-h444-er1-inspection08-standing-closure.mjs text eol=lf
+scripts/test-h444-er1-metadata-supervisor-native.mjs text eol=lf
+scripts/test-h444-er1-metadata-supervisor.mjs text eol=lf
+scripts/test-h444-er1-reform-review-timing.mjs text eol=lf
+scripts/test-h444-er1-resource-supervision-native.mjs text eol=lf
+scripts/test-h444-er1-supervisor-protocol-ps.mjs text eol=lf

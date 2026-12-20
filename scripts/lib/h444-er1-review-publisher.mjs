@@ -12,7 +12,7 @@ export const PUBLISHER_OBSERVER_READY_SCHEMA='forge.h444-er1-inspection-handoff-
 export const PUBLISHER_FILES=Object.freeze({result:'publisher-result.json',fixture:'publisher-synthetic-fixture.json'});
 export const PUBLISHER_PROGRAM_PATHS=Object.freeze(['scripts/run-h444-er1-review-publisher.mjs','scripts/lib/h444-er1-review-publisher.mjs',
  'scripts/lib/h444-er1-review-publisher-observation.ps1','scripts/lib/h444-er1-inspection-handoff.mjs','scripts/lib/h444-er1-native-evidence-publication.mjs',
- 'scripts/lib/h444-er1-host-headroom.mjs','scripts/lib/h444-er1-standing-inspection-authority.mjs'].sort((a,b)=>a.localeCompare(b)));
+ 'scripts/lib/h444-er1-host-headroom.mjs','scripts/lib/h444-er1-standing-inspection-authority.mjs',"scripts/lib/h444-er1-administrative-closure.mjs","scripts/lib/h444-er1-inspection08-late-contract.mjs","scripts/lib/h444-er1-inspection08-late-reform.mjs","scripts/lib/h444-er1-inspection08-late-supervisor-closure.mjs"].sort((a,b)=>a.localeCompare(b)));
 const SCENARIOS=['normal','synthetic-invalid-review','synthetic-late-review'];
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);

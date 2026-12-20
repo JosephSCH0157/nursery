@@ -34,10 +34,19 @@ const MODULES=Object.freeze({
  standing:'scripts/lib/h444-er1-standing-inspection-authority.mjs',compiler:'scripts/lib/h444-er1-confidential-supervisor.mjs',slot:'scripts/lib/h444-er1-inventory-slot.mjs',
  slotPolicy:'scripts/lib/h444-er1-inventory-slot-policy.mjs',
  handoff:'scripts/lib/h444-er1-inspection-handoff.mjs',publisher:'scripts/lib/h444-er1-native-evidence-publication.mjs',headroom:'scripts/lib/h444-er1-host-headroom.mjs',
+ admission:'scripts/lib/h444-er1-execution-admission.mjs',
 });
+let observedResourceAdmission=null,resourceAdmissionSanitizer=null;
+function resourceAdmissionFacts(){if(observedResourceAdmission===null||resourceAdmissionSanitizer===null)return{};try{return{resourceAdmission:resourceAdmissionSanitizer(observedResourceAdmission)};}catch{return{resourceAdmissionRejected:true};}}
+function requireOperatorAdmission(libs,packet,{workload='METADATA_HELPER',phase='dispatch',bindingSha256=packet.operatorProgramSha256}={}){
+ resourceAdmissionSanitizer=libs.admission.sanitizeH444ExecutionAdmission;
+ try{return observedResourceAdmission=libs.admission.requireH444ExecutionAdmission({phase:workload==='INSPECTION_JOB'?'PRE_LAUNCH':'PRE_HELPER',workload,bindingSha256,authorityWindow:{notBefore:packet.window.notBefore,expiresAt:phase==='dispatch'?packet.window.dispatchBefore:packet.window.expiresAt}});}
+ catch(e){if(e instanceof libs.admission.H444AdmissionHoldError)observedResourceAdmission=e.admission;throw e;}
+}
 // Exact direct imports plus their local transitive imports. These are verified
 // as public source bytes before the first dynamic parent import executes.
 export const INSPECTION_PARENT_PROGRAMS=Object.freeze([...Object.values(MODULES),
+ 'scripts/lib/h444-er1-administrative-closure.mjs','scripts/lib/h444-er1-inspection08-late-contract.mjs','scripts/lib/h444-er1-inspection08-late-reform.mjs','scripts/lib/h444-er1-inspection08-late-supervisor-closure.mjs',
  'scripts/lib/h444-er1-inspection-stage-receipts.mjs','scripts/lib/h444-er1-inventory-rejection.mjs',HOST,DIRECTORY_HELPER]);
 const RESOURCES=Object.freeze(['node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js',
  'node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json','docs/database/certification/storage-full-tail-446.json',
@@ -257,7 +266,7 @@ export function sanitizeInspectionMetadataHelperResult(kind,bytes){
 }
 function childFacts(result){const {output,...facts}=result;return{...facts,stdoutSha256:sha(output)};}
 async function verifyDirectory(libs,packet,phase='dispatch'){
- clock(packet.window,phase);libs.headroom.requireH444HostHeadroom();
+ clock(packet.window,phase);requireOperatorAdmission(libs,packet,{phase});
  const left=utc(phase==='dispatch'?packet.window.dispatchBefore:packet.window.expiresAt)-Date.now();
  const r=await child(PS,['-NoProfile','-NonInteractive','-File',resolve(INSPECTION_OPERATOR_ROOT,DIRECTORY_HELPER),'-Action','Verify','-Directory',packet.outputDirectory],Buffer.alloc(0),
   {timeoutMs:Math.min(10000,left),maxBytes:16384});
@@ -270,7 +279,7 @@ async function verifyDirectory(libs,packet,phase='dispatch'){
  clock(packet.window,phase);
 }
 async function contextHelper(libs,packet,payload){
- clock(packet.window,'dispatch');libs.headroom.requireH444HostHeadroom();
+ clock(packet.window,'dispatch');requireOperatorAdmission(libs,packet);
  assert.ok(['identity','verifyFiles'].includes(payload.action));
  if(payload.action==='verifyFiles')for(const file of payload.paths)assert.equal(dirname(resolve(file)),packet.outputDirectory);
  const result=await child(PS,['-NoLogo','-NoProfile','-NonInteractive','-File',resolve(INSPECTION_OPERATOR_ROOT,HOST)],Buffer.from(JSON.stringify(payload)),
@@ -284,7 +293,7 @@ async function contextHelper(libs,packet,payload){
 async function aclVerifier(libs,packet,paths,phase='dispatch'){
  // Parent metadata helper is deliberately outside Job; it does not forge the
  // in-Job host-identity API's terminationReceipt.
- clock(packet.window,phase);libs.headroom.requireH444HostHeadroom();
+ clock(packet.window,phase);requireOperatorAdmission(libs,packet,{phase});
  for(const file of paths)assert.equal(dirname(resolve(file)),packet.outputDirectory);
  const left=utc(phase==='dispatch'?packet.window.dispatchBefore:packet.window.expiresAt)-Date.now();
  const r=await child(PS,['-NoLogo','-NoProfile','-NonInteractive','-File',resolve(INSPECTION_OPERATOR_ROOT,HOST)],Buffer.from(JSON.stringify({action:'verifyFiles',paths})),
@@ -353,11 +362,13 @@ async function dispatch(packet,libs,packetSha256){
   packageSha256:expected.packageSha256,independentReviewSha256:expected.independentReviewSha256,programClosureSha256:expected.programClosureSha256,
   moduleGraphProofSha256:expected.moduleGraphProofSha256,window:packet.window,programs:r.programs,executables:packet.executables,limits:packet.limits,payload};
  const compiled=libs.compiler.compileConfidentialWorkerRequest(binding,programBytes);
+ let outcome;
+ try{
+ requireOperatorAdmission(libs,packet,{workload:'INSPECTION_JOB',bindingSha256:compiled.sha256});
  record(libs,packet,'launch-binding.json',{schema:'forge.h444-er1-inspection-launch-binding.v2',operationId:packet.operationId,recordedAt:new Date().toISOString(),
   requestSha256:compiled.sha256,operatorPacketSha256:packetSha256,independentReviewSha256:expected.independentReviewSha256,publicationSlotRecordSha256:packet.slotRecordSha256,liveReviewSha256:handoff.reviewSha256,reviewPublicationSha256:handoff.publicationSha256,parentAcceptanceReceiptSha256:handoff.acceptedReceiptSha256,parentWaitingAt:handoff.waiting.parentWaitingAt,parentAcceptedAt:handoff.parentAcceptedAt,reviewPublishedAt:handoff.publication.linkCompletedAt,binding,acceptedInputRead:false,certified:false});
- clock(packet.window,'dispatch');if(packet.profile===STANDING_PROFILE)libs.standing.assertStandingPacket(packet);libs.handoff.validateInspectionLiveReview(handoff.review,handoff.publication,handoff.waiting,{packet,gate,waitingReceiptSha256:handoff.waitingReceiptSha256,reviewSha256:handoff.reviewSha256,now:new Date()});libs.headroom.requireH444HostHeadroom();
- let outcome;
- try{outcome=await child(PS,compiled.powershellArguments,compiled.bytes,{timeoutMs:utc(packet.window.expiresAt)-Date.now(),maxBytes:16384});}
+ clock(packet.window,'dispatch');if(packet.profile===STANDING_PROFILE)libs.standing.assertStandingPacket(packet);libs.handoff.validateInspectionLiveReview(handoff.review,handoff.publication,handoff.waiting,{packet,gate,waitingReceiptSha256:handoff.waitingReceiptSha256,reviewSha256:handoff.reviewSha256,now:new Date()});requireOperatorAdmission(libs,packet,{workload:'INSPECTION_JOB',bindingSha256:compiled.sha256});
+ outcome=await child(PS,compiled.powershellArguments,compiled.bytes,{timeoutMs:utc(packet.window.expiresAt)-Date.now(),maxBytes:16384});}
  finally{compiled.bytes.fill(0);}
  let receipt=null;try{receipt=libs.compiler.sanitizeConfidentialSupervisorReceipt(JSON.parse(outcome.output.toString('utf8')));}catch{}
  const observation={schema:'forge.h444-er1-accepted-inspection-supervisor-observation.v2',operationId:packet.operationId,
@@ -405,6 +416,7 @@ async function dispatch(packet,libs,packetSha256){
   cleanupStatus:completed.disposition??'ACKNOWLEDGED_FINAL_RETAINED',automaticRetries:0,restored:false,certified:false};
 }
 export async function mainInspectionDispatch(argv=process.argv.slice(2)){
+ observedResourceAdmission=null;resourceAdmissionSanitizer=null;
  const args=parseInspectionDispatchArgs(argv),raw=metadata(args.outputDirectory,basename(args.packetPath));assert.equal(sha(raw),args.packetSha256,'operator_packet_changed');
  assert.equal(resolve(fileURLToPath(import.meta.url)),SELF);const operatorProgramSha256=sha(boundedFile(SELF,2*1024*1024));
  const packet=validateInspectionOperatorPacket(JSON.parse(raw),{...args,operatorProgramSha256});
@@ -424,12 +436,12 @@ export async function mainInspectionDispatch(argv=process.argv.slice(2)){
   let holdRecorded=false;
   try{record(libs,packet,'operator-phase-hold-'+randomUUID()+'.json',{schema:'forge.h444-er1-inspection-operator-hold.v1',operationId:packet.operationId,
    phase:args.phase,observedAt:new Date().toISOString(),slotDescriptor,unknownSlotMayExist:args.phase==='prepare-slot'&&slotDescriptor===null,
-   acceptedContentStage:'UNOBSERVED',profile:packet.profile,automaticRetries:0,restored:false,certified:false});holdRecorded=true;}catch{}
+   acceptedContentStage:'UNOBSERVED',profile:packet.profile,...resourceAdmissionFacts(),automaticRetries:0,restored:false,certified:false});holdRecorded=true;}catch{}
   return{schema:'forge.h444-er1-inspection-operator-result.v1',status:'HOLD',operationId:packet.operationId,
-   reason:'OPERATOR_PREPARATION_OR_DISPATCH_REJECTED',holdRecorded,automaticRetries:0,restored:false,certified:false};
+   reason:'OPERATOR_PREPARATION_OR_DISPATCH_REJECTED',holdRecorded,...resourceAdmissionFacts(),automaticRetries:0,restored:false,certified:false};
  }
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  mainInspectionDispatch().then(result=>{process.stdout.write(JSON.stringify(result)+'\n');if(result.status==='HOLD')process.exitCode=1;})
- .catch(()=>{process.stdout.write(JSON.stringify({schema:'forge.h444-er1-inspection-operator-result.v1',status:'HOLD',reason:'OPERATOR_PREPARATION_OR_DISPATCH_REJECTED',automaticRetries:0,restored:false,certified:false})+'\n');process.exitCode=1;});
+ .catch(()=>{process.stdout.write(JSON.stringify({schema:'forge.h444-er1-inspection-operator-result.v1',status:'HOLD',reason:'OPERATOR_PREPARATION_OR_DISPATCH_REJECTED',...resourceAdmissionFacts(),automaticRetries:0,restored:false,certified:false})+'\n');process.exitCode=1;});
 }

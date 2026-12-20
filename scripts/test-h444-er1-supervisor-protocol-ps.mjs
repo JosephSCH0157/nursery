@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
+import {deflateRawSync} from 'node:zlib';
 import {resolve,join} from 'node:path';
 import {requireH444HostHeadroom} from './lib/h444-er1-host-headroom.mjs';
 
@@ -31,7 +32,7 @@ export function extractSupervisorPublicPolicy(source){
  const ensure=span(text,'function Ensure($condition) {','function RequireHostReserve {');
  const validators=span(text,'function ValidateInspectionStageReceipts($value) {','function FileHash(');
  assert.deepEqual([...validators.matchAll(/^function ([A-Za-z]+)\(/gm)].map(m=>m[1]),
-  ['ValidateInspectionStageReceipts','ValidatePublicResult','ValidateInspectionStageFrame']);
+  ['ValidateInspectionStageReceipts','ValidateSecretScreenDiagnostic','ValidateInventoryDiagnostics','ValidatePublicResult','ValidateInspectionStageFrame']);
  const marker="      }elseif($event.type -ceq 'RESULT'){";
  const result=span(text,marker,"\n      }\n      else {throw 'PRIVATE_PROTOCOL_REJECTED'}").slice(marker.length);
  assert.match(result,/ValidatePublicResult \$event\.result/);
@@ -94,6 +95,33 @@ export function buildSupervisorPublicPolicyProbes(){
  add('automatic-retry',{...synthetic(),automaticRetries:1},[],false);
  add('restoration-claim',{...synthetic(),restored:true},[],false);
  add('unknown-stage-enum',{...held(),stageReceipts:{...initial(),authentication:'SYNTHETIC'}},[frame(1,true,initial())],false);
+ const inventoryRejected=stage('COMPLETED','REJECTED','NOT_STARTED','VERIFIED'),rejectionFrames=()=>[...milestones.slice(0,3).map((m,i)=>frame(i+1,false,stage(...m))),frame(4,true,inventoryRejected)];
+ const diagnostic=()=>({schema:'forge.h444-er1-secret-screen-diagnostic.v1',rule:'SENSITIVE_FIELD_VALUE',member:'PROJECTION_ROW',valueKind:'OBJECT'}),inventoryHold=()=>({...held(),stageReceipts:inventoryRejected,inventoryRejectionCode:'EXPANDED_EXTRACTION_SECRET_CONTENT_DETECTED'});
+ add('allowlisted-inventory-rejection',inventoryHold(),rejectionFrames(),true);
+ add('allowlisted-legacy-projection-diagnostic',{...inventoryHold(),legacyProjectionDiagnostic:'NOT_RUN'},rejectionFrames(),true);
+ const screened=()=>({...inventoryHold(),secretScreenDiagnostic:diagnostic()});
+ add('allowlisted-secret-screen-diagnostic',screened(),rejectionFrames(),true);
+ for(const [id,change]of [
+  ['null-inventory-rejection',r=>r.inventoryRejectionCode=null],
+  ['unknown-inventory-rejection',r=>r.inventoryRejectionCode='UNREVIEWED_SOURCE_DETAIL'],
+  ['null-secret-screen-diagnostic',r=>r.secretScreenDiagnostic=null],
+  ['array-secret-screen-diagnostic',r=>r.secretScreenDiagnostic=[diagnostic()]],
+  ['unknown-secret-rule',r=>r.secretScreenDiagnostic.rule='UNREVIEWED_RULE'],
+  ['raw-secret-rule',r=>r.secretScreenDiagnostic.rule='SYNTHETIC_RAW_VALUE'],
+  ['raw-secret-member',r=>r.secretScreenDiagnostic.member='SYNTHETIC_PRIVATE_PATH'],
+  ['unknown-secret-kind',r=>r.secretScreenDiagnostic.valueKind='SYNTHETIC_UNKNOWN'],
+  ['extra-secret-field',r=>r.secretScreenDiagnostic.raw='SYNTHETIC_FORBIDDEN'],
+  ['wrong-case-secret-field',r=>{r.secretScreenDiagnostic.Rule=r.secretScreenDiagnostic.rule;delete r.secretScreenDiagnostic.rule;}],
+  ['prototype-equivalent-secret-field',r=>r.secretScreenDiagnostic.constructor={prototype:{}}],
+  ['secret-diagnostic-without-code',r=>{delete r.inventoryRejectionCode;}],
+  ['secret-diagnostic-wrong-code',r=>r.inventoryRejectionCode='BASE_INVENTORY_UNKNOWN'],
+  ['secret-diagnostic-wrong-schema',r=>r.schema='forge.h444-er1-synthetic-confidential-worker.v1'],
+  ['null-legacy-projection-diagnostic',r=>r.legacyProjectionDiagnostic=null],
+  ['raw-legacy-projection-diagnostic',r=>r.legacyProjectionDiagnostic='SYNTHETIC_PRIVATE_DETAIL'],
+ ]){const r=screened();change(r);add(id,r,rejectionFrames(),false);}
+ add('inventory-rejection-before-authentication',{...held(),inventoryRejectionCode:'BASE_INVENTORY_UNKNOWN'},[frame(1,true,initial())],false);
+ add('projection-diagnostic-before-inventory',{...held(),legacyProjectionDiagnostic:'NOT_RUN'},[frame(1,true,initial())],false);
+ add('secret-diagnostic-before-inventory',{...held(),inventoryRejectionCode:'EXPANDED_EXTRACTION_SECRET_CONTENT_DETECTED',secretScreenDiagnostic:diagnostic()},[frame(1,true,initial())],false);
  return cases;
 }
 function powershellProgram(policy){
@@ -133,7 +161,16 @@ function closedEnvironment(){
 }
 async function runPolicyProbe(program,input){
  assert.ok(Buffer.isBuffer(input)&&input.length<=131072);
- const command=Buffer.from(program,'utf16le').toString('base64');assert.ok(command.length<=30000,'bounded_public_PS_command');
+ // Preserve the exact reviewed public replay bytes while keeping the existing
+ // Windows command-line bound. Only this embedded, hash-bound constant is
+ // decoded as code; stdin remains synthetic JSON data throughout.
+ const sourceBytes=Buffer.from(program,'utf8');assert.ok(sourceBytes.length>0&&sourceBytes.length<=131072);
+ const compressed=deflateRawSync(sourceBytes),digest=sha(sourceBytes);
+ const bootstrap=`Set-StrictMode -Version Latest;$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'
+$compressed=[Convert]::FromBase64String('${compressed.toString('base64')}');$inputStream=[IO.MemoryStream]::new($compressed,$false);$outputStream=[IO.MemoryStream]::new();$inflate=[IO.Compression.DeflateStream]::new($inputStream,[IO.Compression.CompressionMode]::Decompress);$part=New-Object byte[] 4096
+try{while(($count=$inflate.Read($part,0,$part.Length))-gt 0){if($outputStream.Length+$count-gt 131072){throw 'PUBLIC_POLICY_DECODE_BOUND'};$outputStream.Write($part,0,$count)};$decoded=$outputStream.ToArray()}finally{$inflate.Dispose();$inputStream.Dispose();$outputStream.Dispose();[Array]::Clear($part,0,$part.Length)}
+$hash=[Security.Cryptography.SHA256]::Create();try{$observed=([BitConverter]::ToString($hash.ComputeHash($decoded))).Replace('-','').ToLowerInvariant()}finally{$hash.Dispose()};if($decoded.Length-ne ${sourceBytes.length}-or $observed-cne '${digest}'){throw 'PUBLIC_POLICY_DECODE_BINDING'};$decoder=[Text.UTF8Encoding]::new($false,$true);try{$fixedProgram=[ScriptBlock]::Create($decoder.GetString($decoded))}finally{[Array]::Clear($decoded,0,$decoded.Length);[Array]::Clear($compressed,0,$compressed.Length)};& $fixedProgram`;
+ const command=Buffer.from(bootstrap,'utf16le').toString('base64');assert.ok(command.length<=30000,'bounded_public_PS_command');sourceBytes.fill(0);compressed.fill(0);
  const headroom=requireH444HostHeadroom();
  return new Promise(done=>{
   const child=spawn(PS,['-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',command],
@@ -159,7 +196,8 @@ test('fixed public source spans exclude supervisor initialization, Jobs and work
  assert.ok(policy.validators.includes('function ValidateInspectionStageFrame'));
  for(const marker of ['function Ensure($condition) {','function ValidateInspectionStageReceipts($value) {',"      }elseif($event.type -ceq 'RESULT'){"])
   assert.throws(()=>extractSupervisorPublicPolicy(source.replace(marker,'CHANGED_FIXED_SPAN')));
- const probes=buildSupervisorPublicPolicyProbes();assert.equal(probes.length,34);assert.equal(probes.filter(p=>p.accept).length,6);
+ assert.throws(()=>extractSupervisorPublicPolicy(source.replace('function FileHash(','function UnapprovedPublicValidator($value) {}\nfunction FileHash(')));
+ const probes=buildSupervisorPublicPolicyProbes();assert.equal(probes.length,56);assert.equal(probes.filter(p=>p.accept).length,9);
  assert.ok(Buffer.byteLength(JSON.stringify(probes))<131072);
 });
 test('actual pinned PS5.1 StrictMode replays current policy functions and exact RESULT guard',{

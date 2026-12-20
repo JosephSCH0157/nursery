@@ -17,6 +17,8 @@ import {validateInventorySlot} from './lib/h444-er1-inventory-slot-policy.mjs';
 export const INSPECTOR_NATIVE_MODES=Object.freeze(['inspector-large','inspector-authentication-rejected','inspector-inventory-rejected','inspector-secret-rejected',
  'inspector-before-write','inspector-after-create','inspector-after-write','inspector-after-readback','inspector-link-ack-rejected','inspector-after-link','inspector-before-pending-remove','inspector-late-commit',
  'inspector-stall-after-write','inspector-stall-after-link']);
+export function validateStaticReviewTimestamp(reviewedAt,now=Date.now()){assert.equal(typeof reviewedAt,'string');assert.match(reviewedAt,/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/);const at=Date.parse(reviewedAt);assert.ok(Number.isFinite(at)&&Number.isFinite(now)&&at<=now,'actual_source_bound_review_time');return true;}
+
 const RUNNER='scripts/test-h444-er1-inspector-native.mjs',PROCESSOR='scripts/lib/h444-er1-confidential-synthetic-worker.mjs';
 const OPERATOR_PROGRAM='scripts/lib/h444-er1-confidential-supervisor.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
@@ -176,7 +178,7 @@ export async function main(){
   assert.deepEqual(Object.keys(review.operatorPrograms[0]).sort(),['path','sha256']);assert.equal(review.operatorPrograms[0].path,OPERATOR_PROGRAM);hash(review.operatorPrograms[0].sha256);
   const operatorPrograms=review.operatorPrograms,assertOperator=()=>assert.equal(sha(actualFile(resolve(root,OPERATOR_PROGRAM),2*1024*1024)),operatorPrograms[0].sha256,'operator_program_changed');assertOperator();
   assert.equal(review.reviewer,'independent-native-reviewer');assert.equal(review.reviewAgent,'/root/final_stage_review');
-  const reviewAt=Date.parse(review.reviewedAt);assert.ok(Number.isFinite(reviewAt)&&reviewAt<=Date.now()&&Date.now()-reviewAt<300000,'fresh_code_review_required');
+  validateStaticReviewTimestamp(review.reviewedAt);
   const {bytes,programs,programClosureSha256,graph}=await collectSyntheticInspectorPrograms(root);
   assert.deepEqual(review.programs,programs);assert.equal(review.programClosureSha256,programClosureSha256);
   const graphFile=join(evidence,'offline-inspector-native-graph-'+runId+'.json');graphProof=write(graphFile,graph);
