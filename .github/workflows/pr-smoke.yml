@@ -395,7 +395,7 @@ jobs:
         # Preserve the failed browser gate while exercising this independent
         # path only when that gate actually ran with its normal prerequisites.
         if: ${{ !cancelled() && (steps.browser_gate.outcome == 'success' || steps.browser_gate.outcome == 'failure') }}
-        run: pnpm --filter nursery test:playwright:hearth-publication
+        run: pnpm --filter nursery preflight:hearth-phase4 && pnpm --filter nursery test:playwright:hearth-publication
       - name: Preserve sanitized readiness diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
