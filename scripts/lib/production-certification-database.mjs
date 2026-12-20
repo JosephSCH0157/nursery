@@ -284,7 +284,7 @@ const snapshotMissingSql=path=>`DO $generated_catalog$ BEGIN IF (pg_stat_file(${
 const snapshotBoundSql=path=>`DO $generated_catalog$ DECLARE n bigint:=(pg_stat_file(${databaseQuote(path)})).size; BEGIN IF n IS NULL OR n<1 OR n>${DATABASE_CATALOG_SNAPSHOT_MAX_BYTES} THEN RAISE EXCEPTION 'generated_catalog_snapshot_size_rejected'; END IF; END $generated_catalog$;`;
 const snapshotJsonSql=path=>`jsonb_build_object('path',${databaseQuote(path)},'bytes',(pg_stat_file(${databaseQuote(path)})).size,'sha256',encode(sha256(pg_read_binary_file(${databaseQuote(path)})),'hex'))`;
 export function databaseCatalogCheckpointSql(){
- const path=DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26,copy=`${snapshotMissingSql(path)}\nCOPY (${CATALOG_COMPLETE_ROWS_SQL} order by category COLLATE "C",identity COLLATE "C") TO ${databaseQuote(path)} WITH(FORMAT BINARY);\n${snapshotBoundSql(path)}\n`;
+ const path=DATABASE_CATALOG_SNAPSHOT_PATHS.prefix26,copy=`${snapshotMissingSql(path)}\nCOPY (select category,identity,canonical from (${CATALOG_COMPLETE_ROWS_SQL}) generated_catalog_rows order by category COLLATE "C",identity COLLATE "C") TO ${databaseQuote(path)} WITH(FORMAT BINARY);\n${snapshotBoundSql(path)}\n`;
  return DATABASE_CATALOG_COMMITMENTS_SQL.replace('WITH frozen_rows AS MATERIALIZED(',copy+'WITH frozen_rows AS MATERIALIZED(')
   .replace("'rows',jsonb_agg",`'snapshot',${snapshotJsonSql(path)},'captureCurrentUser',current_user,'captureSessionUser',session_user,'captureSearchPath',current_setting('search_path'),'rows',jsonb_agg`);
 }
