@@ -18,16 +18,41 @@ const common = ['scripts/prepare-h444-certification.mjs','scripts/test-h444-cert
   'scripts/record-h444-er1-administrative-closure.mjs','AGENTS.md','docs/database/DATABASE_OPERATIONS.md'];
 const lanes = ['linux','custody08','inspection09'];
 
-async function contract(lane) {
+// Compare raw committed SQL, including exact membership, in one bounded read.
+function verifyMigrationBytes(candidate, pins) {
+  const paths = git('ls-tree','-r','--name-only','-z',candidate,'--',
+    'database/canonical-baseline-v1/supabase/migrations','supabase/migrations')
+    .toString().split('\0').filter(p => p.endsWith('.sql') &&
+      (p.startsWith('database/') || p.split('/').pop().slice(0,14) >= '20261022000000'));
+  assert.deepEqual(paths, pins.map(p => p.path), 'CURRENT55_MEMBERSHIP');
+  const batch = execFileSync('git',['cat-file','--batch'], {cwd: root, timeout: 10000,
+    windowsHide: true, maxBuffer: 8388608, input: paths.map(p => candidate + ':' + p + '\n').join('')});
+  let offset = 0;
+  for (const pin of pins) {
+    const newline = batch.indexOf(10,offset);
+    assert.ok(newline > offset && newline - offset < 80);
+    const header = batch.toString('ascii',offset,newline);
+    assert.match(header,/^[a-f0-9]{40} blob [0-9]+$/);
+    assert.equal(Number(header.split(' ')[2]),pin.bytes);
+    offset = newline + 1;
+    assert.equal(sha(batch.subarray(offset,offset + pin.bytes)),pin.sha256,'CURRENT55_SQL_BYTES');
+    offset += pin.bytes;
+    assert.equal(batch[offset++],10);
+  }
+  assert.equal(offset,batch.length);
+}
+
+async function contract(lane,candidate) {
   if (lane === 'linux') {
     const linux = await import('./lib/production-certification-linux.mjs');
     const db = await import('./lib/production-certification-database.mjs');
     const {NATIVE_IMAGE_PINS} = await import('./lib/h444-er1-native-fixture.mjs');
-    const reference = execFileSync('git',['show','HEAD:' + db.DATABASE_CURRENT55_EXPECTED_PATH],
+    const reference = execFileSync('git',['show',candidate + ':' + db.DATABASE_CURRENT55_EXPECTED_PATH],
       {cwd: root, timeout: 10000, maxBuffer: 8388608, windowsHide: true});
     assert.equal(sha(reference), db.DATABASE_CURRENT55_EXPECTED_RAW_SHA256);
     const migrations = JSON.parse(reference).sourceProvenance.source55Pins;
     assert.equal(migrations.length,55);
+    verifyMigrationBytes(candidate,migrations);
     const sources = db.readDatabaseSources(root);
     return {
       files: [...new Set([...sources, ...migrations].map(x => x.path).concat(linux.LINUX_SOURCE_FILES))],
@@ -81,9 +106,9 @@ async function contract(lane) {
 
 export async function prepareCertification(lane) {
   assert.ok(lanes.includes(lane));
-  const {files, ...terms} = await contract(lane);
   const candidate = git('rev-parse','HEAD').toString().trim();
   assert.match(candidate, /^[a-f0-9]{40}$/);
+  const {files, ...terms} = await contract(lane,candidate);
   // Bind committed sources, never a user-selected tree or historical proposal.
   const paths = [...common,...files].sort();
   const rows = git('ls-tree','-z',candidate,'--',...paths).toString().split('\0').slice(0,-1);

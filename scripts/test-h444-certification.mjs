@@ -87,6 +87,8 @@ for (const lane of ['custody08','inspection09']) {
     assert.equal(result.reviewDeadline,null);
     assert.equal(result.authorityIssued,false);
     await assert.rejects(check({},p.workEndsAt),/EXPIRED/);
+    const expired = Object.fromEntries(Object.entries(p).map(([k,v])=>[k,v.replace('2026-', '2000-')]));
+    run([cli,'--check-bounds',lane],raw({draft:JSON.parse(bytes),proposal:expired}),1);
     await assert.rejects(check({privatePublicationNotAfter:'2026-12-21T02:23:21.036584401Z'}));
     await assert.rejects(check({cleanupEndsAt:'2026-12-20T19:30:00.000000001Z'}));
     await assert.rejects(check({metadataNotAfter:start}));
