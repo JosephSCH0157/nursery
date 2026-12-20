@@ -699,6 +699,28 @@ Cleanup requires exact ownership/identity reconciliation, actual stop/removal
 and an absence check; an ambiguous create or unverifiable cleanup remains HOLD.
 Recheck HEAD, source vector and pinned migration membership after execution.
 
+An independent starting-prefix check compares all 24-version catalog commitments
+with the existing owner/Hearth aggregate-admission reference. It retains that
+reference's original integrity and mechanically reorders its approved entries
+for the native bytewise comparator. Capture preserves and records the fresh
+connection's default search path; it does not invent historical query context.
+Only the existing exact wrappers normalization applies. Both privilege modes
+compare every entry, including all default ACLs, against the same approved
+reference. A mismatch or capture failure holds this canonical qualification
+while independent full-tail tests continue; it never becomes a reference update.
+
+The legacy financial-repair fixture has an explicitly generated baseline
+profile: current signup/organization/workspace triggers establish prerequisites,
+and one source-bound historical **inactive draft DATA statement** is used inside
+the fixture's existing rollback transaction. No historical DDL or migration
+history is replayed. Preserve every original financial assertion and verify the
+draft and synthetic policy/evidence/exposure rows are absent before and after
+rollback. Canonical B1 data and financial activation state remain unchanged.
+
+No approved full-55 expected catalog is supplied by these observations. A new
+complete expected contract still requires source-to-catalog review and governed
+adoption; the existing frozen reference and historical recovery hold remain.
+
 Existing PR Smoke run `49163772633` must be reused with its precise scope:
 `database:lineage` installed **24 versions** in both bootstrap modes; the financial
 alignment jobs installed **25 versions** through `20261104143249`. Restoring

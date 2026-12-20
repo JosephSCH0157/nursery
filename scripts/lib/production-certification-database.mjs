@@ -6,8 +6,9 @@ import {resolve, basename,dirname,sep} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {readPinned} from './forge-storage-full-tail.mjs';
 import {NATIVE_IMAGE_PINS} from './h444-er1-native-fixture.mjs';
-import {NATIVE_LUNA_PREFIX_VERSIONS} from './h444-er1-native-luna-fixture.mjs';
+import {NATIVE_LUNA_PREFIX_VERSIONS,NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL} from './h444-er1-native-luna-fixture.mjs';
 import {INTERVENTION_CATALOG_SQL,CATALOG_QUERY_SHA256} from './storage-quench-intervention.mjs';
+import {normalizeCatalogForProduction} from './forge-catalog-production-normalization.mjs';
 
 export const DATABASE_CLI_SHA256='620a5f6ea7b60f9b4fe112a5d72464ea0e53d04022035641674a2e6d121e0eb5';
 export const DATABASE_CLI_BYTES=29936583;
@@ -29,9 +30,30 @@ export function requireCurrentQuenchContract(value){
  assert.equal(value.contract_schema,'forge.quench-current-ci.v1');assert.equal(value.storage_contract_ok,true,'current_Quench_ACL_definition_contract_must_be_true');
  return value;
 }
-export function currentNonSpendingFinancialFixture(source){
+export const DATABASE_DRAFT_POLICY_REFERENCE='supabase/migrations/20261007120000_tongs_non_spending_financial_repairs.sql';
+export const DATABASE_PREFIX_EXPECTED_PATH='docs/database/baseline/v1-owner-hearth-aggregate-admission-enforcement/successor-catalog-fingerprint.json';
+export const DATABASE_WRAPPERS_COMPATIBILITY_PATH='docs/database/baseline/v1-gate3/wrappers-extension-compatibility.json';
+export const DATABASE_FINANCIAL_FIXTURE_ABSENCE_SQL=`select jsonb_build_object(
+ 'draftTailPolicy',(select count(*) from tongs.restricted_beta_tail_policy_revisions where id='53000000-0000-4000-8000-000000000003' or revision=3),
+ 'policies',(select count(*) from tongs.restricted_beta_policy_revisions where id in('71000000-0000-4000-8000-000000000030','71000000-0000-4000-8000-000000000050')),
+ 'capabilities',(select count(*) from tongs.restricted_beta_policy_capabilities where id in('71000000-0000-4000-8000-000000000031','71000000-0000-4000-8000-000000000051')),
+ 'evidence',(select count(*) from tongs.restricted_beta_cost_evidence_revisions where id='71000000-0000-4000-8000-000000000020'),
+ 'holds',(select count(*) from tongs.restricted_beta_exposure_holds where id in('71000000-0000-4000-8000-000000000040','71000000-0000-4000-8000-000000000041','71000000-0000-4000-8000-000000000042')),
+ 'events',(select count(*) from tongs.restricted_beta_exposure_events where hold_id in('71000000-0000-4000-8000-000000000040','71000000-0000-4000-8000-000000000041','71000000-0000-4000-8000-000000000042')),
+ 'openingCommitments',(select count(*) from tongs.aggregate_exposure_opening_commitments where hold_id in('71000000-0000-4000-8000-000000000040','71000000-0000-4000-8000-000000000041','71000000-0000-4000-8000-000000000042')),
+ 'halts',(select count(*) from tongs.aggregate_financial_halt_events where policy_revision_id in('71000000-0000-4000-8000-000000000030','71000000-0000-4000-8000-000000000050')));`;
+export function requireFinancialFixtureAbsence(value){
+ assert.deepEqual(Object.keys(value??{}).sort(),['capabilities','draftTailPolicy','events','evidence','halts','holds','openingCommitments','policies']);
+ for(const count of Object.values(value))assert.equal(count,0,'generated_financial_fixture_records_must_be_absent');return value;
+}
+export function currentNonSpendingFinancialFixture(source,policyReference){
  const text=String(source).replaceAll('\r\n','\n');
  assert.equal(databaseSha(text),'35c3a8bc2f06368232d0e7eda8a95ccfb3846cc58db386fe3ab6ca4bccd1c077','exact_legacy_financial_fixture');
+ assert.ok(Buffer.isBuffer(policyReference));assert.equal(policyReference.length,44107);
+ assert.equal(databaseSha(policyReference),'4c72affcac23b48aa39072f7b4fe9f755fe5d1dae89590bd25644ade73a76732','exact_inactive_policy_reference_only');
+ const reference=policyReference.toString(),start=reference.indexOf('insert into tongs.restricted_beta_tail_policy_revisions('),end=reference.indexOf('\n);',start)+4,draft=reference.slice(start,end);
+ assert.ok(start>=0&&end>start);assert.equal(databaseSha(draft),'e950eab48f149979cd69643a604414c0628de7bba15154a317dfc98abac2d4d5');
+ assert.equal(Buffer.byteLength(draft),835,'one_inactive_draft_data_insert_only');
  const old="insert into tongs.workspaces(id,name) values\n ('71000000-0000-4000-8000-000000000010','Repair workspace one'),\n ('71000000-0000-4000-8000-000000000011','Repair workspace two');";
  assert.equal(text.split(old).length,2,'one_legacy_workspace_prerequisite');
  const replacement=`insert into tongs.workspaces(id,name,created_by,org_id)
@@ -46,12 +68,21 @@ export function currentNonSpendingFinancialFixture(source){
  where w.id in('71000000-0000-4000-8000-000000000010','71000000-0000-4000-8000-000000000011')
  and o.personal_owner_user_id=w.created_by)<>2 then
  raise exception 'Exact current-schema synthetic workspace owners required';end if;
- end $current_fixture$;`;
+ end $current_fixture$;
+ do $draft_absent$ begin if exists(select 1 from tongs.restricted_beta_tail_policy_revisions
+ where id='53000000-0000-4000-8000-000000000003' or revision=3) then raise exception 'Generated draft prerequisite target must be absent';end if;end $draft_absent$;
+ create temporary table generated_draft_authority_guard(before_sha text) on commit drop;
+ revoke all on table generated_draft_authority_guard from public,anon,authenticated,service_role;
+ insert into generated_draft_authority_guard select * from (${NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL}) original_authority;
+ ${draft}
+ do $draft_authority$ begin if (select before_sha from generated_draft_authority_guard) is distinct from (${NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL}) then
+ raise exception 'Inactive draft fixture changed protected financial, credential, pricing or runtime authority';end if;end $draft_authority$;`;
  const prefix=text.slice(0,text.indexOf(old)),suffix=text.slice(text.indexOf(old)+old.length);
  const sql=text.replace(old,replacement),assertionStart="set local request.jwt.claim.role='service_role';";
  assert.ok(sql.startsWith(prefix)&&sql.endsWith(suffix),'unmodified_fixture_prefix_and_suffix');
  assert.equal(text.split(assertionStart).length,2);assert.equal(sql.slice(sql.indexOf(assertionStart)),text.slice(text.indexOf(assertionStart)),'all_financial_assertions_verbatim');
- return {sql,profile:'current-schema-owner-prerequisites-only-v1',sourceSha256:databaseSha(text),derivedSha256:databaseSha(sql),
+ return {sql,profile:'current-schema-owner-and-inactive-draft-prerequisites-only-v2',sourceSha256:databaseSha(text),derivedSha256:databaseSha(sql),
+  inactiveDraftReferenceSha256:databaseSha(policyReference),inactiveDraftInsertSha256:databaseSha(draft),inactiveDraftOnly:true,rollbackRequired:true,
   prefixSha256:databaseSha(prefix),suffixSha256:databaseSha(suffix),replacementSha256:databaseSha(replacement),
   assertionSha256:databaseSha(text.slice(text.indexOf(assertionStart))),assertionsUnchanged:true,originalFixtureChanged:false};
 }
@@ -67,6 +98,8 @@ export const DATABASE_SOURCE_PATHS=Object.freeze([
  'supabase/tests/fixtures/canonical_owner_hearth_aggregate_policy_prerequisites.sql',
  'database/canonical-baseline-v1/supabase/config.toml',
  'supabase/tests/provider_request_financial_alignment.sql','supabase/tests/non_spending_financial_repairs.sql',
+ DATABASE_DRAFT_POLICY_REFERENCE,
+ DATABASE_PREFIX_EXPECTED_PATH,DATABASE_WRAPPERS_COMPATIBILITY_PATH,
 ]);
 export function readDatabaseSources(root){
  const pending=[...DATABASE_SOURCE_PATHS],found=new Map(),base=resolve(root);
@@ -208,6 +241,40 @@ SELECT encode(convert_to(jsonb_build_object('schema','forge.generated-catalog-na
  'sourceRowCount',(SELECT row_count FROM source_summary),'sourceAggregateSha256',(SELECT aggregate_sha256 FROM source_summary),
  'rows',jsonb_agg(to_jsonb(c) ORDER BY category COLLATE "C",identity COLLATE "C"))::text,'UTF8'),'base64') FROM committed c;
 ROLLBACK;`;
+export const DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL=DATABASE_CATALOG_COMMITMENTS_SQL
+ .replace('SET LOCAL search_path=pg_catalog;\n','')
+ .replace("'rows',jsonb_agg", "'captureSearchPath',current_setting('search_path'),'rows',jsonb_agg");
+export function readApprovedPrefixCatalog(root){
+ const expectedBytes=readFileSync(resolve(root,DATABASE_PREFIX_EXPECTED_PATH)),compatibilityBytes=readFileSync(resolve(root,DATABASE_WRAPPERS_COMPATIBILITY_PATH));
+ assert.equal(databaseSha(expectedBytes),'aa5700fd825838b95f15514047c7306130087d4695a8ccc029f9febbd0c71499');
+ assert.equal(databaseSha(compatibilityBytes),'8b82e58a85b835641c42738a51e695b05b4c7871ae922a48dd192dca303defc1');
+ const expected=JSON.parse(expectedBytes),compatibility=JSON.parse(compatibilityBytes);
+ assert.equal(expected.objectCount,16645);assert.equal(expected.querySha256,'80525c5dbaf1f40fb3c0f88370f4a361075b8c7d0a36f397c4fad339899a3f7f');
+ assert.equal(expected.contractSha256,'65bca0ba3569907314bbe3529419018fbb8c63fda48e3f5100d193e03375813a');
+ // Existing normalizer validates the original stored ordering/aggregate and
+ // rejects every extension difference except the already approved exact pair.
+ const checked=normalizeCatalogForProduction(expected,compatibility);assert.equal(checked.changed,false);
+ const entries=[...expected.entries].sort((a,b)=>{const x=a.category+'|'+a.identity,y=b.category+'|'+b.identity;return x<y?-1:x>y?1:0;});
+ const cAggregate=databaseSha(entries.map(e=>`${e.category}|${e.identity}|${e.sha256}`).join('\n'));
+ assert.equal(cAggregate,'db5382822943d2e284fcb13777c9d608ee278f1c188620bea79201d2bd9daa6f');
+ return {entries,compatibility,rawSha256:databaseSha(expectedBytes),legacyAggregateSha256:expected.contractSha256,cAggregateSha256:cAggregate,
+  rawQueryFileSha256:expected.querySha256,framedQuerySha256:CATALOG_QUERY_SHA256,sourceCommit:expected.sourceCommit};
+}
+export function compareApprovedPrefixCatalog(actual,reference,captureSearchPath){
+ assert.ok(typeof captureSearchPath==='string'&&captureSearchPath.length>0&&captureSearchPath.length<=4096,'actual_default_search_path_observed');
+ const normalized=normalizeCatalogForProduction({schema:'forge.canonical-baseline-application-catalog-fingerprint.v1',objectCount:actual.objectCount,
+  entries:actual.entries,contractSha256:actual.contractSha256},reference.compatibility);
+ const expected=new Map(reference.entries.map(row=>[row.category+'|'+row.identity,row.sha256]));
+ const observed=new Map(normalized.catalog.entries.map(row=>[row.category+'|'+row.identity,row.sha256])),mismatches=[];
+ for(const key of new Set([...expected.keys(),...observed.keys()]))if(expected.get(key)!==observed.get(key))mismatches.push({identity:key,expected:expected.get(key)??null,actual:observed.get(key)??null});
+ return {status:mismatches.length===0?'PASS_APPROVED_PREFIX':'MISMATCH',expectedRawSha256:reference.rawSha256,
+  expectedLegacyAggregateSha256:reference.legacyAggregateSha256,expectedCFramedAggregateSha256:reference.cAggregateSha256,
+  rawQueryFileSha256:reference.rawQueryFileSha256,framedQuerySha256:reference.framedQuerySha256,expectedCount:reference.entries.length,actualCount:actual.objectCount,
+  actualUnmodifiedAggregateSha256:actual.contractSha256,actualAfterExistingWrappersExceptionSha256:normalized.contractSha256,
+  wrapperCompatibilityApplied:normalized.changed,wrapperSourceSha256:normalized.sourceFingerprint,
+  captureSearchPath,historicalSearchPathRecorded:false,context:'Connection default faithfully left unset; historical capture did not record its complete search_path.',
+  defaultAclRowsExcluded:false,mismatchCount:mismatches.length,mismatches:mismatches.slice(0,20)};
+}
 export function nativeGeneratedCatalogDocument(value){
  assert.deepEqual(Object.keys(value??{}).sort(),['canonicalQuerySha256','rowCount','rows','schema','sourceAggregateSha256','sourceRowCount']);
  assert.equal(value?.schema,'forge.generated-catalog-native-commitments.v1');assert.equal(value.canonicalQuerySha256,CATALOG_QUERY_SHA256);

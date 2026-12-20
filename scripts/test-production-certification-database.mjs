@@ -11,7 +11,10 @@ import {
  nativeGeneratedCatalogDocument,
  generatedDatabaseCommandFailure,
  currentNonSpendingFinancialFixture,
+ requireFinancialFixtureAbsence,DATABASE_DRAFT_POLICY_REFERENCE,
+ DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL,DATABASE_CATALOG_COMMITMENTS_SQL,readApprovedPrefixCatalog,compareApprovedPrefixCatalog,
 } from './lib/production-certification-database.mjs';
+import {LOCAL_WRAPPERS_FINGERPRINT_SHA256} from './lib/forge-catalog-production-normalization.mjs';
 import {catalogDocument,CATALOG_QUERY_SHA256} from './lib/storage-quench-intervention.mjs';
 import {NATIVE_IMAGE_PINS} from './lib/h444-er1-native-fixture.mjs';
 const operationId='11111111-2222-4333-8444-555555555555',candidateSha='a'.repeat(40),id='b'.repeat(64),anchorId='c'.repeat(64);
@@ -75,7 +78,7 @@ test('restrictive bootstrap removes six explicit ambient grants before B1',()=>{
  assert.ok(rows.every(r=>r.endsWith('from anon, authenticated, service_role;')));
 });
 test('current financial fixture changes only mandatory owner prerequisites and preserves every financial assertion',()=>{
- const source=readFileSync(new URL('../supabase/tests/non_spending_financial_repairs.sql',import.meta.url),'utf8'),compiled=currentNonSpendingFinancialFixture(source);
+ const source=readFileSync(new URL('../supabase/tests/non_spending_financial_repairs.sql',import.meta.url),'utf8'),reference=readFileSync(DATABASE_DRAFT_POLICY_REFERENCE),compiled=currentNonSpendingFinancialFixture(source,reference);
  assert.equal(compiled.assertionsUnchanged,true);assert.equal(compiled.originalFixtureChanged,false);
  const marker="set local request.jwt.claim.role='service_role';";
  assert.equal(compiled.sql.slice(compiled.sql.indexOf(marker)),source.replaceAll('\r\n','\n').slice(source.replaceAll('\r\n','\n').indexOf(marker)));
@@ -85,7 +88,17 @@ test('current financial fixture changes only mandatory owner prerequisites and p
  assert.ok(compiled.sql.includes('join tongs.orgs o on o.personal_owner_user_id=fixture.actor_id'));
  assert.ok(!compiled.sql.includes('insert into tongs.workspace_members'));
  assert.ok(compiled.sql.includes("m.user_id=w.created_by and m.role='owner'"),'real workspace AFTER trigger must establish owner membership');
- assert.throws(()=>currentNonSpendingFinancialFixture(source.replace('first hold failed','weakened assertion')));
+ assert.throws(()=>currentNonSpendingFinancialFixture(source.replace('first hold failed','weakened assertion'),reference));
+ assert.equal(compiled.inactiveDraftOnly,true);assert.equal(compiled.rollbackRequired,true);assert.ok(compiled.sql.includes("3,'draft',30,1048576,'unfunded_block'"));
+ assert.ok(compiled.sql.indexOf('insert into tongs.restricted_beta_tail_policy_revisions(')>compiled.sql.indexOf('begin;'));
+ assert.ok(compiled.sql.indexOf('insert into tongs.restricted_beta_tail_policy_revisions(')<compiled.sql.indexOf(marker));
+ assert.ok(!compiled.sql.includes('create table tongs.bounded_provider_quote_request_bindings'));
+ assert.throws(()=>currentNonSpendingFinancialFixture(source,Buffer.from(reference.toString().replace("3,'draft'","3,'active'"))));
+});
+test('exact draft and Beta fixture records must be absent before and after rollback',()=>{
+ const empty={capabilities:0,draftTailPolicy:0,events:0,evidence:0,halts:0,holds:0,openingCommitments:0,policies:0};assert.deepEqual(requireFinancialFixtureAbsence(empty),empty);
+ for(const key of Object.keys(empty))assert.throws(()=>requireFinancialFixtureAbsence({...empty,[key]:1}));
+ assert.throws(()=>requireFinancialFixtureAbsence({...empty,extra:0}));
 });
 for(const kind of ['db','auth','storage','runner'])test('exact no-egress tmpfs containment '+kind,()=>{
  const options={...expected,kind};assert.equal(verifyDatabaseContainer(inspection(options),options),true);
@@ -123,6 +136,24 @@ test('native catalog representation commits every original canonical field with 
  bad=copy();bad.canonicalQuerySha256='f'.repeat(64);assert.throws(()=>nativeGeneratedCatalogDocument(bad));
  const changed=result.comparisonRows.map(r=>r.identity==='tongs.a'?{...r,sha256:'0'.repeat(64)}:r);
  assert.throws(()=>verifyGeneratedCatalogConvergence(result.comparisonRows,changed),'different non-ACL commitments must fail convergence');
+});
+test('approved prefix reuses exact frozen expectation and wrapper-only exception with default path context',()=>{
+ const reference=readApprovedPrefixCatalog(process.cwd()),entries=reference.entries.map(row=>({...row}));
+ const wrapper=entries.find(row=>row.category==='extension'&&row.identity==='wrappers');wrapper.sha256=LOCAL_WRAPPERS_FINGERPRINT_SHA256;
+ const actual=rows=>({objectCount:rows.length,entries:rows,contractSha256:databaseSha(rows.map(e=>`${e.category}|${e.identity}|${e.sha256}`).join('\n'))});
+ const result=compareApprovedPrefixCatalog(actual(entries),reference,'"$user", public');
+ assert.equal(result.status,'PASS_APPROVED_PREFIX');assert.equal(result.defaultAclRowsExcluded,false);assert.equal(result.historicalSearchPathRecorded,false);assert.equal(result.wrapperCompatibilityApplied,true);
+ assert.equal(result.expectedCount,16645);assert.equal(result.expectedLegacyAggregateSha256,'65bca0ba3569907314bbe3529419018fbb8c63fda48e3f5100d193e03375813a');
+ assert.notEqual(result.rawQueryFileSha256,result.framedQuerySha256);
+ for(const category of ['column','default_acl']){
+  const changed=entries.map(row=>({...row}));changed.find(row=>row.category===category).sha256='0'.repeat(64);
+  const gate=compareApprovedPrefixCatalog(actual(changed),reference,'"$user", public');assert.equal(gate.status,'MISMATCH');assert.equal(gate.mismatchCount,1);
+ }
+ const omitted=entries.slice(1);assert.equal(compareApprovedPrefixCatalog(actual(omitted),reference,'"$user", public').status,'MISMATCH');
+ const unknown=entries.map(row=>({...row}));unknown.find(row=>row.category==='extension'&&row.identity==='wrappers').sha256='0'.repeat(64);assert.throws(()=>compareApprovedPrefixCatalog(actual(unknown),reference,'"$user", public'));
+ assert.ok(DATABASE_CATALOG_COMMITMENTS_SQL.includes('SET LOCAL search_path=pg_catalog;'));
+ assert.ok(!DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL.includes('SET LOCAL search_path=pg_catalog;'));
+ assert.ok(DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL.includes("current_setting('search_path')"));
 });
 test('full catalog equality accepted without invented expected catalog',()=>{
  const rows=[catalog('tongs.x',{owner:'postgres'})];assert.deepEqual(verifyGeneratedCatalogConvergence(rows,rows),{applicationObjectsConverged:true,defaultAclDifferences:[],fullCatalogEqual:true});

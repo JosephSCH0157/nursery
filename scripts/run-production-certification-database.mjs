@@ -22,6 +22,8 @@ import {
  DATABASE_CATALOG_COMMITMENTS_SQL,nativeGeneratedCatalogDocument,
  generatedDatabaseCommandFailure,
  currentNonSpendingFinancialFixture,
+ DATABASE_DRAFT_POLICY_REFERENCE,DATABASE_FINANCIAL_FIXTURE_ABSENCE_SQL,requireFinancialFixtureAbsence,
+ DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL,readApprovedPrefixCatalog,compareApprovedPrefixCatalog,
 } from './lib/production-certification-database.mjs';
 const iso=()=>new Date().toISOString();
 const successful=r=>r.actualClose&&r.code===0&&r.signal===null&&!r.killRequested&&r.inputComplete===true&&r.inputError===false&&r.stdoutEof===true&&r.stderrEof===true&&r.outputLimitExceeded===false;
@@ -203,6 +205,17 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     const target={containerId:db,systemIdentifier:await sql('select system_identifier::text from pg_control_system();'),database:'postgres'};
     const capture=async stage=>{const state=await qjson(NATIVE_LUNA_STATE_SQL);validateNativeLunaState(state,stage,{systemIdentifier:target.systemIdentifier,historyVersionsSha256:databaseSha(plan.versions.join('\n'))});record('Luna-'+stage,state);return state;};
     const prefixState=await capture('prefix');
+    // This independent approved-reference check never adopts an observation as
+    // a new expectation or blocks unrelated generated full-tail verification.
+    try{
+     const prefixText=await sql(DATABASE_PREFIX_CATALOG_COMMITMENTS_SQL,{label:'approved-prefix-catalog-default-context'});
+     const {captureSearchPath,...payload}=JSON.parse(Buffer.from(prefixText.replaceAll('\n',''),'base64').toString());
+     proof.prefixCaptureContext={captureSearchPath,defaultSearchPathLeftUnset:true,base64OutputBytes:Buffer.byteLength(prefixText),historicalSearchPathRecorded:false};
+     proof.prefixCatalog=nativeGeneratedCatalogDocument(payload);delete proof.prefixCatalog.comparisonRows;
+     proof.approvedPrefixGate=compareApprovedPrefixCatalog(proof.prefixCatalog,readApprovedPrefixCatalog(root),captureSearchPath);
+    }catch(error){proof.approvedPrefixGate={status:'CAPTURE_OR_COMPARISON_FAILED',reason:sanitize(error.message),canonicalQualificationHeld:true,
+     captureContext:proof.prefixCaptureContext??null,actualCount:proof.prefixCatalog?.objectCount??null,actualAggregateSha256:proof.prefixCatalog?.contractSha256??null};}
+    record('approved-prefix-catalog-independent-gate',proof.approvedPrefixGate);
     const routeBytes=execFileSync('git',['-C',root,'show','HEAD:'+NATIVE_INACTIVE_ROUTE_SOURCE.path],{maxBuffer:1024**2});
     const routeSql=deriveNativeInactiveRouteInsert(routeBytes);
     await sql('begin;'+routeSql+'commit;', {label:'exact-inactive-route-subset'});
@@ -220,8 +233,11 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     record('ambient-default-ACL',proof.catalogRows.filter(r=>r.category==='default_acl'));
     const financialBefore=await sql(NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL);
     for(const path of ['supabase/tests/provider_request_financial_alignment.sql','supabase/tests/non_spending_financial_repairs.sql']){
-     const source=readFileSync(join(root,path),'utf8'),invocation=path.endsWith('/non_spending_financial_repairs.sql')?currentNonSpendingFinancialFixture(source):{sql:source};
+     const financial=path.endsWith('/non_spending_financial_repairs.sql');
+     if(financial)record('financial-fixture-absent-before',requireFinancialFixtureAbsence(await qjson(DATABASE_FINANCIAL_FIXTURE_ABSENCE_SQL)));
+     const source=readFileSync(join(root,path),'utf8'),invocation=financial?currentNonSpendingFinancialFixture(source,readFileSync(join(root,DATABASE_DRAFT_POLICY_REFERENCE))):{sql:source};
      await sql(invocation.sql,{label:path.split('/').at(-1)});
+     if(financial)record('financial-fixture-absent-after-rollback',requireFinancialFixtureAbsence(await qjson(DATABASE_FINANCIAL_FIXTURE_ABSENCE_SQL)));
      const fixtureProof=Object.fromEntries(Object.entries(invocation).filter(([key])=>key!=='sql'));
      record('installed-SQL-contract',{path,passed:true,...fixtureProof});
     }
@@ -248,7 +264,9 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
   assert.equal(git('status','--porcelain=v1'),'','final_source_checkout_must_be_clean');
   assert.ok(result.cleanup.every(r=>r.status==='REMOVED_VERIFIED'),'unresolved_creation_or_cleanup_HOLD');
   result.finalSourceAndMigrationGuard={observedAt:iso(),candidateSha,sourceBindingSha256,exactUnchanged:true};
-  result.status='GENERATED_VERIFIED';
+  result.generatedCurrentTailVerified=true;
+  result.canonicalPrefixQualified=result.lanes.every(row=>row.approvedPrefixGate?.status==='PASS_APPROVED_PREFIX');
+  result.status=result.canonicalPrefixQualified?'GENERATED_VERIFIED':'GENERATED_VERIFIED_CANONICAL_PREFIX_HELD';
  }catch(e){result.status='FAILED';result.reason=sanitize(e.message);}
  finally{result.finishedAt=iso();}
  return result;
@@ -303,5 +321,6 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
   startedAt:result.startedAt,finishedAt:result.finishedAt,reason:result.reason??null,sourceBindingSha256:result.sourceBindingSha256,
   lanes:result.lanes.map(row=>({lane:row.lane,status:row.status,reason:row.reason??null,catalogObjectCount:row.catalog?.objectCount??null})),
   cleanup:result.cleanup,outputFile:outputFile??null,outputSha256:outputFile?databaseSha(readFileSync(outputFile)):null,
-  authenticInputAccessed:false,certificationPass:false}));process.exitCode=result.status==='FAILED'?1:0;
+  canonicalPrefixQualified:result.canonicalPrefixQualified??false,generatedCurrentTailVerified:result.generatedCurrentTailVerified??false,
+  authenticInputAccessed:false,certificationPass:false}));process.exitCode=['FAILED','GENERATED_VERIFIED_CANONICAL_PREFIX_HELD'].includes(result.status)?1:0;
 }
