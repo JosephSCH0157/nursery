@@ -27,7 +27,12 @@ test('config builder is data-only and fixes exact observer pre-import closure an
 test('unknown source, missing import, conflicting pin and changed closure cannot reach local imports',()=>{
  const f=fixture();for(const change of[c=>c.observerPrograms=c.observerPrograms.slice(1),c=>c.observerPrograms[0].path='../private/evidence.h444enc',c=>c.observerProgramClosureSha256=h(0),c=>c.operatorPrograms[0].sha256=h(9)]){
   const c=structuredClone(f.config);change(c);assert.throws(()=>validateInspectionObserverConfig(c,{now:new Date(start+1000)}));}
- const source=readFileSync('scripts/run-h444-er1-inspection-observer.mjs','utf8');assert.doesNotMatch(source,/^import .*from ['"]\.\//m);assert.ok(source.indexOf('sourceCheck();\n const [publisher')<source.indexOf("import(pathToFileURL"));
+ const source=readFileSync('scripts/run-h444-er1-inspection-observer.mjs','utf8');assert.doesNotMatch(source,/^import .*from ['"]\.\//m);
+ const main=source.slice(source.indexOf('export async function mainInspectionObserver'));assert.ok(main.indexOf('sourceCheck();\n const [publisher')<main.indexOf("import(pathToFileURL"));
+ const bootstrap=source.slice(source.indexOf('async function oneShotPublicBootstrap'),source.indexOf('function parse(bytes)'));
+ assert.ok(bootstrap.indexOf('assert.equal(sha(b),row.sha256)')<bootstrap.indexOf('await import('));assert.ok(bootstrap.indexOf('one_shot_complete_preimport_graph')<bootstrap.indexOf('await import('));
+ for(const required of ['ONE_SHOT_PATH','h444-er1-inspection08-minimum-audit.mjs','h444-er1-inspection08-minimum-closure.mjs','h444-er1-inspection08-late-contract.mjs'])assert.ok(bootstrap.includes(required));
+ assert.ok(main.indexOf('await oneShotPublicBootstrap')<main.indexOf('directory(out)'));
 });
 test('fixed observer closure contains every current local static transitive import before any module execution',()=>{
  const root=resolve('.'),names=new Set(INSPECTION_OBSERVER_PROGRAMS);for(const path of names){if(!path.endsWith('.mjs'))continue;const source=readFileSync(path,'utf8');

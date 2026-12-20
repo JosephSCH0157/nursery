@@ -755,6 +755,39 @@ fixture or preparation PASS resolves the live reservation gate. Original 08
 HOLD/LATE, missing observations and the consumed `5875066c…` audit are immutable.
 Do not repair or rerun the superseded Windows inspection framework.
 
+The separate `inspection08-minimum-audit` successor prepares the finite
+collection implementation. Its default invocation is source preparation:
+
+```powershell
+node scripts/prepare-h444-er1-inspection08-minimum-audit.mjs --prepare
+node --test scripts/test-h444-er1-inspection08-minimum-audit.mjs scripts/test-h444-er1-inspection09-authority.mjs
+```
+
+Actual collection still requires a new exact owner adoption/grant, independent
+source and executable preflight, sufficient real host memory and proven launcher
+accounting. Potentially blocking metadata IO runs in sequential bounded children;
+the immutable raw-byte predicate stays unchanged. The fixed PS PRE phase may
+query one boot property; POST cannot query it again. Protected create-only
+publication and actual child/collector/launcher closure are separate facts.
+Nominal two-program-actor design does not prove transitive process or console
+counts. Missing mandatory evidence holds collection; no budget is raised.
+
+`accepted-inspection09-one-shot-v1` is a forward administrative intake, not a
+renewal of expired 04/standing permissions. Preparation rebinds current actor and
+issuance programs while retaining qualified reader, codec and Job safeguards.
+Namespace 09 is fixed; availability is unverified until authorized preflight.
+The private directory/record creator is an execution tool, not a source-only
+package builder. It requires exact new authority and pre-byte physical/ACL and
+account guards. Never invoke it merely to inspect current private state.
+
+No fresh audit/inspection ID, window, owner grant, protected create receipt or
+actual minimum-closure review is issued by preparation. All consumed reservations,
+HOLD/LATE outcomes and prior review deficiencies remain preserved. A generated
+result cannot clear the original reservation or authorize authentic source
+access. The eventual owner decision must bind both preparation packages, every
+applicable absolute cutoff and the actual independently accepted closure before
+any source read. No restoration or release authority follows from inspection.
+
 #### Production relevance and minimum remaining evidence
 
 | Requirement | Classification and minimum evidence |

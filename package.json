@@ -69,6 +69,8 @@
     "test:certification:linux-policy": "node --test scripts/test-production-certification-linux.mjs scripts/test-production-certification-linux-runner.mjs",
     "test:certification:linux-native-tooling": "node --test scripts/test-production-certification-process.mjs scripts/test-production-certification-database.mjs",
     "test:certification:minimum-custody-preparation": "node --test scripts/test-h444-er1-inspection08-minimum-closure.mjs",
+    "test:certification:one-shot-preparation": "node --test scripts/test-h444-er1-inspection08-minimum-audit.mjs scripts/test-h444-er1-inspection09-authority.mjs",
+    "prepare:certification:minimum-audit": "node scripts/prepare-h444-er1-inspection08-minimum-audit.mjs --prepare",
     "verify:certification:linux-generated": "node scripts/run-production-certification-linux.mjs --generated-only",
     "prepare:certification:linux-database": "node scripts/run-production-certification-database.mjs --prepare",
     "certify:db:anvil-release": "node scripts/certify-anvil-migration-chain.mjs --lineage baseline",

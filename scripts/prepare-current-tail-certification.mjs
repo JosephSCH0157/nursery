@@ -32,7 +32,7 @@ export function prepareCurrentTail(root=process.cwd()) {
       execution:'Current CI fresh B1 membership/behavior is separate from full catalog/financial convergence certification'},
     requiredEvidence:[
       'Independently approved authentic acquisition/export and confidential handling; never fabricate H444 history or financial predecessors',
-      'Reviewed non-production isolated target, neutralization inventory and provider-supported exact Storage ID/version/metadata/body restoration capability',
+      'Reviewed non-production isolated target and neutralization inventory; exact supported Storage restoration or the separately approved H444-ER-1 generation-translation recovery contract with all six controls proven for the actual source and target',
       'Separate import authorization and observed source/target/Storage/isolation receipts; no prospective receipt hashes or new windows during preparation',
       'Review missing/backdated membership against authentic restored history before selecting a forward-only continuation; preserve frozen SQL and migration history',
       'Independently reviewed current-tail execution/catalog contract; legacy 446/447/448 scopes must not be silently extended',

@@ -8,7 +8,7 @@ export const HANDOFF_FRESHNESS_MS=30000;
 export const HANDOFF_FILES=Object.freeze({prechecked:'prechecked-review.json',coreReview:'core-independent-review.json',waiting:'parent-waiting.json',
  review:'independent-review.json',publication:'independent-review-publication.json',accepted:'parent-review-accepted.json',
  rejected:'parent-review-rejected.json',publisherReady:'publisher-ready.json',publisherRefused:'publisher-refused.json',observerReady:'observer-ready.json'});
-export const HANDOFF_PROFILES=Object.freeze(['accepted-inspection04-v1','synthetic-handoff-v1','accepted-inspection-standing-v1']);
+export const HANDOFF_PROFILES=Object.freeze(['accepted-inspection04-v1','synthetic-handoff-v1','accepted-inspection-standing-v1','accepted-inspection09-one-shot-v1']);
 export const HANDOFF_GATE_SCHEMA='forge.h444-er1-inspection-prechecked-review.v1';
 export const HANDOFF_WAITING_SCHEMA='forge.h444-er1-inspection-parent-waiting.v1';
 export const HANDOFF_LIVE_SCHEMA='forge.h444-er1-inspection-live-review.v1';
@@ -44,7 +44,7 @@ export function isInspectionOperatorCoordinationTemplate(packet){
   (observer===null||(observer&&Object.getPrototypeOf(observer)===Object.prototype&&Object.keys(observer).length===2&&observer.pid===null&&observer.birthAt===null));
 }
 function operatorTemplate(packet,now){
- data(packet);assert.ok(['synthetic-handoff-v1','accepted-inspection-standing-v1'].includes(packet.profile),'closed_operator_coordination_profile');
+ data(packet);assert.ok(['synthetic-handoff-v1','accepted-inspection-standing-v1','accepted-inspection09-one-shot-v1'].includes(packet.profile),'closed_operator_coordination_profile');
  assert.ok(isInspectionOperatorCoordinationTemplate(packet),'exact_unissued_future_bindings');originalWindow(packet.window,now);
  assert.match(packet.operationId??'',/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);assert.equal(packet.request.operationId,packet.operationId);
  assert.deepEqual(packet.request.window,packet.window);assert.equal(packet.publicationPolicy,'normal');
@@ -78,6 +78,7 @@ export function bindInspectionOperatorCore(packetTemplate,{coreReviewBytes,obser
  assert.deepEqual(config.publicationSlot,packet.request.publicationSlot);assert.deepEqual(config.publisherPrograms,packet.handoffPublisher.programs);
  assert.ok(Array.isArray(config.observerPrograms)&&config.observerPrograms.length>0);assert.equal(sha(canonical(config.observerPrograms)),config.observerProgramClosureSha256);
  if(packet.profile==='accepted-inspection-standing-v1')assert.deepEqual(config.standingAuthority,packet.standingAuthority);
+ if(packet.profile==='accepted-inspection09-one-shot-v1')assert.deepEqual(config.oneShotAuthority,packet.oneShotAuthority);
  exact(armed,['schema','profile','operationId','observerPid','observerBirthAt','observedAt','configSha256','observerProgramClosureSha256','slotRecordSha256','sourcePinsVerified','acceptedSourceOpened','inventoryContentRead','certified']);
  assert.equal(armed.schema,'forge.h444-er1-inspection-observer-armed.v1');for(const k of ['profile','operationId','slotRecordSha256'])assert.equal(armed[k],packet[k]);
  assert.equal(armed.configSha256,sha(observerConfigBytes));assert.equal(armed.observerProgramClosureSha256,config.observerProgramClosureSha256);assert.equal(armed.sourcePinsVerified,true);
@@ -91,7 +92,7 @@ export function bindInspectionOperatorCore(packetTemplate,{coreReviewBytes,obser
 }
 /** A supplied immutable gate can finish metadata; it cannot launch an actor. */
 export function finalizeInspectionOperatorPacket(corePacket,{precheckedReviewBytes,now=new Date()}={}){
- data(corePacket);assert.ok(['synthetic-handoff-v1','accepted-inspection-standing-v1'].includes(corePacket.profile));originalWindow(corePacket.window,now);assert.equal(corePacket.precheckedReviewSha256,null);
+ data(corePacket);assert.ok(['synthetic-handoff-v1','accepted-inspection-standing-v1','accepted-inspection09-one-shot-v1'].includes(corePacket.profile));originalWindow(corePacket.window,now);assert.equal(corePacket.precheckedReviewSha256,null);
  hash(corePacket.expected.independentReviewSha256);exact(corePacket.handoffObserver,['pid','birthAt']);pid(corePacket.handoffObserver.pid);time(corePacket.handoffObserver.birthAt);
  const gate=parseInspectionHandoffRecord(precheckedReviewBytes),packet=frozen({...corePacket,precheckedReviewSha256:sha(precheckedReviewBytes)});validateInspectionPrecheckedReview(gate,packet,{now});assert.equal(gate.publisherScenario,'normal');
  const record=value=>frozen({value,sha256:sha(recordBytes(value)),bytes:recordBytes(value).length});

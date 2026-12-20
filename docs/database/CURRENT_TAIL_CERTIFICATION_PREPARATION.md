@@ -36,9 +36,14 @@ Required sequence, with each gate remaining closed until its actual evidence exi
    Existing confidential evidence must be verified through its supported guarded
    path; this procedure neither decrypts nor inspects customer rows/secrets.
 2. Select and independently review two non-production historical targets. Prove
-   compatibility, isolation/neutralization and a provider-supported restoration
-   method preserving exact original Storage IDs, versions, metadata and bodies.
-   No target or accepted exact-Storage capability is established by this plan.
+   compatibility and isolation/neutralization. Use a supported exact Storage
+   restoration method, or the separately approved H444-ER-1 generation-translation
+   recovery contract with all six controls proven for the actual source and
+   target. The original exact-version criterion remains historical evidence;
+   provider confirmation is not a prerequisite to preparing the approved
+   alternative. Bounded implementation/proof authority does not authorize an
+   authentic import. No target or authentic recovery result is established by
+   this plan.
 3. Separately approve initial import using the existing
    [isolated restoration preparation](proposals/H444_ISOLATED_RESTORATION_PREPARATION.md)
    gates. Bind actual program/source/target/isolation digests, supervision,

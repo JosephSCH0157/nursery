@@ -14,6 +14,7 @@ export const PUBLISHER_PROGRAM_PATHS=Object.freeze(['scripts/run-h444-er1-review
  'scripts/lib/h444-er1-review-publisher-observation.ps1','scripts/lib/h444-er1-inspection-handoff.mjs','scripts/lib/h444-er1-native-evidence-publication.mjs',
  'scripts/lib/h444-er1-host-headroom.mjs','scripts/lib/h444-er1-standing-inspection-authority.mjs',"scripts/lib/h444-er1-administrative-closure.mjs","scripts/lib/h444-er1-inspection08-late-contract.mjs","scripts/lib/h444-er1-inspection08-late-reform.mjs","scripts/lib/h444-er1-inspection08-late-supervisor-closure.mjs","scripts/lib/h444-er1-metadata-verifier.mjs"].sort((a,b)=>a.localeCompare(b)));
 const SCENARIOS=['normal','synthetic-invalid-review','synthetic-late-review'];
+export function inspectionPublisherProgramPaths(profile){return profile==='accepted-inspection09-one-shot-v1'?[...PUBLISHER_PROGRAM_PATHS,'scripts/lib/h444-er1-inspection09-authority.mjs','scripts/lib/h444-er1-inspection08-minimum-audit.mjs','scripts/lib/h444-er1-inspection08-minimum-closure.mjs'].sort((a,b)=>a.localeCompare(b)):PUBLISHER_PROGRAM_PATHS;}
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const canonical=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
 const hash=v=>assert.match(v??'',/^[a-f0-9]{64}$/,'publisher_sha256');
@@ -43,26 +44,26 @@ export function validatePublisherConfig(config,packet,gate,{now=new Date()}={}){
  assert.equal(config.precheckedReviewSha256,packet.precheckedReviewSha256);assert.equal(config.publisherScenario,gate.publisherScenario);assert.ok(SCENARIOS.includes(config.publisherScenario));
  assert.equal(packet.publicationPolicy,'normal');assert.equal(gate.publicationPolicy,'normal');
  assert.equal(gate.reviewAgent,'/root/final_stage_review','reviewer_actor_must_be_independent');
- if(['accepted-inspection04-v1','accepted-inspection-standing-v1'].includes(config.profile))assert.equal(config.publisherScenario,'normal','synthetic_fixture_forbidden_in_live');
+ if(['accepted-inspection04-v1','accepted-inspection-standing-v1','accepted-inspection09-one-shot-v1'].includes(config.profile))assert.equal(config.publisherScenario,'normal','synthetic_fixture_forbidden_in_live');
  else assert.equal(config.profile,'synthetic-handoff-v1');
  exact(packet.handoffPublisher,['programs','programClosureSha256']);assert.deepEqual(config.publisherPrograms,packet.handoffPublisher.programs);
  assert.ok(Array.isArray(config.publisherPrograms)&&config.publisherPrograms.length>0&&config.publisherPrograms.length<=32);
  const seen=new Set();for(const row of config.publisherPrograms){exact(row,['path','sha256']);assert.ok(typeof row.path==='string'&&!seen.has(row.path));seen.add(row.path);hash(row.sha256);}
  assert.deepEqual(config.publisherPrograms,[...config.publisherPrograms].sort((a,b)=>a.path.localeCompare(b.path)));
- assert.deepEqual(config.publisherPrograms.map(p=>p.path),PUBLISHER_PROGRAM_PATHS,'exact_publisher_required_source_closure');
+ assert.deepEqual(config.publisherPrograms.map(p=>p.path),inspectionPublisherProgramPaths(config.profile),'exact_publisher_required_source_closure');
  assert.equal(sha(canonical(config.publisherPrograms)),packet.handoffPublisher.programClosureSha256);assert.equal(gate.publisherProgramClosureSha256,packet.handoffPublisher.programClosureSha256);
  validateInspectionPrecheckedReview(gate,packet,{now});windowGuard(packet,now);return snapshot(config);
 }
 export function validatePublisherParentPrograms(programs,profile){
- assert.ok(['accepted-inspection04-v1','synthetic-handoff-v1','accepted-inspection-standing-v1'].includes(profile));assert.ok(Array.isArray(programs)&&programs.length>0&&programs.length<=128,'bounded_publisher_parent_programs');const names=new Set();
+ assert.ok(['accepted-inspection04-v1','synthetic-handoff-v1','accepted-inspection-standing-v1','accepted-inspection09-one-shot-v1'].includes(profile));assert.ok(Array.isArray(programs)&&programs.length>0&&programs.length<=128,'bounded_publisher_parent_programs');const names=new Set();
  for(const row of programs){exact(row,['path','sha256']);hash(row.sha256);const path=row.path;assert.ok(typeof path==='string'&&!path.includes('..')&&!/[\\\r\n\0]/.test(path)&&!names.has(path),'publisher_unique_public_source');names.add(path);
   const fixedSynthetic=profile==='synthetic-handoff-v1'&&['scripts/fixtures/h444-er1-expanded-dependency.mjs','scripts/fixtures/h444-er1-inspection-request.mjs'].includes(path);
   assert.ok(fixedSynthetic||/^scripts\/lib\/[a-z0-9._-]+[.](?:mjs|ps1)$/.test(path)||path==='scripts/run-h444-er1-inspection-dispatch.mjs'||/^docs\/database\/[a-zA-Z0-9_./-]+[.](?:json|sql)$/.test(path)||/^supabase\/tests\/[a-zA-Z0-9_./-]+[.]sql$/.test(path)||['node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js','node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/package.json'].includes(path),'publisher_public_source_inventory');
  }return true;
 }
-export function validatePublisherProgramBytes(programs,programBytes){
- assert.deepEqual(programs.map(p=>p.path),PUBLISHER_PROGRAM_PATHS,'exact_publisher_required_source_closure');assert.ok(programBytes instanceof Map);
- assert.deepEqual([...programBytes.keys()].sort(),[...PUBLISHER_PROGRAM_PATHS].sort());
+export function validatePublisherProgramBytes(programs,programBytes,profile='accepted-inspection04-v1'){
+ const expected=inspectionPublisherProgramPaths(profile);assert.deepEqual(programs.map(p=>p.path),expected,'exact_publisher_required_source_closure');assert.ok(programBytes instanceof Map);
+ assert.deepEqual([...programBytes.keys()].sort(),[...expected].sort());
  for(const row of programs){const bytes=programBytes.get(row.path);assert.ok(Buffer.isBuffer(bytes)&&bytes.length>0&&bytes.length<=1048576);assert.equal(sha(bytes),row.sha256,'publisher_actual_source_bytes_changed');}
  return true;
 }

@@ -16,6 +16,9 @@ test('current-tail preparation distinguishes H444 continuation from backdated le
   assert(p.baseline.migrations.every(m=>/^[a-f0-9]{64}$/.test(m.sha256)));
   assert.match(p.historical.execution,/HOLD/);assert.equal(p.frozenExecutionScopesUnchanged,true);
   assert.equal(p.configuration.length,2);
+  const recovery=p.requiredEvidence.find(x=>x.includes('generation-translation'));
+  assert.match(recovery,/separately approved H444-ER-1/);
+  assert.match(recovery,/all six controls proven for the actual source and target/);
 });
 test('no credential, target, authorization or upgrade argument can turn preparation into execution',()=>{
   for(const flag of ['--connection-file','--action','--authorization','--upgrade']){
