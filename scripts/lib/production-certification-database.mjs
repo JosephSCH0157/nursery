@@ -39,9 +39,6 @@ export function currentNonSpendingFinancialFixture(source){
  ('71000000-0000-4000-8000-000000000010'::uuid,'Repair workspace one','71000000-0000-4000-8000-000000000001'::uuid),
  ('71000000-0000-4000-8000-000000000011'::uuid,'Repair workspace two','71000000-0000-4000-8000-000000000002'::uuid)) fixture(id,name,actor_id)
  join tongs.orgs o on o.personal_owner_user_id=fixture.actor_id;
- insert into tongs.workspace_members(workspace_id,user_id,role,created_by)
- select id,created_by,'owner',created_by from tongs.workspaces where id in(
- '71000000-0000-4000-8000-000000000010','71000000-0000-4000-8000-000000000011');
  do $current_fixture$ begin
  if (select count(*) from tongs.workspaces w join tongs.orgs o on o.id=w.org_id
  join tongs.org_members om on om.org_id=o.id and om.user_id=w.created_by and om.org_role='owner'

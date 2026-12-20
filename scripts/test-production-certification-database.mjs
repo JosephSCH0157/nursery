@@ -83,7 +83,8 @@ test('current financial fixture changes only mandatory owner prerequisites and p
  assert.equal(compiled.prefixSha256,databaseSha(normalized.slice(0,start)));assert.equal(compiled.suffixSha256,databaseSha(normalized.slice(end)));
  assert.ok(compiled.sql.startsWith(normalized.slice(0,start)));assert.ok(compiled.sql.endsWith(normalized.slice(end)));
  assert.ok(compiled.sql.includes('join tongs.orgs o on o.personal_owner_user_id=fixture.actor_id'));
- assert.ok(compiled.sql.includes('insert into tongs.workspace_members(workspace_id,user_id,role,created_by)'));
+ assert.ok(!compiled.sql.includes('insert into tongs.workspace_members'));
+ assert.ok(compiled.sql.includes("m.user_id=w.created_by and m.role='owner'"),'real workspace AFTER trigger must establish owner membership');
  assert.throws(()=>currentNonSpendingFinancialFixture(source.replace('first hold failed','weakened assertion')));
 });
 for(const kind of ['db','auth','storage','runner'])test('exact no-egress tmpfs containment '+kind,()=>{
