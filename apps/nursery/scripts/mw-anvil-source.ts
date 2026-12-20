@@ -38,7 +38,9 @@ export function createAnvilSourceMiddleware(options: {
   transformHtml?: (html: string) => string;
 }) {
   const roots = [...options.allowedRoots];
-  const guard = createRecordingGuard(roots);
+  // Native admission is Windows-only. Keep the namespace unavailable on other
+  // platforms without preventing unrelated development routes from starting.
+  const guard = process.platform === "win32" ? createRecordingGuard(roots) : null;
   const handler = async (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => {
     const rawPath = (req.url ?? "").split("?")[0].split("#")[0];
     let decoded: string;
@@ -51,6 +53,7 @@ export function createAnvilSourceMiddleware(options: {
     const owned = /^\/anvil(?:\/|$)/i.test(route);
     if (!ownsAnvilNamespace(rawPath) && !ownsAnvilNamespace(route)) { next(); return; }
     try {
+      if (!guard) throw new RecordingAccessError(503, "Anvil asset guard unavailable.");
       if (!owned || decoded !== route || rawPath.includes("%") && decoded.includes("%")) throw new RecordingAccessError(403);
       if (!["GET", "HEAD"].includes(req.method ?? "GET")) throw new RecordingAccessError(405, "Method not allowed.");
       const relative = recordingRelativePath(route.replace(/^\/anvil\/?/i, "") || "teleprompter_pro.html");
@@ -85,5 +88,5 @@ export function createAnvilSourceMiddleware(options: {
       res.end(JSON.stringify({ ok: false, error: "Asset access denied." }));
     }
   };
-  return Object.assign(handler, { dispose: () => guard.dispose() });
+  return Object.assign(handler, { dispose: () => guard?.dispose() ?? Promise.resolve() });
 }

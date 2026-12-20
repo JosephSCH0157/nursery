@@ -390,7 +390,11 @@ jobs:
       - name: Verify Anvil recording authority on the exact current tail
         run: SUPABASE_DB_CONTAINER="supabase_db_forge-he3-browser-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" pnpm certify:db:anvil-release
       - run: pnpm gate:browser
+        id: browser_gate
       - name: Certify real Hearth manual Save Approve Ready
+        # Preserve the failed browser gate while exercising this independent
+        # path only when that gate actually ran with its normal prerequisites.
+        if: ${{ !cancelled() && (steps.browser_gate.outcome == 'success' || steps.browser_gate.outcome == 'failure') }}
         run: pnpm --filter nursery test:playwright:hearth-publication
       - name: Preserve sanitized readiness diagnostics
         if: failure()

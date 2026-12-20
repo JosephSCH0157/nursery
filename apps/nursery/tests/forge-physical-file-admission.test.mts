@@ -20,6 +20,34 @@ const ids = { workspace: "33333333-3333-4333-8333-333333333333", workpiece: "444
   user: "11111111-1111-4111-8111-111111111111", org: "22222222-2222-4222-8222-222222222222" };
 const routes = ["/api/hammer/prep/transcript", "/api/hammer/prep/audio-polish", "/api/hammer/render/studio-rack"] as const;
 
+test("unsupported Anvil asset admission permits server startup and denies its complete namespace", {
+  skip: process.platform === "win32" ? "Exercises the unsupported-platform branch only" : false,
+  timeout: 10000,
+}, async (t) => {
+  // Nonexistent generated names: constructing the unsupported adapter must not
+  // attempt filesystem admission or read a real asset on this platform.
+  const handler = createAnvilSourceMiddleware({ allowedRoots: [path.join("/tmp", `forge-unopened-assets-${randomUUID()}`)] });
+  let fallthrough = 0;
+  const server = http.createServer((req, res) => { void handler(req, res, () => { fallthrough++; res.end("unrelated route"); }); });
+  t.after(async () => { server.closeAllConnections(); await new Promise<void>((yes, no) => server.close(e => e ? no(e) : yes())); await handler.dispose(); });
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  const address = server.address(); assert(address && typeof address === "object");
+  for (const target of ["/anvil", "/anvil/teleprompter_pro.html", "/ANVIL/main.js", "/%61nvil/main.js", "/anvil%252fmain.js", "/anvil./main.js", "/anvil%20/main.js", "/anvil/%ZZ", "/unrelated/../anvil/main.js"]) {
+    const reply = await get(address.port, target);
+    assert.equal(reply.status, 503, target); assert.equal(reply.headers["cache-control"], "no-store");
+    assert.deepEqual(JSON.parse(reply.bytes.toString("utf8")), { ok: false, error: "Asset access denied." });
+  }
+  assert.equal(fallthrough, 0);
+  const head = await new Promise<{ status: number; bytes: number }>((yes, no) => {
+    const req = http.request({ host: "127.0.0.1", port: address.port, path: "/anvil/main.js", method: "HEAD" }, res => {
+      let bytes = 0; res.on("data", (b: Buffer) => { bytes += b.length; }); res.on("end", () => yes({ status: res.statusCode ?? 0, bytes })); res.on("error", no);
+    }); req.setTimeout(2000, () => req.destroy(new Error("generated HEAD timeout"))); req.on("error", no); req.end();
+  });
+  assert.deepEqual(head, { status: 503, bytes: 0 }); assert.equal(fallthrough, 0);
+  for (const target of ["/", "/hearth", "/anvil-other"]) { const reply = await get(address.port, target); assert.equal(reply.status, 200); assert.equal(reply.bytes.toString("utf8"), "unrelated route"); }
+  assert.equal(fallthrough, 3);
+});
+
 async function ancestry(directory: string) {
   for (let p = path.resolve(directory);; p = path.dirname(p)) {
     const s = await fs.lstat(p); assert(s.isDirectory() && !s.isSymbolicLink(), "nonreparse scratch ancestry");
