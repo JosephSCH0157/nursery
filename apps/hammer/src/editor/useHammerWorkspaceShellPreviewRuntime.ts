@@ -10,7 +10,6 @@ import type { HammerStudioRackState } from "./hammerStudioRack";
 import type { HammerDialogueRenderExecutionResult } from "./hammerAudioProcessingBackend";
 import type { HammerRawPlaybackSource } from "./hammerCanonicalPlayback";
 import {
-  useHammerAudioFinishingCompareStatus,
   useHammerAudioFinishingPreviewEffects,
   useHammerAudioFinishingPreviewRefs,
   useHammerAudioFinishingPreviewSourceState,
@@ -62,8 +61,7 @@ export type UseHammerWorkspaceShellPreviewRuntimeArgs = {
 
 export type UseHammerWorkspaceShellPreviewRuntimeResult = {
   localPlayback: HammerLocalPlayback;
-  studioRackComparePreviewStatusLabel: string | null;
-  studioRackExactPreviewActive: boolean;
+  audioMonitor: ReturnType<typeof useHammerAudioFinishingPreviewEffects>;
   eyeContactUseBackgroundCanvasAsSource: boolean;
   visualBackgroundBlurRuntimeStatus: HammerBackgroundBlurRuntimeStatus | null;
   setVisualBackgroundBlurRuntimeStatus: Dispatch<SetStateAction<HammerBackgroundBlurRuntimeStatus | null>>;
@@ -87,7 +85,7 @@ export function useHammerWorkspaceShellPreviewRuntime(
   const audioPreviewRefs = useHammerAudioFinishingPreviewRefs();
   const localPlayback = useHammerLocalPlayback({ workspaceId: args.launchContext.workspace_id, workpieceId: args.launchContext.workpiece_id, canonicalRecordingId: args.canonicalRecordingId, recordingRevisionId: args.recordingRevisionId, mediaRef: args.mediaRef });
 
-  useHammerAudioFinishingPreviewEffects({
+  const audioMonitor = useHammerAudioFinishingPreviewEffects({
     localPlayback,
     activeTool: args.activeTool,
     currentPass: args.currentPass,
@@ -122,13 +120,10 @@ export function useHammerWorkspaceShellPreviewRuntime(
     eyeContactStatus: visualEyeContactAssistRuntimeStatus,
   });
 
-  const studioRackComparePreviewStatusLabel = useHammerAudioFinishingCompareStatus({ activeTool: args.activeTool, currentPass: args.currentPass, compareMode: args.audioFinalizationCompareMode, hasAudibleProcessing: args.studioRackHasAudibleProcessing, ffmpegAvailable: args.studioRackRenderBackendFfmpegAvailable, previewSrc: studioRackPreviewSrc, playbackMediaSrc: args.playbackMediaSrc });
-  const studioRackExactPreviewActive = Boolean(studioRackPreviewSrc && args.playbackMediaSrc === studioRackPreviewSrc);
 
   return {
     localPlayback,
-    studioRackComparePreviewStatusLabel,
-    studioRackExactPreviewActive,
+    audioMonitor,
     eyeContactUseBackgroundCanvasAsSource,
     visualBackgroundBlurRuntimeStatus,
     setVisualBackgroundBlurRuntimeStatus,

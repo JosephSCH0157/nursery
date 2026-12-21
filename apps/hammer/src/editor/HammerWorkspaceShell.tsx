@@ -170,7 +170,7 @@ import {
   useHammerAudioFinishingStudioRackState,
 } from "./useHammerWorkspaceShellAudioFinishing";
 import { createHammerTransitionCommands } from "./hammerWorkspaceShellTransitionCommands";
-import { buildHammerMediaBackboneRuntimeSummary } from "../media/hammerMediaBackbone";
+import { useHammerRackRuntime } from "./useHammerRackRuntime";
 import { resolveHammerRecordingIdentityStatus } from "./hammerRecordingIdentity";
 import {
   clampNumber,
@@ -739,10 +739,7 @@ function HammerWorkspaceShellWithContext(
   }), [canonicalWorkpieceLabel, legacyCaptureLabel, mediaRef, props.canonicalMediaPath]);
   const playbackLocalRootAbs = workspaceMapping?.local_root_abs
     ?? (launchContext.media.kind === "mapped-local" ? (launchContext.media.media_root_abs ?? null) : null);
-  const mediaBackboneRuntime = useMemo(
-    () => buildHammerMediaBackboneRuntimeSummary(),
-    [],
-  );
+  const mediaBackboneRuntime = useHammerRackRuntime();
   const audioFinishingBackendDerived = useHammerAudioFinishingBackendDerivedState({ rack: editableStudioRack, runtime: mediaBackboneRuntime });
   const studioRackPlaybackBackendResolution = audioFinishingBackendDerived.playbackBackendResolution;
   const studioRackRenderBackendResolution = audioFinishingBackendDerived.renderBackendResolution;
@@ -1942,7 +1939,7 @@ function HammerWorkspaceShellWithContext(
   const voicePolish = audioFinishingRackDerived.voicePolish;
   const studioRackHasAudibleProcessing = audioFinishingRackDerived.hasAudibleProcessing;
   const {
-    localPlayback, studioRackComparePreviewStatusLabel, studioRackExactPreviewActive,
+    localPlayback, audioMonitor,
     eyeContactUseBackgroundCanvasAsSource,
     visualBackgroundBlurRuntimeStatus,
     setVisualBackgroundBlurRuntimeStatus,
@@ -1980,7 +1977,9 @@ function HammerWorkspaceShellWithContext(
     setStudioRackRenderStatus,
     inferPlaybackMimeTypeFromPath,
   });
-  useHammerAudioFinishingNativePreviewEffect({ mode: audioFinalizationCompareMode, rack: studioRackExactPreviewActive ? { ...editableStudioRack, is_bypassed: true } : editableStudioRack, mediaSrc: effectivePlaybackMediaSrc, videoRef: previewVideoRef, audioRef: previewAudioRef });
+  const monitorLabel = useHammerAudioFinishingNativePreviewEffect({ mode: activePackagingMediaPath ? "before" : audioFinalizationCompareMode, rack: editableStudioRack, monitor: activePackagingMediaPath ? null : audioMonitor, mediaSrc: effectivePlaybackMediaSrc, videoRef: previewVideoRef, audioRef: previewAudioRef });
+  const studioRackComparePreviewStatusLabel = editableStudioRack.backend_preference === "ffmpeg" && !audioMonitor && monitorLabel === "Live preview"
+    ? "Live preview · Exact preview unavailable" : monitorLabel;
   const mediaLabelMismatchWarning = recordingIdentity.labelMismatchWarning;
   const actualRecordingMismatchWarning = recordingIdentity.actualRecordingMismatchWarning;
   const canUndo = !unsaved && !historyEpochPending && (historyController?.canUndo() ?? false);

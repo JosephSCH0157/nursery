@@ -1,3 +1,6 @@
+import { createHammerHistoryCommandAuthority, captureHammerHistoryPostSaveSnapshotRequest } from "../src/editor/hammerWorkspaceShellHistoryController";
+import { createHammerAudioFinishingCommands } from "../src/editor/useHammerWorkspaceShellAudioFinishing";
+import { applyHammerVoicePolishPreset, setHammerVoiceCleanupEnabled } from "../src/editor/hammerVoicePolish";
 import { createHammerAutoPlacementFixtureTimeline } from "../src/dev/hammerAutoPlacementFixture";
 import { applyWorkspaceVisualTimelineAction } from "../src/editor/hammerWorkspaceMutationGateway";
 import assert from "node:assert/strict";
@@ -42,15 +45,15 @@ function projected(current: HammerHistoryAtomicComponentBasis, editorState: Hamm
   return Object.fromEntries(componentNames.map((component) => [component, component === "visual_placements" ? editorState.visualPlacements : current[component].data])) as Readonly<Record<(typeof componentNames)[number], unknown>>;
 }
 
-async function fixture(options: { conflictAt?: number; holdFirst?: boolean; legacyBase?: boolean; loseAcknowledgement?: boolean } = {}) {
+async function fixture(options: { rackBase?: HammerEditorStateSerializable; conflictAt?: number; holdFirst?: boolean; legacyBase?: boolean; loseAcknowledgement?: boolean } = {}) {
   let current = await componentBasis(); const componentHashes = Object.fromEntries(componentNames.map((component) => [component, current[component].registry.sha256])) as HammerHistoryEpochEnvelopeV1["base"]["component_sha256"];
   const registry = { path: anchorPath, sha256: "7".repeat(64), bytes: 100, revision: 9, updated_at: "2026-08-19 14:01:00.123456+00", storage_bucket: "forge-workpieces", storage_key: `workpieces/${ids.workpiece}/${anchorPath}` };
-  const anchorDocument = document(beforeState); anchorDocument.headEntryId = null; anchorDocument.entries = []; anchorDocument.undoStack = [];
-  const anchor: Extract<HammerRevisionHistoryHydration, { kind: "epoch_anchor" }> = { kind: "epoch_anchor", pointer: anchorPath, sequence: 0, document: anchorDocument, epoch: { schema: "forge.hammer-history-epoch", schema_version: 1, epoch_id: ids.epoch, workspace_id: ids.workspace, workpiece_id: ids.workpiece, canonical_recording_id: ids.recording, recording_revision_id: ids.revision, base: { editor_state_hash: options.legacyBase ? hashEditorStateLegacy(beforeState) : hashEditorState(beforeState), component_sha256: componentHashes }, creation: { reason: "legacy_history_unrecoverable", created_at: "2026-08-19T14:01:00.123456Z", initiating_user_id: ids.user }, predecessor: { original_path: "legacy", archive_path: `hammer/revisions/${ids.revision}/history/archive/${"a".repeat(64)}.history.v1.json`, sha256: "a".repeat(64), bytes: 1, registry_revision: 1, registry_updated_at: "2026-08-19 14:00:00.123456+00" }, history: { entries: [], undo_stack: [], redo_stack: [], checkpoints: [] }, boundary }, durable_basis: { revision_updated_at: "2026-08-19 14:01:00.654321+00", history_path: anchorPath, registry } };
+  const anchorDocument = document(beforeState); if (options.rackBase) anchorDocument.baseRevisionId = hashEditorState(options.rackBase); anchorDocument.headEntryId = null; anchorDocument.entries = []; anchorDocument.undoStack = [];
+  const anchor: Extract<HammerRevisionHistoryHydration, { kind: "epoch_anchor" }> = { kind: "epoch_anchor", pointer: anchorPath, sequence: 0, document: anchorDocument, epoch: { schema: "forge.hammer-history-epoch", schema_version: 1, epoch_id: ids.epoch, workspace_id: ids.workspace, workpiece_id: ids.workpiece, canonical_recording_id: ids.recording, recording_revision_id: ids.revision, base: { editor_state_hash: options.legacyBase ? hashEditorStateLegacy(beforeState) : hashEditorState(options.rackBase ?? beforeState), component_sha256: componentHashes }, creation: { reason: "legacy_history_unrecoverable", created_at: "2026-08-19T14:01:00.123456Z", initiating_user_id: ids.user }, predecessor: { original_path: "legacy", archive_path: `hammer/revisions/${ids.revision}/history/archive/${"a".repeat(64)}.history.v1.json`, sha256: "a".repeat(64), bytes: 1, registry_revision: 1, registry_updated_at: "2026-08-19 14:00:00.123456+00" }, history: { entries: [], undo_stack: [], redo_stack: [], checkpoints: [] }, boundary }, durable_basis: { revision_updated_at: "2026-08-19 14:01:00.654321+00", history_path: anchorPath, registry } };
   const requests: HammerHistoryAtomicRequest[] = []; const releases: Array<() => void> = []; let id = 10;
   const authority = createHammerHistoryEpochPersistenceAuthority({
     createId: () => `${String(id++).padStart(8, "0")}-0000-4000-8000-000000000000`, now: () => "2026-08-19T14:02:00.123456Z", initiatingUserId: () => ids.user,
-    resolveComponents: async (editorState) => ({ current, projected: projected(current, editorState) }),
+    resolveComponents: async (editorState) => ({ current, projected: options.rackBase ? { ...projected(current, editorState), audio: { studio_rack: editorState.studioRack } } : projected(current, editorState) }),
     commitAtomic: async ({ request }) => {
       requests.push(request); if (options.holdFirst && requests.length === 1) await new Promise<void>((resolve) => releases.push(resolve));
       if (options.loseAcknowledgement) throw new Error("connection interrupted");
@@ -102,6 +105,8 @@ test("atomic component bytes reopen with transcript, timeline, placements and ra
   edit.studioRack.is_enabled = true;
   edit.studioRack.modules.gate.is_enabled = true;
   edit.studioRack.modules.gate.threshold_db = -39;
+  edit.studioRack.voice_polish = setHammerVoiceCleanupEnabled(applyHammerVoicePolishPreset(edit.studioRack.voice_polish!, "warm_full"), true);
+  edit.studioRack.backend_preference = "ffmpeg";
   assert.ok(controller.applyMutation({ label: "Edit fixture", kind: "editor_state_change", nextState: edit }));
   const saved = controller.getState();
   const identity = { workspaceId: ids.workspace, workpieceId: ids.workpiece, revisionId: ids.revision, canonicalRecordingId: ids.recording };
@@ -270,4 +275,47 @@ test("separate visual gestures survive serialized epoch reopen and undo in order
   assert.ok(fresh.redo());
   assert.ok(fresh.redo());
   assert.equal(hashEditorState(fresh.getState()), hashEditorState(resized));
+});
+
+test("rack gestures stay editable while an epoch is pending and preserve the acknowledged parent", async () => {
+  const initial = cloneEditorState(beforeState);
+  initial.studioRack = createDefaultHammerStudioRackState();
+  const f = await fixture({ holdFirst: true, rackBase: initial });
+  const controller = createHammerHistoryController({ initialState: initial, document: createHammerHistoryDocument({
+    workpieceId: ids.workpiece, sessionId: f.anchor.document!.sessionId, baseRevisionId: hashEditorState(initial),
+  }) });
+  let live = cloneEditorState(initial);
+  const history = createHammerHistoryCommandAuthority({
+    workspaceId: ids.workspace, workpieceId: ids.workpiece, revisionId: ids.revision, selectionSegmentId: null, activeTool: "audio",
+    captureState: () => cloneEditorState(live), normalizeState: cloneEditorState, applyState: value => { live = value; },
+    setHistoryStatus() {}, setDerivedLayers() {}, onHistoryNavigation() {}, getViewingTranscript: () => null,
+    formatDerivedLayerLabel: () => "", onHistorySaved: async () => {},
+    captureSnapshotRequest: () => captureHammerHistoryPostSaveSnapshotRequest({ workpieceId: ids.workpiece, controller }),
+    epochPersistence: f.authority, isTransitionPending: () => Boolean(f.authority.getState()?.pending),
+  }, 50, 100);
+  history.installController(controller);
+  const controls = createHammerAudioFinishingCommands({ rack: initial.studioRack, applyHistoryMutation: history.applyMutation,
+    focusTool() {}, setCompareMode() {}, hasHistoryController: () => true });
+  controls.applyVoicePolishPreset("podcast_voice_balanced");
+  await waitUntil(() => f.releases.length === 1 || !!f.authority.getState()?.lastConflict);
+  assert.equal(f.authority.getState()?.lastConflict, null);
+  controls.setVoiceCleanupEnabled(true);
+  controls.applyVoicePolishPreset("clean_bright");
+  controls.applyVoicePolishPreset("warm_full");
+  controls.applyVoicePolishPreset("broadcast_ready");
+  assert.equal(live.studioRack.voice_polish?.preset_id, "broadcast_ready");
+  assert.equal(live.studioRack.voice_polish?.voice_cleanup_enabled, true);
+  assert.equal(f.requests.length, 1);
+  f.releases[0]!();
+  await waitUntil(() => !f.authority.getState()?.pending);
+  assert.equal(f.authority.getState()?.lastConflict, null);
+  assert.equal(f.requests.length, 2);
+  assert.equal(f.requests[1]!.parent.path, f.requests[0]!.head.path);
+  assert.equal(controller.document.undoStack.length, 5);
+  assert.equal(live.studioRack.voice_polish?.preset_id, "broadcast_ready");
+  history.undo();
+  assert.equal(live.studioRack.voice_polish?.preset_id, "warm_full");
+  history.redo();
+  assert.equal(live.studioRack.voice_polish?.preset_id, "broadcast_ready");
+  history.clearPersistTimer();
 });

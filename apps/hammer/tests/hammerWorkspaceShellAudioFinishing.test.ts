@@ -53,7 +53,9 @@ test("audio authority owns backend execution, cleanup, history metadata, and exc
   const authority = await readFile(new URL("../src/editor/useHammerWorkspaceShellAudioFinishing.ts", import.meta.url), "utf8");
   const preview = await readFile(new URL("../src/editor/useHammerWorkspaceShellPreviewRuntime.ts", import.meta.url), "utf8");
   assert.ok(authority.includes("executeDialogueAudioRenderWithBackend"));
-  assert.ok(authority.includes("URL.revokeObjectURL"));
+  assert.ok(authority.includes("guard.invalidate()"));
+  assert.ok(authority.includes("monitor_only: true"));
+  assert.ok(authority.includes("renderIdentity: request.identity, contentHash"));
   assert.ok(authority.includes('kind: "editor_state_change"'));
   assert.ok(authority.includes("immediatePersist: true"));
   assert.equal(preview.includes("executeDialogueAudioRenderWithBackend"), false);

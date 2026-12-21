@@ -42,7 +42,7 @@ export function resolveHammerAudioProcessingBackend(args: {
       ffmpegAvailable,
       degraded: true,
       status: ffmpegAvailable
-        ? "FFmpeg power lane is render-focused. Playback preview stays on native lane."
+        ? "Live processing while exact audio prepares."
         : "FFmpeg unavailable. Playback preview stays on native lane.",
     };
   }
@@ -54,7 +54,7 @@ export function resolveHammerAudioProcessingBackend(args: {
       mode: args.mode,
       ffmpegAvailable,
       degraded: true,
-      status: "FFmpeg is unavailable. Falling back to native lane.",
+      status: "Exact rendering unavailable. Live preview only.",
     };
   }
 
@@ -109,6 +109,7 @@ export interface HammerDialogueRenderExecutionResult {
 
 function mapRenderResponseMessage(response: HammerStudioRackRenderResponse): string {
   if (response.status === "processed") {
+    if (response.monitor_wav) return "Exact preview received. Check the monitor for playback status.";
     const output = response.output_workpiece_path
       ?? response.output_local_relpath
       ?? "derived artifact";
@@ -132,6 +133,7 @@ export async function executeDialogueAudioRenderWithBackend(args: {
   rackState: HammerStudioRackState;
   localRootAbs?: string | null;
   localRelpath?: string | null;
+  sourceSha256?: string | null;
   canonicalWorkpiecePath?: string | null;
   mimeType?: string | null;
   runtimeSummary?: HammerMediaBackboneRuntimeSummary | null;
@@ -200,7 +202,8 @@ export async function executeDialogueAudioRenderWithBackend(args: {
       final_audio_identity: args.finalAudioIdentity ?? null,
       podcast_master: args.podcastMaster ?? null,
       local_root_abs: args.localRootAbs ?? null,
-      local_relpath: args.localRelpath ?? null,
+      source_sha256: args.sourceSha256 ?? null,
+      local_relpath: args.localRootAbs ? args.localRelpath ?? null : null,
       canonical_workpiece_path: args.canonicalWorkpiecePath ?? null,
       mime_type: args.mimeType ?? null,
     });

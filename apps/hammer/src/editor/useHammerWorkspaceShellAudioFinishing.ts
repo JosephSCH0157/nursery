@@ -7,10 +7,11 @@ import type { HammerPersistedAudioPolish } from "../persistence/hammerPersistenc
 import { cloneHammerAudioPolish } from "../prep/hammerAudioPolish";
 import type { HammerMediaBackboneRuntimeSummary } from "../media/hammerMediaBackbone";
 import { executeDialogueAudioRenderWithBackend, processDialogueAudioWithBackend, resolveHammerAudioProcessingBackend, type HammerDialogueRenderExecutionResult } from "./hammerAudioProcessingBackend";
-import { buildHammerDevMediaUrl, loadCanonicalAudioPolishPreviewUrl } from "../lib/previewSource";
+import { requestHammerStudioRackRender } from "./hammerStudioRackRenderApi";
+import { resolveHammerActiveTimelineAudioSegments } from "./hammerAudioTimelineRenderPlan";
 import type { HammerRawPlaybackSource } from "./hammerCanonicalPlayback";
 import { useHammerRawPlaybackSource } from "./useHammerRawPlaybackSource";
-import { applyHammerStudioRackNativePreview } from "./hammerStudioRackNativePreview";
+import { applyHammerStudioRackNativePreview, inspectHammerStudioRackNativePreview, monitorHammerExactAudio, watchHammerAudioContext } from "./hammerStudioRackNativePreview";
 import { buildHammerAudioDspPlan, buildHammerAudioRenderIdentity, fingerprintHammerAudio } from "./hammerAudioDspPlan";
 import { validateHammerExactAudioReleaseReceipt } from "./hammerExactAudioReceipt";
 import { cloneHammerStudioRackState, createDefaultHammerStudioRackState, isHammerStudioRackIdentity, normalizeHammerStudioRackState, type HammerStudioRackState } from "./hammerStudioRack";
@@ -111,12 +112,42 @@ export function useHammerAudioFinishingEnabledModuleCount(rack: HammerStudioRack
   return useMemo(() => Object.values(rack.modules).filter((module) => module.is_enabled && !module.is_bypassed).length, [rack.modules]);
 }
 
-export function useHammerAudioFinishingNativePreviewEffect(args: { mode: HammerAudioFinalizationCompareMode; rack: HammerStudioRackState; mediaSrc: string | null; videoRef: MutableRefObject<HTMLVideoElement | null>; audioRef: MutableRefObject<HTMLVideoElement | null> }) {
+type Monitor = { key: string; buffer?: AudioBuffer; failed?: boolean; segments: ReturnType<typeof resolveHammerActiveTimelineAudioSegments> };
+
+export function useHammerAudioFinishingNativePreviewEffect(args: { mode: HammerAudioFinalizationCompareMode; rack: HammerStudioRackState; mediaSrc: string | null; videoRef: MutableRefObject<HTMLVideoElement | null>; audioRef: MutableRefObject<HTMLVideoElement | null>; monitor?: Monitor | null }) {
+  const [ready, setReady] = useState(false);
+  const [exact, setExact] = useState(false);
+  const { audioRef, mediaSrc, mode, rack, monitor } = args;
   useEffect(() => {
-    const previewRack = args.mode === "before" ? { ...args.rack, is_bypassed: true } : args.rack;
-    if (args.videoRef.current !== args.audioRef.current) applyHammerStudioRackNativePreview(args.videoRef.current, previewRack);
-    applyHammerStudioRackNativePreview(args.audioRef.current, previewRack);
-  }, [args.audioRef, args.mediaSrc, args.mode, args.rack, args.videoRef]);
+    const element = audioRef.current;
+    if (!element || !mediaSrc) { setReady(false); return; }
+    const attached = applyHammerStudioRackNativePreview(element, mode === "before" ? { ...rack, is_bypassed: true } : rack);
+    const refresh = () => {
+      const source = new URL(mediaSrc, document.baseURI).href;
+      setReady(attached && element.currentSrc === source && !element.muted && !element.error && element.readyState >= 2
+        && inspectHammerStudioRackNativePreview(element).contextState === "running");
+    };
+    const events = ["playing", "loadeddata", "emptied", "volumechange", "error", "canplay"];
+    for (const event of events) element.addEventListener(event, refresh);
+    const unwatch = watchHammerAudioContext(element, refresh);
+    refresh();
+    return () => {
+      unwatch();
+      for (const event of events) element.removeEventListener(event, refresh);
+    };
+  }, [audioRef, mediaSrc, mode, rack]);
+  useEffect(() => {
+    const element = audioRef.current;
+    if (ready && mode === "after" && element && monitor?.buffer && mediaSrc && element.currentSrc === new URL(mediaSrc, document.baseURI).href)
+      return monitorHammerExactAudio(element, monitor.buffer, monitor.segments, setExact);
+  }, [audioRef, ready, monitor, mode, mediaSrc]);
+  if (!ready) return "Unavailable · Start playback or check the audio source";
+  if (!rack.is_enabled || rack.is_bypassed) return "Original · Rack disabled or bypassed";
+  if (mode === "before" || isHammerStudioRackIdentity(rack)) return "Original";
+  if (monitor?.buffer && exact) return "Exact preview";
+  if (monitor?.failed) return "Live preview · Exact preview unavailable";
+  if (monitor?.buffer) return "Live preview · Exact preview ready for dialogue";
+  return monitor ? "Preparing exact audio · Live preview" : "Live preview";
 }
 
 export function useHammerAudioFinishingCompareResetEffect(args: { rackBypassed: boolean; setMode: Dispatch<SetStateAction<HammerAudioFinalizationCompareMode>> }) {
@@ -124,38 +155,43 @@ export function useHammerAudioFinishingCompareResetEffect(args: { rackBypassed: 
   useEffect(() => setMode(rackBypassed ? "before" : "after"), [rackBypassed, setMode]);
 }
 
-type ApplyMutation = (args: { label: string; kind: "editor_state_change"; toolId: "audio"; immediatePersist: true; computeAfter: (before: HammerEditorStateSerializable) => HammerEditorStateSerializable }) => HammerHistoryEntry | null;
+type ApplyMutation = (args: { label: string; kind: "editor_state_change"; toolId: "audio"; immediatePersist: boolean; transactionId: string; allowCoalesce: boolean; computeAfter: (before: HammerEditorStateSerializable) => HammerEditorStateSerializable }) => HammerHistoryEntry | null;
 
 export function createHammerAudioFinishingCommands(args: { rack: HammerStudioRackState; applyHistoryMutation: ApplyMutation; focusTool: () => void; setCompareMode: Dispatch<SetStateAction<HammerAudioFinalizationCompareMode>>; hasHistoryController: () => boolean }) {
-  const applyStudioRackMutation = (label: string, updater: (current: HammerStudioRackState) => HammerStudioRackState): void => {
-    args.applyHistoryMutation({ label, kind: "editor_state_change", toolId: "audio", immediatePersist: true, computeAfter: (before) => ({ ...before, studioRack: normalizeHammerStudioRackState(updater(cloneHammerStudioRackState(before.studioRack))) }) });
-    args.focusTool();
+  const applyStudioRackMutation = (label: string, updater: (current: HammerStudioRackState) => HammerStudioRackState) => {
+    const continuous = label.startsWith("Adjust ");
+    const accepted = args.applyHistoryMutation({ label, kind: "editor_state_change", toolId: "audio", transactionId: "rack:" + label, allowCoalesce: false, immediatePersist: !continuous, computeAfter: (before) => ({ ...before, studioRack: normalizeHammerStudioRackState(updater(cloneHammerStudioRackState(before.studioRack))) }) });
+    if (accepted) args.focusTool();
+    return Boolean(accepted);
   };
   const setStudioRackEnabled = (next: boolean) => applyStudioRackMutation(next ? "Enable Studio Rack" : "Disable Studio Rack", (current) => ({ ...current, is_enabled: next }));
   const setStudioRackBypassed = (next: boolean) => applyStudioRackMutation(next ? "Bypass Studio Rack" : "Un-bypass Studio Rack", (current) => ({ ...current, is_bypassed: next }));
   const setStudioRackBackend = (next: "native" | "ffmpeg") => applyStudioRackMutation(next === "ffmpeg" ? "Set Studio Rack backend to FFmpeg" : "Set Studio Rack backend to native", (current) => ({ ...current, backend_preference: next }));
   const setStudioRackModuleEnabled = (id: keyof HammerStudioRackState["modules"], next: boolean) => applyStudioRackMutation(next ? `Enable ${id}` : `Disable ${id}`, (current) => ({ ...current, modules: { ...current.modules, [id]: { ...current.modules[id], is_enabled: next } } }));
   const setStudioRackModuleBypassed = (id: keyof HammerStudioRackState["modules"], next: boolean) => applyStudioRackMutation(next ? `Bypass ${id}` : `Un-bypass ${id}`, (current) => ({ ...current, modules: { ...current.modules, [id]: { ...current.modules[id], is_bypassed: next } } }));
-  const setAudioFinalizationCompare = (next: HammerAudioFinalizationCompareMode) => { if (import.meta.env.DEV) console.info("[Hammer][AudioFinalization] compare", { nextMode: next, hasHistoryController: args.hasHistoryController() }); args.setCompareMode(next); };
-  const applyVoicePolishPreset = (id: HammerVoicePolishPresetId) => { if (import.meta.env.DEV) console.info("[Hammer][AudioFinalization] preset", { nextPresetId: id, hasHistoryController: args.hasHistoryController(), currentVoicePolish: args.rack.voice_polish ?? null }); applyStudioRackMutation("Apply audio preset", (current) => ({ ...current, is_enabled: true, is_bypassed: false, voice_polish: applyHammerVoicePolishPreset(current.voice_polish ?? createDefaultHammerVoicePolishState(), id) })); args.setCompareMode("after"); };
-  const setVoicePolishFixEnabled = (id: HammerVoicePolishFixId, next: boolean) => { if (import.meta.env.DEV) console.info("[Hammer][AudioFinalization] fix", { fixId: id, nextEnabled: next, hasHistoryController: args.hasHistoryController(), currentVoicePolish: args.rack.voice_polish ?? null }); applyStudioRackMutation(next ? `Enable ${id}` : `Disable ${id}`, (current) => ({ ...current, is_enabled: true, is_bypassed: false, voice_polish: setHammerVoicePolishFixEnabled(current.voice_polish ?? createDefaultHammerVoicePolishState(), id, next) })); args.setCompareMode("after"); };
+  const setAudioFinalizationCompare = (next: HammerAudioFinalizationCompareMode) => { if (import.meta.env?.DEV) console.info("[Hammer][AudioFinalization] compare", { nextMode: next, hasHistoryController: args.hasHistoryController() }); args.setCompareMode(next); };
+  const applyVoicePolishPreset = (id: HammerVoicePolishPresetId) => { if (import.meta.env?.DEV) console.info("[Hammer][AudioFinalization] preset", { nextPresetId: id, hasHistoryController: args.hasHistoryController(), currentVoicePolish: args.rack.voice_polish ?? null }); if (applyStudioRackMutation("Apply audio preset", (current) => ({ ...current, is_enabled: true, is_bypassed: false, voice_polish: applyHammerVoicePolishPreset(current.voice_polish ?? createDefaultHammerVoicePolishState(), id) }))) args.setCompareMode("after"); };
+  const setVoicePolishFixEnabled = (id: HammerVoicePolishFixId, next: boolean) => { if (import.meta.env?.DEV) console.info("[Hammer][AudioFinalization] fix", { fixId: id, nextEnabled: next, hasHistoryController: args.hasHistoryController(), currentVoicePolish: args.rack.voice_polish ?? null }); if (applyStudioRackMutation(next ? `Enable ${id}` : `Disable ${id}`, (current) => ({ ...current, is_enabled: true, is_bypassed: false, voice_polish: setHammerVoicePolishFixEnabled(current.voice_polish ?? createDefaultHammerVoicePolishState(), id, next) }))) args.setCompareMode("after"); };
   const setVoicePolishDeEsserStrength = (next: HammerVoicePolishDeEsserStrength) => { applyStudioRackMutation("Update de-esser strength", (current) => ({ ...current, is_enabled: true, is_bypassed: false, voice_polish: setHammerVoicePolishDeEsserStrength(current.voice_polish ?? createDefaultHammerVoicePolishState(), next) })); args.setCompareMode("after"); };
   const setVoicePolishEqProfile = (next: HammerVoicePolishEqProfile) => { applyStudioRackMutation("Update EQ profile", (current) => ({ ...current, is_enabled: true, is_bypassed: false, voice_polish: setHammerVoicePolishEqProfile(current.voice_polish ?? createDefaultHammerVoicePolishState(), next) })); args.setCompareMode("after"); };
-  const setVoiceCleanupEnabled = (next: boolean) => { applyStudioRackMutation(next ? "Enable voice cleanup" : "Disable voice cleanup", (current) => ({ ...current, is_enabled: next ? true : current.is_enabled, is_bypassed: next ? false : current.is_bypassed, voice_polish: setHammerVoiceCleanupEnabled(current.voice_polish ?? createDefaultHammerVoicePolishState(), next) })); if (next) args.setCompareMode("after"); };
+  const setVoiceCleanupEnabled = (next: boolean) => {
+    const accepted = applyStudioRackMutation(next ? "Enable voice cleanup" : "Disable voice cleanup", current => {
+      // Activate an empty rack, but never turn other disabled processing back on.
+      const neutral = isHammerStudioRackIdentity({ ...current, is_enabled: true, is_bypassed: false });
+      return { ...current, is_enabled: current.is_enabled || (next && neutral && !current.is_bypassed),
+        voice_polish: setHammerVoiceCleanupEnabled(current.voice_polish ?? createDefaultHammerVoicePolishState(), next) };
+    });
+    if (accepted && next && !args.rack.is_bypassed) args.setCompareMode("after");
+  };
   return { applyStudioRackMutation, setStudioRackEnabled, setStudioRackBypassed, setStudioRackBackend, setStudioRackModuleEnabled, setStudioRackModuleBypassed, setAudioFinalizationCompare, applyVoicePolishPreset, setVoicePolishFixEnabled, setVoicePolishDeEsserStrength, setVoicePolishEqProfile, setVoiceCleanupEnabled };
 }
 
 export function useHammerAudioFinishingPreviewSourceState() {
-  return useState<string | null>(null);
+  return useState<Monitor | null>(null);
 }
 
 export function useHammerAudioFinishingPreviewRefs() {
-  return {
-    processedUrls: useRef(new Set<string>()),
-    previewInFlightRef: useRef(false),
-    previewKeyRef: useRef<string | null>(null),
-    requestLifecycleRef: useRef(createHammerAudioFinishingRequestLifecycle("audio-preview:initial")),
-  };
+  return useRef(createHammerAudioFinishingRequestLifecycle("audio-preview:initial"));
 }
 
 export type HammerAudioFinishingPreviewRuntimeArgs = {
@@ -174,114 +210,76 @@ export type HammerAudioFinishingPreviewRuntimeArgs = {
 
 export function useHammerAudioFinishingPreviewEffects(
   args: HammerAudioFinishingPreviewRuntimeArgs,
-  previewSrc: string | null,
-  setPreviewSrc: Dispatch<SetStateAction<string | null>>,
-  refs: ReturnType<typeof useHammerAudioFinishingPreviewRefs>,
+  monitor: Monitor | null,
+  setMonitor: Dispatch<SetStateAction<Monitor | null>>,
+  lifecycle: ReturnType<typeof useHammerAudioFinishingPreviewRefs>,
 ) {
-  const {
-    activeTool, currentPass, compareMode, rack, transcriptSegments, workspaceId,
-    workpieceId, historyHeadEntryId, runtime, mediaRef, localRootAbs, preferredPlayback, hasAudibleProcessing, ffmpegAvailable, playbackMediaSrc,
-    setRenderStatus,
-  } = args;
-  const localSelected = args.localPlayback?.active ?? false;
-  const shouldUseProcessed = !localSelected && activeTool === "audio" && currentPass === "audio_finalization" && compareMode === "after" && hasAudibleProcessing;
-  // Only own processed output here. The raw and local loaders own their
-  // respective sources, which can also be mounted by the picture monitor.
+  // Keep transport on its original clock, even while auditioning a concatenated render.
+  useHammerRawPlaybackSource(args, null, false);
+  const { activeTool, rack, transcriptSegments, workspaceId, workpieceId, mediaRef,
+    localRootAbs, preferredPlayback, runtime, setRenderStatus, recordingRevisionId, historyHeadEntryId } = args;
+  const enabled = activeTool === "audio" && args.hasAudibleProcessing
+    && rack.backend_preference === "ffmpeg" && !args.localPlayback?.active && args.ffmpegAvailable && !!mediaRef;
+  const localRelpath = preferredPlayback.kind === "polished" ? preferredPlayback.local_relpath : mediaRef?.local_relpath;
+  const path = preferredPlayback.kind === "polished" ? preferredPlayback.workpiece_path : mediaRef?.local_relpath;
+  const mime = preferredPlayback.kind === "polished" ? preferredPlayback.mime_type : null;
+  const sourceSha256 = preferredPlayback.kind === "polished" ? null : mediaRef?.sha256;
+  const mediaKind = mediaRef?.kind;
+  const request = useMemo(() => {
+    if (!enabled || !mediaKind || !(path || localRelpath)) return null;
+    const timelineSegments = transcriptSegments.map(({ segment_id, start_sec, end_sec, is_disabled, gain_db }) =>
+      ({ segment_id, start_sec, end_sec, is_disabled, gain_db }));
+    const plan = buildHammerAudioDspPlan(rack);
+    const identity = buildHammerAudioRenderIdentity({
+      sourceIdentity: fingerprintHammerAudio({ workspaceId, workpieceId, recordingRevisionId, sourceSha256, path, localRelpath, localRootAbs }),
+      timelineIdentity: fingerprintHammerAudio(timelineSegments), historyHead: historyHeadEntryId ?? "head:preview", dspFingerprint: plan.dspFingerprint,
+    });
+    return { timelineSegments, plan, identity, mediaKind };
+  }, [enabled, mediaKind, sourceSha256, path, localRelpath, transcriptSegments, rack, workspaceId, workpieceId, recordingRevisionId, localRootAbs, historyHeadEntryId]);
+  const key = request?.identity.renderFingerprint;
   useEffect(() => {
-    const owned = refs.processedUrls.current;
-    if (previewSrc?.startsWith("blob:")) owned.add(previewSrc);
-    for (const url of owned) {
-      if (url === previewSrc || url === playbackMediaSrc) continue;
-      URL.revokeObjectURL(url);
-      owned.delete(url);
-    }
-  }, [previewSrc, playbackMediaSrc, refs.processedUrls]);
-  useEffect(() => {
-    const owned = refs.processedUrls.current;
-    const lifecycle = refs.requestLifecycleRef.current;
-    return () => {
-      lifecycle.invalidate();
-      for (const url of owned) URL.revokeObjectURL(url);
-      owned.clear();
+    const guard = lifecycle.current;
+    if (!request || !key) { setMonitor(null); return; }
+    guard.syncIdentity(key);
+    const token = guard.begin();
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 180000);
+    setRenderStatus(null);
+    const segments = resolveHammerActiveTimelineAudioSegments(request.timelineSegments);
+    setMonitor({ key, segments });
+    const prepare = async () => {
+      const result = await executeDialogueAudioRenderWithBackend({
+        workspaceId, workpieceId, mediaKind: request.mediaKind, timelineSegments: request.timelineSegments, rackState: rack,
+        sourceSha256, localRootAbs: localRelpath ? localRootAbs : null, localRelpath, canonicalWorkpiecePath: path, mimeType: mime, runtimeSummary: runtime, renderIdentity: request.identity,
+        executor: body => requestHammerStudioRackRender({ ...body, monitor_only: true }, controller.signal),
+      });
+      if (!guard.accepts(token)) return;
+      const encoded = result.rawResponse?.monitor_wav;
+      if (result.rawResponse) delete result.rawResponse.monitor_wav;
+      if (!encoded || result.status !== "processed" || !result.exactAudioReceipt) {
+        setRenderStatus(result);
+        throw new Error("No exact audio");
+      }
+      const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+      const bytes = new ArrayBuffer(encoded.length / 4 * 3 - padding);
+      const view = new Uint8Array(bytes);
+      for (let i = 0; i < encoded.length; i += 262144) {
+        if (!guard.accepts(token)) return;
+        const chunk = atob(encoded.slice(i, i + 262144));
+        for (let j = 0; j < chunk.length; j++) view[i / 4 * 3 + j] = chunk.charCodeAt(j);
+        if (i % 4194304 === 0) await new Promise(resolve => window.setTimeout(resolve, 0));
+      }
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const contentHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+      const verification = validateHammerExactAudioReleaseReceipt({ receipt: result.exactAudioReceipt, plan: request.plan, renderIdentity: request.identity, contentHash });
+      if (!verification.ok || !guard.accepts(token)) throw new Error("Exact preview failed verification");
+      const buffer = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(bytes);
+      if (guard.accepts(token)) { setRenderStatus(result); setMonitor({ key, segments, buffer }); }
     };
-  }, [refs.processedUrls, refs.requestLifecycleRef]);
-  useEffect(() => {
-    if (!shouldUseProcessed) {
-      if (import.meta.env.DEV && currentPass === "audio_finalization" && activeTool === "audio") console.info("[Hammer][AudioComparePreview] inactive", { compareMode: compareMode, studioRackHasAudibleProcessing: hasAudibleProcessing, playbackBackendPreference: rack.backend_preference });
-      refs.requestLifecycleRef.current.invalidate();
-      refs.previewKeyRef.current = null; setPreviewSrc(null); return;
-    }
-    const renderRackState = { ...rack, backend_preference: "ffmpeg" as const };
-    const localRelpath = preferredPlayback.kind === "polished" ? preferredPlayback.local_relpath ?? mediaRef?.local_relpath ?? null : mediaRef?.local_relpath ?? null;
-    const workpiecePath = preferredPlayback.kind === "polished" ? preferredPlayback.workpiece_path ?? null : mediaRef?.local_relpath ?? null;
-    const dspPlan = buildHammerAudioDspPlan(renderRackState); const renderIdentity = buildHammerAudioRenderIdentity({ sourceIdentity: workpiecePath ?? localRelpath ?? `${workpieceId}:source:unknown`, timelineIdentity: fingerprintHammerAudio(transcriptSegments.map((segment) => ({ id: segment.segment_id, start: segment.start_sec, end: segment.end_sec, disabled: segment.is_disabled, gain: segment.gain_db ?? 0 }))), historyHead: historyHeadEntryId ?? "head:unknown", dspFingerprint: dspPlan.dspFingerprint }); const key = renderIdentity.renderFingerprint;
-    refs.requestLifecycleRef.current.syncIdentity(key); if (refs.previewKeyRef.current === key && previewSrc || !ffmpegAvailable || !mediaRef) return;
-    const capturedMediaRef = mediaRef; const timer = window.setTimeout(() => { refs.previewInFlightRef.current = true; refs.previewKeyRef.current = key;
-      const requestToken = refs.requestLifecycleRef.current.begin(); void (async () => { try {
-      const result = await executeDialogueAudioRenderWithBackend({ workspaceId, workpieceId, mediaKind: capturedMediaRef.kind, timelineSegments: transcriptSegments.map((segment) => ({ segment_id: segment.segment_id, start_sec: segment.start_sec, end_sec: segment.end_sec, is_disabled: segment.is_disabled, gain_db: segment.gain_db })), rackState: renderRackState, localRootAbs, localRelpath, canonicalWorkpiecePath: workpiecePath, mimeType: preferredPlayback.kind === "polished" ? preferredPlayback.mime_type ?? null : null, runtimeSummary: runtime, renderIdentity });
-      if (!refs.requestLifecycleRef.current.accepts(requestToken)) return;
-      setRenderStatus(result);
-      if (import.meta.env.DEV) console.info("[Hammer][AudioComparePreview] render", { compareMode: compareMode, requestedBackend: result.requestedBackend, resolvedBackend: result.resolvedBackend, status: result.status, outputLocalRelpath: result.outputLocalRelpath, outputWorkpiecePath: result.outputWorkpiecePath });
-      if (result.status !== "processed") { setPreviewSrc(null); return; }
-      const receiptValidation = validateHammerExactAudioReleaseReceipt({ receipt: result.exactAudioReceipt, plan: dspPlan, renderIdentity });
-      if (!receiptValidation.ok || !refs.requestLifecycleRef.current.accepts(requestToken)) {
-        if (refs.requestLifecycleRef.current.accepts(requestToken)) setRenderStatus({
-          ...result,
-          status: "failed",
-          message: receiptValidation.reasons.some((reason) => reason.code.includes("identity") || reason.code.includes("obsolete"))
-            ? "Exact audio stale. Live processed playback remains active."
-            : "Exact audio failed verification. Live processed playback remains active.",
-        });
-        setPreviewSrc(null); return;
-      }
-      if (result.outputLocalRelpath && localRootAbs) { setPreviewSrc(buildHammerDevMediaUrl(localRootAbs, result.outputLocalRelpath)); return; }
-      if (result.outputWorkpiecePath) {
-        const url = await loadCanonicalAudioPolishPreviewUrl({ workpieceId, workpiecePath: result.outputWorkpiecePath, mimeType: result.outputMimeType });
-        if (refs.requestLifecycleRef.current.accepts(requestToken)) setPreviewSrc(url);
-        else if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
-        return;
-      }
-      setPreviewSrc(null);
-    } catch { if (refs.requestLifecycleRef.current.accepts(requestToken)) setPreviewSrc(null); } finally { refs.previewInFlightRef.current = false; } })();
-    }, 350); return () => window.clearTimeout(timer);
-  }, [
-    previewSrc,
-    refs.previewInFlightRef,
-    refs.previewKeyRef,
-    refs.requestLifecycleRef,
-    activeTool,
-    compareMode,
-    currentPass,
-    ffmpegAvailable,
-    hasAudibleProcessing,
-    historyHeadEntryId,
-    localRootAbs,
-    mediaRef,
-    preferredPlayback.kind,
-    preferredPlayback.local_relpath,
-    preferredPlayback.mime_type,
-    preferredPlayback.workpiece_path,
-    rack,
-    runtime,
-    setRenderStatus,
-    transcriptSegments,
-    workpieceId,
-    workspaceId,
-    setPreviewSrc,
-    shouldUseProcessed,
-  ]);
-  useHammerRawPlaybackSource(args, previewSrc, shouldUseProcessed);
-  return shouldUseProcessed;
-}
-
-export function useHammerAudioFinishingCompareStatus(args: { activeTool: string; currentPass: string; compareMode: HammerAudioFinalizationCompareMode; hasAudibleProcessing: boolean; ffmpegAvailable: boolean; previewSrc: string | null; playbackMediaSrc: string | null }) {
-  return useMemo(() => {
-    if (args.currentPass !== "audio_finalization" || args.activeTool !== "audio") return null;
-    if (args.compareMode === "before") return "Before · Source";
-    if (!args.hasAudibleProcessing) return "After unavailable · Rack disabled, bypassed, or neutral";
-    if (!args.ffmpegAvailable) return "After · Live processed · Exact preview unavailable";
-    if (args.previewSrc && args.playbackMediaSrc === args.previewSrc) return "After · Exact processed";
-    if (args.previewSrc) return "After · Live processed · Exact preview handoff pending";
-    return "After · Rendering exact preview";
-  }, [args.activeTool, args.compareMode, args.currentPass, args.ffmpegAvailable, args.hasAudibleProcessing, args.playbackMediaSrc, args.previewSrc]);
+    const timer = window.setTimeout(() => void prepare().catch(() => {
+      if (guard.accepts(token)) setMonitor({ key, segments, failed: true });
+    }).finally(() => window.clearTimeout(timeout)), 500);
+    return () => { guard.invalidate(); controller.abort(); window.clearTimeout(timeout); window.clearTimeout(timer); };
+  }, [key, lifecycle, sourceSha256, localRelpath, localRootAbs, mime, path, rack, request, runtime, setMonitor, setRenderStatus, workpieceId, workspaceId]);
+  return monitor?.key === key ? monitor : null;
 }

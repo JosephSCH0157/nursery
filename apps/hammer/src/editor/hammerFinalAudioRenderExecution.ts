@@ -49,7 +49,8 @@ export async function executeHammerFinalAudioRender(args: {
   return executeDialogueAudioRenderWithBackend({
     workspaceId: args.workspaceId, workpieceId: args.workpieceId, mediaKind: args.mediaRef.kind,
     timelineSegments: buildSegments(args.transcriptSegments, args.renderAssembly), rackState: { ...args.studioRack, backend_preference: "ffmpeg" },
-    localRootAbs: args.playbackLocalRootAbs, localRelpath: polished ? (args.preferredPlayback.local_relpath ?? args.mediaRef.local_relpath ?? null) : (args.mediaRef.local_relpath ?? null),
+    sourceSha256: polished ? null : args.mediaRef.sha256,
+    localRootAbs: polished && !args.preferredPlayback.local_relpath ? null : args.playbackLocalRootAbs, localRelpath: polished ? args.preferredPlayback.local_relpath : (args.mediaRef.local_relpath ?? null),
     canonicalWorkpiecePath: polished ? args.preferredPlayback.workpiece_path : args.mediaRef.local_relpath,
     mimeType: polished ? args.preferredPlayback.mime_type : null, runtimeSummary: args.runtimeSummary, renderPurpose: "final",
     finalAudioIdentity: { recording_revision_id: args.recordingRevisionId, composition_revision: compositionRevision, composition_fingerprint: compositionFingerprint, render_job_id: renderJobId, render_plan_fingerprint: renderPlanFingerprint, operation_fingerprint: operationFingerprint, renderer_version: renderIdentity.rendererVersion, output_profile_id: "hammer-audio-master-wav-v1" },

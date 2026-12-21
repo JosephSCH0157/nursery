@@ -1,4 +1,5 @@
 import type { JSX } from "react";
+import { RackNumber } from "./HammerRackNumber";
 import type { HammerStudioRackState } from "./hammerStudioRack";
 import type { HammerAudioAdjustmentsToolBayContext, HammerAudioFinalizationToolBayContext } from "./hammerToolBayContext";
 
@@ -35,7 +36,7 @@ function AudioFinalizationSurface(props: { context: HammerAudioFinalizationToolB
                           Voice Cleanup
                           {voicePolish?.voice_cleanup_enabled ? <span className="hammer-audio-fix__checkmark" aria-hidden="true">✓</span> : null}
                         </strong>
-                        <span className="hammer-audio-fix__help">Conservative spoken-audio cleanup (rumble cut, gentle harshness control, light compression, loudness leveling)</span>
+                        <span className="hammer-audio-fix__help">Conservative spoken-audio cleanup (rumble cut, noise reduction, compression, loudness leveling)</span>
                       </span>
                     </label>
 
@@ -353,9 +354,9 @@ function AudioAdjustmentsSurface(props: { context: HammerAudioAdjustmentsToolBay
                           />
                           <span>Bypass gate</span>
                         </label>
-                        <label className="hammer-tool-field">
+                        <label htmlFor="rack-Threshold" className="hammer-tool-field">
                           <span>Threshold (dB)</span>
-                          <input
+                          <RackNumber id="rack-Threshold"
                             type="number"
                             min={-80}
                             max={0}
@@ -393,9 +394,9 @@ function AudioAdjustmentsSurface(props: { context: HammerAudioAdjustmentsToolBay
                           />
                           <span>Bypass compressor</span>
                         </label>
-                        <label className="hammer-tool-field">
+                        <label htmlFor="rack-Ratio" className="hammer-tool-field">
                           <span>Ratio</span>
-                          <input
+                          <RackNumber id="rack-Ratio"
                             type="number"
                             min={1}
                             max={20}
@@ -434,9 +435,9 @@ function AudioAdjustmentsSurface(props: { context: HammerAudioAdjustmentsToolBay
                           />
                           <span>Bypass EQ</span>
                         </label>
-                        <label className="hammer-tool-field">
+                        <label htmlFor="rack-Mid" className="hammer-tool-field">
                           <span>Mid gain (dB)</span>
-                          <input
+                          <RackNumber id="rack-Mid"
                             type="number"
                             min={-12}
                             max={12}
@@ -475,9 +476,9 @@ function AudioAdjustmentsSurface(props: { context: HammerAudioAdjustmentsToolBay
                           />
                           <span>Bypass reverb</span>
                         </label>
-                        <label className="hammer-tool-field">
+                        <label htmlFor="rack-Mix" className="hammer-tool-field">
                           <span>Mix</span>
-                          <input
+                          <RackNumber id="rack-Mix"
                             type="number"
                             min={0}
                             max={0.35}
@@ -516,9 +517,9 @@ function AudioAdjustmentsSurface(props: { context: HammerAudioAdjustmentsToolBay
                           />
                           <span>Bypass Tube Mic Character</span>
                         </label>
-                        <label className="hammer-tool-field">
+                        <label htmlFor="rack-Amount" className="hammer-tool-field">
                           <span>Amount</span>
-                          <input
+                          <RackNumber id="rack-Amount"
                             type="number"
                             min={0}
                             max={1}

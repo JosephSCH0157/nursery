@@ -96,7 +96,6 @@ export function applyHammerVoicePolishPreset(
   return {
     ...current,
     preset_id: presetId,
-    voice_cleanup_enabled: false,
     fixes: { ...resolveHammerVoicePolishPreset(presetId) },
   };
 }
@@ -105,28 +104,7 @@ export function setHammerVoiceCleanupEnabled(
   current: HammerVoicePolishState,
   enabled: boolean,
 ): HammerVoicePolishState {
-  if (enabled) {
-    return {
-      ...current,
-      preset_id: "podcast_voice_balanced",
-      voice_cleanup_enabled: true,
-      fixes: {
-        remove_harsh_sibilance: true,
-        reduce_room_boxiness: false,
-        enhance_voice_clarity: false,
-        level_volume: true,
-      },
-      advanced: {
-        ...current.advanced,
-        de_esser_strength: "medium",
-        eq_profile: "voice",
-      },
-    };
-  }
-  return {
-    ...current,
-    voice_cleanup_enabled: false,
-  };
+  return { ...current, voice_cleanup_enabled: enabled };
 }
 
 export function setHammerVoicePolishFixEnabled(

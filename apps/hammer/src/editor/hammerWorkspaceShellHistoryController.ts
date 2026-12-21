@@ -31,7 +31,7 @@ import { startAndHydrateHammerHistoryEpoch, type HammerHistoryEpochPersistenceSt
 import type { HammerHistoryEpochStartCandidate } from "./hammerHistoryEpochStartWorkflow";
 import { loadHammerRevisionHistoryHydration, type HammerHistoryEpochTransportRequest, type HammerRevisionHistoryHydration } from "../lib/hammerHistoryEpochApi";
 import { reconstructLegacyEditorStateHashInput, verifyEpochAnchorBaseHash } from "./hammerHistoryHashCompatibility";
-import { applyHammerHistoryCommandState, projectHistoryMutation } from "./hammerHistoryCommandState"; import { attachHammerMutationPersistenceReceipt, createHammerMutationPersistenceReceipt, type HammerAppliedHistoryMutation, type HammerMutationPersistenceResult } from "./hammerMutationPersistenceReceipt";
+import { historyEditRestriction, isRackAdjustment, applyHammerHistoryCommandState, projectHistoryMutation } from "./hammerHistoryCommandState"; import { attachHammerMutationPersistenceReceipt, createHammerMutationPersistenceReceipt, type HammerAppliedHistoryMutation, type HammerMutationPersistenceResult } from "./hammerMutationPersistenceReceipt";
 export { captureHammerHistoryPostSaveSnapshotRequest, persistHammerHistorySaveBoundary, type HammerHistoryPostSaveSnapshotRequest } from "./hammerHistorySaveBoundary";
 import { cloneHammerHistoryDocument, persistHammerHistorySaveBoundary } from "./hammerHistorySaveBoundary";
 import type { HammerHistoryCommandAuthorityConfig, HammerHistoryMutationArgs } from "./hammerHistoryCommandContract";
@@ -169,10 +169,14 @@ export function createHammerHistoryCommandAuthority(initialConfig: HammerHistory
     },
     applyMutation(args) {
       const epoch = config.epochPersistence?.getState();
-      if (epoch?.lastConflict || (config.isTransitionPending?.()
-        && !(epoch?.pending && args.kind === "visual_adjustment"))) return null;
-      if (!controller) return null;
-      const liveBefore = config.captureState();
+      const rackEdit = isRackAdjustment(args);
+      const blocked = historyEditRestriction(args, Boolean(controller), Boolean(config.isTransitionPending?.()), epoch);
+      if (blocked || !controller) {
+        if (blocked && rackEdit) config.setHistoryStatus(blocked);
+        return null;
+      }
+      const live = config.captureState();
+      const liveBefore = rackEdit ? { ...live, studioRack: controller.getState().studioRack } : live;
       const durableAfter = applyHammerHistoryCommandState({ liveBefore, computeAfter: args.computeAfter, durableBefore: controller.getState(), normalize: config.normalizeState });
       if (!durableAfter) return null;
       const entry = controller.applyMutation({

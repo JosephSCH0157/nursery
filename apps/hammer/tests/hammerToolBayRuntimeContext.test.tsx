@@ -57,6 +57,7 @@ function exerciseEnabledInteractions(node: ReactNode): number {
       const target = {
         value: element.type === "select" ? "medium" : "0.5",
         checked: true,
+        validity: { valid: true }, valueAsNumber: 0.5,
         files: [],
         dataset: {},
       };

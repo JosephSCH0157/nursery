@@ -19,6 +19,8 @@ export interface HammerStudioRackRenderRequest {
   rack_state: HammerStudioRackState;
   dsp_plan: HammerAudioDspPlanV1;
   render_identity: HammerAudioRenderIdentityV1;
+  source_sha256?: string | null;
+  monitor_only?: boolean;
   render_purpose?: "preview" | "final";
   final_audio_identity?: HammerFinalAudioRenderIdentity | null;
   podcast_master?: {
@@ -45,6 +47,7 @@ export interface HammerStudioRackRenderResponse {
   failure_reason: string | null;
   settings_summary: Record<string, string | number | boolean | null>;
   canonical_audio_master: HammerFinalAudioMasterAuthority | null;
+  monitor_wav?: string;
   exact_audio_receipt: HammerExactAudioRenderReceiptV1 | null;
 }
 
@@ -110,6 +113,7 @@ function normalizeResponse(payload: unknown): HammerStudioRackRenderResponse | n
 
   return {
     status,
+    monitor_wav: typeof data.monitor_wav === "string" ? data.monitor_wav : undefined,
     requested_backend: requestedBackend,
     resolved_backend: resolvedBackend,
     processed_at: readString(data.processed_at),
@@ -126,12 +130,21 @@ function normalizeResponse(payload: unknown): HammerStudioRackRenderResponse | n
 
 export async function requestHammerStudioRackRender(
   request: HammerStudioRackRenderRequest,
+  signal?: AbortSignal,
 ): Promise<HammerStudioRackRenderResponse> {
+  const headers = new Headers({ "content-type": "application/json" });
+  if (typeof window !== "undefined") {
+    const auth = await import("../prep/hammerPrepApi");
+    const user = await auth.resolveForgeUserAccessToken();
+    const api = auth.resolveTongsApiToken();
+    if (!user && (request.render_purpose === "final" || !request.local_root_abs)) throw new Error("Sign in again to render Hammer audio.");
+    if (user) headers.set("x-forge-user-authorization", "Bearer " + user);
+    if (api) headers.set("authorization", "Bearer " + api);
+  }
   const response = await fetch(HAMMER_STUDIO_RACK_RENDER_ROUTE, {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-    },
+    signal,
+    headers,
     body: JSON.stringify(request),
   });
   const payload = await response.json().catch(() => null);

@@ -2605,6 +2605,11 @@ export function createHammerPrepMiddleware(options: HammerPrepMiddlewareOptions 
 
       const method = (req.method || "GET").toUpperCase();
 
+      if (url.pathname === HAMMER_STUDIO_RACK_RENDER_ROUTE && method === "GET") {
+        const { ffmpeg } = detectHammerMediaRuntime();
+        sendJson(res, 200, { ok: true, engine: "hammer-studio-rack", ffmpeg: ffmpeg.ffmpeg_available, ffprobe: ffmpeg.ffprobe_available });
+        return;
+      }
       if (url.pathname === HAMMER_AUDIO_POLISH_STATUS_ROUTE) {
         if (method !== "GET") {
           sendJson(res, 405, { ok: false, error: { message: "Method not allowed." } });

@@ -1,3 +1,5 @@
+import { applyHammerVoicePolishPreset, setHammerVoiceCleanupEnabled } from "../src/editor/hammerVoicePolish";
+import { buildHammerExactDspFfmpegPlan } from "../src/editor/hammerStudioRackFfmpegPlan";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildHammerAudioDspPlan, buildHammerAudioRenderIdentity, canonicalHammerAudioJson } from "../src/editor/hammerAudioDspPlan";
@@ -57,4 +59,48 @@ test("native preview creates one MediaElementSource and only reroutes downstream
     assert.equal(applyHammerStudioRackNativePreview(media, rack), true);
     assert.equal(sourceCreations, 1);
   } finally { (globalThis as { window?: unknown }).window = previousWindow; }
+});
+
+test("cleanup, preset and advanced controls are independent and reversible", () => {
+  const rack = createDefaultHammerStudioRackState();
+  rack.is_enabled = true;
+  const voice = applyHammerVoicePolishPreset(rack.voice_polish!, "clean_bright");
+  voice.advanced.de_esser_strength = "high";
+  const cleaned = setHammerVoiceCleanupEnabled(voice, true);
+  assert.deepEqual(cleaned, { ...voice, voice_cleanup_enabled: true });
+  assert.deepEqual(setHammerVoiceCleanupEnabled(cleaned, false), voice);
+  assert.equal(applyHammerVoicePolishPreset(cleaned, "warm_full").voice_cleanup_enabled, true);
+  const plan = buildHammerAudioDspPlan({ ...rack, voice_polish: cleaned });
+  for (const id of ["de_esser", "noise_reduction", "highpass_cleanup"]) assert.ok(plan.operations.some(o => o.id === id && o.enabled));
+});
+
+test("manual EQ, gate, compressor, reverb and tube controls cannot leak through bypass", () => {
+  const rack = createDefaultHammerStudioRackState();
+  rack.is_enabled = true;
+  rack.voice_polish = applyHammerVoicePolishPreset(rack.voice_polish!, "podcast_voice_balanced");
+  const filters = () => buildHammerExactDspFfmpegPlan(buildHammerAudioDspPlan(rack)).preLoudnessFilters;
+  const baseline = filters();
+  rack.modules.eq.mid_gain_db = -8;
+  rack.modules.compressor.ratio = 9;
+  assert.deepEqual(filters(), baseline);
+  for (const module of Object.values(rack.modules)) {
+    module.is_enabled = true;
+    assert.notDeepEqual(filters(), baseline);
+    module.is_bypassed = true;
+    assert.deepEqual(filters(), baseline);
+  }
+  rack.is_bypassed = true;
+  assert.deepEqual(filters(), []);
+});
+
+test("all four presets differ before loudness normalization", () => {
+  const rack = createDefaultHammerStudioRackState();
+  rack.is_enabled = true;
+  const presets = ["clean_bright", "warm_full", "podcast_voice_balanced", "broadcast_ready"] as const;
+  const signatures = presets.map(id => {
+    const voice = applyHammerVoicePolishPreset(rack.voice_polish!, id);
+    const plan = buildHammerAudioDspPlan({ ...rack, voice_polish: voice });
+    return buildHammerExactDspFfmpegPlan(plan).preLoudnessFilters.join(",");
+  });
+  assert.equal(new Set(signatures).size, 4);
 });

@@ -262,7 +262,7 @@ export function normalizeHammerStudioRackState(value: unknown): HammerStudioRack
 
 export function isHammerStudioRackIdentity(state: HammerStudioRackState): boolean {
   if (!state.is_enabled || state.is_bypassed) return true;
-  if (state.voice_polish?.voice_cleanup_enabled) {
+  if (state.voice_polish?.voice_cleanup_enabled || state.voice_polish?.advanced.eq_profile === "bright") {
     return false;
   }
   if (state.voice_polish && Object.values(state.voice_polish.fixes).some(Boolean)) {

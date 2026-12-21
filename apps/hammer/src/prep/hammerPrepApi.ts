@@ -282,7 +282,7 @@ function readAccessTokenFromStorageKey(key: string): string | null {
   }
 }
 
-async function resolveForgeUserAccessToken(): Promise<string | null> {
+export async function resolveForgeUserAccessToken(): Promise<string | null> {
   const primary = readAccessTokenFromStorageKey(SUPABASE_AUTH_STORAGE_KEY);
   if (primary) return primary;
 
@@ -307,7 +307,7 @@ async function resolveForgeUserAccessToken(): Promise<string | null> {
   return null;
 }
 
-function resolveTongsApiToken(): string | null {
+export function resolveTongsApiToken(): string | null {
   const runtimeWindow = getRuntimeWindow();
   try {
     const params = new URLSearchParams(runtimeWindow?.location?.search ?? "");
