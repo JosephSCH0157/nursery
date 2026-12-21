@@ -16,7 +16,7 @@ function hammerOpenRetryFixture(errors) {
   const calls = [];
   const receipt = {
     outcome: "opened",
-    canonical_recording: { id: "33333333-3333-4333-8333-333333333333" },
+    canonical_recording: { id: "33333333-3333-4333-8333-333333333333", workspace_id: workspaceId, workpiece_id: workpieceId },
     revision: { id: "44444444-4444-4444-8444-444444444444" },
     preparation_attempt: { id: "55555555-5555-4555-8555-555555555555" },
   };
@@ -218,7 +218,7 @@ function canonicalPlayableMediaFixture({
     } : null, error: receiptError },
   };
   const schema = { from(table) {
-    const builder = { select() { return builder; }, eq() { return builder; }, maybeSingle() { return Promise.resolve(results[table]); } };
+    const builder = { select() { return builder; }, eq() { return builder; }, maybeSingle() { return Promise.resolve(results[table]); }, limit() { return Promise.resolve(results[table]); } };
     return builder;
   } };
   const signedPaths = [];
@@ -267,6 +267,30 @@ test("download filename sanitizes episode text and preserves the original extens
   const r = await f.service.readOriginalRecordingDownload(f.workspaceId, f.workpieceId, { userAccessToken: "viewer" });
   assert.match(r.download_filename, /\.MOV$/);
   assert.doesNotMatch(r.download_filename, /[\r\n/\\:"]/);
+});
+
+test("sealed legacy playback and transcript discovery use the same registered original", async () => {
+  for (const kind of [null, "hammer_import"]) {
+    const f = canonicalPlayableMediaFixture({ canonicalOverrides: {
+      media_signature: null, status: "sealed", source_kind: kind, source_authority_id: kind ? "import-id" : null,
+    } });
+    const file = f.results.workpiece_files.data;
+    const canonical = f.results.canonical_recordings.data;
+    f.results.hammer_recording_import_requests = { data: {
+      state: "committed", verified_media_hash: f.sha, verified_media_bytes: file.bytes,
+      media_path: canonical.media_path, storage_bucket: file.storage_bucket, storage_key: file.storage_key,
+    } };
+    const request = { canonical_recording_id: f.recordingId, recording_revision_id: f.revisionId, source_sha256: f.sha };
+    const read = () => f.service.readHammerPlayableMedia(f.workspaceId, f.workpieceId, request, { userAccessToken: "viewer" });
+    f.results.hammer_canonical_transcripts_v2 = { data: [] };
+    assert.equal((await f.service.readHammerCanonicalTranscript(f.workspaceId, f.workpieceId, request, { userAccessToken: "viewer" })).outcome, "absent");
+    assert.equal((await read()).source_sha256, f.sha);
+    assert.equal(canonical.media_signature, null);
+    if (kind) f.results.hammer_recording_import_requests.data.verified_media_hash = "b".repeat(64);
+    else file.storage_key = "workpieces/unrelated/original.webm";
+    await assert.rejects(read(), { code: "hammer_playable_media_authority_invalid" });
+    assert.equal(f.signedPaths.length, 1);
+  }
 });
 
 test("legacy originals require an exact registry binding without relaxing canonical playback", async () => {

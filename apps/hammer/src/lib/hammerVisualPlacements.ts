@@ -1078,11 +1078,11 @@ export async function loadHammerWorkpieceVisualPackage(
   const [visualResponse, imageMapResponse] = await Promise.all([
     tongsFetch(
       `/tongs/workpieces/${encodeURIComponent(workpieceId)}/visual-package`,
-      { method: "GET" },
+      { method: "GET", timeoutMs: 20_000 },
     ),
     tongsFetch(
       `/tongs/workpieces/${encodeURIComponent(workpieceId)}/image-map`,
-      { method: "GET" },
+      { method: "GET", timeoutMs: 20_000 },
     ),
   ]);
   const [visualPayload, imageMapPayload] = await Promise.all([
@@ -1093,7 +1093,7 @@ export async function loadHammerWorkpieceVisualPackage(
   if (!visualResponse.ok) {
     const mediaMapResponse = await tongsFetch(
       `/tongs/workpieces/${encodeURIComponent(workpieceId)}/read-file?path=${encodeURIComponent(EPISODE_MEDIA_MAP_PATH)}`,
-      { method: "GET" },
+      { method: "GET", timeoutMs: 20_000 },
     );
     const mediaMapPayload = await readJsonBody(mediaMapResponse);
     if (mediaMapResponse.ok) {
@@ -1142,7 +1142,7 @@ export async function loadHammerWorkpieceVisualPackage(
 
   const mediaMapResponse = await tongsFetch(
     `/tongs/workpieces/${encodeURIComponent(workpieceId)}/read-file?path=${encodeURIComponent(EPISODE_MEDIA_MAP_PATH)}`,
-    { method: "GET" },
+    { method: "GET", timeoutMs: 20_000 },
   );
   const mediaMapPayload = await readJsonBody(mediaMapResponse);
   if (mediaMapResponse.ok) {

@@ -161,6 +161,17 @@ test("explicit revision pointer hydrates v1 without fallback or writes", async (
   }
 });
 
+test("early v2 reuses clip intent only when packaging is absent", () => {
+  const migrated = validateCanonicalVisualTimelineArtifact(anvilV1());
+  if (!migrated.ok) assert.fail(migrated.error);
+  const { packaging, ...legacy } = migrated.timeline;
+  const result = validateCanonicalVisualTimelineArtifact(legacy);
+  if (!result.ok) assert.fail(result.error);
+  assert.deepEqual(result.timeline.packaging, packaging);
+  assert.equal("packaging" in legacy, false);
+  assert.equal(validateCanonicalVisualTimelineArtifact({ ...legacy, packaging: { version: 2 } }).ok, false);
+});
+
 test("valid v2 passes unchanged without migration metadata", () => {
   const migrated = validateCanonicalVisualTimelineArtifact(anvilV1());
   assert.equal(migrated.ok, true);

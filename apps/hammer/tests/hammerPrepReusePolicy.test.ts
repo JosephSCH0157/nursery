@@ -6,6 +6,20 @@ import {
 } from "../src/editor/hammerPrepReusePolicy";
 import type { HammerPersistenceSnapshot } from "../src/persistence/hammerPersistenceContract";
 
+test("a saved revision without a timeline can reopen without publishing placements", async () => {
+  const snapshot = {
+    visual_timeline: { data: null },
+    visual_placements: { data: { schema_version: 1, placements: [], source_refs: ["transcript:saved"] } },
+  } as unknown as HammerPersistenceSnapshot;
+  assert.equal(await reconcileTranscriptReuseVisualPlacements({
+    snapshot, transcriptId: "saved", ensure: async () => { throw new Error("Storage additions paused"); },
+  }), snapshot);
+  assert.equal(shouldEnsureVisualPlacementsOnTranscriptReuse(snapshot, "changed"), true);
+  await assert.rejects(reconcileTranscriptReuseVisualPlacements({
+    snapshot, transcriptId: "changed", ensure: async () => { throw new Error("Storage additions paused"); },
+  }), /Storage additions paused/);
+});
+
 test("the transcript-reuse path with a canonical timeline performs zero compatibility placement work or writes", async () => {
   let ensureCalls = 0;
   let artifactWrites = 0;

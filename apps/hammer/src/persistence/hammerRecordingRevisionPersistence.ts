@@ -10,7 +10,7 @@ import type {
 } from "./hammerPersistenceContract";
 import type { HammerVisualTimelineState } from "../visuals/model/hammerVisualTypes";
 import { assertValidTimelineState } from "../visuals/model/hammerVisualGuards";
-import { normalizeLegacyCanonicalVisualTimelineV1 } from "../visuals/persistence/hammerVisualTimelinePersistence";
+import { normalizeLegacyCanonicalVisualTimelineV1, normalizePackagingIntent } from "../visuals/persistence/hammerVisualTimelinePersistence";
 import type { HammerCompositionV2, HammerCompositionHistoryV2 } from "../composition/hammerCompositionV2";
 import type { HammerCompositionTransactionV2 } from "../composition/hammerCompositionTransactionV2";
 import type { HammerMediaProvenanceManifest } from "../composition/hammerMediaProvenance";
@@ -97,7 +97,13 @@ export function validateCanonicalVisualTimelineArtifact(value: unknown):
   const version = (value as { version?: unknown }).version;
   try {
     if (version === 2) {
-      return { ok: true, timeline: assertValidTimelineState(value as HammerVisualTimelineState) };
+      const timeline = value as HammerVisualTimelineState;
+      // Early v2 artifacts stored intro/outro intent only on the clips.
+      // Preserve explicit intent (including malformed versions for rejection).
+      const candidate = !("packaging" in value) && Array.isArray(timeline.clips)
+        ? { ...timeline, packaging: normalizePackagingIntent(undefined, timeline.clips) }
+        : timeline;
+      return { ok: true, timeline: assertValidTimelineState(candidate) };
     }
     if (version === 1) {
       const normalized = normalizeLegacyCanonicalVisualTimelineV1(value);

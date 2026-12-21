@@ -1,4 +1,5 @@
 import type { MediaRef } from "../../../../packages/contracts/hammer/media-resolver.contract";
+import { measureImportedWebm } from "../media/measureImportedWebm";
 import { loadHammerCanonicalPlayableMedia, loadWorkpieceMediaPreviewUrl, type TongsFetcher } from "../lib/hammerSourceDeskMediaApi";
 
 export type HammerRawPlaybackSource = Readonly<{
@@ -20,6 +21,9 @@ function createCanonicalPlaybackIdentityError(code: string, message: string): Ha
 }
 
 export const HAMMER_SIGNED_MEDIA_REFRESH_LEAD_MS = 60_000;
+// Bound the in-browser readback for small historical imports. Normal signed
+// streaming remains the default for large files and duration-bearing receipts.
+const MAX_IMPORT_PROBE_BYTES = 64 * 1024 * 1024;
 
 export function createHammerPlaybackSourceResolutionGuard() {
   let generation = 0;
@@ -57,6 +61,7 @@ export async function resolveHammerRawPlaybackSource(args: {
   path: string;
   mimeType: string;
   fetcher?: TongsFetcher;
+  signal?: AbortSignal;
 }): Promise<HammerRawPlaybackSource> {
   const sourceSha256 = args.mediaRef.sha256?.trim() ?? "";
   const hasCanonicalIdentity = Boolean(args.canonicalRecordingId || args.recordingRevisionId);
@@ -96,15 +101,22 @@ export async function resolveHammerRawPlaybackSource(args: {
       : typeof expectedDurationMs === "number" && Number.isFinite(expectedDurationMs) && expectedDurationMs > 0
       ? expectedDurationMs
       : null;
+    const measured = durationMs === null && media.mediaPath.startsWith("recordings/imports/")
+      && /\.webm$/i.test(media.mediaPath) && media.mediaPath === args.path
+      && media.mediaId === args.mediaRef.media_id && media.byteSize !== null
+      && media.byteSize === args.mediaRef.byte_size && media.byteSize > 0 && media.byteSize <= MAX_IMPORT_PROBE_BYTES
+      ? await measureImportedWebm(media.url, media.byteSize, sourceSha256,
+        AbortSignal.any([AbortSignal.timeout(45_000), ...(args.signal ? [args.signal] : [])]))
+      : null;
     return Object.freeze({
-      url: media.url,
+      url: measured?.url ?? media.url,
       kind: "canonical_signed",
       expiresAt: media.expiresAt,
       authority: Object.freeze({
         canonicalRecordingId: media.canonicalRecordingId,
         recordingRevisionId: media.recordingRevisionId,
         sourceSha256: media.sourceSha256.trim().toLowerCase().replace(/^sha256:/, ""),
-        durationSec: durationMs === null ? null : durationMs / 1000,
+        durationSec: durationMs === null ? measured?.durationSec ?? null : durationMs / 1000,
       }),
     });
   }
@@ -122,6 +134,7 @@ export async function resolveHammerRawPlaybackSourceWithDiagnostics(
   try {
     return await resolveHammerRawPlaybackSource(args);
   } catch (error) {
+    if (args.signal?.aborted) return null;
     const code = error && typeof error === "object" && "code" in error ? String(error.code) : "hammer_playback_source_resolution_failed";
     console.error("[HammerPlayback:source_resolution_failed]", {
       code,

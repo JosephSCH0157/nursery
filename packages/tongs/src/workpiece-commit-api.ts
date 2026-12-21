@@ -12991,6 +12991,51 @@ export class TongsCommitService {
     return { canonical_recording: canonical, revision };
   }
 
+  private async registeredOriginalSha256(
+    workpieceId: string, path: string, recording: Record<string, unknown>, errorCode: string,
+  ): Promise<string> {
+    const tongs = this.supabase.schema("tongs") as unknown as UntypedTongsSchemaClient;
+    const file = await tongs.from("workpiece_files")
+      .select("bytes,hash_algo,hash_value,storage_bucket,storage_key")
+      .eq("workpiece_id", workpieceId).eq("path", path).maybeSingle();
+    if (file.error || !isRecord(file.data)) throw new HttpError(409, errorCode, "The original recording has no verified file registration.");
+    const bytes = positiveSafeInteger(file.data.bytes);
+    const sha = (readStringField(file.data, "hash_value") ?? "").toLowerCase();
+    const canonicalSha = readStringField(recording, "media_signature")?.toLowerCase().replace(/^sha256:/, "");
+    if (!bytes || bytes !== positiveSafeInteger(recording.media_bytes)
+      || file.data.hash_algo !== "sha256" || !/^[a-f0-9]{64}$/.test(sha)
+      || (canonicalSha != null && canonicalSha !== sha)
+      || file.data.storage_bucket !== this.bucket || file.data.storage_key !== buildStorageKey(workpieceId, path)) {
+      throw new HttpError(409, errorCode, "The original recording size, hash, or storage binding could not be verified.");
+    }
+    return sha;
+  }
+
+  // Sealed historical recordings can predate canonical signatures. Resolve
+  // their exact registered original again on each read, never from the client.
+  private async hammerSourceSignature(workpieceId: string, recording: Record<string, unknown>): Promise<string> {
+    if (recording.media_signature !== null || recording.status !== "sealed"
+      || (recording.source_kind !== null && recording.source_kind !== "hammer_import")) {
+      return (readStringField(recording, "media_signature") ?? "").toLowerCase().replace(/^sha256:/, "");
+    }
+    const path = normalizeRelativePath(readStringField(recording, "media_path"));
+    const sha = await this.registeredOriginalSha256(workpieceId, path, recording, "hammer_playable_media_authority_invalid");
+    if (recording.source_kind === "hammer_import") {
+      const tongs = this.supabase.schema("tongs") as unknown as UntypedTongsSchemaClient;
+      const receipt = await tongs.from("hammer_recording_import_requests")
+        .select("state,verified_media_hash,verified_media_bytes,media_path,storage_bucket,storage_key")
+        .eq("workspace_id", recording.workspace_id).eq("workpiece_id", workpieceId)
+        .eq("id", recording.source_authority_id).maybeSingle();
+      if (receipt.error || !isRecord(receipt.data) || receipt.data.state !== "committed"
+        || receipt.data.verified_media_hash !== sha || receipt.data.media_path !== path
+        || receipt.data.storage_bucket !== this.bucket || receipt.data.storage_key !== buildStorageKey(workpieceId, path)
+        || positiveSafeInteger(receipt.data.verified_media_bytes) !== positiveSafeInteger(recording.media_bytes)) {
+        throw new HttpError(409, "hammer_playable_media_authority_invalid", "The registered original does not match its verified import receipt.");
+      }
+    }
+    return sha;
+  }
+
   async openHammerAuthority(
     workspaceId: string,
     workpieceId: string,
@@ -13067,10 +13112,16 @@ export class TongsCommitService {
         "Tongs returned an incomplete Hammer-open receipt.",
       );
     }
+    const recording = result.data.canonical_recording;
+    if (recording.workspace_id !== workspaceId || recording.workpiece_id !== workpieceId) {
+      throw new HttpError(502, "hammer_open_authority_receipt_invalid", "The recording does not belong to this episode.");
+    }
+    const canonical = recording.media_signature === null
+      ? { ...recording, media_signature: await this.hammerSourceSignature(workpieceId, recording) || null }
+      : recording;
     return {
       outcome: outcome as OpenHammerAuthorityResult["outcome"],
-      canonical_recording: result.data
-        .canonical_recording as unknown as CanonicalRecordingRecord,
+      canonical_recording: canonical as unknown as CanonicalRecordingRecord,
       revision: result.data.revision as unknown as RecordingRevisionRecord,
       preparation_attempt: result.data
         .preparation_attempt as unknown as HammerPreparationAttemptRecord,
@@ -13099,7 +13150,7 @@ export class TongsCommitService {
       throw new HttpError(409, "hammer_canonical_transcript_authority_missing", "The episode has no active canonical recording revision.");
     }
     const [recordingResult, revisionResult] = await Promise.all([
-      tongs.from("canonical_recordings").select("id,workspace_id,workpiece_id,media_signature")
+      tongs.from("canonical_recordings").select("id,workspace_id,workpiece_id,media_signature,status,source_kind,source_authority_id,media_path,media_bytes")
         .eq("id", canonicalRecordingId).eq("workspace_id", workspaceId).eq("workpiece_id", workpieceId).maybeSingle(),
       tongs.from("recording_revisions").select("id,workspace_id,workpiece_id,canonical_recording_id,status")
         .eq("id", recordingRevisionId).eq("workspace_id", workspaceId).eq("workpiece_id", workpieceId).maybeSingle(),
@@ -13107,7 +13158,7 @@ export class TongsCommitService {
     if (recordingResult.error || revisionResult.error || !isRecord(recordingResult.data) || !isRecord(revisionResult.data)) {
       throw new HttpError(502, "hammer_canonical_transcript_authority_unverifiable", recordingResult.error?.message ?? revisionResult.error?.message ?? "The canonical recording identity could not be verified.");
     }
-    const signature = (readStringField(recordingResult.data, "media_signature") ?? "").toLowerCase().replace(/^sha256:/, "");
+    const signature = await this.hammerSourceSignature(workpieceId, recordingResult.data);
     if (!/^[0-9a-f]{64}$/.test(signature) || readStringField(revisionResult.data, "canonical_recording_id") !== canonicalRecordingId || readStringField(revisionResult.data, "status") !== "active") {
       throw new HttpError(409, "hammer_canonical_transcript_authority_invalid", "The active canonical recording identity is incomplete or inconsistent.");
     }
@@ -13186,10 +13237,7 @@ export class TongsCommitService {
     return { outcome: "found", authority, canonical_transcript: { id: transcriptId, operation_id: operationId, persisted_at: persistedAt, artifact_path: artifactPath, source_sha256: signature, transcript_json: transcript } };
   }
 
-  /** Resolve the selected original through the existing registry and Storage signer.
-   * Legacy canonical rows may predate media_signature; the exact registered file
-   * still supplies immutable byte identity. Playback's stricter contract is unchanged.
-   */
+  /** Resolve the selected original through the existing registry and Storage signer. */
   async readOriginalRecordingDownload(
     workspaceId: string, workpieceId: string,
     options?: { userAccessToken?: string | null; trustedJobId?: string },
@@ -13208,19 +13256,8 @@ export class TongsCommitService {
       .eq("id", recordingId).eq("workspace_id", workspaceId).eq("workpiece_id", workpieceId).maybeSingle();
     if (recording.error || !isRecord(recording.data)) throw new HttpError(502, "recording_download_unavailable", "The canonical recording could not be verified.");
     const path = normalizeRelativePath(readStringField(recording.data, "media_path"));
-    const file = await tongs.from("workpiece_files")
-      .select("bytes,hash_algo,hash_value,storage_bucket,storage_key")
-      .eq("workpiece_id", workpieceId).eq("path", path).maybeSingle();
-    if (file.error || !isRecord(file.data)) throw new HttpError(409, "recording_download_identity_unverified", "The original recording has no verified file registration.");
-    const bytes = positiveSafeInteger(file.data.bytes);
-    const sha = (readStringField(file.data, "hash_value") ?? "").toLowerCase();
-    const canonicalSha = readStringField(recording.data, "media_signature")?.toLowerCase().replace(/^sha256:/, "");
-    if (!bytes || bytes !== positiveSafeInteger(recording.data.media_bytes)
-      || file.data.hash_algo !== "sha256" || !/^[a-f0-9]{64}$/.test(sha)
-      || (canonicalSha != null && canonicalSha !== sha)
-      || file.data.storage_bucket !== this.bucket || file.data.storage_key !== buildStorageKey(workpieceId, path)) {
-      throw new HttpError(409, "recording_download_identity_unverified", "The original recording size, hash, or storage binding could not be verified.");
-    }
+    const sha = await this.registeredOriginalSha256(workpieceId, path, recording.data, "recording_download_identity_unverified");
+    const bytes = positiveSafeInteger(recording.data.media_bytes)!;
     const extension = path.match(/\.[a-zA-Z0-9]{1,16}$/)?.[0] ?? "";
     let title = (readStringField(episode.data, "label") ?? "Recording")
       .replace(/\p{C}/gu, "").replace(/[<>:"/\\|?*]/g, "-")
@@ -13257,7 +13294,7 @@ export class TongsCommitService {
     }
     const [recordingResult, revisionResult] = await Promise.all([
       tongs.from("canonical_recordings")
-        .select("id,workspace_id,workpiece_id,media_id,media_path,media_content_type,media_bytes,media_duration_ms,media_signature,source_kind,source_authority_id,source_capture_authority_id")
+        .select("id,workspace_id,workpiece_id,status,media_id,media_path,media_content_type,media_bytes,media_duration_ms,media_signature,source_kind,source_authority_id,source_capture_authority_id")
         .eq("id", canonicalRecordingId).eq("workspace_id", workspaceId).eq("workpiece_id", workpieceId).maybeSingle(),
       tongs.from("recording_revisions")
         .select("id,workspace_id,workpiece_id,canonical_recording_id,status")
@@ -13266,7 +13303,7 @@ export class TongsCommitService {
     if (recordingResult.error || revisionResult.error || !isRecord(recordingResult.data) || !isRecord(revisionResult.data)) {
       throw new HttpError(502, "hammer_playable_media_authority_unverifiable", recordingResult.error?.message ?? revisionResult.error?.message ?? "The canonical media identity could not be verified.");
     }
-    const signature = (readStringField(recordingResult.data, "media_signature") ?? "").toLowerCase().replace(/^sha256:/, "");
+    const signature = await this.hammerSourceSignature(workpieceId, recordingResult.data);
     if (!/^[0-9a-f]{64}$/.test(signature)
       || readStringField(revisionResult.data, "canonical_recording_id") !== canonicalRecordingId
       || readStringField(revisionResult.data, "status") !== "active") {

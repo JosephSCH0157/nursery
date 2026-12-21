@@ -15,6 +15,7 @@ export function acceptHammerPlaybackMetadata(args: {
   source: string | null;
   durationSec: number;
   expectedDurationSec: number;
+  packagingClip?: boolean;
   verifiedDurationSec?: number | null;
 }): HammerPlaybackReadiness {
   if (args.source !== args.current.source) return args.current;
@@ -39,7 +40,12 @@ export function acceptHammerPlaybackMetadata(args: {
     return Object.freeze({ ...args.current, status: "failed", error: "media_duration_invalid" });
   }
   const comparisonDurationSec = verifiedDurationSec ?? (args.expectedDurationSec > 0 ? args.expectedDurationSec : null);
-  if (comparisonDurationSec !== null && Math.abs(args.durationSec - comparisonDurationSec) > 1) {
+  // An intro/outro may use only the beginning of its asset. The clip must
+  // fit inside that asset. Canonical source checks still compare full lengths.
+  const clipOnly = args.packagingClip && verifiedDurationSec === null;
+  if (comparisonDurationSec !== null && (clipOnly
+    ? args.durationSec + 0.05 < comparisonDurationSec
+    : Math.abs(args.durationSec - comparisonDurationSec) > 1)) {
     return Object.freeze({ ...args.current, status: "failed", durationSec: args.durationSec, error: "media_duration_mismatch" });
   }
   return Object.freeze({
@@ -76,6 +82,7 @@ export function useHammerPlaybackReadiness(args: {
   mediaRef: RefObject<HTMLVideoElement | null>;
   source: string | null;
   expectedDurationSec: number;
+  packagingClip?: boolean;
   verifiedDurationAuthority?: Readonly<{ source: string; durationSec: number }> | null;
 }): HammerPlaybackReadiness {
   const [readiness, setReadiness] = useState(() => createHammerPlaybackReadiness(args.source));
@@ -92,7 +99,7 @@ export function useHammerPlaybackReadiness(args: {
     const reconcile = (canPlay: boolean) => setReadiness((current) => {
       let next = current.source === source ? current : createHammerPlaybackReadiness(source);
       if (media.readyState >= HTMLMediaElement.HAVE_METADATA) {
-        next = acceptHammerPlaybackMetadata({ current: next, source, durationSec: media.duration, expectedDurationSec: args.expectedDurationSec, verifiedDurationSec });
+        next = acceptHammerPlaybackMetadata({ current: next, source, durationSec: media.duration, expectedDurationSec: args.expectedDurationSec, packagingClip: args.packagingClip, verifiedDurationSec });
       }
       if (canPlay || media.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
         next = acceptHammerPlaybackCanPlay(next, source);
@@ -106,12 +113,12 @@ export function useHammerPlaybackReadiness(args: {
     setReadiness(() => {
       let next = createHammerPlaybackReadiness(source);
       if (media.readyState >= HTMLMediaElement.HAVE_METADATA) {
-        next = acceptHammerPlaybackMetadata({ current: next, source, durationSec: media.duration, expectedDurationSec: args.expectedDurationSec, verifiedDurationSec });
+        next = acceptHammerPlaybackMetadata({ current: next, source, durationSec: media.duration, expectedDurationSec: args.expectedDurationSec, packagingClip: args.packagingClip, verifiedDurationSec });
       }
       if (media.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) next = acceptHammerPlaybackCanPlay(next, source);
       return next;
     });
     return () => { media.removeEventListener("loadedmetadata", metadata); media.removeEventListener("durationchange", metadata); media.removeEventListener("canplay", canPlay); media.removeEventListener("error", error); };
-  }, [args.expectedDurationSec, args.mediaRef, args.source, args.verifiedDurationAuthority?.durationSec, args.verifiedDurationAuthority?.source]);
+  }, [args.expectedDurationSec, args.packagingClip, args.mediaRef, args.source, args.verifiedDurationAuthority?.durationSec, args.verifiedDurationAuthority?.source]);
   return readiness;
 }

@@ -929,7 +929,16 @@ function HammerWorkspaceShellWithContext(
     ? (sourceDeskPreviewUrls[activePackagingMediaPath] ?? null)
     : null;
   const effectivePreviewVideoSrc = activePackagingMediaPath ? activePackagingMediaSrc : previewVideoSrc; const effectivePlaybackMediaSrc = activePackagingMediaPath ? activePackagingMediaSrc : playbackMediaSrc;
-  const playbackReadiness = useHammerPlaybackReadiness({ mediaRef: previewAudioRef, source: activePackagingMediaPath || transportDurationAuthority.playbackSourceAccepted ? effectivePlaybackMediaSrc : null, expectedDurationSec: activePackagingMediaPath ? (packagingTransport.phase === "intro" ? packagingTransport.introDurationSec : packagingTransport.outroDurationSec) : compositionDurationSec, verifiedDurationAuthority: !activePackagingMediaPath && effectivePlaybackMediaSrc === transportDurationAuthority.verifiedDurationAuthority?.source ? transportDurationAuthority.verifiedDurationAuthority : null });
+  const playbackReadiness = useHammerPlaybackReadiness({
+    mediaRef: previewAudioRef,
+    source: activePackagingMediaPath || transportDurationAuthority.playbackSourceAccepted ? effectivePlaybackMediaSrc : null,
+    packagingClip: Boolean(activePackagingMediaPath),
+    expectedDurationSec: activePackagingMediaPath
+      ? (packagingTransport.phase === "intro" ? packagingTransport.introDurationSec : packagingTransport.outroDurationSec)
+      : compositionDurationSec,
+    verifiedDurationAuthority: !activePackagingMediaPath && effectivePlaybackMediaSrc === transportDurationAuthority.verifiedDurationAuthority?.source
+      ? transportDurationAuthority.verifiedDurationAuthority : null,
+  });
   const { resolveMediaTimeForTransportTime: resolveActiveMediaTimeForTransportTime, resolveTransportTimeForMediaTime: resolveTransportTimeForActiveMediaTime } = useHammerShortMediaTimeMapping(packagingTransport, props.canonicalTimingMap);
   const effectivePlaybackCutRegions = useMemo(
     () => getEffectiveCutRegions(editableAudioPolish?.audio_edit ?? null, transcriptDurationSec).map((region) => ({

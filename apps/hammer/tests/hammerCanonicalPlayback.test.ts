@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { measureImportedWebm } from "../src/media/measureImportedWebm";
 import {
   createHammerPlaybackSourceResolutionGuard,
   resolveHammerRawPlaybackSource,
@@ -65,6 +66,10 @@ const unverifiedUnknownDuration = acceptHammerPlaybackMetadata({
   expectedDurationSec: 603.848,
 });
 assert.equal(unverifiedUnknownDuration.error, "media_duration_unknown");
+const intro = { current: createHammerPlaybackReadiness("intro"), source: "intro", expectedDurationSec: 3.2, durationSec: 7.168 };
+assert.equal(acceptHammerPlaybackMetadata({ ...intro, packagingClip: true }).status, "metadata_ready");
+assert.equal(acceptHammerPlaybackMetadata({ ...intro, packagingClip: true, durationSec: 2 }).error, "media_duration_mismatch");
+assert.equal(acceptHammerPlaybackMetadata(intro).error, "media_duration_mismatch");
 const contradictoryAuthorityDuration = acceptHammerPlaybackMetadata({
   current: authorityBackedUnknownDuration,
   source: "signed-unknown-duration",
@@ -156,4 +161,14 @@ assert.equal(diagnosticErrors.length, 1);
 assert.equal(diagnosticErrors[0]?.[0], "[HammerPlayback:source_resolution_failed]");
 assert.equal((diagnosticErrors[0]?.[1] as { code?: string })?.code, "hammer_canonical_playback_identity_incomplete");
 
+// Reject a changed or truncated original before opening a decoder.
+const savedFetch = globalThis.fetch;
+try {
+  globalThis.fetch = async () => new Response("abc", { headers: { "content-length": "3" } });
+  const signal = new AbortController().signal;
+  await assert.rejects(measureImportedWebm("fixture", 4, canonicalSha256, signal), /size/);
+  await assert.rejects(measureImportedWebm("fixture", 3, canonicalSha256, signal), /SHA-256/);
+} finally {
+  globalThis.fetch = savedFetch;
+}
 console.log("hammer canonical playback lifecycle tests passed");

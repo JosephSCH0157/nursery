@@ -1451,7 +1451,7 @@ export default function HammerWorkspaceEditor(
               activeCanonicalRecording: nextActiveCanonicalRecording,
               activeRevision: nextActiveRevision,
               prepFailureMessage: `Canonical revision artifact hydration failed: ${revisionArtifactsResult.error}`,
-              prepFailureKind: "ai_failed",
+              prepFailureKind: "session_open_failed",
               prepFailureCode: revisionArtifactsResult.error_code ?? null,
             };
           }
@@ -2481,11 +2481,9 @@ export default function HammerWorkspaceEditor(
     }
 
     if (effectiveOpenDecision.action === "reuse") {
-      if (prepState.status === "prep_failed") {
-        setPrepFailureKind(null);
-        setShowPreparedHandoff(false);
-        setPrepState(createHammerPrepState("preparing", "placing_initial_visuals"));
-      }
+      // Only an explicit retry resets the run key. Re-entering preparation
+      // here hides the failure behind a spinner with no work left to run.
+      if (prepState.status === "prep_failed") return;
       const stubReuseLaunchContext = (
         currentLaunchContext
         && currentLaunchContext.transcript.kind === "tongs-stub"
@@ -2543,9 +2541,6 @@ export default function HammerWorkspaceEditor(
         const launchHasStubTranscript = Boolean(
           reusableTranscript.segments.length > 0,
         );
-        const prepStatusWasOverridden = prepState.status === "prep_failed";
-        const prepStatusForLog = prepStatusWasOverridden ? "preparing" : prepState.status;
-        const prepStepForLog = prepStatusWasOverridden ? "placing_initial_visuals" : prepState.step;
         // eslint-disable-next-line no-console
         console.log("[HammerPrep] trigger_reason", {
           instance_id: hammerRuntimeInstanceIdRef.current,
@@ -2560,9 +2555,8 @@ export default function HammerWorkspaceEditor(
           tick: triggerTick,
           persistence_mode: persistenceMode,
           hydration_ready: hydrationReady,
-          prep_status: prepStatusForLog,
-          prep_step: prepStepForLog,
-          prep_status_overridden: prepStatusWasOverridden,
+          prep_status: prepState.status,
+          prep_step: prepState.step,
           prep_attempt_nonce: prepAttemptNonce,
           ai_fallback_requested: prepAiFallbackRequested,
           workspace_id: reuseLaunchContext.workspace_id,
@@ -2609,6 +2603,7 @@ export default function HammerWorkspaceEditor(
           const visualsSpan = run.span("visual_placements:ensure");
           let nextSnapshot = await reconcileTranscriptReuseVisualPlacements({
             snapshot: loadedPersistenceSnapshot,
+            transcriptId: reusableTranscript.transcript_id,
             ensure: () => ensureVisualPlacements({
               launchContext: reuseLaunchContext,
               transcriptSourceId: reusableTranscript.transcript_id,
@@ -2660,6 +2655,8 @@ export default function HammerWorkspaceEditor(
         } catch (error) {
           if (!isPrepExecutionActive(executionId)) return;
           const message = toErrorMessage(error, "Hammer could not prepare initial visual placements.");
+          setPrepFailureKind("session_open_failed");
+          setPrepFailureCode("hammer_visual_placement_preparation_failed");
           setPrepState(createHammerPrepState("prep_failed", null, message));
           setShowPreparedHandoff(false);
           run.error("reuse_stub_transcript:failed", { message });

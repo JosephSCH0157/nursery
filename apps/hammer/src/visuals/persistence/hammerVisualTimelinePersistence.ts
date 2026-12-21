@@ -62,7 +62,7 @@ function normalizeSourceMode(value: unknown): HammerVisualSourceMode {
   return value === "manual" || value === "seeded" ? value : "packaging";
 }
 
-function normalizePackagingIntent(value: unknown, clips: HammerVisualClip[]) {
+export function normalizePackagingIntent(value: unknown, clips: HammerVisualClip[]) {
   const row = readRecord(value);
   const legacyIntro = clips.find((clip) => clip.system_type === "intro") ?? null;
   const legacyOutro = clips.find((clip) => clip.system_type === "outro") ?? null;
