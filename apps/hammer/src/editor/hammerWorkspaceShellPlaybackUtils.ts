@@ -56,7 +56,7 @@ export function resolvePlaybackWindowProgress(args: {
   shouldLoop: boolean;
   shouldStop: boolean;
 } {
-  const clamped = Math.max(0, Math.min(args.timelineDurationSec, roundToTenth(args.nextTimeSec)));
+  const clamped = Math.max(0, Math.min(args.timelineDurationSec, args.nextTimeSec));
   if (!args.playbackWindow) {
     return {
       nextPlayheadSec: clamped,
@@ -65,8 +65,8 @@ export function resolvePlaybackWindowProgress(args: {
     };
   }
 
-  const windowStart = Math.max(0, Math.min(args.timelineDurationSec, roundToTenth(args.playbackWindow.startSec)));
-  const windowEnd = Math.max(windowStart, Math.min(args.timelineDurationSec, roundToTenth(args.playbackWindow.endSec)));
+  const windowStart = Math.max(0, Math.min(args.timelineDurationSec, args.playbackWindow.startSec));
+  const windowEnd = Math.max(windowStart, Math.min(args.timelineDurationSec, args.playbackWindow.endSec));
   if (clamped < windowStart) {
     return {
       nextPlayheadSec: windowStart,

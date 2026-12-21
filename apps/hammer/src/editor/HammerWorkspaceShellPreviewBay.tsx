@@ -14,6 +14,7 @@ import {
 import type { PlacementFrameAnalysisAuthority } from "../features/auto-placement/placementFrameAnalysisAuthority";
 import { sameFaceAnalysisFrame } from "../features/eye-contact-assist/analysis/faceAnalysisAuthority";
 import VisualPreviewComposer, { type VisualPreviewOverlayModel } from "../visuals/components/VisualPreviewComposer";
+import { explainBackgroundDegradation } from "../features/visual-effects/render/backgroundEffectStatusSummary";
 import { isAutoPlacementDebugFlagEnabled } from "./hammerAutoPlacementDebugFlag";
 import { isAnalysisFrameAtCompositionTime } from "./hammerAutoPreviewPosition";
 import { resolveHammerPreviewPerformanceMediaOverride } from "./hammerPreviewPerformanceMediaOverride";
@@ -231,7 +232,9 @@ export default function HammerWorkspaceShellPreviewBay(props: { vm: HammerWorksp
         ? ({ label: "Unavailable", state: "unavailable" } as const)
         : ({ label: "Refining", state: "refining" } as const);
     }
-    if (backgroundRuntimeStatus.degradedReason) return { label: "Degraded", state: "degraded" } as const;
+    if (backgroundRuntimeStatus.degradedReason) return {
+      label: `Degraded · ${explainBackgroundDegradation(backgroundRuntimeStatus.degradedReason)}`, state: "degraded",
+    } as const;
     return { label: "Live", state: "live" } as const;
   }, [backgroundRuntimeStatus, videoReady, vm.backgroundEffect.enabled]);
   const automaticPlacementEnabled = vm.automaticPlacement?.enabled ?? false;
@@ -514,9 +517,9 @@ export default function HammerWorkspaceShellPreviewBay(props: { vm: HammerWorksp
             onStatus={vm.eyeContactAssist.onStatus}
             faceAnalysisResult={faceAnalysisResult}
           />
-          <div className="hammer-preview-surface__label">{vm.previewSurfaceLabel}</div>
           <div className={`hammer-preview-health-chip is-${previewHealth.state}`} role="status">{previewHealth.label}</div>
           <VisualPreviewComposer
+            baseLabel={vm.previewSurfaceLabel}
             overlays={vm.visualPreview.overlays}
             emptyStateMessage={vm.visualPreview.emptyStateMessage}
             editable={vm.visualPreview.isAuthority && vm.visualPreview.editable}

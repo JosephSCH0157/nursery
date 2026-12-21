@@ -10,6 +10,9 @@ export default function HammerWorkspaceShellToolBay(props: { contexts: HammerToo
     <>
       {props.contexts.completion ? <HammerTypedPassCompletionHeader context={props.contexts.completion} /> : null}
       <div className="hammer-bay-body" data-hammer-routed-surface={routedSurface}>
+        {props.contexts.completion?.data.reviewHint && (
+          <div className="hammer-tool-hint">{props.contexts.completion.data.reviewHint}</div>
+        )}
         {props.shortsSurface ?? (props.contexts.body ? <HammerTypedToolBayBody context={props.contexts.body} /> : null)}
       </div>
     </>

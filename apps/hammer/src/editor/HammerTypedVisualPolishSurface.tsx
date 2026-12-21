@@ -1,4 +1,5 @@
 import type { JSX } from "react";
+import { explainBackgroundDegradation } from "../features/visual-effects/render/backgroundEffectStatusSummary";
 import type { HammerVisualPolishToolBayContext } from "./hammerToolBayContext";
 import type { BackgroundBlurSettings } from "../features/visual-effects/types";
 import type { HammerVisualLutPreset } from "./hammerWorkspaceShellCore";
@@ -200,12 +201,10 @@ export function HammerTypedVisualPolishSurface(props: { context: HammerVisualPol
                       <span>Background Blur</span>
                     </label>
                     <div className="hammer-tool-hint">
-                      {visualBackgroundBlur
-                        ? ((visualBackgroundBlurRuntimeStatus?.degradedReason === "reusing_recent_mask"
-                          || visualBackgroundBlurRuntimeStatus?.degradedReason === "replacement_degraded_under_load"
-                          || visualBackgroundBlurRuntimeStatus?.degradedReason === "replacement_downgraded_to_blur")
-                          ? "Using fallback"
-                          : visualBackgroundBlurRuntimeStatus?.statusMessage
+                      {visualBackgroundBlurRuntimeStatus?.degradedReason
+                        ? explainBackgroundDegradation(visualBackgroundBlurRuntimeStatus.degradedReason)
+                        : visualBackgroundBlur
+                        ? (visualBackgroundBlurRuntimeStatus?.statusMessage
                           ? "Preparing blur..."
                           : visualBackgroundBlurRuntimeStatus?.mask?.status === "ok"
                           ? "Blur active"

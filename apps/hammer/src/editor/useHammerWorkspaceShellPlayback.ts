@@ -391,7 +391,7 @@ export function useHammerWorkspaceShellPlayback(
       return;
     }
 
-    const nextPlayheadSec = roundToTenth(audibleTarget);
+    const nextPlayheadSec = audibleTarget;
     args.setPlayheadSec(nextPlayheadSec);
     if (
       args.previewAudioRef.current
@@ -472,7 +472,7 @@ export function useHammerWorkspaceShellPlayback(
     );
     const targetMediaTime = args.resolveMediaTimeForTransportTime(targetTransportTime);
     if (Math.abs(args.playheadSec - targetTransportTime) >= SCRUB_SEEK_THRESHOLD_SEC) {
-      args.setPlayheadSec(roundToTenth(targetTransportTime));
+      args.setPlayheadSec(targetTransportTime);
     }
     const shouldSynchronizeCurrentTime = (
       srcChanged
@@ -665,7 +665,7 @@ export function useHammerWorkspaceShellPlayback(
           window.clearInterval(intervalId);
           args.setIsPlaybackActive(false);
         }
-        return roundToTenth(transportProgress.nextPlayheadSec);
+        return transportProgress.nextPlayheadSec;
       });
     }, 100);
 
@@ -693,11 +693,8 @@ export function useHammerWorkspaceShellPlayback(
 
   const handlePlaybackProgress = useCallback((nextTimeSec: number): void => {
     const transportProgress = resolvePlaybackTransportProgress(args.resolveTransportTimeForMediaTime(nextTimeSec));
-    const nextPlayhead = roundToTenth(transportProgress.nextPlayheadSec);
-
-    args.setPlayheadSec((current) => (
-      Math.abs(current - nextPlayhead) >= SCRUB_SEEK_THRESHOLD_SEC ? nextPlayhead : current
-    ));
+    // Visual intervals are half-open and can start between display ticks.
+    args.setPlayheadSec(transportProgress.nextPlayheadSec);
 
     if (
       args.previewAudioRef.current
@@ -746,7 +743,7 @@ export function useHammerWorkspaceShellPlayback(
       args.setPlayheadSec(Math.min(transportProgress.nextPlayheadSec, args.playbackTransportDurationSec));
       return;
     }
-    args.setPlayheadSec(roundToTenth(transportProgress.nextPlayheadSec));
+    args.setPlayheadSec(transportProgress.nextPlayheadSec);
   }, [
     args.playbackMediaDurationSec,
     args.playbackTransportDurationSec,
@@ -822,7 +819,7 @@ export function useHammerWorkspaceShellPlayback(
         );
       }
       if (Math.abs(args.playheadSec - activationProgress.nextPlayheadSec) > PLAYHEAD_WINDOW_EPSILON_SEC) {
-        args.setPlayheadSec(roundToTenth(activationProgress.nextPlayheadSec));
+        args.setPlayheadSec(activationProgress.nextPlayheadSec);
       }
     }
     args.setTranscriptTimingHint(null);
@@ -878,7 +875,7 @@ export function useHammerWorkspaceShellPlayback(
     origin: "timeline" | "playhead" = "timeline",
     options?: { snapToBoundary?: boolean },
   ): void => {
-    const clamped = Math.max(0, Math.min(args.timelineDurationSec, roundToTenth(nextTimeSec)));
+    const clamped = Math.max(0, Math.min(args.timelineDurationSec, nextTimeSec));
     const snapped = options?.snapToBoundary === true
       ? snapPlayheadToBoundary({
         nextPlayheadSec: clamped,
@@ -890,7 +887,7 @@ export function useHammerWorkspaceShellPlayback(
     const transportTarget = audibleTarget ?? args.playbackTransportDurationSec;
     const mediaTarget = args.resolveMediaTimeForTransportTime(transportTarget);
     args.selectionOriginRef.current = origin;
-    args.setPlayheadSec(roundToTenth(transportTarget));
+    args.setPlayheadSec(transportTarget);
     const previewAudio = args.previewAudioRef.current;
     if (previewAudio) {
       seekPreviewAudioWithOptionalSeamFade({ audio: previewAudio, targetTime: mediaTarget, applySeamFade: false });

@@ -335,7 +335,7 @@ export type HammerExportToolBayContext = SurfaceContext<"export", {
   savedPackage: HammerPreparedReleaseSummary | null;
   error: string | null;
 }, ReleaseCommands>;
-export type HammerPassCompletionToolBayContext = SurfaceContext<"pass_completion", { passLabel: string; passStatus: string; complete: boolean }, PassCompletionCommands>;
+export type HammerPassCompletionToolBayContext = SurfaceContext<"pass_completion", { passLabel: string; passStatus: string; reviewHint?: string; complete: boolean }, PassCompletionCommands>;
 export type HammerUnsupportedToolBayContext = Readonly<{
   surface: "unsupported";
   route: HammerToolBayRouteDecision;

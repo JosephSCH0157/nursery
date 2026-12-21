@@ -17,9 +17,9 @@ import type {
   HammerPersistedVisualPlacements,
 } from "../persistence/hammerPersistenceContract";
 import type { HammerVisualTimelineState } from "../visuals/model/hammerVisualTypes";
-import { selectClipById, selectPrimaryActiveClipAtTime, selectPreviewClips } from "../visuals/state/hammerVisualSelectors";
+import { selectClipById, selectPrimaryActiveClipAtTime } from "../visuals/state/hammerVisualSelectors";
+import { projectPlaybackLayers, useHammerVisualPlayback, useVisualCutClock } from "./useHammerVisualPlayback";
 import type { VisualClipBlockModel } from "../visuals/components/VisualClipBlock";
-import type { VisualPreviewOverlayModel } from "../visuals/components/VisualPreviewComposer";
 import { SEGMENTATION_PROVIDER_DESCRIPTORS, resolveSegmentationProviderDescriptor } from "../features/visual-effects/providers/segmentationProviderRegistry";
 import { PlacementFrameAnalysisAuthority } from "../features/auto-placement/placementFrameAnalysisAuthority";
 import type { HammerPreparedNextStepActionId } from "./hammerPreparedHandoff";
@@ -85,7 +85,6 @@ import {
 } from "./hammerLinkedSelection";
 import {
   SCRUB_RATE_OPTIONS,
-  SCRUB_SEEK_THRESHOLD_SEC,
   type HammerPlaybackTargetRange,
   type HammerPlaybackWindow,
   type HammerScrubRate,
@@ -182,7 +181,6 @@ import {
   PACKAGING_INTRO_ENTRY_ID,
   PACKAGING_LOGO_ENTRY_ID,
   PACKAGING_OUTRO_ENTRY_ID,
-  resolveImageAnimationClass,
   resolvePlacementAnimationPreset,
   resolvePlacementGeometry,
 } from "./hammerWorkspaceShellVisualUtils";
@@ -251,7 +249,6 @@ import {
   type HammerVisualTimelineAction,
 } from "./hammerWorkspaceMutationGateway";
 import {
-  appendUniquePaths,
   createFallbackEditPlan,
   deriveAssetKind,
   formatBytes,
@@ -1070,6 +1067,8 @@ function HammerWorkspaceShellWithContext(
     selectionOriginRef.current = "playhead";
     handlePlaybackProgress(nextTimeSec);
   }, [handlePlaybackProgress]);
+  useVisualCutClock(compositionVisualTimeline, isPlaybackActive && packagingTransport.phase === "composition",
+    compositionPlayheadSec, compositionOffsetSec, previewAudioRef, resolveTransportTimeForActiveMediaTime, handlePlaybackProgressWithOrigin);
   const seekPlayheadToTime = useCallback((
     nextTimeSec: number,
     origin: "timeline" | "playhead" = "timeline",
@@ -1424,13 +1423,9 @@ function HammerWorkspaceShellWithContext(
     if (packagingTransport.phase === "outro") {
       return `Packaging outro (${packagingTransport.outroDurationSec.toFixed(1)}s)`;
     }
-    if (playheadPrimaryVisualClip && isVisualPreviewAuthority) {
-      const visualLabel = playheadPrimaryVisualClip.label?.trim() || playheadPrimaryVisualClip.clip_id;
-      return `Active visual: ${visualLabel} (${playheadPrimaryVisualClip.start_sec.toFixed(1)}s-${playheadPrimaryVisualClip.end_sec.toFixed(1)}s)`;
-    }
     const fallback = resolvePreviewLabel(playheadSegment, compositionPlayheadSec, Boolean(effectivePlaybackMediaSrc) && !["idle", "failed"].includes(playbackReadiness.status));
     return fallback.length > 120 ? `${fallback.slice(0, 117)}...` : fallback;
-  }, [compositionPlayheadSec, effectivePlaybackMediaSrc, isVisualPreviewAuthority, packagingTransport.introDurationSec, packagingTransport.outroDurationSec, packagingTransport.phase, playbackReadiness.status, playheadPrimaryVisualClip, playheadSegment]);
+  }, [compositionPlayheadSec, effectivePlaybackMediaSrc, packagingTransport.introDurationSec, packagingTransport.outroDurationSec, packagingTransport.phase, playbackReadiness.status, playheadSegment]);
 
   useEffect(() => {
     if (!previewSurfaceRef.current) return;
@@ -1452,62 +1447,12 @@ function HammerWorkspaceShellWithContext(
     [visualBackgroundBlurProviderId],
   );
 
-  const activePreviewOverlays = useMemo<VisualPreviewOverlayModel[]>(() => {
-    if (!compositionVisualTimeline) return [];
-    if (packagingTransport.phase !== "composition") return [];
-    const clipCandidates = selectPreviewClips({
-      state: compositionVisualTimeline,
-      playheadSec: compositionPlayheadSec,
-      isPlaybackActive,
-      isScrubbing,
-    });
-    const overlays = clipCandidates
-      .map((clip): VisualPreviewOverlayModel | null => {
-        const asset = clip.asset_id ? (visualAssetsById.get(clip.asset_id) ?? null) : null;
-        const kind = deriveAssetKind({
-          visualMode: clip.visual_mode,
-          assetPath: asset?.path ?? null,
-        });
-        if (kind !== "image" && kind !== "broll" && kind !== "reference_clip") return null;
-        const transform = previewAutoPositionOverrides[clip.clip_id]
-          ?? imagePlacementTransforms[clip.clip_id]
-          ?? geometryToTransform(clip.geometry);
-        return {
-          clip_id: clip.clip_id,
-          label: clip.label ?? asset?.label ?? asset?.asset_ref ?? clip.entry_id ?? clip.clip_id,
-          kind: kind === "image" ? "image" : "broll",
-          src: asset?.path ? (sourceDeskPreviewUrls[asset.path] ?? null) : null,
-          asset_path: asset?.path ?? null,
-          asset_id: clip.asset_id ?? null,
-          left_pct: transform.leftPct,
-          top_pct: transform.topPct,
-          width_pct: transform.widthPct,
-          height_pct: transform.heightPct,
-          z_index: clip.z_index,
-          opacity: clip.opacity,
-          fit_mode: clip.fit_mode ?? "contain",
-          animation_class: resolveImageAnimationClass(clip.animation.preset),
-          selected: clip.clip_id === linkedPrimaryVisualId,
-          dimmed: linkedVisualIdSet.size > 0 && !linkedVisualIdSet.has(clip.clip_id),
-        };
-      })
-      .filter((item): item is VisualPreviewOverlayModel => item !== null);
-    return overlays.sort((left, right) => left.z_index - right.z_index);
-  }, [
-    compositionPlayheadSec,
-    compositionVisualTimeline,
-    imagePlacementTransforms,
-    previewAutoPositionOverrides,
-    isPlaybackActive,
-    isScrubbing,
-    packagingTransport.phase,
-    effectiveSelectedClipId,
-    selectedClipId,
-    linkedPrimaryVisualId,
-    linkedVisualIdSet,
-    sourceDeskPreviewUrls,
-    visualAssetsById,
-  ]);
+  const playbackLayers = useHammerVisualPlayback(launchContext.workspace_id, launchContext.workpiece_id,
+    compositionVisualTimeline, compositionPlayheadSec, packagingTransport.phase === "composition");
+  const activePreviewOverlays = projectPlaybackLayers(playbackLayers, {
+    compositionOffsetSec, compositionPlayheadSec, isPlaybackActive, isScrubbing, scrubRate,
+    imagePlacementTransforms, previewAutoPositionOverrides, linkedPrimaryVisualId, linkedVisualIdSet, visualAssetsById,
+  });
 
   useHammerImagePlacementListScroll({ active: editorMode === "images", cardRefs: visualPlacementCardRefs, revealRequest: visualPlacementRevealRequest });
 
@@ -1516,80 +1461,6 @@ function HammerWorkspaceShellWithContext(
     if (sourceVisualPlacementItems.some((item) => item.id === selectedClipId)) return;
     setSelectedClipId(null);
   }, [selectedClipId, sourceVisualPlacementItems]);
-  useEffect(() => {
-    if (!import.meta.env.DEV) return;
-    const expectedClipId = playheadPrimaryVisualClip?.clip_id ?? null;
-    const renderedClipId = activePreviewOverlays.at(-1)?.clip_id ?? null;
-    if (!expectedClipId) {
-      if (renderedClipId) {
-        console.warn("[HammerVisuals] preview rendered without an active timeline clip", {
-          rendered_clip_id: renderedClipId,
-          playhead_sec: playheadSec,
-        });
-      }
-      return;
-    }
-    const activeTimelineClip = compositionVisualTimeline
-      ? selectClipById(compositionVisualTimeline, expectedClipId)
-      : null;
-    if (!activeTimelineClip) {
-      console.warn("[HammerVisuals] active playhead clip is missing from canonical timeline", {
-        active_clip_id: expectedClipId,
-        playhead_sec: playheadSec,
-      });
-      return;
-    }
-    if (renderedClipId !== activeTimelineClip.clip_id) {
-      console.warn("[HammerVisuals] preview render mismatch", {
-        active_clip_id: activeTimelineClip.clip_id,
-        rendered_clip_id: renderedClipId,
-        playhead_sec: playheadSec,
-      });
-    }
-  }, [activePreviewOverlays, compositionPlayheadSec, compositionVisualTimeline, playheadPrimaryVisualClip]);
-  useEffect(() => {
-    if (currentPass !== "image_placement") return;
-    if (selectedClipId) return;
-    const firstItem = sourceImageItems[0] ?? null;
-    if (!firstItem) return;
-    setSelectedClipId(firstItem.id);
-  }, [currentPass, selectedClipId, sourceImageItems]);
-  useEffect(() => {
-    for (const overlay of activePreviewOverlays) {
-      if (overlay.kind !== "broll") continue;
-      const node = previewBrollVideoRefs.current.get(overlay.clip_id) ?? null;
-      if (!node) continue;
-      const clip = compositionVisualTimeline
-        ? selectClipById(compositionVisualTimeline, overlay.clip_id)
-        : null;
-      if (!clip) continue;
-      const localTime = Math.max(0, compositionPlayheadSec - clip.start_sec);
-      const seekThresholdSec = isScrubbing ? 0.015 : SCRUB_SEEK_THRESHOLD_SEC;
-      if (Math.abs(node.currentTime - localTime) > seekThresholdSec) {
-        node.currentTime = localTime;
-      }
-      node.playbackRate = isScrubbing ? scrubRate : 1;
-      if (isPlaybackActive || isScrubbing) {
-        void node.play().catch(() => undefined);
-      } else {
-        node.pause();
-      }
-    }
-  }, [activePreviewOverlays, compositionPlayheadSec, compositionVisualTimeline, isPlaybackActive, isScrubbing, scrubRate]);
-  const activePreviewOverlayAssetPaths = useMemo(() => {
-    if (!compositionVisualTimeline) return [] as string[];
-    const paths: string[] = [];
-    for (const overlay of activePreviewOverlays) {
-      const clip = selectClipById(compositionVisualTimeline, overlay.clip_id);
-      const assetPath = clip?.asset_id
-        ? (visualAssetsById.get(clip.asset_id)?.path ?? null)
-        : null;
-      if (assetPath) {
-        appendUniquePaths(paths, [assetPath]);
-      }
-    }
-    return paths;
-  }, [activePreviewOverlays, compositionVisualTimeline, visualAssetsById]);
   const sourceAssetItems = useMemo<HammerSourceAssetItem[]>(() => {
     const byId = new Map<string, HammerSourceAssetItem>();
     for (const placement of editableVisualPlacements?.placements ?? []) {
@@ -1895,7 +1766,6 @@ function HammerWorkspaceShellWithContext(
     sourceImageItems,
     sourceBrollItems,
     selectedImagePlacement,
-    activePreviewOverlayAssetPaths,
     selectedSourceDeskPreviewAssetPath,
     introOutroSelectedIntroPath,
     introOutroSelectedOutroPath,
@@ -3851,7 +3721,10 @@ const readinessStatusLabel = readinessVerdict.status === "ready"
 
   const shortsAuthority = buildHammerShortsToolBayAuthority({ workspaceId: launchContext.workspace_id, workpieceId: launchContext.workpiece_id, parentLabel: canonicalWorkpieceLabel, canonicalRecordingId: props.canonicalRecordingId, recordingRevisionId: props.recordingRevisionId, historyState: (props.historyEpochPersistenceAuthority ?? defaultHistoryEpochPersistence)?.getState() ?? null, historyEpochPending, editorState: historyController?.getState() ?? null, structuredTranscript: workspaceStructuredTranscript, transcriptSegments: editableTranscriptSegments, sourceMode: launchContext.source_mode, sessionId: launchContext.session_id ?? `${launchContext.workpiece_id}:shorts`, previewMode, transcriptSourceId, mediaRef, workspaceMapping, mediaSourceLabel, visualPreview: { white_balance: visualWhiteBalance, color_amount: visualColorAmount, background_blur: visualBackgroundBlur, eye_contact_assist_enabled: visualEyeContactAssistEnabled, eye_contact_assist_strength: visualEyeContactAssistStrength, background_blur_px: visualBackgroundBlurPx, background_blur_feather_px: visualBackgroundBlurFeatherPx, background_blur_temporal_smoothing: visualBackgroundBlurTemporalSmoothing, background_blur_subject_expansion_px: visualBackgroundBlurSubjectExpansionPx, background_blur_quality_mode: visualBackgroundBlurQualityMode, background_blur_fallback_mode: visualBackgroundBlurFallbackMode, background_blur_provider: visualBackgroundBlurProviderId, background_replace_enabled: visualBackgroundReplaceEnabled, background_replace_mode: visualBackgroundReplaceMode, background_replace_color: visualBackgroundReplaceColor, background_replace_image_url: visualBackgroundReplaceImageUrl, background_replace_image_asset_path: visualBackgroundReplaceImageAssetPath, background_replace_image_asset_id: visualBackgroundReplaceImageAssetId, background_replace_image_asset_type: visualBackgroundReplaceImageAssetPath ? "image" : null, background_wash_enabled: visualBackgroundWashEnabled, background_wash_dim_amount: visualBackgroundWashDimAmount, background_wash_desaturate_amount: visualBackgroundWashDesaturateAmount }, visualTimeline: editableVisualTimeline, visualPlacements: editableVisualPlacements, audioPolish: editableAudioPolish, studioRack: editableStudioRack });
 
-  const toolBayRuntimeContexts = assembleHammerToolBayRuntimeContexts({ audioFinalizationData: { compareMode: audioFinalizationCompareMode, voicePolish }, audioAdjustmentsData: { editableAudioPolish, persistedAudioCutCount, effectivePlaybackCutRegions, silenceSuggestionCount, editableStudioRack, studioRackPlaybackConfig, studioRackPlaybackBackendResolution, studioRackRenderConfig, studioRackRenderBackendResolution, studioRackRenderStatus, studioRackRenderAppliedModules, studioRackRenderDeferredModules, studioRackEnabledModuleCount, studioRackComparePreviewStatusLabel, studioRackOpen, podcastMasterLayer, podcastMasterUiStatus, audioLevelingEnabled, audioNoiseReductionEnabled }, captionsData: { activeCaptionArtifactText, activeCaptionMode, activeCaptionState, captionActiveModeLabel, captionActiveModeSourceLabel, captionArtifactStatusLabel, captionBuildFeedback, captionBuildFreshness, captionBuildState, captionBuiltSummary, captionBuiltTone, captionDiscardConsequenceLabel, captionEditedBasisDetail, captionEditedChangeSummary, captionEditedState, captionEditedSummary, captionEditedTone, captionEditorRefs, captionFormatting, captionRebuildConsequenceLabel, captionReleasePrepSafetyDetail, captionReleasePrepSafetyLabel, captionReleasePrepSafetyState, captionReleaseSourceLabel, captionSourceLabel, selectedCaptionArtifactFormat }, metadataData: { detailTag }, transcriptReviewData: { activeReviewKind, fillerCandidateCards, fillerActiveCandidateIndex, fillerDecisionInFlight, retakeCandidateCards, retakeActiveCandidateIndex, retakeDecisionInFlight, candidateReceiptByKind, candidateProposedRemovalById, activeFillerCandidateCard, activeRetakeCandidateCard, hasSilenceSuggestionAnalysis, silenceCutSuggestions, visibleSilenceCutSuggestions, deadAirThresholdSec, deadAirAnalysis, deadAirApplyInFlight, fillerCleanupOptions, retakeCleanupOptions, silenceSuggestionCount, activeFillerCandidateDiffOps, selectedTranscriptRange }, transcriptPolishData: { gapCleanupOptions, fillerCleanupOptions, retakeCleanupOptions, speakerSoloOptions, speakerInterviewOptions, speakerMonologueOptions, speakerPanelOptions, cleanupPreview, cleanupPreviewSummary, cleanupReceipt, editableTranscriptSegments, speakerOptions, hasTranscriptSelection, transcriptSelectionRange, polishStrength }, packagingData: { selectedIntroPath: introOutroSelectedIntroPath, selectedOutroPath: introOutroSelectedOutroPath, selectedIntroAssetId: introOutroSelection.intro_asset_id, selectedOutroAssetId: introOutroSelection.outro_asset_id, introPlaced: Boolean(packagingIntroPlacement), outroPlaced: Boolean(packagingOutroPlacement), logoAssetPath: packagingLogoAssetPath, logoPlaced: Boolean(packagingLogoPlacement), logoPosition: packagingLogoPosition, logoSize: packagingLogoSize, sourceImageLibraryItems, logoPositionOptions: LOGO_POSITION_OPTIONS, logoSizeOptions: LOGO_SIZE_OPTIONS, introEntryId: PACKAGING_INTRO_ENTRY_ID, outroEntryId: PACKAGING_OUTRO_ENTRY_ID }, finishingData: { checklist: finishingChecklist }, imageInspectorData: isHammerSelectedImageContext(selectedVisualContext) && imageInspectorPlacement && selectedVisualClip ? { selectedVisual: selectedVisualContext, placementId: selectedVisualContext.placementId, placement: imageInspectorPlacement, transform: selectedImagePlacementTransform, selectedClip: selectedVisualClip, selectedAnchorSegment: selectedVisualAnchorSegment, selectedAnchorSegmentId: selectedVisualAnchorSegmentId, anchorTextDraft, anchorLabelDraft, autoPlacementDebugEnabled, selectedAutoPreviewActive, previewAutoPositionStatus, previewDiagnostics: previewDiagnosticsSummary, episodeHealth: episodeHealthSnapshot } : null, visualPolishData: { activeExposureAdjustment, activeLookPreset, backgroundBlurProviderDescriptor, segmentationProviderDescriptors: SEGMENTATION_PROVIDER_DESCRIPTORS, sourceImageLibraryItems, selectedBackgroundReplacementAssetId, uploadingCategory, visualBackgroundBlur, visualBackgroundBlurDebugMask, visualBackgroundMaskPreviewMode, visualBackgroundMaskPreviewStage, visualBackgroundBlurFallbackMode, visualBackgroundBlurFeatherPx, visualBackgroundBlurSubjectExpansionPx, visualBackgroundBlurPx, visualBackgroundBlurQualityMode, visualBackgroundBlurRuntimeStatus, visualBackgroundBlurStatusSummary, visualBackgroundBlurTemporalSmoothing, visualBackgroundReplaceColor, visualBackgroundReplaceEnabled, visualBackgroundReplaceImageAssetPath, visualBackgroundReplaceImageAssetId, visualBackgroundReplaceImageUrl, visualBackgroundReplaceMode, visualBackgroundWashDesaturateAmount, visualBackgroundWashDimAmount, visualBackgroundWashEnabled, visualColorAmount, visualEyeContactAssistDebugOverlay, visualEyeContactAssistEnabled, visualEyeContactAssistRuntimeStatus, visualEyeContactAssistStatusSummary, visualEyeContactAssistStrength, visualWhiteBalance }, brollReferenceData: isHammerSelectedBrollReferenceContext(selectedVisualContext) && imageInspectorPlacement && selectedVisualClip ? { selectedVisual: selectedVisualContext, placementId: selectedVisualContext.placementId, placement: { id: imageInspectorPlacement.id, kind: selectedVisualContext.kind, label: imageInspectorPlacement.label, startSec: imageInspectorPlacement.startSec, endSec: imageInspectorPlacement.endSec }, selectedClip: selectedVisualClip, placedVisualCount: editableVisualPlacements?.placements.length ?? 0, resolvedBrollBindingItems, unresolvedBrollSuggestionItems, boundAttentionQueue, boundAttentionSummary, selectedBoundBrollInspectorState, selectedBoundBrollOperationId, selectedTransitionBoundObject, sourceBrollItems, videoSnapMode } : null, selectedVisualContext, visualPolishCommands: { applyLookPresetSelection, applyExposureAdjustment, commitBackgroundEffect, setVisualBackgroundBlur, setVisualBackgroundBlurDebugMask, setVisualBackgroundMaskPreviewMode, setVisualBackgroundMaskPreviewStage, setVisualBackgroundBlurFallbackMode, setVisualBackgroundBlurFeatherPx, setVisualBackgroundBlurSubjectExpansionPx, setVisualBackgroundBlurProviderId, setVisualBackgroundBlurPx, setVisualBackgroundBlurQualityMode, setVisualBackgroundBlurRuntimeStatus, setVisualBackgroundBlurTemporalSmoothing, setVisualBackgroundReplaceColor, setVisualBackgroundReplaceEnabled, setVisualBackgroundReplaceImageAssetPath, setVisualBackgroundReplaceImageAssetId, setVisualBackgroundReplaceImageUrl, setVisualBackgroundReplaceMode, setVisualBackgroundWashDesaturateAmount, setVisualBackgroundWashDimAmount, setVisualBackgroundWashEnabled, setVisualColorAmount, setVisualEyeContactAssistDebugOverlay, setVisualEyeContactAssistEnabled, setVisualEyeContactAssistRuntimeStatus, setVisualEyeContactAssistStrength, setVisualWhiteBalance, setFocusOverride, handleSourceDeskUpload }, imageInspectorCommands: { focus: setFocusOverride, previewAutoPosition, resetPreviewAutoPosition, setAnchorTextDraft, setAnchorLabelDraft, commitAnchor: commitVisualAnchorRefinement, commitTiming: commitVisualPlacementWindow, shiftTiming: updateVisualPlacementTiming, removePlacement: removeVisualPlacementWithDiagnostics, updateTransformDraft: updateImagePlacementTransform, commitTransform: commitImagePlacementTransform }, brollCommands: { removePlacement: removeVisualPlacementWithDiagnostics, addMinimalTransition, navigateBoundAttention, focusBoundAttentionOperation, moveResolvedBrollBinding, trimResolvedBrollBinding, replaceResolvedBrollBinding, revertResolvedBrollBinding, resolveHearthBrollSuggestion, discardHearthBrollSuggestion, setTranscriptTimingHint, setVideoSnapMode, setFocusOverride }, referenceClipCommands: { removePlacement: removeVisualPlacementWithDiagnostics, addMinimalTransition, navigateBoundAttention, focusBoundAttentionOperation, moveResolvedBrollBinding, trimResolvedBrollBinding, replaceResolvedBrollBinding, revertResolvedBrollBinding, resolveHearthBrollSuggestion, discardHearthBrollSuggestion, setTranscriptTimingHint, setVideoSnapMode, setFocusOverride }, audioFinalizationCommands: { setVoiceCleanupEnabled, setVoiceFixEnabled: setVoicePolishFixEnabled, applyVoicePreset: applyVoicePolishPreset, setCompareMode: setAudioFinalizationCompare, setDeEsserStrength: setVoicePolishDeEsserStrength, setEqProfile: setVoicePolishEqProfile }, audioAdjustmentCommands: { focusTool: () => setFocusOverride("tool-focus"), applyPodcastMaster: applyPodcastMasterPass, toggleRack: () => setStudioRackOpen((current) => !current), setRackEnabled: setStudioRackEnabled, setRackBypassed: setStudioRackBypassed, setRackBackend: setStudioRackBackend, setModuleEnabled: setStudioRackModuleEnabled, setModuleBypassed: setStudioRackModuleBypassed, applyRackMutation: applyStudioRackMutation, setLevelingEnabled: setAudioLevelingEnabled, setNoiseReductionEnabled: setAudioNoiseReductionEnabled }, captionCommands: { focusTool: () => setFocusOverride("tool-focus"), buildCaptions: handleRebuildCaptionArtifacts, enableEdits: handleEnableCaptionEdits, selectMode: setActiveCaptionArtifactMode, discardEdits: handleDiscardEditedCaptions, updateFormatting: setCaptionFormatting, selectArtifactFormat: setSelectedCaptionArtifactFormat, editCaption: handleEditCaptionChunkText, splitCaption: handleSplitEditedCaptionChunk, mergeCaption: handleMergeEditedCaptionChunk, normalizePunctuation: handleNormalizeEditedCaptionChunkPunctuation, toggleSpeakerLabel: handleToggleEditedCaptionChunkSpeakerLabel }, metadataCommands: { focusTool: () => setFocusOverride("tool-focus"), setTag: setDetailTag }, transcriptReviewCommands: { setActiveReviewKind, updateCandidateProposedRemoval, handleCandidateDecision, acceptSilenceCutSuggestion, dismissSilenceCutSuggestion, setDeadAirThresholdSec, analyzeDeadAirClosure, applyDeadAirClosureBatch, setFillerCleanupOptions, setRetakeCleanupOptions, setFocusOverride, setActiveTranscriptToolSection, refreshCleanupCandidateQueue, seekPlayheadToTime }, transcriptPolishCommands: { setGapCleanupOptions, setFillerCleanupOptions, setRetakeCleanupOptions, setSpeakerSoloOptions, setSpeakerInterviewOptions, setSpeakerMonologueOptions, setSpeakerPanelOptions, setCleanupPreview, applyCleanup, previewQuickClean, previewRemoveFillers, previewRemoveRetakes, previewShortenGaps, previewSpeakerInterview, previewSpeakerMonologue, previewSpeakerPanel, previewSpeakerSolo, setFocusOverride, setPolishStrength }, packagingCommands: { focusTool: () => setFocusOverride("tool-focus"), applyIntro: applyIntroPlacement, applyOutro: applyOutroPlacement, removePlacement: removePackagingPlacementWithDiagnostics, updateLogoStyle: applyLogoOverlayStyle, toggleLogo: toggleLogoOverlay }, finishingCommands: { focusTool: () => setFocusOverride("tool-focus"), setReviewFlag: (flag: "transcript" | "visual" | "audio", complete: boolean) => setFinishingChecklist((current) => flag === "transcript" ? { ...current, transcriptReviewed: complete } : flag === "visual" ? { ...current, visualsReviewed: complete } : { ...current, audioReviewed: complete }) }, route: toolBayRouteDecision, passLabel: currentPassMeta.label, passStatus: currentPassSelectorResult.status, markPassComplete: markCurrentPassComplete, readinessData: { summaryAreas: readySummaryAreas, readinessLabel: readinessStatusLabel, blockerCount: readinessVerdict.counts.blocking, reviewCount: readinessVerdict.counts.review, exportStatusLabel, sending: releasePrepSaving, loading: releasePrepLoading, blocked: readinessVerdict.status === "blocked", sendLabel: sendToQuenchButtonLabel, handoffStatus: quenchHandoffStatus }, exportData: { handoffAvailable: Boolean(releasePrepOpenHref), openHref: releasePrepOpenHref, exportStatusLabel, readinessLabel: readinessStatusLabel, readinessStatus: readinessVerdict.status, blockerCount: readinessVerdict.counts.blocking, reviewCount: readinessVerdict.counts.review, outputSelectionSummary, previewTruthPosture, exportTruthPosture, handoffTruthPosture, unresolvedBrollCount: unresolvedBrollSuggestionItems.length, blockingReasons: readinessVerdict.blockingReasons, reviewReasons: readinessVerdict.reviewReasons, captionSafetyState: captionReleasePrepSafetyState, captionSafetyLabel: captionReleasePrepSafetyLabel, captionSummaryLine: captionReleasePrepSummaryLine, captionSourceLabel, captionSafetyDetail: captionReleasePrepSafetyDetail, renderStatus: studioRackRenderStatus ? { message: studioRackRenderStatus.message, requestedBackend: studioRackRenderStatus.requestedBackend, resolvedBackend: studioRackRenderStatus.resolvedBackend, status: studioRackRenderStatus.status, outputWorkpiecePath: studioRackRenderStatus.outputWorkpiecePath ?? null, appliedModules: studioRackRenderAppliedModules, deferredModules: studioRackRenderDeferredModules } : null, loading: releasePrepLoading, sending: releasePrepSaving, sendLabel: sendToQuenchButtonLabel, preparedPackage: loadedPreparedPackage?.preparedAt ? { preparedAt: loadedPreparedPackage.preparedAt, overallStatus: loadedPreparedPackage.overallStatus, subtitleArtifactCount: 0, transcriptFingerprint: loadedPreparedPackage.transcript.fingerprint ?? null } : null, exportTruthState, staleReasons: releasePrepStaleReasons, handoffStatus: quenchHandoffStatus, savedPackage: releasePrepSaved ? { preparedAt: releasePrepSaved.preparedAt, overallStatus: releasePrepSaved.overallStatus, subtitleArtifactCount: releasePrepSaved.subtitleArtifactCount, transcriptFingerprint: null } : null, error: releasePrepError }, focusIssue: focusReadinessIssue, sendToQuench: handleSendToQuench, }); return (
+  const toolBayRuntimeContexts = assembleHammerToolBayRuntimeContexts({ audioFinalizationData: { compareMode: audioFinalizationCompareMode, voicePolish }, audioAdjustmentsData: { editableAudioPolish, persistedAudioCutCount, effectivePlaybackCutRegions, silenceSuggestionCount, editableStudioRack, studioRackPlaybackConfig, studioRackPlaybackBackendResolution, studioRackRenderConfig, studioRackRenderBackendResolution, studioRackRenderStatus, studioRackRenderAppliedModules, studioRackRenderDeferredModules, studioRackEnabledModuleCount, studioRackComparePreviewStatusLabel, studioRackOpen, podcastMasterLayer, podcastMasterUiStatus, audioLevelingEnabled, audioNoiseReductionEnabled }, captionsData: { activeCaptionArtifactText, activeCaptionMode, activeCaptionState, captionActiveModeLabel, captionActiveModeSourceLabel, captionArtifactStatusLabel, captionBuildFeedback, captionBuildFreshness, captionBuildState, captionBuiltSummary, captionBuiltTone, captionDiscardConsequenceLabel, captionEditedBasisDetail, captionEditedChangeSummary, captionEditedState, captionEditedSummary, captionEditedTone, captionEditorRefs, captionFormatting, captionRebuildConsequenceLabel, captionReleasePrepSafetyDetail, captionReleasePrepSafetyLabel, captionReleasePrepSafetyState, captionReleaseSourceLabel, captionSourceLabel, selectedCaptionArtifactFormat }, metadataData: { detailTag }, transcriptReviewData: { activeReviewKind, fillerCandidateCards, fillerActiveCandidateIndex, fillerDecisionInFlight, retakeCandidateCards, retakeActiveCandidateIndex, retakeDecisionInFlight, candidateReceiptByKind, candidateProposedRemovalById, activeFillerCandidateCard, activeRetakeCandidateCard, hasSilenceSuggestionAnalysis, silenceCutSuggestions, visibleSilenceCutSuggestions, deadAirThresholdSec, deadAirAnalysis, deadAirApplyInFlight, fillerCleanupOptions, retakeCleanupOptions, silenceSuggestionCount, activeFillerCandidateDiffOps, selectedTranscriptRange }, transcriptPolishData: { gapCleanupOptions, fillerCleanupOptions, retakeCleanupOptions, speakerSoloOptions, speakerInterviewOptions, speakerMonologueOptions, speakerPanelOptions, cleanupPreview, cleanupPreviewSummary, cleanupReceipt, editableTranscriptSegments, speakerOptions, hasTranscriptSelection, transcriptSelectionRange, polishStrength }, packagingData: { selectedIntroPath: introOutroSelectedIntroPath, selectedOutroPath: introOutroSelectedOutroPath, selectedIntroAssetId: introOutroSelection.intro_asset_id, selectedOutroAssetId: introOutroSelection.outro_asset_id, introPlaced: Boolean(packagingIntroPlacement), outroPlaced: Boolean(packagingOutroPlacement), logoAssetPath: packagingLogoAssetPath, logoPlaced: Boolean(packagingLogoPlacement), logoPosition: packagingLogoPosition, logoSize: packagingLogoSize, sourceImageLibraryItems, logoPositionOptions: LOGO_POSITION_OPTIONS, logoSizeOptions: LOGO_SIZE_OPTIONS, introEntryId: PACKAGING_INTRO_ENTRY_ID, outroEntryId: PACKAGING_OUTRO_ENTRY_ID }, finishingData: { checklist: finishingChecklist }, imageInspectorData: isHammerSelectedImageContext(selectedVisualContext) && imageInspectorPlacement && selectedVisualClip ? { selectedVisual: selectedVisualContext, placementId: selectedVisualContext.placementId, placement: imageInspectorPlacement, transform: selectedImagePlacementTransform, selectedClip: selectedVisualClip, selectedAnchorSegment: selectedVisualAnchorSegment, selectedAnchorSegmentId: selectedVisualAnchorSegmentId, anchorTextDraft, anchorLabelDraft, autoPlacementDebugEnabled, selectedAutoPreviewActive, previewAutoPositionStatus, previewDiagnostics: previewDiagnosticsSummary, episodeHealth: episodeHealthSnapshot } : null, visualPolishData: { activeExposureAdjustment, activeLookPreset, backgroundBlurProviderDescriptor, segmentationProviderDescriptors: SEGMENTATION_PROVIDER_DESCRIPTORS, sourceImageLibraryItems, selectedBackgroundReplacementAssetId, uploadingCategory, visualBackgroundBlur, visualBackgroundBlurDebugMask, visualBackgroundMaskPreviewMode, visualBackgroundMaskPreviewStage, visualBackgroundBlurFallbackMode, visualBackgroundBlurFeatherPx, visualBackgroundBlurSubjectExpansionPx, visualBackgroundBlurPx, visualBackgroundBlurQualityMode, visualBackgroundBlurRuntimeStatus, visualBackgroundBlurStatusSummary, visualBackgroundBlurTemporalSmoothing, visualBackgroundReplaceColor, visualBackgroundReplaceEnabled, visualBackgroundReplaceImageAssetPath, visualBackgroundReplaceImageAssetId, visualBackgroundReplaceImageUrl, visualBackgroundReplaceMode, visualBackgroundWashDesaturateAmount, visualBackgroundWashDimAmount, visualBackgroundWashEnabled, visualColorAmount, visualEyeContactAssistDebugOverlay, visualEyeContactAssistEnabled, visualEyeContactAssistRuntimeStatus, visualEyeContactAssistStatusSummary, visualEyeContactAssistStrength, visualWhiteBalance }, brollReferenceData: isHammerSelectedBrollReferenceContext(selectedVisualContext) && imageInspectorPlacement && selectedVisualClip ? { selectedVisual: selectedVisualContext, placementId: selectedVisualContext.placementId, placement: { id: imageInspectorPlacement.id, kind: selectedVisualContext.kind, label: imageInspectorPlacement.label, startSec: imageInspectorPlacement.startSec, endSec: imageInspectorPlacement.endSec }, selectedClip: selectedVisualClip, placedVisualCount: editableVisualPlacements?.placements.length ?? 0, resolvedBrollBindingItems, unresolvedBrollSuggestionItems, boundAttentionQueue, boundAttentionSummary, selectedBoundBrollInspectorState, selectedBoundBrollOperationId, selectedTransitionBoundObject, sourceBrollItems, videoSnapMode } : null, selectedVisualContext, visualPolishCommands: { applyLookPresetSelection, applyExposureAdjustment, commitBackgroundEffect, setVisualBackgroundBlur, setVisualBackgroundBlurDebugMask, setVisualBackgroundMaskPreviewMode, setVisualBackgroundMaskPreviewStage, setVisualBackgroundBlurFallbackMode, setVisualBackgroundBlurFeatherPx, setVisualBackgroundBlurSubjectExpansionPx, setVisualBackgroundBlurProviderId, setVisualBackgroundBlurPx, setVisualBackgroundBlurQualityMode, setVisualBackgroundBlurRuntimeStatus, setVisualBackgroundBlurTemporalSmoothing, setVisualBackgroundReplaceColor, setVisualBackgroundReplaceEnabled, setVisualBackgroundReplaceImageAssetPath, setVisualBackgroundReplaceImageAssetId, setVisualBackgroundReplaceImageUrl, setVisualBackgroundReplaceMode, setVisualBackgroundWashDesaturateAmount, setVisualBackgroundWashDimAmount, setVisualBackgroundWashEnabled, setVisualColorAmount, setVisualEyeContactAssistDebugOverlay, setVisualEyeContactAssistEnabled, setVisualEyeContactAssistRuntimeStatus, setVisualEyeContactAssistStrength, setVisualWhiteBalance, setFocusOverride, handleSourceDeskUpload }, imageInspectorCommands: { focus: setFocusOverride, previewAutoPosition, resetPreviewAutoPosition, setAnchorTextDraft, setAnchorLabelDraft, commitAnchor: commitVisualAnchorRefinement, commitTiming: commitVisualPlacementWindow, shiftTiming: updateVisualPlacementTiming, removePlacement: removeVisualPlacementWithDiagnostics, updateTransformDraft: updateImagePlacementTransform, commitTransform: commitImagePlacementTransform }, brollCommands: { removePlacement: removeVisualPlacementWithDiagnostics, addMinimalTransition, navigateBoundAttention, focusBoundAttentionOperation, moveResolvedBrollBinding, trimResolvedBrollBinding, replaceResolvedBrollBinding, revertResolvedBrollBinding, resolveHearthBrollSuggestion, discardHearthBrollSuggestion, setTranscriptTimingHint, setVideoSnapMode, setFocusOverride }, referenceClipCommands: { removePlacement: removeVisualPlacementWithDiagnostics, addMinimalTransition, navigateBoundAttention, focusBoundAttentionOperation, moveResolvedBrollBinding, trimResolvedBrollBinding, replaceResolvedBrollBinding, revertResolvedBrollBinding, resolveHearthBrollSuggestion, discardHearthBrollSuggestion, setTranscriptTimingHint, setVideoSnapMode, setFocusOverride }, audioFinalizationCommands: { setVoiceCleanupEnabled, setVoiceFixEnabled: setVoicePolishFixEnabled, applyVoicePreset: applyVoicePolishPreset, setCompareMode: setAudioFinalizationCompare, setDeEsserStrength: setVoicePolishDeEsserStrength, setEqProfile: setVoicePolishEqProfile }, audioAdjustmentCommands: { focusTool: () => setFocusOverride("tool-focus"), applyPodcastMaster: applyPodcastMasterPass, toggleRack: () => setStudioRackOpen((current) => !current), setRackEnabled: setStudioRackEnabled, setRackBypassed: setStudioRackBypassed, setRackBackend: setStudioRackBackend, setModuleEnabled: setStudioRackModuleEnabled, setModuleBypassed: setStudioRackModuleBypassed, applyRackMutation: applyStudioRackMutation, setLevelingEnabled: setAudioLevelingEnabled, setNoiseReductionEnabled: setAudioNoiseReductionEnabled }, captionCommands: { focusTool: () => setFocusOverride("tool-focus"), buildCaptions: handleRebuildCaptionArtifacts, enableEdits: handleEnableCaptionEdits, selectMode: setActiveCaptionArtifactMode, discardEdits: handleDiscardEditedCaptions, updateFormatting: setCaptionFormatting, selectArtifactFormat: setSelectedCaptionArtifactFormat, editCaption: handleEditCaptionChunkText, splitCaption: handleSplitEditedCaptionChunk, mergeCaption: handleMergeEditedCaptionChunk, normalizePunctuation: handleNormalizeEditedCaptionChunkPunctuation, toggleSpeakerLabel: handleToggleEditedCaptionChunkSpeakerLabel }, metadataCommands: { focusTool: () => setFocusOverride("tool-focus"), setTag: setDetailTag }, transcriptReviewCommands: { setActiveReviewKind, updateCandidateProposedRemoval, handleCandidateDecision, acceptSilenceCutSuggestion, dismissSilenceCutSuggestion, setDeadAirThresholdSec, analyzeDeadAirClosure, applyDeadAirClosureBatch, setFillerCleanupOptions, setRetakeCleanupOptions, setFocusOverride, setActiveTranscriptToolSection, refreshCleanupCandidateQueue, seekPlayheadToTime }, transcriptPolishCommands: { setGapCleanupOptions, setFillerCleanupOptions, setRetakeCleanupOptions, setSpeakerSoloOptions, setSpeakerInterviewOptions, setSpeakerMonologueOptions, setSpeakerPanelOptions, setCleanupPreview, applyCleanup, previewQuickClean, previewRemoveFillers, previewRemoveRetakes, previewShortenGaps, previewSpeakerInterview, previewSpeakerMonologue, previewSpeakerPanel, previewSpeakerSolo, setFocusOverride, setPolishStrength }, packagingCommands: { focusTool: () => setFocusOverride("tool-focus"), applyIntro: applyIntroPlacement, applyOutro: applyOutroPlacement, removePlacement: removePackagingPlacementWithDiagnostics, updateLogoStyle: applyLogoOverlayStyle, toggleLogo: toggleLogoOverlay }, finishingCommands: { focusTool: () => setFocusOverride("tool-focus"), setReviewFlag: (flag: "transcript" | "visual" | "audio", complete: boolean) => setFinishingChecklist((current) => flag === "transcript" ? { ...current, transcriptReviewed: complete } : flag === "visual" ? { ...current, visualsReviewed: complete } : { ...current, audioReviewed: complete }) }, route: toolBayRouteDecision, passLabel: currentPassMeta.label, passStatus: currentPassSelectorResult.status,
+      reviewHint: currentPassSelectorResult.reasonCodes.some(code => code === "visual_placements_uncertain" || code === "image_media_unresolved")
+        ? currentPassSelectorResult.humanLabel : undefined,
+      markPassComplete: markCurrentPassComplete, readinessData: { summaryAreas: readySummaryAreas, readinessLabel: readinessStatusLabel, blockerCount: readinessVerdict.counts.blocking, reviewCount: readinessVerdict.counts.review, exportStatusLabel, sending: releasePrepSaving, loading: releasePrepLoading, blocked: readinessVerdict.status === "blocked", sendLabel: sendToQuenchButtonLabel, handoffStatus: quenchHandoffStatus }, exportData: { handoffAvailable: Boolean(releasePrepOpenHref), openHref: releasePrepOpenHref, exportStatusLabel, readinessLabel: readinessStatusLabel, readinessStatus: readinessVerdict.status, blockerCount: readinessVerdict.counts.blocking, reviewCount: readinessVerdict.counts.review, outputSelectionSummary, previewTruthPosture, exportTruthPosture, handoffTruthPosture, unresolvedBrollCount: unresolvedBrollSuggestionItems.length, blockingReasons: readinessVerdict.blockingReasons, reviewReasons: readinessVerdict.reviewReasons, captionSafetyState: captionReleasePrepSafetyState, captionSafetyLabel: captionReleasePrepSafetyLabel, captionSummaryLine: captionReleasePrepSummaryLine, captionSourceLabel, captionSafetyDetail: captionReleasePrepSafetyDetail, renderStatus: studioRackRenderStatus ? { message: studioRackRenderStatus.message, requestedBackend: studioRackRenderStatus.requestedBackend, resolvedBackend: studioRackRenderStatus.resolvedBackend, status: studioRackRenderStatus.status, outputWorkpiecePath: studioRackRenderStatus.outputWorkpiecePath ?? null, appliedModules: studioRackRenderAppliedModules, deferredModules: studioRackRenderDeferredModules } : null, loading: releasePrepLoading, sending: releasePrepSaving, sendLabel: sendToQuenchButtonLabel, preparedPackage: loadedPreparedPackage?.preparedAt ? { preparedAt: loadedPreparedPackage.preparedAt, overallStatus: loadedPreparedPackage.overallStatus, subtitleArtifactCount: 0, transcriptFingerprint: loadedPreparedPackage.transcript.fingerprint ?? null } : null, exportTruthState, staleReasons: releasePrepStaleReasons, handoffStatus: quenchHandoffStatus, savedPackage: releasePrepSaved ? { preparedAt: releasePrepSaved.preparedAt, overallStatus: releasePrepSaved.overallStatus, subtitleArtifactCount: releasePrepSaved.subtitleArtifactCount, transcriptFingerprint: null } : null, error: releasePrepError }, focusIssue: focusReadinessIssue, sendToQuench: handleSendToQuench, }); return (
     <section
       ref={workspaceShellRef}
       data-layout-mode={workspaceLayoutMode}

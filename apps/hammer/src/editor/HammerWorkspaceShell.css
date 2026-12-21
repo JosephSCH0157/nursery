@@ -1135,11 +1135,18 @@ Guardrails:
   left: 0;
   right: 0;
   top: 0;
-  z-index: 1;
+  z-index: 4;
+  text-shadow: 0 1px 4px black;
   pointer-events: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+
+.hammer-preview-health-chip + .hammer-preview-surface__label {
+  top: 26px;
+}
+
+.hammer-preview-health-chip.is-degraded + .hammer-preview-surface__label {
+  top: 50px;
 }
 
 .hammer-preview-health-chip {
@@ -1200,6 +1207,13 @@ Guardrails:
   overflow: hidden;
   cursor: move;
   box-shadow: 0 0 0 1px rgba(2, 132, 199, 0.5);
+}
+
+.hammer-preview-canvas__bbox.is-monitor {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .hammer-preview-canvas__bbox.is-selected {

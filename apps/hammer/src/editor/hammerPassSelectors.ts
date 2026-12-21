@@ -122,7 +122,11 @@ function imagePlacementReasonCodes(
   }
 
   const reasons: HammerPassReasonCode[] = [];
-  if ((context.visualPlacements.uncertainty_flags.length ?? 0) > 0) {
+  // The timeline adapter also carries packaging controls and successful script
+  // alignment in this array. Those markers alone do not indicate uncertainty.
+  if (context.visualPlacements.uncertainty_flags.some(flag =>
+    !["anchor_script_current", "packaging:intro", "packaging:outro", "packaging:logo"].includes(flag)
+    && !flag.startsWith("logo_position:") && !flag.startsWith("logo_size:"))) {
     reasons.push("visual_placements_uncertain");
   }
   if (context.visualPlacements.placements.some((placement) => placement.status === "uncertain")) {
@@ -239,7 +243,9 @@ function resolveHumanLabel(
         return "Needs review";
       case "visual_placements_uncertain":
       case "image_media_unresolved":
-        return "Degraded: visuals need review";
+        return reason === "image_media_unresolved"
+          ? "Approved media is missing. Check Source Desk before export."
+          : "Review flagged placement timing in Visuals. Preview uses the saved intervals.";
       case "audio_polish_failed":
       case "audio_polish_preparing":
         return "Degraded: audio not finalized";

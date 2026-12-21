@@ -20,6 +20,7 @@ export function assembleHammerToolBayRuntimeContexts(args: Readonly<{
   route: HammerToolBayRouteDecision;
   passLabel: string;
   passStatus: string;
+  reviewHint?: string;
   markPassComplete: () => void;
   readinessData: HammerReleaseReadinessToolBayContext["data"] | null;
   exportData: HammerExportToolBayContext["data"] | null;
@@ -67,7 +68,7 @@ export function assembleHammerToolBayRuntimeContexts(args: Readonly<{
   const completion = buildHammerToolBayContext({
     surface: "pass_completion",
     route: args.route,
-    data: { passLabel: args.passLabel, passStatus: args.passStatus, complete: args.passStatus === "complete" },
+    data: { passLabel: args.passLabel, passStatus: args.passStatus, reviewHint: args.reviewHint, complete: args.passStatus === "complete" },
     commands: { markPassComplete: args.markPassComplete },
   });
   const typedCompletion = completion.surface === "pass_completion" ? completion : null;

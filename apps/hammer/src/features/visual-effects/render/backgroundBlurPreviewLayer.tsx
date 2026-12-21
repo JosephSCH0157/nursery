@@ -247,11 +247,12 @@ function computeEffectiveRate(args: {
 function isMaskReusable(args: {
   cached: CachedMatteFrame | null;
   sourceTimeSec: number;
+  paused?: boolean;
 }): boolean {
-  if (!args.cached) return false;
-  const ageMs = nowMs() - args.cached.generatedAtMs;
-  if (ageMs > MASK_UNAVAILABLE_MAX_AGE_MS) return false;
-  return Number.isFinite(args.sourceTimeSec);
+  if (!args.cached || !Number.isFinite(args.sourceTimeSec)) return false;
+  const delta = Math.abs(args.sourceTimeSec - args.cached.sourceTimeSec);
+  if (args.paused && delta < 0.001) return true;
+  return delta * 1000 <= MASK_FRESH_MAX_AGE_MS && nowMs() - args.cached.generatedAtMs <= MASK_UNAVAILABLE_MAX_AGE_MS;
 }
 
 export default function BackgroundBlurPreviewLayer(props: {
@@ -1222,11 +1223,18 @@ export default function BackgroundBlurPreviewLayer(props: {
       const canReuseMask = isMaskReusable({
         cached: cachedMatte,
         sourceTimeSec,
+        paused: video.paused,
       });
       const hasUsableMask = cachedMatte != null && canReuseMask;
       if (!hasUsableMask) {
         previewRuntimeRef.current?.recordDegradedDuration(previousPerformanceTickAtMs == null ? 0 : Math.max(0, now - previousPerformanceTickAtMs));
         if (cachedMatte) {
+          if (Math.abs(sourceTimeSec - cachedMatte.sourceTimeSec) * 1000 > MASK_FRESH_MAX_AGE_MS) {
+            drawPassthroughFrame({ source: video, output: canvas });
+            publishStatus(prev => ({ ...prev, degradedReason: "segmentation_unavailable",
+              statusMessage: "Showing the source frame while subject detection catches up." }));
+            return;
+          }
           const ageMs = Math.max(0, Math.round(nowMs() - cachedMatte.generatedAtMs));
           publishStatus((prev) => ({ ...prev, lastMaskAgeMs: ageMs, degradedReason: "segmentation_unavailable",
             statusMessage: "Preview effect unavailable · retaining last processed frame" }));
@@ -1411,7 +1419,9 @@ export default function BackgroundBlurPreviewLayer(props: {
             analysisResolution: analysisResolutionRef.current,
             backingResolution: { width: canvas.width, height: canvas.height },
           },
-          degradedReason: maskAgeMs > MASK_FRESH_MAX_AGE_MS ? "reusing_stale_mask" : composite.degradedReason,
+          degradedReason: maskAgeMs > MASK_FRESH_MAX_AGE_MS
+            && !(video.paused && Math.abs(sourceTimeSec - cachedMatte.sourceTimeSec) < 0.001)
+            ? "reusing_stale_mask" : composite.degradedReason,
           warnings: [...new Set([...(cachedMatte.warnings ?? []), ...composite.warnings])],
           mask: {
             status: "ok",

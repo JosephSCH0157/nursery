@@ -19,6 +19,25 @@ function uniqStrings(values: string[]): string[] {
   return out;
 }
 
+export function explainBackgroundDegradation(reason: string): string {
+  switch (reason) {
+    case "reusing_recent_mask":
+    case "reusing_stale_mask":
+      return "Subject edges may lag while the last mask is reused. Pause to refresh.";
+    case "replacement_image_load_failed":
+      return "Background image unavailable. Reselect it in Visual Polish.";
+    case "replacement_downgraded_to_blur":
+      return "Blur is replacing the background image. Lower preview quality or pause.";
+    case "replacement_degraded_under_load":
+      return "Background replacement is running at reduced quality. Pause to inspect.";
+    case "provider_error":
+    case "segmentation_unavailable":
+      return "Subject detection is unavailable. Check the provider in Visual Polish.";
+    default:
+      return `Subject detection · ${reason.replaceAll("_", " ")}. Pause to recheck the mask.`;
+  }
+}
+
 function resolvePrimaryDegradedReason(status: HammerBackgroundBlurRuntimeStatus): string | null {
   const readiness = status.provider.readiness;
   if (readiness.status === "failed") {

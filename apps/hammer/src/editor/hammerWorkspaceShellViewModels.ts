@@ -944,7 +944,7 @@ export function buildPreviewBayVM(args: any) {
   const polishPreviewTarget = resolveHammerPolishPreviewTarget({
     visualPolishPreviewActive: args.visualPolishPreviewActive,
     previewVideoSrc: args.effectivePreviewVideoSrc,
-    activePreviewOverlays: args.activePreviewOverlays ?? [],
+    activePreviewOverlays: (args.activePreviewOverlays ?? []).filter((overlay: { preload?: boolean }) => !overlay.preload),
   });
   const segmentationSourceVideoRef = args.segmentationSourceVideoRef ?? args.previewVideoRef;
   const segmentationSourceVideoSrc = typeof args.segmentationSourceVideoSrc === "string"
@@ -963,7 +963,7 @@ export function buildPreviewBayVM(args: any) {
   const hiddenSegmentationVideoMounted = segmentationSourceVideoRef !== args.previewVideoRef;
   const blurRuntime = args.visualBackgroundBlurRuntimeStatus ?? null;
   const autoPlacementDiagnosticsEnabled = shouldShowAutoPlacementDiagnostics();
-  const selectedOverlayForGhostFromPreview = (args.activePreviewOverlays ?? []).find((overlay: any) => overlay?.selected);
+  const selectedOverlayForGhostFromPreview = (args.activePreviewOverlays ?? []).find((overlay: any) => !overlay.preload && overlay.selected);
   const selectedOverlayForGhostFromPlacement = args.selectedImagePlacement
     ? {
       clip_id: String(args.selectedImagePlacement.id ?? ""),

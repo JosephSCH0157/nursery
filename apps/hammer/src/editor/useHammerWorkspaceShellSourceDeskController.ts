@@ -51,7 +51,6 @@ export type UseHammerWorkspaceShellSourceDeskControllerArgs = {
   sourceImageItems: Array<SelectedSourceDeskPlacement>;
   sourceBrollItems: SourceDeskPreviewItem[];
   selectedImagePlacement: SelectedSourceDeskPlacement | null;
-  activePreviewOverlayAssetPaths: string[];
   selectedSourceDeskPreviewAssetPath: string | null;
   introOutroSelectedIntroPath: string | null;
   introOutroSelectedOutroPath: string | null;
@@ -181,7 +180,6 @@ export function useHammerWorkspaceShellSourceDeskController(
     const ordered: string[] = [];
     appendUniquePaths(ordered, [args.packagingIntroAssetPath, args.packagingOutroAssetPath]);
     appendUniquePaths(ordered, [args.introOutroSelectedIntroPath, args.introOutroSelectedOutroPath]);
-    appendUniquePaths(ordered, args.activePreviewOverlayAssetPaths);
     appendUniquePaths(ordered, [args.selectedSourceDeskPreviewAssetPath]);
     appendUniquePaths(ordered, args.sourceImageItems.map((item) => item.assetPath));
     appendUniquePaths(ordered, args.sourceDeskVisiblePreviewPaths);
@@ -190,7 +188,6 @@ export function useHammerWorkspaceShellSourceDeskController(
     appendUniquePaths(ordered, sourceDeskPreviewPaths);
     return ordered;
   }, [
-    args.activePreviewOverlayAssetPaths,
     args.introOutroSelectedIntroPath,
     args.introOutroSelectedOutroPath,
     args.packagingIntroAssetPath,

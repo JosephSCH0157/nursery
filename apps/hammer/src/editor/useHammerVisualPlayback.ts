@@ -1,0 +1,137 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { VisualPreviewOverlayModel } from "../visuals/components/VisualPreviewComposer";
+import { geometryToTransform, resolveImageAnimationClass, type HammerImagePlacementTransform } from "./hammerWorkspaceShellVisualUtils";
+import { loadVisualPlayback, visualPlaybackId, type PreviewMedia } from "../lib/hammerVisualPlayback";
+import type { HammerVisualAsset, HammerVisualTimelineState } from "../visuals/model/hammerVisualTypes";
+import { selectEnabledClipsAtTimeSorted } from "../visuals/state/hammerVisualSelectors";
+
+type Entry = { media?: PreviewMedia; failed?: boolean };
+type Request = { key: string; id: string; asset: HammerVisualAsset };
+
+// Native timeupdate is often 250 ms apart. Wake the existing transport only
+// at a cut, keeping its short mapping, edit skips and loop handling authoritative.
+export function useVisualCutClock(timeline: HammerVisualTimelineState | null, playing: boolean,
+  time: number, offset: number, source: React.RefObject<HTMLMediaElement | null>,
+  toTransport: (seconds: number) => number, progress: (seconds: number) => void) {
+  const cuts = useMemo(() => timeline?.clips.filter(c => c.enabled)
+    .flatMap(c => [c.start_sec, c.end_sec]).sort((a, b) => a - b) ?? [], [timeline]);
+  const next = cuts.find(t => t > time);
+  useEffect(() => {
+    if (!playing || next == null) return;
+    let frame: number;
+    function check() {
+      const node = source.current;
+      if (node && !node.paused && !node.seeking && next != null && toTransport(node.currentTime) >= offset + next) {
+        progress(node.currentTime);
+        return;
+      }
+      frame = requestAnimationFrame(check);
+    }
+    frame = requestAnimationFrame(check);
+    return () => cancelAnimationFrame(frame);
+  }, [next, playing, source, offset, toTransport, progress]);
+}
+
+export function useHammerVisualPlayback(workspaceId: string, workpieceId: string,
+  timeline: HammerVisualTimelineState | null, time: number, inProgram: boolean) {
+  const [loaded, setLoaded] = useState(new Map<string, Entry>());
+  const cache = useRef(new Map<string, Entry>());
+  const requests = useMemo(() => {
+    const result = new Map<string, Request>();
+    if (!timeline) return result;
+    const assets = new Map(timeline.assets.map(asset => [asset.asset_id, asset]));
+    for (const clip of timeline.clips) {
+      const asset = clip.asset_id && assets.get(clip.asset_id);
+      if (!asset || !clip.enabled) continue;
+      const id = visualPlaybackId(clip, asset);
+      if (!id) continue;
+      const key = JSON.stringify([workspaceId, workpieceId, id, asset.path, asset.storage_key,
+        asset.authority_content_hash, asset.authority_workspace_id, asset.authority_workpiece_id, asset.authority_state]);
+      result.set(clip.clip_id, { key, id, asset });
+    }
+    return result;
+  }, [timeline, workspaceId, workpieceId]);
+  const active = useMemo(() => timeline && inProgram ? selectEnabledClipsAtTimeSorted(timeline, time) : [], [timeline, time, inProgram]);
+  // Keep the playhead and the next few cuts warm independently of the paused library queue.
+  const upcoming = useMemo(() => timeline?.clips.filter(c => c.enabled && (c.start_sec > time || (!inProgram && c.start_sec === time)))
+    .sort((a,b) => a.start_sec - b.start_sec).slice(0, 4) ?? [], [timeline, time, inProgram]);
+  const windowKey = JSON.stringify([...active, ...upcoming].map(c => c.clip_id));
+  useEffect(() => () => {
+    for (const entry of cache.current.values()) if (entry.media) URL.revokeObjectURL(entry.media.url);
+    cache.current.clear();
+  }, []);
+  useEffect(() => {
+    const ids: string[] = JSON.parse(windowKey);
+    const wanted = new Map<string, Request>();
+    for (const clipId of ids) {
+      const request = requests.get(clipId);
+      if (request) wanted.set(request.key, request);
+    }
+    const entries = cache.current;
+    let evicted = false;
+    for (const [key, entry] of entries) {
+      if (wanted.has(key)) continue;
+      if (entry.media) URL.revokeObjectURL(entry.media.url);
+      entries.delete(key);
+      evicted = true;
+    }
+    if (evicted) setLoaded(new Map(entries));
+    for (const [key, request] of wanted) {
+      if (entries.has(key)) continue;
+      const entry: Entry = {};
+      entries.set(key, entry);
+      void loadVisualPlayback({workspaceId, workpieceId}, request.asset, request.id).then(media => {
+        if (entries.get(key) !== entry) { URL.revokeObjectURL(media.url); return; }
+        entry.media = media;
+        setLoaded(new Map(entries));
+      }, () => {
+        if (entries.get(key) !== entry) return;
+        entry.failed = true;
+        setLoaded(new Map(entries));
+      });
+    }
+  }, [requests, windowKey, workspaceId, workpieceId]);
+
+  return useMemo(() => [...active, ...upcoming].map((clip, index) => {
+    const request = requests.get(clip.clip_id);
+    const entry = request && loaded.get(request.key);
+    return { clip, preload: index >= active.length, media: entry?.media, failed: !request || entry?.failed };
+  }), [active, upcoming, requests, loaded]);
+}
+
+export function projectPlaybackLayers(playbackLayers: ReturnType<typeof useHammerVisualPlayback>, options: {
+  compositionOffsetSec: number; compositionPlayheadSec: number;
+  isPlaybackActive: boolean; isScrubbing: boolean; scrubRate: number;
+  imagePlacementTransforms: Record<string, HammerImagePlacementTransform>;
+  previewAutoPositionOverrides: Record<string, HammerImagePlacementTransform>;
+  linkedPrimaryVisualId: string | null; linkedVisualIdSet: ReadonlySet<string>;
+  visualAssetsById: ReadonlyMap<string, HammerVisualAsset>;
+}): VisualPreviewOverlayModel[] {
+  const { compositionOffsetSec, compositionPlayheadSec, isPlaybackActive, isScrubbing, scrubRate,
+    imagePlacementTransforms, previewAutoPositionOverrides, linkedPrimaryVisualId, linkedVisualIdSet, visualAssetsById } = options;
+  return playbackLayers.map(({ clip, media, failed, preload }) => {
+    const asset = clip.asset_id ? visualAssetsById.get(clip.asset_id) : null;
+    const transform = previewAutoPositionOverrides[clip.clip_id]
+      ?? imagePlacementTransforms[clip.clip_id] ?? geometryToTransform(clip.geometry);
+    return {
+      clip_id: clip.clip_id,
+      label: asset
+        ? `${asset.label || clip.label || asset.path?.split("/").pop() || "Visual"} · ${(asset.canonical_asset_id || asset.asset_ref || asset.asset_id).slice(0, 8)}`
+        : clip.label || clip.entry_id || clip.clip_id,
+      kind: media?.kind ?? "image",
+      src: media?.url ?? null,
+      failed, previewOnly: media?.previewOnly,
+      startSec: compositionOffsetSec + clip.start_sec,
+      endSec: compositionOffsetSec + clip.end_sec,
+      localTime: Math.max(0, compositionPlayheadSec - clip.start_sec),
+      preload, playing: !preload && (isPlaybackActive || isScrubbing), rate: isScrubbing ? scrubRate : 1,
+      asset_path: asset?.path ?? null, asset_id: clip.asset_id,
+      left_pct: transform.leftPct, top_pct: transform.topPct,
+      width_pct: transform.widthPct, height_pct: transform.heightPct,
+      z_index: clip.z_index, opacity: clip.opacity, fit_mode: clip.fit_mode ?? "contain",
+      animation_class: resolveImageAnimationClass(clip.animation.preset),
+      selected: clip.clip_id === linkedPrimaryVisualId,
+      dimmed: linkedVisualIdSet.size > 0 && !linkedVisualIdSet.has(clip.clip_id),
+    };
+  });
+}

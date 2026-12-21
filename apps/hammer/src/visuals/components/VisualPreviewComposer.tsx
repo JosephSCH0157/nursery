@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import VisualOverlayHandles from "./VisualOverlayHandles";
 
 export interface VisualPreviewOverlayModel {
@@ -6,6 +6,14 @@ export interface VisualPreviewOverlayModel {
   label: string;
   kind: "image" | "broll";
   src: string | null;
+  startSec?: number;
+  endSec?: number;
+  localTime?: number;
+  playing?: boolean;
+  rate?: number;
+  failed?: boolean;
+  previewOnly?: boolean;
+  preload?: boolean;
   asset_path?: string | null;
   asset_id?: string | null;
   left_pct: number;
@@ -23,6 +31,7 @@ export interface VisualPreviewOverlayModel {
 interface VisualPreviewComposerProps {
   overlays: VisualPreviewOverlayModel[];
   emptyStateMessage?: string;
+  baseLabel?: string;
   editable: boolean;
   onSelectClip: (clipId: string) => void;
   onBeginMove: (event: MouseEvent<HTMLElement>, clipId: string) => void;
@@ -30,7 +39,49 @@ interface VisualPreviewComposerProps {
   onRegisterBrollVideoRef: (clipId: string, node: HTMLVideoElement | null) => void;
 }
 
+function VideoLayer({ overlay, register, report }: {
+  overlay: VisualPreviewOverlayModel;
+  register: VisualPreviewComposerProps["onRegisterBrollVideoRef"];
+  report: (ready: boolean) => void;
+}) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const reportRef = useRef(report);
+  useLayoutEffect(() => { reportRef.current = report; }, [report]);
+  const { localTime = 0, playing, rate = 1 } = overlay;
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const sync = () => {
+      if (!node.readyState) return;
+      const time = Number.isFinite(node.duration) ? Math.min(node.duration, localTime) : localTime;
+      if (Math.abs(node.currentTime - time) > (playing ? 0.075 : 0.001) && (!playing || !node.seeking)) node.currentTime = time;
+      node.playbackRate = rate;
+      if (!playing || time >= node.duration) node.pause();
+      else if (node.paused) void node.play().catch((error: Error) => {
+        if (error.name !== "AbortError" && node.isConnected) reportRef.current(false);
+      });
+    };
+    sync();
+    node.addEventListener("loadedmetadata", sync);
+    return () => node.removeEventListener("loadedmetadata", sync);
+  }, [localTime, playing, rate]);
+  return <video ref={node => { ref.current = node; register(overlay.clip_id, node); }}
+    src={overlay.src ?? undefined} muted playsInline preload="auto"
+    onLoadedData={() => report(true)} onError={() => report(false)}
+    className="hammer-preview-canvas__video" style={{ objectFit: overlay.fit_mode }} />;
+}
+
 export default function VisualPreviewComposer(props: VisualPreviewComposerProps) {
+  const [decoded, setDecoded] = useState<Record<string, boolean>>({});
+  const visible = props.overlays.filter(o => !o.preload && o.opacity > 0);
+  const top = visible.filter(o => o.src && decoded[o.src]).at(-1);
+  const pending = visible.find(o => !o.src || !decoded[o.src]);
+  const failed = pending?.failed || (pending?.src && decoded[pending.src] === false);
+  const interval = (item: VisualPreviewOverlayModel) => item.startSec != null && item.endSec != null
+    ? ` (${item.startSec.toFixed(2)}s–${item.endSec.toFixed(2)}s)` : "";
+  const label = top ? `Active visual · ${top.label}${interval(top)}${top.previewOnly ? " · Preview only" : ""}` : props.baseLabel;
+  const report = (src: string, ready: boolean) => setDecoded(current => current[src] === ready ? current :
+    { ...Object.fromEntries(Object.entries(current).filter(([url]) => props.overlays.some(o => o.src === url))), [src]: ready });
   const emptyStateMessage = props.emptyStateMessage ?? "No active visual overlay at this playhead time.";
 
   const applyOverlayLayout = (node: HTMLDivElement | null, overlay: VisualPreviewOverlayModel) => {
@@ -44,15 +95,24 @@ export default function VisualPreviewComposer(props: VisualPreviewComposerProps)
   };
 
   return (
+    <>
+    <div className="hammer-preview-surface__label">
+      {label}
+      {pending && (failed ? ` · Cannot display ${pending.label}${interval(pending)}. Check the asset in Source Desk.`
+        : ` · Loading ${pending.label}${interval(pending)}`)}
+    </div>
     <div className="hammer-preview-canvas" aria-label="Visual composition canvas">
-      {props.overlays.map((overlay) => (
+      {props.overlays.filter(o => o.src && decoded[o.src] !== false && o.opacity > 0).map((overlay) => (
         <div
-          key={overlay.clip_id}
+          key={JSON.stringify([overlay.clip_id, overlay.src])}
+          style={{ visibility: !overlay.preload && decoded[overlay.src!] ? "visible" : "hidden" }}
+          aria-hidden={overlay.preload}
           className={[
             "hammer-preview-canvas__bbox",
-            overlay.animation_class,
-            overlay.selected ? "is-selected" : "",
-            overlay.dimmed ? "is-dimmed" : "",
+            !overlay.preload && overlay.animation_class,
+            overlay.playing || !props.editable ? "is-monitor" : "",
+            props.editable && !overlay.playing && overlay.selected ? "is-selected" : "",
+            props.editable && !overlay.playing && overlay.dimmed ? "is-dimmed" : "",
           ].filter(Boolean).join(" ")}
           ref={(node) => {
             applyOverlayLayout(node, overlay);
@@ -78,44 +138,24 @@ export default function VisualPreviewComposer(props: VisualPreviewComposerProps)
           }}
         >
           {overlay.kind === "broll" ? (
-            overlay.src ? (
-              <video
-                ref={(node) => {
-                  props.onRegisterBrollVideoRef(overlay.clip_id, node);
-                }}
-                src={overlay.src}
-                muted
-                playsInline
-                preload="metadata"
-                className="hammer-preview-canvas__video"
-              />
-            ) : (
-              <div className="hammer-preview-canvas__fallback">{overlay.label}</div>
-            )
-          ) : overlay.src ? (
-            <img
-              src={overlay.src}
-              alt={overlay.label}
-              className={[
-                "hammer-preview-canvas__image",
-                overlay.fit_mode === "contain"
-                  ? "hammer-preview-canvas__image--contain"
-                  : "hammer-preview-canvas__image--cover",
-              ].join(" ")}
-            />
+            <VideoLayer overlay={overlay} register={props.onRegisterBrollVideoRef}
+              report={ready => report(overlay.src!, ready)} />
           ) : (
-            <div className="hammer-preview-canvas__fallback">{overlay.label}</div>
+            <img src={overlay.src!} alt={overlay.label} onLoad={() => report(overlay.src!, true)}
+              onError={() => report(overlay.src!, false)}
+              className={`hammer-preview-canvas__image hammer-preview-canvas__image--${overlay.fit_mode}`} />
           )}
-          {props.editable && overlay.selected ? (
+          {props.editable && !overlay.playing && overlay.selected ? (
             <VisualOverlayHandles onResizePointerDown={(event) => props.onBeginResize(event, overlay.clip_id)} />
           ) : null}
         </div>
       ))}
-      {props.overlays.length === 0 ? (
+      {visible.length === 0 ? (
         <div className="hammer-preview-canvas__empty-badge">
           {emptyStateMessage}
         </div>
       ) : null}
     </div>
+    </>
   );
 }
