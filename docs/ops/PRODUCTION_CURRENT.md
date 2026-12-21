@@ -8,6 +8,22 @@ This record reports verified production deployment state. Deployment policy is
 defined by [`../../AGENTS.md`](../../AGENTS.md#production-deployment-policy-canonical);
 this file cannot authorize a deployment or change that policy.
 
+## 2026-12-21 UTC · Scoped Supabase Edge Function alignment
+
+Only two functions were deployed from local main at
+`5d47511d089cb0856cf11be5522030a90487803b`. Hosted readback confirmed
+active status, unchanged gateway JWT settings and matching bundled sources.
+
+| Function | Hosted ID | Version | Gateway JWT |
+| --- | --- | --- | --- |
+| create-checkout-session | `9a6316a7-1692-44eb-ae39-207360cd7e7a` | 34 → 35 | On |
+| stripe-webhook | `86d1c75c-e5e6-4a59-bf49-488566d3cb36` | 37 → 38 | Off, Stripe signature required |
+
+The Test checkout and webhook results are recorded in
+[Billing Current](../billing/BILLING_CURRENT.md). No schema, Netlify,
+automatic build or Live activation change was made. The application release
+hold continues. The following Netlify evidence retains its original dates.
+
 ## Evidence boundary
 
 The 2026-12-10 review read the Netlify site API at

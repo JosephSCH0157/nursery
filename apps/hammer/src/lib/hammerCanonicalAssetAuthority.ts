@@ -1,9 +1,9 @@
 import {
-  normalizeCanonicalAssetAuthority,
   type CanonicalAssetAuthority,
   type CanonicalAssetId,
 } from "@forge/tongs/canonical-asset-authority";
 import { tongsFetch } from "./tongsFetch";
+import { readHammerAssetAuthorityResponse } from "./hammerAssetAuthorityResponse";
 
 export type HammerLegacyVisualReferenceClassification =
   | { state: "canonical_claimed"; canonicalAssetId: CanonicalAssetId }
@@ -55,7 +55,7 @@ export async function resolveHammerCanonicalAssetAuthority(args: {
     } },
   );
   const body = await response.json().catch(() => null) as { data?: { authority?: unknown }; error?: { message?: unknown } } | null;
-  const authority = normalizeCanonicalAssetAuthority(body?.data?.authority);
+  const authority = readHammerAssetAuthorityResponse(body?.data?.authority, args);
   if (!response.ok || !authority) throw new Error(typeof body?.error?.message === "string" ? body.error.message : "Tongs canonical asset authority could not be resolved.");
   return authority;
 }

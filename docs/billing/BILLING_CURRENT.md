@@ -8,6 +8,21 @@ This record reports verified operational financial state. It does not define
 the financial system; canonical architecture is in
 [`FORGE_FINANCIAL_ARCHITECTURE.md`](FORGE_FINANCIAL_ARCHITECTURE.md).
 
+## 2026-12-21 UTC · Creator Monthly in Stripe Test
+
+Following [the two hosted function updates](../ops/PRODUCTION_CURRENT.md),
+localhost initiated a Creator Monthly Checkout using the current catalog.
+Stripe Test returned one active recurring subscription and one paid USD 19
+invoice. Signed webhook processing recorded Checkout completion, subscription
+creation and update, and invoice payment. Concurrent refresh attempts included
+superseded deliveries. Tongs showed one matching Test cycle receipt and one
+service period through 2027-01-21 UTC.
+
+The effective `forge.storage-capacity.v1` term returned 5,368,709,120 base
+bytes and zero add-on bytes. Tongs admitted a disposable recording, intro
+and Hammer revision artifacts. This verifies Test behavior for that account
+only. No Live activation or application release occurred.
+
 ## Evidence boundary
 
 The 2026-11-01 review was repository-only and made no Stripe, Supabase,

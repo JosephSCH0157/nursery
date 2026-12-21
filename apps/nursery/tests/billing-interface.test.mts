@@ -6,6 +6,14 @@ import { readHammerLiveFundingContext } from "../src/routes/hammerLiveFunding";
 const root = new URL("../../../", import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), "utf8");
 
+test("new Creator monthly checkout selects the mode-specific catalog before legacy overrides", () => {
+  const route = read("apps/nursery/src/routes/Subscriptions.tsx");
+  const mode = route.slice(route.indexOf("function getConfiguredStripeMode"), route.indexOf("function getConfiguredPlanPriceId"));
+  assert.match(mode, /const metaEnv = import\.meta\.env/);
+  assert.match(mode, /if \(isLocalRuntimeHost\(\) && !allowLiveInLocalRuntime\) \{\s*return "test"/);
+  assert.match(route, /if \(plan === "creator"\) \{(?:\s*\/\/[^\n]*)*\s*if \(interval === "monthly"\) return getCatalogPriceId\(STRIPE_CATALOG\.plans\.creator\.monthly\)/);
+});
+
 test("Hammer scoped Live funding context fails closed on incomplete or unrelated routes", () => {
   assert.equal(readHammerLiveFundingContext("?funding=required&route_code=hammer.transcript_prep"), null);
   assert.equal(readHammerLiveFundingContext(

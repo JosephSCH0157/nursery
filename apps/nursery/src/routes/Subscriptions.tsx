@@ -222,16 +222,14 @@ function allowLiveStripeInLocalRuntime(metaEnv: Record<string, unknown>): boolea
 }
 
 function getConfiguredStripeMode(): StripeCatalogMode {
-  const meta = (typeof import.meta !== "undefined" ? import.meta : {}) as ImportMeta & {
-    env?: Record<string, unknown>;
-  };
-  const metaEnv = meta.env ?? {};
+  // Vite injects import.meta.env only when referenced directly.
+  const metaEnv = import.meta.env ?? {};
   const configured = normalizeLowerString(
     readWindowConfig("__forgeStripeMode") || metaEnv.VITE_STRIPE_MODE,
   );
   const allowLiveInLocalRuntime = allowLiveStripeInLocalRuntime(metaEnv);
 
-  if (isLocalRuntimeHost() && configured === "live" && !allowLiveInLocalRuntime) {
+  if (isLocalRuntimeHost() && !allowLiveInLocalRuntime) {
     return "test";
   }
 
@@ -257,17 +255,14 @@ function getConfiguredPlanPriceId(plan: PlanKey, interval: PlanInterval): string
   const metaEnv = meta.env ?? {};
 
   if (plan === "creator") {
+    // Legacy monthly IDs remain valid for existing subscriptions. New
+    // checkouts must use the current offer for the selected Stripe mode.
+    if (interval === "monthly") return getCatalogPriceId(STRIPE_CATALOG.plans.creator.monthly);
     return String(
-      readWindowConfig(`__forgeCreator${interval === "monthly" ? "Monthly" : "Quarterly"}PriceId`)
-        || (interval === "monthly"
-          ? metaEnv.VITE_STRIPE_CREATOR_MONTHLY_PRICE_ID
-          : metaEnv.VITE_STRIPE_CREATOR_QUARTERLY_PRICE_ID)
+      readWindowConfig("__forgeCreatorQuarterlyPriceId")
+        || metaEnv.VITE_STRIPE_CREATOR_QUARTERLY_PRICE_ID
         || metaEnv.VITE_STRIPE_PRICE_ID
-        || getCatalogPriceId(
-          interval === "monthly"
-            ? STRIPE_CATALOG.plans.creator.monthly
-            : STRIPE_CATALOG.plans.creator.quarterly,
-        ),
+        || getCatalogPriceId(STRIPE_CATALOG.plans.creator.quarterly),
     ).trim();
   }
 
