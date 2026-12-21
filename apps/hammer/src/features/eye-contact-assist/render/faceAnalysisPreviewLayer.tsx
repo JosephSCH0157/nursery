@@ -1,40 +1,60 @@
 import { analysisFrameReady } from "../../auto-placement/analysisFrameReady";
 import { useEffect, useMemo, useRef } from "react";
-import type { FaceAnalysisFrame, FaceAnalysisFrameRef, FaceAnalysisResult } from "../types";
+import type { FaceAnalysisFrame, FaceAnalysisResult } from "../types";
 import { FaceAnalysisFrameCapture, acceptFaceAnalysisForFrame, cloneFaceAnalysisFrame } from "../analysis/faceAnalysisAuthority";
 import type { PlacementFrameAnalysisAuthority } from "../../auto-placement/placementFrameAnalysisAuthority";
 
 export default function FaceAnalysisPreviewLayer(props: {
   demand: boolean;
+  mediaRevision?: string | null;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   analysisAuthority: PlacementFrameAnalysisAuthority;
   onResult(result: FaceAnalysisResult | null): void;
   onCapturedFrame?(frame: FaceAnalysisFrame): void;
 }) {
   const capture = useMemo(() => new FaceAnalysisFrameCapture(), []);
-  const lastRunMs = useRef(0);
-  const lastSharedCaptureMs = useRef(Number.NEGATIVE_INFINITY);
-  const latestFrameRef = useRef<FaceAnalysisFrameRef | null>(null);
+  const inFlight = useRef(false);
 
   useEffect(() => {
-    if (!props.demand) return;
+    const video = props.videoRef.current;
+    if (!props.demand || !video) return;
     let cancelled = false;
     let animationFrame = 0;
-    let inFlight = false;
-    void props.analysisAuthority.initialize().catch(() => {
-      if (!cancelled) props.onResult({ kind: "unavailable", reason: "provider_initialization_failed" });
-    });
+    let timer = 0;
+    let generation = 0;
+    let lastFrame = "";
+    let lastShared = -Infinity;
+
+    function schedule() {
+      if (cancelled || !video) return;
+      clearTimeout(timer);
+      cancelAnimationFrame(animationFrame);
+      // Yield between inferences. Paused video wakes only on a media event.
+      timer = window.setTimeout(() => {
+        animationFrame = requestAnimationFrame(tick);
+      }, video.paused ? 250 : 160);
+    }
+
+    function invalidate() {
+      generation++;
+      lastFrame = "";
+      props.onResult(null);
+      schedule();
+    }
 
     const tick = (nowMs: number) => {
-      animationFrame = requestAnimationFrame(tick);
-      if (cancelled || inFlight || nowMs - lastRunMs.current < (1000 / 12)) return;
-      const video = props.videoRef.current;
-      if (!video || !analysisFrameReady(video, video.currentTime)) {
+      if (cancelled || video !== props.videoRef.current) return;
+      if (!analysisFrameReady(video, video.currentTime)) {
         props.onResult({ kind: "unavailable", reason: "analysis_frame_unavailable" });
         return;
       }
-      lastRunMs.current = nowMs;
-      inFlight = true;
+      if (inFlight.current) return schedule();
+      const key = JSON.stringify([video.currentSrc || video.src, video.currentTime, video.videoWidth, video.videoHeight]);
+      if (key === lastFrame) {
+        if (!video.paused) schedule();
+        return;
+      }
+      const revision = generation;
       let frame: FaceAnalysisFrame;
       try {
         frame = capture.capture({
@@ -45,35 +65,56 @@ export default function FaceAnalysisPreviewLayer(props: {
           height: video.videoHeight,
         });
       } catch {
-        inFlight = false;
+        if (!video.paused) schedule();
         props.onResult({ kind: "unavailable", reason: "analysis_frame_unavailable" });
         return;
       }
-      latestFrameRef.current = frame.frameRef;
-      if (props.onCapturedFrame && nowMs - lastSharedCaptureMs.current >= 500) {
-        lastSharedCaptureMs.current = nowMs;
-        props.onCapturedFrame(cloneFaceAnalysisFrame(frame));
+      lastFrame = key;
+      inFlight.current = true;
+      try {
+        if (props.onCapturedFrame && (video.paused || nowMs - lastShared >= 500)) {
+          lastShared = nowMs;
+          props.onCapturedFrame(cloneFaceAnalysisFrame(frame));
+        }
+      } catch {
+        frame.release();
+        inFlight.current = false;
+        props.onResult({ kind: "unavailable", reason: "analysis_frame_unavailable" });
+        if (!video.paused) schedule();
+        return;
       }
       props.onResult(null);
       void props.analysisAuthority.analyzeFace(frame)
         .then((result) => {
-          if (cancelled || !latestFrameRef.current || video.seeking
+          if (cancelled || generation !== revision || video.seeking
             || video.currentSrc !== frame.frameRef.sourceIdentity
             || Math.abs(video.currentTime - frame.frameRef.sourcePresentationTimeSec) > 0.75) return;
-          const current = acceptFaceAnalysisForFrame(result, latestFrameRef.current);
+          const current = acceptFaceAnalysisForFrame(result, frame.frameRef);
           if (current) props.onResult(current);
         })
         .catch((error) => {
-          if (!cancelled) props.onResult({ kind: "failed", frameRef: frame.frameRef, reason: "provider_inference_failed", warnings: [error instanceof Error ? error.message : String(error)] });
+          if (!cancelled && generation === revision) props.onResult({ kind: "failed", frameRef: frame.frameRef, reason: "provider_inference_failed", warnings: [error instanceof Error ? error.message : String(error)] });
         })
-        .finally(() => { frame.release(); inFlight = false; });
+        .finally(() => {
+          frame.release();
+          inFlight.current = false;
+          if (!video.paused && generation === revision) schedule();
+        });
     };
-    animationFrame = requestAnimationFrame(tick);
+    const events = ["loadeddata", "canplay", "seeked", "playing", "pause", "resize"];
+    for (const event of events) video.addEventListener(event, schedule);
+    video.addEventListener("seeking", invalidate);
+    video.addEventListener("emptied", invalidate);
+    schedule();
     return () => {
       cancelled = true;
+      for (const event of events) video.removeEventListener(event, schedule);
+      video.removeEventListener("seeking", invalidate);
+      video.removeEventListener("emptied", invalidate);
+      clearTimeout(timer);
       cancelAnimationFrame(animationFrame);
     };
-  }, [capture, props.analysisAuthority, props.demand, props.onCapturedFrame, props.onResult, props.videoRef]);
+  }, [capture, props.analysisAuthority, props.demand, props.onCapturedFrame, props.onResult, props.videoRef, props.mediaRevision]);
 
   return null;
 }

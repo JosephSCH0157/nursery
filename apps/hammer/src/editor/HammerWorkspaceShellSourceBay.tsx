@@ -92,6 +92,57 @@ export type HammerWorkspaceShellSourceBayVM = {
   historyEpochArchivedNotice?: boolean;
 };
 
+function SourcesMenu({ tabs }: { tabs: HammerWorkspaceShellSourceTabVM[] }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const closeOutside = (event: Event) => {
+      const menu = ref.current;
+      if (menu?.open && !menu.contains(event.target as Node)) menu.open = false;
+    };
+    document.addEventListener("pointerdown", closeOutside, true);
+    document.addEventListener("focusin", closeOutside, true);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside, true);
+      document.removeEventListener("focusin", closeOutside, true);
+    };
+  }, []);
+  const dismiss = () => {
+    if (!ref.current) return;
+    ref.current.open = false;
+    ref.current.querySelector("summary")?.focus();
+  };
+  function navigate(event: KeyboardEvent<HTMLElement>) {
+    const menu = ref.current;
+    if (!menu) return;
+    if (event.key === "Escape" && menu.open) {
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
+      return;
+    }
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    menu.open = true;
+    const items = Array.from(menu.querySelectorAll("button"));
+    const current = items.findIndex(item => item === event.target);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+      : event.key === "ArrowDown" ? current + 1 : current <= 0 ? items.length - 1 : current - 1;
+    items[next % items.length]?.focus();
+  }
+  return (
+    <details ref={ref} className="hammer-source-menu">
+      <summary onKeyDown={navigate}>Sources</summary>
+      <div className="hammer-source-menu__items">
+        {tabs.filter(tab => tab.id !== "transcript").map(tab => (
+          <button key={tab.id} type="button" className={tab.isActive ? "is-active" : ""}
+            onKeyDown={navigate} onClick={() => { dismiss(); tab.onSelect(); }}>{tab.label}</button>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 export default function HammerWorkspaceShellSourceBay(props: { vm: HammerWorkspaceShellSourceBayVM }): JSX.Element {
   const vm = props.vm;
   const [pendingTranscriptPlacement, setPendingTranscriptPlacement] = useState<{ canonicalAssetId: string | null; assetPath: string; label: string } | null>(null);
@@ -732,14 +783,7 @@ export default function HammerWorkspaceShellSourceBay(props: { vm: HammerWorkspa
             </button>
           ))}
         </div>
-        <details className="hammer-source-menu">
-          <summary>Sources</summary>
-          <div className="hammer-source-menu__items">
-            {vm.tabs.filter((tab) => tab.id !== "transcript").map((tab) => (
-              <button key={tab.id} type="button" className={tab.isActive ? "is-active" : ""} onClick={tab.onSelect}>{tab.label}</button>
-            ))}
-          </div>
-        </details>
+        <SourcesMenu tabs={vm.tabs} />
         {selectedSourceTab === "transcript" && vm.onRequestRegenerateAiTranscript ? (
           <details className="hammer-source-menu">
             <summary>More</summary>

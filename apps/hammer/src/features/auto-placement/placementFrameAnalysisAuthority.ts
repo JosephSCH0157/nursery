@@ -68,6 +68,19 @@ export class PlacementFrameAnalysisAuthority {
   private readonly pairing = new PlacementAnalysisLifecycle();
   private disposed = false;
   private faceAnalysisCount = 0;
+  private inferenceTail: Promise<void> = Promise.resolve();
+
+  // Display and timeline consumers share MediaPipe. Give input and paint a
+  // turn between jobs, including when a preceding provider rejected.
+  private infer<T>(job: () => Promise<T>): Promise<T> {
+    const result = this.inferenceTail.then(() => {
+      this.assertActive();
+      return job();
+    });
+    const yieldToBrowser = () => new Promise<void>(resolve => setTimeout(resolve, 16));
+    this.inferenceTail = result.then(yieldToBrowser, yieldToBrowser);
+    return result;
+  }
   private segmentationAnalysisCount = 0;
   private fallbackSelectionCount = 0;
   private requestedFrameRef: FaceAnalysisFrameRef | null = null;
@@ -93,12 +106,16 @@ export class PlacementFrameAnalysisAuthority {
     this.assertActive();
     await this.initializeFaceProvider();
     this.faceAnalysisCount += 1;
-    return this.faceProvider.analyzeFrame(frame);
+    return this.infer(() => this.faceProvider.analyzeFrame(frame));
   }
 
   public async segmentDisplayedFrame(args: { source: CanvasImageSource; sourcePresentationTimeSec: number }): Promise<PlacementSegmentationBundleResult> {
     this.assertActive();
     await this.initializePrimarySegmentationProvider();
+    return this.infer(() => this.runSegmentation(args));
+  }
+
+  private async runSegmentation(args: { source: CanvasImageSource; sourcePresentationTimeSec: number }): Promise<PlacementSegmentationBundleResult> {
     this.segmentationAnalysisCount += 1;
     let provider = this.primarySegmentationProvider;
     let providerSource: "primary" | "secondary" = "primary";

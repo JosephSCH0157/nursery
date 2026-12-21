@@ -517,6 +517,7 @@ export default function HammerWorkspaceShellPreviewBay(props: { vm: HammerWorksp
             onPlacementMatte={handlePlacementMatte}
           />
           <FaceAnalysisPreviewLayer
+            mediaRevision={visualPreviewMediaSrc}
             analysisAuthority={analysisAuthority}
             demand={Boolean(vm.faceAnalysisDemand ?? vm.eyeContactAssist.enabled)}
             videoRef={vm.previewVideoRef}

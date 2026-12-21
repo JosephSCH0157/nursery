@@ -977,6 +977,8 @@ export function buildPreviewBayVM(args: any) {
   const selectedOverlayForGhost = selectedOverlayForGhostFromPreview ?? selectedOverlayForGhostFromPlacement;
   const automaticPlacementEligible = Boolean(
     polishPreviewTarget.hasFrame
+      && (!args.activeTool || args.activeTool === "video" || args.visualPolishPreviewActive)
+      && (!args.playbackReadinessStatus || args.playbackReadinessStatus === "playable")
       && !args.isPlaybackActive
       && segmentationSourceMatchesDisplayedBase
       && args.selectedImagePlacement
@@ -1201,6 +1203,7 @@ export function buildPreviewBayVM(args: any) {
       onStatus: args.setVisualEyeContactAssistRuntimeStatus,
     },
     faceAnalysisDemand: polishPreviewTarget.hasFrame
+      && (!args.playbackReadinessStatus || args.playbackReadinessStatus === "playable")
       && (args.visualEyeContactAssistEnabled || automaticPlacementEligible),
     automaticPlacement: {
       enabled: automaticPlacementEligible && !args.fullFrameVisual,

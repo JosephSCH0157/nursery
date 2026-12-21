@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { HammerVisualTimelineState } from "../visuals/model/hammerVisualTypes";
+import { readPackageRegistration } from "../lib/hammerVisualPlayback";
 import { loadWorkpieceMediaPreviewUrl } from "../lib/hammerSourceDeskMediaApi";
 import { resolvePackagingTransport, compositionTimeToTransportTime } from "./hammerPackagingTransport";
 
@@ -31,40 +32,83 @@ export async function measureRegisteredPackageMedia(workpieceId: string, assetId
   finally { URL.revokeObjectURL(url); }
 }
 
-function useMediaLength(url?: string) {
-  const [result, setResult] = useState<{ url: string; seconds: number | null }>();
+type PackagePart = { path: string; id?: string | null; hash?: string | null };
+type Registration = { durationMs?: number; contentHash?: string; bytes?: number };
+
+export async function verifiedPackageSeconds(registration: Registration, bytes: ArrayBuffer) {
+  const { durationMs, contentHash } = registration;
+  if (!durationMs || durationMs <= 0 || !Number.isSafeInteger(durationMs) || !contentHash
+    || registration.bytes !== bytes.byteLength) throw new Error("Invalid package metadata");
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  if (Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("") !== contentHash)
+    throw new Error("Package content mismatch");
+  return durationMs / 1000;
+}
+
+// Resolve alongside the download. Never wait for the whole library or infer
+// duration from a saved placement. Older system IDs may be local edit keys.
+function useMediaLength(workspaceId: string, workpieceId: string, part: PackagePart | null, urls: Record<string, string>) {
+  const path = part?.path;
+  const id = part?.id;
+  const hash = part?.hash;
+  const url = path ? urls[path] : undefined;
+  const proof = useMemo(() => ({
+    target: { workspaceId, workpieceId }, path, id, hash, current: undefined as Registration | undefined,
+  }), [workspaceId, workpieceId, path, id, hash]);
+  const [result, setResult] = useState<{ url: string; proof: typeof proof; seconds: number | null }>();
+  useEffect(() => {
+    if (!proof.path) return;
+    let active = true;
+    void readPackageRegistration(proof.target, proof.path, proof.id, proof.hash).then(registration => {
+      if (active && registration.durationMs && registration.contentHash && registration.bytes) proof.current = registration;
+    }).catch(() => { /* Unregistered legacy files require browser measurement. */ });
+    return () => { active = false; };
+  }, [proof]);
+
   useEffect(() => {
     if (!url) return;
     const controller = new AbortController();
-    void measurePackageMedia(url, controller.signal).then(seconds => {
-      if (!controller.signal.aborted) setResult({ url, seconds });
+    const signal = controller.signal;
+    const registration = proof.current;
+    // Read only the already downloaded object URL. Never fetch the asset twice.
+    const duration = registration && url.startsWith("blob:")
+      ? fetch(url, { signal }).then(response => response.arrayBuffer()).then(bytes => verifiedPackageSeconds(registration, bytes))
+      : measurePackageMedia(url, signal);
+    void duration.then(seconds => {
+      if (!signal.aborted) setResult({ url, proof, seconds });
     }, () => {
-      if (!controller.signal.aborted) setResult({ url, seconds: null });
+      if (!signal.aborted) setResult({ url, proof, seconds: null });
     });
     return () => controller.abort();
-  }, [url]);
-  return result && result.url === url ? result.seconds : undefined;
+  }, [url, proof]);
+  return result && result.url === url && result.proof === proof ? result.seconds : undefined;
 }
 
 export function usePackagingTiming(timeline: HammerVisualTimelineState | null, urls: Record<string, string>,
-  failures: Record<string, true>, compositionDurationSec: number) {
+  failures: Record<string, true>, compositionDurationSec: number, workspaceId: string, workpieceId: string) {
   const parts = useMemo(() => {
     const part = (role: "intro" | "outro") => {
       const clip = timeline?.clips.find(c => c.enabled && c.system_type === role);
       if (!clip) return null;
-      return timeline?.assets.find(a => a.asset_id === clip.asset_id)?.path ?? "";
+      const asset = timeline?.assets.find(a => a.asset_id === clip.asset_id);
+      return { path: asset?.path ?? "", id: asset?.canonical_asset_id, hash: asset?.authority_content_hash };
     };
     return { intro: part("intro"), outro: part("outro") };
   }, [timeline]);
-  const intro = useMediaLength(parts.intro ? urls[parts.intro] : undefined);
-  const outro = useMediaLength(parts.outro ? urls[parts.outro] : undefined);
+  const intro = useMediaLength(workspaceId, workpieceId, parts.intro, urls);
+  const outro = useMediaLength(workspaceId, workpieceId, parts.outro, urls);
   return useMemo(() => {
-    const problem = (path: string | null, length: number | null | undefined, role: string) =>
-      path === null || length ? undefined : !path || failures[path] || length === null
-        ? `Cannot read ${role} duration. Check the media in Source Desk.` : `Reading ${role} duration…`;
+    const problem = (part: typeof parts.intro, length: number | null | undefined, role: string) => {
+      if (!part) return;
+      if (!part.path || failures[part.path] || length === null)
+        return `Cannot load ${role}. Check the media in Source Desk and retry.`;
+      if (!urls[part.path]) return `Loading ${role} media…`;
+      if (!length) return `Reading ${role} duration…`;
+    };
     const issue = problem(parts.intro, intro, "intro") ?? problem(parts.outro, outro, "outro");
-    return { ...parts, issue, introDurationSec: intro ?? 0, outroDurationSec: outro ?? 0, compositionDurationSec };
-  }, [parts, failures, intro, outro, compositionDurationSec]);
+    return { intro: parts.intro?.path ?? null, outro: parts.outro?.path ?? null, issue,
+      introDurationSec: intro ?? 0, outroDurationSec: outro ?? 0, compositionDurationSec };
+  }, [parts, urls, failures, intro, outro, compositionDurationSec]);
 }
 
 export type PackageTiming = Pick<ReturnType<typeof usePackagingTiming>, "introDurationSec" | "outroDurationSec" | "compositionDurationSec" | "issue">;

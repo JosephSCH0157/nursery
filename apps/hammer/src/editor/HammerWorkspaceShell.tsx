@@ -20,7 +20,7 @@ import type { HammerVisualTimelineState } from "../visuals/model/hammerVisualTyp
 import { selectClipById, selectPrimaryActiveClipAtTime } from "../visuals/state/hammerVisualSelectors";
 import { usePackagingTiming } from "./hammerPackagingTiming";
 import { canSuggestPosition, fullFrame, neighbors, previewBox } from "./hammerOverlayLayout";
-import { projectPlaybackLayers, useHammerVisualPlayback, useVisualCutClock } from "./useHammerVisualPlayback";
+import { projectPlaybackLayers, useHammerVisualPlayback, useVisualPrefetchReady, useDisplayedFrameSettled, useVisualCutClock } from "./useHammerVisualPlayback";
 import type { VisualClipBlockModel } from "../visuals/components/VisualClipBlock";
 import { SEGMENTATION_PROVIDER_DESCRIPTORS, resolveSegmentationProviderDescriptor } from "../features/visual-effects/providers/segmentationProviderRegistry";
 import { PlacementFrameAnalysisAuthority } from "../features/auto-placement/placementFrameAnalysisAuthority";
@@ -845,7 +845,7 @@ function HammerWorkspaceShellWithContext(
     });
   }, [activeCandidatePrimarySegmentId, editableTranscriptSegments]);
   const transcriptDurationSec = resolveTranscriptDurationSec(editableTranscriptSegments); const transportDurationAuthority = useHammerTransportDurationAuthority({ mediaRef, transcriptDurationSec, canonicalRecordingId: props.canonicalRecordingId ?? null, recordingRevisionId: props.recordingRevisionId ?? null, rawPlaybackSource }); const compositionDurationSec = transportDurationAuthority.durationSec;
-  const packageTiming = usePackagingTiming(editableVisualTimeline, sourceDeskPreviewUrls, sourceDeskPreviewFailures, compositionDurationSec);
+  const packageTiming = usePackagingTiming(editableVisualTimeline, sourceDeskPreviewUrls, sourceDeskPreviewFailures, compositionDurationSec, launchContext.workspace_id, launchContext.workpiece_id);
   const { intro: packagingIntroAssetPath, outro: packagingOutroAssetPath } = packageTiming;
   const packagingTransport = useMemo(() => resolvePackagingTransport({ ...packageTiming, playheadSec }), [packageTiming, playheadSec]);
   const compositionPlayheadSec = packagingTransport.compositionPlayheadSec;
@@ -1012,7 +1012,7 @@ function HammerWorkspaceShellWithContext(
     resolveMediaTimeForTransportTime: resolveActiveMediaTimeForTransportTime,
     resolveTransportTimeForMediaTime: resolveTransportTimeForActiveMediaTime,
     playbackMediaSrc: effectivePlaybackMediaSrc,
-    playbackReady: playbackReadiness.status === "playable", playbackPhase: packagingTransport.phase,
+    playbackReady: playbackReadiness.source === effectivePlaybackMediaSrc && playbackReadiness.status === "playable", playbackIssue: packageTiming.issue ?? (playbackReadiness.status === "failed" ? "Media verification failed. Check the selected source and reopen Hammer." : undefined), playbackPhase: packagingTransport.phase,
     previewVideoSrc: effectivePreviewVideoSrc,
     segmentationVideoSrc: effectivePreviewVideoSrc,
     visualPolishPreviewActive,
@@ -1437,8 +1437,8 @@ function HammerWorkspaceShellWithContext(
   const reservedBoxes = useMemo(() => selectedVisualClip && compositionVisualTimeline
     ? neighbors(compositionVisualTimeline.clips, selectedVisualClip).map(c => previewAutoPositionOverrides[c.clip_id] ?? previewBox(c))
     : [], [compositionVisualTimeline, selectedVisualClip, previewAutoPositionOverrides]);
-  const playbackLayers = useHammerVisualPlayback(launchContext.workspace_id, launchContext.workpiece_id,
-    compositionVisualTimeline, compositionPlayheadSec, packagingTransport.phase === "composition");
+  const prefetchReady = useVisualPrefetchReady(launchContext.workpiece_id, playbackReadiness.status === "playable" ? effectivePreviewVideoSrc : null, previewVideoRef, isPlaybackActive);
+  const playbackLayers = useHammerVisualPlayback(launchContext.workspace_id, launchContext.workpiece_id, prefetchReady || mediaRef?.kind === "recording_audio" ? compositionVisualTimeline : null, compositionPlayheadSec, packagingTransport.phase === "composition");
   const activePreviewOverlays = projectPlaybackLayers(playbackLayers, {
     compositionOffsetSec, compositionPlayheadSec, isPlaybackActive, isScrubbing, scrubRate,
     imagePlacementTransforms, previewAutoPositionOverrides, linkedPrimaryVisualId, linkedVisualIdSet, visualAssetsById,
@@ -1749,7 +1749,7 @@ function HammerWorkspaceShellWithContext(
     reportVisibleSourceDeskPreviewPaths,
     handleSourceDeskUpload,
   } = useHammerWorkspaceShellSourceDeskController({
-    allowPackagingBootstrap, visualAssets: editableVisualTimeline?.assets,
+    allowPackagingBootstrap, selectedSourceTab, visualAssets: editableVisualTimeline?.assets,
     workspaceId: launchContext.workspace_id,
     workpieceId: launchContext.workpiece_id,
     isPlaybackActive,
@@ -3293,14 +3293,14 @@ function HammerWorkspaceShellWithContext(
     handlePlaybackEnded,
     handlePlaybackProgressWithOrigin,
     isPlaybackActive,
-    previewEditable, previewRestriction, reservedBoxes, selectedVisualClip, compositionVisualTimeline, packageTiming.issue,
+    previewEditable, previewRestriction, reservedBoxes, selectedVisualClip, compositionVisualTimeline, packageTiming.issue, playbackReadiness.status,
     actualRecordingMismatchWarning,
     handleCanonicalAutoPlacementResult,
     mediaLabelMismatchWarning,
     packagingIntroPlacement,
     packagingLogoPlacement,
     packagingOutroPlacement,
-    playbackMediaSrc,
+    playbackMediaSrc, effectivePreviewVideoSrc, effectivePlaybackMediaSrc,
     playbackModeLabel,
     playbackTransportDurationSec,
     playbackSourceLabel,
@@ -3375,7 +3375,7 @@ function HammerWorkspaceShellWithContext(
     [previewBayVM.autoPlacementDiagnostics]);
   const automaticPlacementRemovedRanges = useMemo(() => getEffectiveCutRegions(editableAudioPolish?.audio_edit ?? null, transcriptDurationSec), [editableAudioPolish?.audio_edit, transcriptDurationSec]);
   const resolveAutomaticPlacementSourceMediaTime = useCallback((compositionTimeSec: number) => resolveSourceMediaTimeForCompositionTime({ compositionTimeSec, removedSourceRanges: automaticPlacementRemovedRanges }), [automaticPlacementRemovedRanges]);
-  const timelineAutomaticPlacement = useHammerTimelineAutomaticPlacementFromTimeline({ fresh: freshOverlays.current, authority: placementFrameAnalysisAuthority, timeline: compositionVisualTimeline, assetsById: visualAssetsById, sourceUrl: previewVideoSrc, workpieceId: launchContext.workpiece_id, isPlaybackActive: isPlaybackActive || playbackReadiness.status !== "playable" || packagingTransport.phase !== "composition", isScrubbing, setOverrides: setPreviewAutoPositionOverrides, resolveSourceMediaTime: resolveAutomaticPlacementSourceMediaTime });
+  const timelineAutomaticPlacement = useHammerTimelineAutomaticPlacementFromTimeline({ displayedFrameSettled: useDisplayedFrameSettled(previewVideoRef, playbackReadiness.status === "playable" ? effectivePreviewVideoSrc : null, isPlaybackActive, isScrubbing), fresh: freshOverlays.current, authority: placementFrameAnalysisAuthority, timeline: compositionVisualTimeline, assetsById: visualAssetsById, sourceUrl: previewVideoSrc, workpieceId: launchContext.workpiece_id, isPlaybackActive: isPlaybackActive || playbackReadiness.status !== "playable" || packagingTransport.phase !== "composition", isScrubbing, setOverrides: setPreviewAutoPositionOverrides, resolveSourceMediaTime: resolveAutomaticPlacementSourceMediaTime });
   const automaticPlacementBatch = useHammerAutomaticPlacementBatchAcceptance({ timeline: compositionVisualTimeline, mediaRevision: effectivePreviewVideoSrc, entries: timelineAutomaticPlacement.entries, applyHistoryMutation, resolveCanonicalTimeline: resolveCanonicalVisualTimeline, applyTimelineActions: applyVisualTimelineActions, requestDurablePersistBoundary: requestImmediatePersist, setOverrides: setPreviewAutoPositionOverrides });
   const episodeHealthSnapshot = useMemo(() => {
     const diagnostics = previewBayVM.autoPlacementDiagnostics;

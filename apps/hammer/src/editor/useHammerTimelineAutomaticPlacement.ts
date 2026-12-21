@@ -181,6 +181,7 @@ export function useHammerTimelineAutomaticPlacement(args: {
 }
 
 export function useHammerTimelineAutomaticPlacementFromTimeline(args: {
+  displayedFrameSettled: boolean;
   authority: PlacementFrameAnalysisAuthority;
   timeline: HammerVisualTimelineState | null;
   fresh?: ReadonlyMap<string, string>;
@@ -221,11 +222,6 @@ export function useHammerTimelineAutomaticPlacementFromTimeline(args: {
         mediaRevision: sourceUrl, geometryRevision, occupied, canonicalTransform: transform }];
     });
   }, [args.fresh, assetsById, resolveSourceMediaTime, sourceUrl, timeline, workpieceId]);
-  const [paused, setPaused] = useState(true);
-  useEffect(() => {
-    if (isPlaybackActive || isScrubbing) { setPaused(true); return; }
-    const timer = window.setTimeout(() => setPaused(false), 300);
-    return () => window.clearTimeout(timer);
-  }, [isPlaybackActive, isScrubbing]);
+  const paused = !args.displayedFrameSettled;
   return useHammerTimelineAutomaticPlacement({ authority, items, paused: paused || isPlaybackActive || isScrubbing, setOverrides });
 }

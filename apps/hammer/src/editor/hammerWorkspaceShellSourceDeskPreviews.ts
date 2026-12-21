@@ -7,6 +7,8 @@ import type { Dispatch, SetStateAction } from "react";
 export type UseHammerWorkspaceShellSourceDeskPreviewsArgs = {
   workpieceId: string;
   previewPaths: string[];
+  intro?: string | null;
+  outro?: string | null;
   requestedPreviewPathCount: number;
   fetchKey: string;
   maxItems: number;
@@ -37,9 +39,8 @@ function resolveSourceDeskPreviewDebugEnabled(): boolean {
   }
 }
 
-export function useHammerWorkspaceShellSourceDeskPreviews(args: UseHammerWorkspaceShellSourceDeskPreviewsArgs): void {
+function usePreviewQueue(args: UseHammerWorkspaceShellSourceDeskPreviewsArgs): void {
   const latestArgsRef = useRef(args);
-  const previewUrlsRef = useRef<Record<string, string>>({});
 
   useEffect(() => {
     latestArgsRef.current = args;
@@ -171,6 +172,17 @@ export function useHammerWorkspaceShellSourceDeskPreviews(args: UseHammerWorkspa
       active = false;
     };
   }, [args.workpieceId, args.fetchKey]);
+}
+
+export function useHammerWorkspaceShellSourceDeskPreviews(args: UseHammerWorkspaceShellSourceDeskPreviewsArgs): void {
+  const previewUrlsRef = useRef<Record<string, string>>({});
+  const { intro, outro } = args;
+  // Thumbnail visibility and retries must never restart a transport request.
+  usePreviewQueue({ ...args, paused: false, previewPaths: intro ? [intro] : [], fetchKey: JSON.stringify([intro, intro && args.previewFailures[intro]]) });
+  usePreviewQueue({ ...args, paused: false, previewPaths: outro && outro !== intro ? [outro] : [],
+    fetchKey: JSON.stringify([intro, outro, outro && args.previewFailures[outro]]) });
+  usePreviewQueue({ ...args, previewPaths: args.previewPaths.filter(path => path !== intro && path !== outro),
+    fetchKey: JSON.stringify([args.fetchKey, intro, outro, args.paused]) });
 
   useEffect(() => {
     // Release after React commits the replacement, never inside a state

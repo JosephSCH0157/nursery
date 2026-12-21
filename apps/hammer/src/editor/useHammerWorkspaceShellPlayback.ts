@@ -91,6 +91,7 @@ export type UseHammerWorkspaceShellPlaybackArgs = {
   resolveTransportTimeForMediaTime: (mediaTimeSec: number) => number;
   playbackMediaSrc: string | null;
   playbackReady: boolean;
+  playbackIssue?: string;
   playbackPhase: string;
   previewVideoSrc: string | null;
   segmentationVideoSrc?: string | null;
@@ -438,7 +439,6 @@ export function useHammerWorkspaceShellPlayback(
       lastPlaybackMediaSrcRef.current = args.playbackMediaSrc;
       srcChanged = true;
     }
-
     let previewVideoSrcChanged = false;
     if (previewVideo && lastPreviewVideoSrcRef.current !== args.previewVideoSrc) {
       lastPreviewVideoSrcRef.current = args.previewVideoSrc;
@@ -453,6 +453,18 @@ export function useHammerWorkspaceShellPlayback(
     if (!args.playbackMediaSrc) {
       previewAudio.pause();
       if (args.isPlaybackActive) args.setIsPlaybackActive(false);
+      return;
+    }
+
+    // On a phase change React has installed the new src, but Chrome may still
+    // expose the ended element. Resume only after the new source is playable.
+    if (args.isPlaybackActive && !args.playbackReady && args.playbackMediaSrc) {
+      if (args.playbackIssue) {
+        previewAudio.pause();
+        previewVideo?.pause();
+        args.setIsPlaybackActive(false);
+        args.setTranscriptTimingHint(args.playbackIssue);
+      }
       return;
     }
 
@@ -531,7 +543,9 @@ export function useHammerWorkspaceShellPlayback(
         }
       } else {
         previewVideo.playbackRate = previewAudio.playbackRate;
-        if (shouldSynchronizeCurrentTime && Math.abs(previewVideo.currentTime - targetMediaTime) > SCRUB_SEEK_THRESHOLD_SEC) {
+        // The separate picture may arrive before prepared audio and the saved
+        // playhead. Avoid a speculative range seek to the provisional position.
+        if (args.playbackReady && shouldSynchronizeCurrentTime && Math.abs(previewVideo.currentTime - targetMediaTime) > SCRUB_SEEK_THRESHOLD_SEC) {
           previewVideo.currentTime = clampHammerMediaSeekTime(targetMediaTime, previewVideo.duration, args.playbackMediaDurationSec);
         }
       }
@@ -570,6 +584,9 @@ export function useHammerWorkspaceShellPlayback(
       previewAudio.volume = 1;
     }
     claimGlobalPlaybackAuthority(previewAudio);
+    // An ended package is paused too. Its final timeupdate can commit before
+    // the next src, and replaying it here races the browser's load algorithm.
+    if (previewAudio.ended && !srcChanged && args.playbackPhase !== "composition") return;
     if (previewAudio.paused && !primaryPlayPendingRef.current) {
       const request = ++primaryPlayRequestRef.current;
       primaryPlayPendingRef.current = true;
@@ -606,6 +623,9 @@ export function useHammerWorkspaceShellPlayback(
     args.isPlaybackActive,
     args.isScrubbing,
     args.playbackMediaSrc,
+    args.playbackReady,
+    args.playbackPhase,
+    args.playbackIssue,
     args.playbackMediaDurationSec,
     args.playbackOwnerIdRef,
     args.playbackTransportDurationSec,
@@ -772,8 +792,10 @@ export function useHammerWorkspaceShellPlayback(
 
   const togglePlayback = useCallback((): void => {
     if (args.editableTranscriptSegments.length === 0) return;
-    if (!args.playbackMediaSrc || !args.playbackReady) {
-      args.setTranscriptTimingHint("Mapped media unavailable. Check workspace media mapping or source media link.");
+    if (!args.isPlaybackActive && (!args.playbackMediaSrc || !args.playbackReady)) {
+      args.setTranscriptTimingHint(args.playbackIssue ?? (args.playbackMediaSrc
+        ? "Loading playback media. Try Play when the preview is ready."
+        : "Mapped media unavailable. Check workspace media mapping or source media link."));
       return;
     }
     const previewAudio = args.previewAudioRef.current;
@@ -784,7 +806,7 @@ export function useHammerWorkspaceShellPlayback(
 
     const nativePreviewBefore = inspectHammerStudioRackNativePreview(previewAudio);
     console.info("[HammerPlayback:user_activation]", {
-      source: args.playbackMediaSrc.split(":")[0],
+      source: args.playbackMediaSrc?.split(":")[0],
       phase: args.playbackPhase,
       readiness: args.playbackReady ? "playable" : "blocked",
       currentSrc: previewAudio.currentSrc.split(":")[0],
@@ -883,7 +905,7 @@ export function useHammerWorkspaceShellPlayback(
         console.warn("[HammerPlayback:preview_video_play_rejected]", describeHammerMediaPlaybackFailure(previewVideo, reason));
       });
     }
-  }, [args.editableTranscriptSegments.length, args.isPlaybackActive, args.playbackMediaDurationSec, args.playbackMediaSrc, args.playbackPhase, args.playbackReady, args.playbackWindow?.mode, args.playheadSec, args.previewAudioRef, args.previewVideoRef, args.previewVideoSrc, args.resolveMediaTimeForTransportTime, args.segmentationVideoRef, args.setIsPlaybackActive, args.setPlaybackWindow, args.setPlayheadSec, args.setTranscriptTimingHint, claimGlobalPlaybackAuthority, releaseGlobalPlaybackAuthority, reportPlaybackFailure, resolvePlaybackTransportProgress]);
+  }, [args.editableTranscriptSegments.length, args.isPlaybackActive, args.playbackMediaDurationSec, args.playbackMediaSrc, args.playbackPhase, args.playbackReady, args.playbackIssue, args.playbackWindow?.mode, args.playheadSec, args.previewAudioRef, args.previewVideoRef, args.previewVideoSrc, args.resolveMediaTimeForTransportTime, args.segmentationVideoRef, args.setIsPlaybackActive, args.setPlaybackWindow, args.setPlayheadSec, args.setTranscriptTimingHint, claimGlobalPlaybackAuthority, releaseGlobalPlaybackAuthority, reportPlaybackFailure, resolvePlaybackTransportProgress]);
 
   const seekPlayheadToTime = useCallback((
     nextTimeSec: number,
@@ -908,11 +930,11 @@ export function useHammerWorkspaceShellPlayback(
       seekPreviewAudioWithOptionalSeamFade({ audio: previewAudio, targetTime: mediaTarget, applySeamFade: false });
     }
     const previewVideo = args.previewVideoRef.current;
-    if (previewVideo && previewVideo !== previewAudio) {
+    if (args.playbackReady && previewVideo && previewVideo !== previewAudio) {
       previewVideo.currentTime = clampHammerMediaSeekTime(mediaTarget, previewVideo.duration, args.playbackMediaDurationSec);
     }
     const segmentationVideo = args.segmentationVideoRef?.current;
-    if (segmentationVideo && segmentationVideo !== previewVideo) {
+    if (args.playbackReady && segmentationVideo && segmentationVideo !== previewVideo) {
       segmentationVideo.currentTime = clampHammerMediaSeekTime(mediaTarget, segmentationVideo.duration, args.playbackMediaDurationSec);
     }
     args.setFocusOverride(resolveFocusAfterPlayheadChange(args.focusOverride));
@@ -920,6 +942,7 @@ export function useHammerWorkspaceShellPlayback(
     args.focusOverride,
     args.playbackTransportDurationSec,
     args.playheadBoundaryTimesSec,
+    args.playbackReady,
     args.playbackMediaDurationSec,
     args.previewAudioRef,
     args.previewVideoRef,

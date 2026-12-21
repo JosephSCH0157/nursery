@@ -85,6 +85,32 @@ test("analysis accepts only a decoded frame with a finite, nonempty full-frame R
   assert.equal(valid({ readyState: 4 }), true);
 });
 
+test("preview and timeline inference share a single provider slot", async () => {
+  const counters = { initialize: 0, segment: 0, dispose: 0 };
+  const primary = fakeSegmentationProvider("primary", segmentation([255, 0, 0, 0]), counters);
+  let release!: () => void;
+  let started!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const entered = new Promise<void>(resolve => { started = resolve; });
+  const authority = new PlacementFrameAnalysisAuthority({ factories: {
+    face: () => ({ name: "face", initialize: async () => {}, isReady: () => true, getReadiness: () => ({ status: "ready" }),
+      analyzeFrame: async () => { started(); await pending; return { kind: "success", frameRef, faces: [], warnings: [] }; },
+      dispose: async () => {} }),
+    primarySegmentation: () => primary,
+    fallbackSegmentation: () => fakeSegmentationProvider("fallback", segmentation([255, 0, 0, 0]), counters),
+  } });
+  const pixels = {} as CanvasImageSource;
+  const face = authority.analyzeFace({ frameRef, pixels, release() {} });
+  await entered;
+  const mask = authority.segmentDisplayedFrame({ source: pixels, sourcePresentationTimeSec: 67.7 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(counters.segment, 0);
+  release();
+  await Promise.all([face, mask]);
+  assert.equal(counters.segment, 1);
+  await authority.dispose();
+});
+
 test("a failed face task retains shared pixels until segmentation settles", async () => {
   const counters = { initialize: 0, segment: 0, dispose: 0 };
   const result = segmentation([255, 0, 0, 0]);

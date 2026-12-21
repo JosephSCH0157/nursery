@@ -51,6 +51,7 @@ export type UseHammerWorkspaceShellSourceDeskControllerArgs = {
   workspaceId: string;
   workpieceId: string;
   isPlaybackActive: boolean;
+  selectedSourceTab: string;
   sourceImageLibraryItems: Array<{ path: string }>;
   sourceImageItems: Array<SelectedSourceDeskPlacement>;
   sourceBrollItems: SourceDeskPreviewItem[];
@@ -185,11 +186,10 @@ export function useHammerWorkspaceShellSourceDeskController(
     appendUniquePaths(ordered, [args.packagingIntroAssetPath, args.packagingOutroAssetPath]);
     appendUniquePaths(ordered, [args.introOutroSelectedIntroPath, args.introOutroSelectedOutroPath]);
     appendUniquePaths(ordered, [args.selectedSourceDeskPreviewAssetPath]);
-    appendUniquePaths(ordered, args.sourceImageItems.map((item) => item.assetPath));
     appendUniquePaths(ordered, args.sourceDeskVisiblePreviewPaths);
-    appendUniquePaths(ordered, args.sourceImageLibraryItems.map((file) => file.path));
-    appendUniquePaths(ordered, args.sourceBrollItems.map((item) => item.assetPath));
-    appendUniquePaths(ordered, sourceDeskPreviewPaths);
+    if (args.selectedSourceTab === "broll") {
+      appendUniquePaths(ordered, args.sourceBrollItems.map((item) => item.assetPath));
+    }
     return ordered;
   }, [
     args.introOutroSelectedIntroPath,
@@ -199,9 +199,7 @@ export function useHammerWorkspaceShellSourceDeskController(
     args.selectedSourceDeskPreviewAssetPath,
     args.sourceBrollItems,
     args.sourceDeskVisiblePreviewPaths,
-    args.sourceImageItems,
-    args.sourceImageLibraryItems,
-    sourceDeskPreviewPaths,
+    args.selectedSourceTab,
   ]);
 
   const sourceDeskPreviewFetchPaths = useMemo(
@@ -290,6 +288,7 @@ export function useHammerWorkspaceShellSourceDeskController(
   }, [args.workpieceId]);
 
   useEffect(() => {
+    if (args.selectedSourceTab !== "images") return;
     const assetPath = args.selectedImagePlacement?.assetPath ?? null;
     if (!assetPath || args.sourceDeskPreviewUrls[assetPath] || args.sourceDeskPreviewFailures[assetPath]) {
       return;
@@ -304,6 +303,7 @@ export function useHammerWorkspaceShellSourceDeskController(
       : [assetPath];
     requestSourceDeskPreviews(neighboringPaths);
   }, [
+    args.selectedSourceTab,
     args.selectedImagePlacement?.assetPath,
     args.selectedImagePlacement?.id,
     args.sourceDeskPreviewFailures,
@@ -419,6 +419,8 @@ export function useHammerWorkspaceShellSourceDeskController(
   useHammerWorkspaceShellSourceDeskPreviews({
     workpieceId: args.workpieceId,
     previewPaths: sourceDeskAllRequestedPreviewPaths,
+    intro: args.packagingIntroAssetPath,
+    outro: args.packagingOutroAssetPath,
     requestedPreviewPathCount: sourceDeskPreviewPaths.length,
     fetchKey: sourceDeskPreviewFetchKey,
     maxItems: SOURCE_DESK_PREVIEW_MAX_ITEMS,

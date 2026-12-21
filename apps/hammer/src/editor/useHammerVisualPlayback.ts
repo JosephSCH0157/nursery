@@ -33,6 +33,61 @@ export function useVisualCutClock(timeline: HammerVisualTimelineState | null, pl
   }, [next, playing, source, offset, toTransport, progress]);
 }
 
+export function useDisplayedFrameSettled(previewVideoRef: React.RefObject<HTMLVideoElement | null>,
+  sourceUrl: string | null, isPlaybackActive: boolean, isScrubbing: boolean) {
+  const [paused, setPaused] = useState(true);
+  useEffect(() => {
+    setPaused(true);
+    const video = previewVideoRef.current;
+    if (isPlaybackActive || isScrubbing || !video || !sourceUrl) return;
+    let timer = 0;
+    const suspend = () => {
+      clearTimeout(timer);
+      setPaused(true);
+    };
+    const settle = () => {
+      suspend();
+      if (video.seeking || !video.paused || video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return;
+      // Give the displayed frame priority over seeking a second decoder.
+      timer = window.setTimeout(() => setPaused(false), 1200);
+    };
+    const events = ["canplay", "seeked", "pause"];
+    for (const event of events) video.addEventListener(event, settle);
+    video.addEventListener("seeking", suspend);
+    video.addEventListener("emptied", suspend);
+    settle();
+    return () => {
+      clearTimeout(timer);
+      for (const event of events) video.removeEventListener(event, settle);
+      video.removeEventListener("seeking", suspend);
+      video.removeEventListener("emptied", suspend);
+    };
+  }, [previewVideoRef, isPlaybackActive, isScrubbing, sourceUrl]);
+  return !paused;
+}
+
+// Delay speculative downloads until the first displayed source is usable.
+// Keep the warm window across intro transitions and subsequent seeks.
+export function useVisualPrefetchReady(workpieceId: string, source: string | null,
+  videoRef: React.RefObject<HTMLVideoElement | null>, playing: boolean) {
+  const [readyFor, setReadyFor] = useState<string>();
+  useEffect(() => {
+    const video = videoRef.current;
+    if (readyFor === workpieceId || !video || !source) return;
+    const ready = () => setReadyFor(workpieceId);
+    if (playing || (!video.seeking && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA)) ready();
+    else {
+      video.addEventListener("canplay", ready);
+      video.addEventListener("error", ready);
+      return () => {
+        video.removeEventListener("canplay", ready);
+        video.removeEventListener("error", ready);
+      };
+    }
+  }, [workpieceId, videoRef, source, readyFor, playing]);
+  return playing || readyFor === workpieceId;
+}
+
 export function useHammerVisualPlayback(workspaceId: string, workpieceId: string,
   timeline: HammerVisualTimelineState | null, time: number, inProgram: boolean) {
   const [loaded, setLoaded] = useState(new Map<string, Entry>());

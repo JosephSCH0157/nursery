@@ -24,25 +24,8 @@ type PreviewReference = Pick<HammerVisualAsset, "canonical_asset_id" | "asset_re
 export async function loadVisualPlayback(target: Target, asset: PreviewReference, id: string,
   reader = (window as Window & { __forge_supabase_tongs_client__?: Reader }).__forge_supabase_tongs_client__,
   fetcher = tongsFetch): Promise<PreviewMedia> {
-  if (!reader || !asset.path || !uuid.test(id) || id !== (asset.canonical_asset_id ?? asset.asset_ref)
-    || asset.authority_state === "conflicting_evidence"
-    || (asset.authority_workspace_id && asset.authority_workspace_id !== target.workspaceId)
-    || (asset.authority_workpiece_id && asset.authority_workpiece_id !== target.workpieceId)) throw Error("Asset scope unavailable");
-  const { data, error } = await reader.rpc("resolve_canonical_asset_authority", {
-    p_workspace_id: target.workspaceId, p_expected_workpiece_id: target.workpieceId,
-    p_canonical_asset_id: id, p_expected_path: asset.path,
-    ...(asset.authority_content_hash ? { p_expected_content_hash: asset.authority_content_hash } : {}),
-  });
-  const proof = normalizeCanonicalAssetAuthority(data);
-  const prefix = `workpieces/${target.workpieceId}/`;
-  if (error || !proof || proof.canonicalAssetId !== id || proof.workspaceId !== target.workspaceId
-    || proof.scope?.kind !== "workpiece" || proof.scope.workpieceId !== target.workpieceId
-    || proof.provenanceClassification === "conflicting_evidence" || proof.provenanceClassification === "legacy_unresolved"
-    || proof.path !== asset.path || proof.storageBucket !== "forge-workpieces"
-    || !proof.storageObjectKey?.startsWith(prefix) || proof.assetStatus !== "ready" || !proof.readyAt
-    || !proof.contentHash || (asset.authority_content_hash && asset.authority_content_hash !== proof.contentHash)
-    || !proof.bytes || !proof.mimeType || !/^(image|video)\//.test(proof.mimeType)) throw Error("Asset registration mismatch");
-  const path = proof.storageObjectKey.slice(prefix.length);
+  const { proof, path } = await scopedProof(target, asset, id, reader);
+  if (!proof.mimeType) throw Error("Missing media type");
   if (path.split("/").some(part => !part || part === "." || part === "..")
     || (asset.storage_key && asset.storage_key !== proof.storageObjectKey && asset.storage_key !== path)) throw Error("Asset object mismatch");
   const image = proof.mimeType.startsWith("image/");
@@ -86,6 +69,11 @@ export async function loadRegisteredDeskVisual(target: Target, path: string, ass
     }
     return (await loadVisualPlayback(target, saved, id)).url;
   }
+  const id = await registeredAssetId(target, path);
+  return (await loadVisualPlayback(target, { path, canonical_asset_id: id, asset_ref: id, storage_key: null }, id)).url;
+}
+
+async function registeredAssetId(target: Target, path: string) {
   const reader = (window as Window & { __forge_supabase_tongs_client__?: {
     from(table: "assets"): { select(columns: "id"): AssetQuery };
   } }).__forge_supabase_tongs_client__;
@@ -93,7 +81,39 @@ export async function loadRegisteredDeskVisual(target: Target, path: string, ass
   const { data, error } = await reader.from("assets").select("id").eq("workspace_id", target.workspaceId)
     .eq("workpiece_id", target.workpieceId).eq("path", path).maybeSingle();
   if (error || !data || !uuid.test(data.id)) throw Error("Visual registration unavailable");
-  return (await loadVisualPlayback(target, { path, canonical_asset_id: data.id, asset_ref: data.id, storage_key: null }, data.id)).url;
+  return data.id;
+}
+
+async function scopedProof(target: Target, asset: PreviewReference, id: string, reader?: Reader) {
+  if (!reader || !asset.path || !uuid.test(id) || id !== (asset.canonical_asset_id ?? asset.asset_ref)
+    || asset.authority_state === "conflicting_evidence"
+    || (asset.authority_workspace_id && asset.authority_workspace_id !== target.workspaceId)
+    || (asset.authority_workpiece_id && asset.authority_workpiece_id !== target.workpieceId)) throw Error("Asset scope unavailable");
+  const { data, error } = await reader.rpc("resolve_canonical_asset_authority", {
+    p_workspace_id: target.workspaceId, p_expected_workpiece_id: target.workpieceId,
+    p_canonical_asset_id: id, p_expected_path: asset.path,
+    ...(asset.authority_content_hash ? { p_expected_content_hash: asset.authority_content_hash } : {}),
+  });
+  const proof = normalizeCanonicalAssetAuthority(data);
+  const prefix = `workpieces/${target.workpieceId}/`;
+  if (error || !proof || proof.canonicalAssetId !== id || proof.workspaceId !== target.workspaceId
+    || proof.scope?.kind !== "workpiece" || proof.scope.workpieceId !== target.workpieceId
+    || proof.provenanceClassification === "conflicting_evidence" || proof.provenanceClassification === "legacy_unresolved"
+    || proof.path !== asset.path || proof.storageBucket !== "forge-workpieces"
+    || !proof.storageObjectKey?.startsWith(prefix) || proof.assetStatus !== "ready" || !proof.readyAt
+    || !proof.contentHash || (asset.authority_content_hash && asset.authority_content_hash !== proof.contentHash)
+    || !proof.bytes || !proof.mimeType || !/^(image|video)\//.test(proof.mimeType)) throw Error("Asset registration mismatch");
+  const path = proof.storageObjectKey.slice(prefix.length);
+  return { proof, path };
+}
+
+export async function readPackageRegistration(target: Target, path: string, assetId?: string | null, hash?: string | null) {
+  const id = assetId || await registeredAssetId(target, path);
+  const reader = (window as Window & { __forge_supabase_tongs_client__?: Reader }).__forge_supabase_tongs_client__;
+  const { proof } = await scopedProof(target, { path, canonical_asset_id: id, asset_ref: id, storage_key: null,
+    authority_content_hash: hash }, id, reader);
+  if (proof.state !== "ready") throw Error("Package registration unavailable");
+  return proof;
 }
 
 interface AssetQuery {
