@@ -2,10 +2,7 @@ import type { HammerEditPlan, HammerPreviewMode } from "../../../../packages/con
 import type { HammerLaunchContext, HammerLaunchSourceMode } from "../../../../packages/contracts/hammer/launch-context.contract";
 import type { MediaRef, WorkspaceMediaMapping } from "../../../../packages/contracts/hammer/media-resolver.contract";
 import type { HammerTranscriptSegment } from "../../../../packages/contracts/hammer/transcript.contract";
-import {
-  cloneHammerEditorialAuthorityGraph,
-  type HammerEditorialAuthorityGraph,
-} from "../../../../packages/contracts/hammer/editorial-authority.contract";
+import { cloneHammerEditorialAuthorityGraph, type HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
 import { createSemanticEditPlanSignature } from "../lib/editPlanSignature";
 import { buildHammerCaptionPreviewModel } from "../lib/hammerCaptionPreview";
 import { buildHammerReleasePrepPackage, type HammerReleasePrepPackage, type HammerReleaseProfileAuthority } from "../lib/hammerReleasePrepPackage";
@@ -27,13 +24,11 @@ import {
   type HammerRenderRuntimeCapabilities,
 } from "./hammerRenderAssembly";
 import { projectHammerCaptionsForRelease } from "./useHammerWorkspaceShellCaptions";
-import type {
-  HammerCaptionBuildState,
-  HammerCaptionEditedState,
-  HammerCaptionFormattingState,
-} from "./hammerWorkspaceShellCaptionUtils";
+import type { HammerCaptionBuildState, HammerCaptionEditedState, HammerCaptionFormattingState } from "./hammerWorkspaceShellCaptionUtils";
 import { createFallbackEditPlan } from "./hammerWorkspaceShellMediaUtils";
 import { projectHammerPackagingIntent } from "../lib/hammerPackageMediaAuthority";
+import { checkReleaseTiming, packageReleaseTimeline } from "./hammerPackagingTiming";
+
 export const HAMMER_RELEASE_RENDER_RUNTIME_CAPABILITIES: HammerRenderRuntimeCapabilities = {
   preview_supported_operation_types: ["delete", "mute", "trim", "split", "merge", "hard_cut", "apply_look", "apply_exposure", "apply_background_effect"],
   export_supported_operation_types: [
@@ -49,6 +44,7 @@ export const HAMMER_RELEASE_RENDER_RUNTIME_CAPABILITIES: HammerRenderRuntimeCapa
 };
 
 export interface HammerWorkspaceShellReleasePackageInput {
+  packageTiming?: import("./hammerPackagingTiming").PackageTiming;
   releaseProfileAuthority: HammerReleaseProfileAuthority; workspaceId: string;
   workpieceId: string;
   sessionId: string | null;
@@ -87,6 +83,7 @@ export interface HammerWorkspaceShellReleasePackageProjection {
   renderAssembly: HammerRenderAssemblyResult;
   subtitles: { srt: string | null; vtt: string | null }; }
 export interface HammerWorkspaceShellReleaseBasisInput {
+  packageTiming?: import("./hammerPackagingTiming").PackageTiming;
   releaseProfileAuthority: HammerReleaseProfileAuthority;
   launchContext: HammerLaunchContext;
   previewMode: HammerPreviewMode;
@@ -145,7 +142,7 @@ export function buildHammerWorkspaceShellReleaseBasis(
     ? input.structuredTranscript.prepared_at ?? now()
     : now();
   return buildHammerWorkspaceShellReleasePackage({
-    releaseProfileAuthority: input.releaseProfileAuthority,
+    packageTiming: input.packageTiming, releaseProfileAuthority: input.releaseProfileAuthority,
     workspaceId: input.launchContext.workspace_id,
     workpieceId: input.launchContext.workpiece_id,
     sessionId: input.launchContext.session_id ?? null,
@@ -284,8 +281,9 @@ export function buildHammerWorkspaceShellReleasePackage(
       },
     },
   };
+  const timing = input.packageTiming;
   const renderAssembly = buildHammerRenderAssembly({
-    canonicalGraph,
+    packageTiming: timing, canonicalGraph,
     runtimeCapabilities,
     transcriptSegments: transcriptForRelease.segments.map((segment) => ({
       segment_id: segment.segment_id,
@@ -300,7 +298,7 @@ export function buildHammerWorkspaceShellReleasePackage(
     })),
   });
   const visualPlacements = input.visualTimeline
-    ? deriveLegacyVisualPlacementsFromTimeline(input.visualTimeline)
+    ? deriveLegacyVisualPlacementsFromTimeline(packageReleaseTimeline(input.visualTimeline, timing, renderAssembly.export_timeline.final_duration_sec))
     : input.visualPlacements;
   const currentReleasePackage = buildHammerReleasePrepPackage({
     releaseProfileAuthority: input.releaseProfileAuthority,
@@ -328,6 +326,7 @@ export function buildHammerWorkspaceShellReleasePackage(
     },
   });
 
+  checkReleaseTiming(currentReleasePackage, timing);
   return {
     transcriptForRelease,
     currentReleasePackage,

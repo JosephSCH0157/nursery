@@ -216,6 +216,10 @@ function selectPlacementByEditorialOrder(args: {
     grouped.set(candidate.zone, current);
   }
   const order = zonePriorityFor(args.input, args.mode);
+  if (args.input.reservedZones?.length) {
+    const corner = (zone: PlacementZone) => /^(upper|lower)_(left|right)$/.test(zone);
+    order.sort((a, b) => Number(corner(b)) - Number(corner(a)));
+  }
   const primaryZones = new Set<PlacementZone>(
     args.mode === "single_person"
       ? resolveSinglePersonPrimaryZones(args.input)

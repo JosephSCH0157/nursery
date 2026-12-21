@@ -6,10 +6,12 @@ import { applyPreviewOverride, clearPreviewOverride, type PreviewPlacementTransf
 import type { HammerVisualAsset, HammerVisualTimelineState } from "../visuals/model/hammerVisualTypes";
 import { geometryToTransform } from "./hammerWorkspaceShellVisualUtils";
 import { automaticPlacementCanonicalRevision } from "./hammerAutomaticPlacementBatch";
+import { canSuggestPosition, neighbors, previewBox, toFrameRect } from "./hammerOverlayLayout";
 
 export type HammerTimelinePlacementWorkItem = TimelinePlacementAnalysisWorkItem & Readonly<{
   sourceUrl: string;
   canonicalTransform: PreviewPlacementTransform;
+  occupied: { id: string; box: PreviewPlacementTransform }[];
 }>;
 
 export type HammerTimelineAutomaticPlacementProgress = Readonly<{
@@ -38,15 +40,21 @@ function transformsEqual(a: PreviewPlacementTransform | undefined, b: PreviewPla
     && Math.abs(a.widthPct - b.widthPct) < 0.001 && Math.abs(a.heightPct - b.heightPct) < 0.001;
 }
 
-export function resolveTimelinePlacementResult(canonical: PreviewPlacementTransform, evidence: PlacementFrameEvidence) {
+export function resolveTimelinePlacementResult(canonical: PreviewPlacementTransform, evidence: PlacementFrameEvidence,
+  occupied: readonly PreviewPlacementTransform[] = [], pending: readonly PreviewPlacementTransform[] = []) {
   const frame = evidence.frameRef;
-  const canonicalRect = { x: frame.width * canonical.leftPct / 100, y: frame.height * canonical.topPct / 100,
-    width: frame.width * canonical.widthPct / 100, height: frame.height * canonical.heightPct / 100 };
+  const canonicalRect = toFrameRect(canonical, frame);
+  const reservedZones = occupied.map(box => toFrameRect(box, frame));
+  const collision = overlapsSubject(canonicalRect, reservedZones)
+    || overlapsSubject(canonicalRect, pending.map(box => toFrameRect(box, frame)));
+  // Scale an oversized inset proportionally so it can occupy a corner.
+  const scale = collision ? Math.min(1, 36 / Math.max(canonical.widthPct, canonical.heightPct)) : 1;
   const resolved = resolveCanonicalAutomaticPlacement({ requestedFrameRef: frame, faceResult: evidence.faceResult,
-    matteResult: evidence.matteResult, overlay: { width: canonicalRect.width, height: canonicalRect.height } });
+    matteResult: evidence.matteResult, reservedZones,
+    overlay: { width: canonicalRect.width * scale, height: canonicalRect.height * scale } });
   const subjectBounds = [...resolved.headSafeBounds, ...resolved.speakerMaskBounds];
   if (resolved.decision.kind === "refused") return { status: "needs-review" as const, reason: resolved.decision.detail };
-  if (!overlapsSubject(canonicalRect, subjectBounds)) return { status: "safe-existing" as const };
+  if (scale === 1 && !collision && !overlapsSubject(canonicalRect, subjectBounds)) return { status: "safe-existing" as const };
   if (resolved.placement) return { status: "resolved-safe" as const, transform: resultTransform(frame, resolved.placement.rect) };
   return { status: "needs-review" as const, reason: "No safe placement candidate was returned." };
 }
@@ -77,10 +85,14 @@ export function useHammerTimelineAutomaticPlacement(args: {
     item.mediaRevision, item.geometryRevision, item.compositionPresentationTimeSec, item.sourceMediaTimeSec].join(":" )).join("|"), [items]);
 
   useEffect(() => {
+    const previous = queue.snapshot();
     queue.reconcile(items);
+    const retained = new Set(queue.snapshot());
+    const stale = previous.filter(entry => !retained.has(entry));
+    if (stale.length) setOverrides(current => stale.reduce((map, entry) => clearPreviewOverride(map, entry.item.placementId), current));
     const next = queue.snapshot();
     setEntries((current) => timelinePlacementEntriesEqual(current, next) ? current : next);
-  }, [items, queue]);
+  }, [items, queue, setOverrides]);
 
   useEffect(() => {
     if (paused) {
@@ -115,7 +127,12 @@ export function useHammerTimelineAutomaticPlacement(args: {
             timeout = window.setTimeout(() => { timedOut = true; abort.abort(); reject(new Error("Placement analysis timed out.")); }, 12_000);
           })]);
           if (cancelled || abort.signal.aborted) return;
-          const result = resolveTimelinePlacementResult(detail.canonicalTransform, evidence);
+          const settled = new Map(queue.snapshot().map(entry => [entry.item.placementId, entry.resolvedTransform]));
+          const pending = new Set(queue.snapshot().filter(e => e.status === "queued").map(e => e.item.placementId));
+          // Pending automatic insets yield to this one. Fixed and already resolved boxes take priority.
+          const occupied = detail.occupied.filter(({ id }) => !pending.has(id)).map(({ id, box }) => settled.get(id) ?? box);
+          const result = resolveTimelinePlacementResult(detail.canonicalTransform, evidence, occupied,
+            detail.occupied.filter(({ id }) => pending.has(id)).map(({ box }) => box));
         if (result.status === "safe-existing") {
           queue.settle({ item, status: "safe-existing" });
           setOverrides((current) => clearPreviewOverride(current, item.placementId));
@@ -166,6 +183,7 @@ export function useHammerTimelineAutomaticPlacement(args: {
 export function useHammerTimelineAutomaticPlacementFromTimeline(args: {
   authority: PlacementFrameAnalysisAuthority;
   timeline: HammerVisualTimelineState | null;
+  fresh?: ReadonlyMap<string, string>;
   assetsById: ReadonlyMap<string, HammerVisualAsset>;
   sourceUrl: string | null;
   workpieceId: string | null;
@@ -189,7 +207,10 @@ export function useHammerTimelineAutomaticPlacementFromTimeline(args: {
     if (!timeline || !sourceUrl || !workpieceId) return [];
     return timeline.clips.flatMap((clip) => {
       const asset = clip.asset_id ? assetsById.get(clip.asset_id) : null;
-      if (!clip.enabled || clip.placement_status !== "placed" || asset?.kind !== "image") return [];
+      if (!clip.enabled || clip.opacity <= 0 || clip.placement_status !== "placed" || !asset
+        || !["image", "broll", "reference_clip"].includes(asset.kind)
+        || !canSuggestPosition(clip, args.fresh?.get(clip.clip_id) === clip.updated_at)) return [];
+      const occupied = neighbors(timeline.clips, clip).map(other => ({ id: other.clip_id, box: previewBox(other) }));
       const transform = geometryToTransform(clip.geometry);
       const geometryRevision = [transform.leftPct, transform.topPct, transform.widthPct, transform.heightPct].map((value) => value.toFixed(3)).join(":");
       const compositionPresentationTimeSec = Math.max(0, clip.start_sec);
@@ -197,9 +218,9 @@ export function useHammerTimelineAutomaticPlacementFromTimeline(args: {
         sourceUrl, compositionPresentationTimeSec,
         sourceMediaTimeSec: resolveSourceMediaTime(compositionPresentationTimeSec),
         canonicalRevision: automaticPlacementCanonicalRevision(timeline, clip),
-        mediaRevision: sourceUrl, geometryRevision, canonicalTransform: transform }];
+        mediaRevision: sourceUrl, geometryRevision, occupied, canonicalTransform: transform }];
     });
-  }, [assetsById, resolveSourceMediaTime, sourceUrl, timeline, workpieceId]);
+  }, [args.fresh, assetsById, resolveSourceMediaTime, sourceUrl, timeline, workpieceId]);
   const [paused, setPaused] = useState(true);
   useEffect(() => {
     if (isPlaybackActive || isScrubbing) { setPaused(true); return; }

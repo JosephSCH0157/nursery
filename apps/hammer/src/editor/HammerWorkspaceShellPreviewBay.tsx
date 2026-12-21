@@ -13,6 +13,7 @@ import {
 } from "../features/auto-placement";
 import type { PlacementFrameAnalysisAuthority } from "../features/auto-placement/placementFrameAnalysisAuthority";
 import { sameFaceAnalysisFrame } from "../features/eye-contact-assist/analysis/faceAnalysisAuthority";
+import { toFrameRect } from "./hammerOverlayLayout";
 import VisualPreviewComposer, { type VisualPreviewOverlayModel } from "../visuals/components/VisualPreviewComposer";
 import { explainBackgroundDegradation } from "../features/visual-effects/render/backgroundEffectStatusSummary";
 import { isAutoPlacementDebugFlagEnabled } from "./hammerAutoPlacementDebugFlag";
@@ -188,6 +189,7 @@ export type HammerWorkspaceShellPreviewBayVM = {
   faceAnalysisDemand?: boolean;
   automaticPlacement?: {
     enabled: boolean;
+    reservedBoxes?: import("./hammerAutoPreviewPosition").PreviewPlacementTransform[];
     overlay: { widthPct: number; heightPct: number } | null;
     selectionSeed: number;
     compositionPresentationTimeSec: number;
@@ -201,6 +203,7 @@ export type HammerWorkspaceShellPreviewBayVM = {
     overlays: VisualPreviewOverlayModel[];
     emptyStateMessage: string;
     editable: boolean;
+    restriction?: string;
     onSelectClip: (clipId: string) => void;
     onBeginMove: (event: MouseEvent, clipId: string) => void;
     onBeginResize: (event: MouseEvent, clipId: string) => void;
@@ -320,6 +323,7 @@ export default function HammerWorkspaceShellPreviewBay(props: { vm: HammerWorksp
         width: Math.max(1, placementPair.frameRef.width * (automaticPlacementOverlayWidthPct / 100)),
         height: Math.max(1, placementPair.frameRef.height * (automaticPlacementOverlayHeightPct / 100)),
       },
+      reservedZones: vm.automaticPlacement?.reservedBoxes?.map(box => toFrameRect(box, placementPair.frameRef)),
       selectionSeed: automaticPlacementSelectionSeed,
       diagnosticsAvailable: vm.diagnostics.enabled,
     });
@@ -331,6 +335,7 @@ export default function HammerWorkspaceShellPreviewBay(props: { vm: HammerWorksp
     automaticPlacementSelectionSeed,
     automaticPlacementCompositionTimeSec,
     placementPair,
+    vm.automaticPlacement?.reservedBoxes,
     vm.diagnostics.enabled,
   ]);
   useEffect(() => {
@@ -536,6 +541,7 @@ export default function HammerWorkspaceShellPreviewBay(props: { vm: HammerWorksp
             baseLabel={vm.previewSurfaceLabel}
             overlays={vm.visualPreview.overlays}
             emptyStateMessage={vm.visualPreview.emptyStateMessage}
+            restriction={vm.visualPreview.restriction}
             editable={vm.visualPreview.isAuthority && vm.visualPreview.editable}
             onSelectClip={(clipId) => {
               if (!vm.visualPreview.isAuthority) return;

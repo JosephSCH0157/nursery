@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { VisualPreviewOverlayModel } from "../visuals/components/VisualPreviewComposer";
-import { geometryToTransform, resolveImageAnimationClass, type HammerImagePlacementTransform } from "./hammerWorkspaceShellVisualUtils";
+import { resolveImageAnimationClass, type HammerImagePlacementTransform } from "./hammerWorkspaceShellVisualUtils";
+import { fullFrame, previewBox } from "./hammerOverlayLayout";
 import { loadVisualPlayback, visualPlaybackId, type PreviewMedia } from "../lib/hammerVisualPlayback";
 import type { HammerVisualAsset, HammerVisualTimelineState } from "../visuals/model/hammerVisualTypes";
 import { selectEnabledClipsAtTimeSorted } from "../visuals/state/hammerVisualSelectors";
@@ -111,8 +112,8 @@ export function projectPlaybackLayers(playbackLayers: ReturnType<typeof useHamme
     imagePlacementTransforms, previewAutoPositionOverrides, linkedPrimaryVisualId, linkedVisualIdSet, visualAssetsById } = options;
   return playbackLayers.map(({ clip, media, failed, preload }) => {
     const asset = clip.asset_id ? visualAssetsById.get(clip.asset_id) : null;
-    const transform = previewAutoPositionOverrides[clip.clip_id]
-      ?? imagePlacementTransforms[clip.clip_id] ?? geometryToTransform(clip.geometry);
+    const transform = imagePlacementTransforms[clip.clip_id]
+      ?? previewAutoPositionOverrides[clip.clip_id] ?? previewBox(clip);
     return {
       clip_id: clip.clip_id,
       label: asset
@@ -130,6 +131,9 @@ export function projectPlaybackLayers(playbackLayers: ReturnType<typeof useHamme
       width_pct: transform.widthPct, height_pct: transform.heightPct,
       z_index: clip.z_index, opacity: clip.opacity, fit_mode: clip.fit_mode ?? "contain",
       animation_class: resolveImageAnimationClass(clip.animation.preset),
+      locked: clip.locked || fullFrame(clip),
+      positionSource: imagePlacementTransforms[clip.clip_id] ? "draft" : previewAutoPositionOverrides[clip.clip_id] ? "automatic" : "saved",
+      fullFrame: fullFrame(clip),
       selected: clip.clip_id === linkedPrimaryVisualId,
       dimmed: linkedVisualIdSet.size > 0 && !linkedVisualIdSet.has(clip.clip_id),
     };

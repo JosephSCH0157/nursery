@@ -1203,7 +1203,8 @@ export function buildPreviewBayVM(args: any) {
     faceAnalysisDemand: polishPreviewTarget.hasFrame
       && (args.visualEyeContactAssistEnabled || automaticPlacementEligible),
     automaticPlacement: {
-      enabled: automaticPlacementEligible,
+      enabled: automaticPlacementEligible && !args.fullFrameVisual,
+      reservedBoxes: args.reservedBoxes,
       overlay: selectedOverlayForGhost
         ? {
           widthPct: Math.max(1, Number(selectedOverlayForGhost.width_pct) || 22),
@@ -1221,12 +1222,13 @@ export function buildPreviewBayVM(args: any) {
       overlays: args.activePreviewOverlays,
       emptyStateMessage: resolveVisualPreviewEmptyStateMessage({ target: polishPreviewTarget }),
       editable: args.visualPlacementEditingEnabled,
+      restriction: args.previewRestriction,
       onSelectClip: (clipId: string) => {
         args.selectVisualClip({
           clipId,
           origin: "preview",
-          revealUI: true,
-          allowSurfaceSwitch: true,
+          revealUI: false,
+          allowSurfaceSwitch: false,
           snapPlayhead: false,
         });
       },

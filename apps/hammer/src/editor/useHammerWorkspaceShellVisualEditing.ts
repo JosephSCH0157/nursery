@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { measureRegisteredPackageMedia } from "./hammerPackagingTiming";
+import { dragBox, fullFrame } from "./hammerOverlayLayout";
 import type { Dispatch, MouseEvent, MutableRefObject, SetStateAction } from "react";
 import type {
   HammerPassId,
@@ -35,7 +37,6 @@ import { roundToTenth } from "./hammerWorkspaceTimeline";
 import { normalizeWorkpieceRelativePath } from "../../../../packages/contracts/workpiece-paths";
 import {
   clampImagePlacementTransform,
-  clampNumber,
   createVisualPlacementId,
   DEFAULT_VISUAL_PLACEMENT_GEOMETRY,
   geometryToTransform,
@@ -82,6 +83,10 @@ export type UseHammerWorkspaceShellVisualEditingArgs = {
   transcriptDurationSec: number;
   timelineDurationSec: number;
   visualPlacementEditingEnabled: boolean;
+  compositionDurationSec?: number;
+  previewEditable?: boolean;
+  previewOverrides?: Record<string, HammerImagePlacementTransform>;
+  onOverlayAdded?: (id: string, updatedAt: string) => void;
   storedMediaFiles: HammerStoredMediaFile[];
   editableVisualTimeline: HammerVisualTimelineState | null;
   editableVisualPlacements: HammerPersistedVisualPlacements | null;
@@ -388,12 +393,11 @@ export function useHammerWorkspaceShellVisualEditing(
     event: MouseEvent<HTMLElement>,
     dragArgs: { placementId: string; mode: HammerPreviewCanvasDragState["mode"] },
   ): void => {
-    if (!args.visualPlacementEditingEnabled || event.button !== 0) return;
+    if (!(args.previewEditable ?? args.visualPlacementEditingEnabled) || event.button !== 0) return;
     const clip = args.editableVisualTimeline ? selectClipById(args.editableVisualTimeline, dragArgs.placementId) : null;
+    if (!clip || clip.locked || fullFrame(clip)) return;
     const activeTransform = imagePlacementTransforms[dragArgs.placementId]
-      ?? (clip
-        ? geometryToTransform(clip.geometry)
-        : geometryToTransform(resolvePlacementGeometry(visualPlacementsById.current.get(dragArgs.placementId))));
+      ?? args.previewOverrides?.[dragArgs.placementId] ?? geometryToTransform(clip.geometry);
     event.preventDefault();
     event.stopPropagation();
     args.setFocusOverride("tool-focus");
@@ -470,7 +474,8 @@ export function useHammerWorkspaceShellVisualEditing(
       return;
     }
     const placementId = createVisualPlacementId();
-    args.applyHistoryMutation({
+    const insertedAt = new Date().toISOString();
+    const added = args.applyHistoryMutation({
       label: "Add image placement",
       kind: "visual_adjustment",
       toolId: "video",
@@ -489,7 +494,7 @@ export function useHammerWorkspaceShellVisualEditing(
           ? Math.max(nextStart + 0.25, roundToTenth(anchorSegment.end_sec))
           : Math.max(nextStart + 0.5, Math.min(args.transcriptDurationSec, roundToTenth(nextStart + 3)));
         const visualTimeline = args.resolveCanonicalVisualTimeline(before);
-        const updatedAt = new Date().toISOString();
+        const updatedAt = insertedAt;
         const nextPlacement: HammerVisualPlacementRecord = {
           placement_id: placementId,
           entry_id: `manual:${placementId}`,
@@ -569,6 +574,7 @@ export function useHammerWorkspaceShellVisualEditing(
         ]);
       },
     });
+    if (added) args.onOverlayAdded?.(placementId, insertedAt);
   }, [args]);
 
   const addVisualAssetPlacementFromLibrary = useCallback(async (placementArgs: {
@@ -587,7 +593,8 @@ export function useHammerWorkspaceShellVisualEditing(
       expectedPath: placementArgs.assetPath,
     }).then((authority) => {
     const placementId = createVisualPlacementId();
-    args.applyHistoryMutation({
+    const insertedAt = new Date().toISOString();
+    const added = args.applyHistoryMutation({
       label: placementArgs.kind === "reference_clip" ? "Add reference clip placement" : "Add b-roll placement",
       kind: "visual_adjustment",
       toolId: "video",
@@ -600,7 +607,7 @@ export function useHammerWorkspaceShellVisualEditing(
         if (!anchorSegment) return before;
         const nextStart = Math.max(0, roundToTenth(before.playheadSec));
         const nextEnd = Math.max(nextStart + 0.5, Math.min(args.transcriptDurationSec, roundToTenth(nextStart + 3)));
-        const updatedAt = new Date().toISOString();
+        const updatedAt = insertedAt;
         return createGovernedBrollPlacement({ before, placementId, canonicalAssetId: authority.canonicalAssetId, canonicalAuthority: authority, assetPath: placementArgs.assetPath,
           label: placementArgs.label, kind: placementArgs.kind, segmentId: anchorSegment.segment_id,
           segmentText: anchorSegment.text, startSec: nextStart, endSec: nextEnd, nowIso: updatedAt,
@@ -608,6 +615,7 @@ export function useHammerWorkspaceShellVisualEditing(
             workpieceId: args.workpieceId, sessionId: args.sessionId, sourceTranscriptId: args.transcriptSourceId } });
       },
     });
+    if (added) args.onOverlayAdded?.(placementId, insertedAt);
     }).catch((error) => {
       args.setTranscriptTimingHint(error instanceof Error ? error.message : "Canonical asset validation failed.");
     });
@@ -658,8 +666,9 @@ export function useHammerWorkspaceShellVisualEditing(
           storage_key: null,
           label: placementArgs.label,
           visual_mode: placementArgs.visualMode,
-          start_sec: Math.max(0, roundToTenth(placementArgs.startSec)),
-          end_sec: Math.max(roundToTenth(placementArgs.startSec + MIN_IMAGE_PLACEMENT_DURATION_SEC), roundToTenth(placementArgs.endSec)),
+          start_sec: placementArgs.systemMeta ? placementArgs.startSec : Math.max(0, roundToTenth(placementArgs.startSec)),
+          end_sec: placementArgs.systemMeta ? placementArgs.endSec
+            : Math.max(roundToTenth(placementArgs.startSec + MIN_IMAGE_PLACEMENT_DURATION_SEC), roundToTenth(placementArgs.endSec)),
           confidence: null,
           timing_source: "ordered_fallback",
           status: "placed",
@@ -784,7 +793,13 @@ export function useHammerWorkspaceShellVisualEditing(
     });
   }, [args, packagingLogoPosition, packagingLogoSize]);
 
+  const packageRequests = useRef(new Map<string, { assetId: string }>());
+  useLayoutEffect(() => {
+    const requests = packageRequests.current;
+    return () => requests.clear();
+  }, [args.workpieceId, args.workspaceId]);
   const removePackagingPlacement = useCallback((entryId: string, label: string): void => {
+    packageRequests.current.delete(entryId);
     args.applyHistoryMutation({
       label,
       kind: "visual_adjustment",
@@ -820,48 +835,34 @@ export function useHammerWorkspaceShellVisualEditing(
     workpieceId,
   } = args;
 
-  const upsertResolvedIntroPlacement = useCallback(async (assetId: string, assetPath: string, source: "profile" | "episode" | "manual", durationMs?: number | null): Promise<void> => {
-    const introDurationSec = Math.round(Math.max(0, durationMs ?? 0)) / 1000;
-    if (introDurationSec <= 0) {
-      setTranscriptTimingHint("Intro duration is unavailable. Re-upload the asset so Tongs can inspect it.");
-      return;
+  const programDuration = args.compositionDurationSec ?? transcriptDurationSec;
+  const applyPackage = useCallback(async (role: "intro" | "outro", assetId: string, assetPath: string,
+    source: "profile" | "episode" | "manual", restore = false) => {
+    const entryId = role === "intro" ? PACKAGING_INTRO_ENTRY_ID : PACKAGING_OUTRO_ENTRY_ID;
+    const pending = packageRequests.current.get(entryId);
+    if (pending && (restore || pending.assetId === assetId)) return;
+    const request = { assetId };
+    packageRequests.current.set(entryId, request);
+    try {
+      await requireReadyHammerCanonicalAssetAuthority({ workspaceId, workpieceId, canonicalAssetId: assetId as CanonicalAssetId, expectedPath: assetPath });
+      const duration = await measureRegisteredPackageMedia(workpieceId, assetId, assetPath);
+      if (packageRequests.current.get(entryId) !== request) return;
+      const startSec = role === "intro" ? 0 : programDuration;
+      upsertPackagingPlacement({
+        entryId,
+        assetPath, assetId, label: role === "intro" ? "Packaging Intro" : "Packaging Outro",
+        startSec, endSec: startSec + duration, visualMode: `packaging_${role}`,
+        uncertaintyFlags: [`packaging:${role}`],
+        systemMeta: { system_managed: true, system_type: role, system_source: source, system_asset_id: assetId },
+      });
+    } catch (error) {
+      if (packageRequests.current.get(entryId) === request) {
+        setTranscriptTimingHint(error instanceof Error ? error.message : `Could not verify the ${role} in Source Desk.`);
+      }
+    } finally {
+      if (packageRequests.current.get(entryId) === request) packageRequests.current.delete(entryId);
     }
-    try { await requireReadyHammerCanonicalAssetAuthority({ workspaceId, workpieceId, canonicalAssetId: assetId as CanonicalAssetId, expectedPath: assetPath }); }
-    catch (error) { setTranscriptTimingHint(error instanceof Error ? error.message : "Intro canonical asset validation failed."); return; }
-    upsertPackagingPlacement({
-      entryId: PACKAGING_INTRO_ENTRY_ID,
-      assetPath,
-      assetId,
-      label: "Packaging Intro",
-      startSec: 0,
-      endSec: introDurationSec,
-      visualMode: "packaging_intro",
-      uncertaintyFlags: ["packaging:intro"],
-      systemMeta: { system_managed: true, system_type: "intro", system_source: source, system_asset_id: assetId },
-    });
-  }, [setTranscriptTimingHint, upsertPackagingPlacement, workspaceId, workpieceId]);
-
-  const upsertResolvedOutroPlacement = useCallback(async (assetId: string, assetPath: string, source: "profile" | "episode" | "manual", durationMs?: number | null): Promise<void> => {
-    const outroDurationSec = Math.round(Math.max(0, durationMs ?? 0)) / 1000;
-    if (outroDurationSec <= 0) {
-      setTranscriptTimingHint("Outro duration is unavailable. Re-upload the asset so Tongs can inspect it.");
-      return;
-    }
-    try { await requireReadyHammerCanonicalAssetAuthority({ workspaceId, workpieceId, canonicalAssetId: assetId as CanonicalAssetId, expectedPath: assetPath }); }
-    catch (error) { setTranscriptTimingHint(error instanceof Error ? error.message : "Outro canonical asset validation failed."); return; }
-    const startSec = Math.max(0, roundToTenth(transcriptDurationSec - outroDurationSec));
-    upsertPackagingPlacement({
-      entryId: PACKAGING_OUTRO_ENTRY_ID,
-      assetPath,
-      assetId,
-      label: "Packaging Outro",
-      startSec,
-      endSec: transcriptDurationSec,
-      visualMode: "packaging_outro",
-      uncertaintyFlags: ["packaging:outro"],
-      systemMeta: { system_managed: true, system_type: "outro", system_source: source, system_asset_id: assetId },
-    });
-  }, [setTranscriptTimingHint, transcriptDurationSec, upsertPackagingPlacement, workspaceId, workpieceId]);
+  }, [setTranscriptTimingHint, programDuration, upsertPackagingPlacement, workspaceId, workpieceId]);
 
   const buildWorkspaceDefaultIntroOutroDestPath = useCallback((kind: "intro" | "outro", sourcePath: string): string => {
     const normalized = normalizeWorkpieceRelativePath(args.workpieceId, sourcePath);
@@ -948,14 +949,14 @@ export function useHammerWorkspaceShellVisualEditing(
     if (syncPlan.removeIntro) {
       removePackagingPlacement(PACKAGING_INTRO_ENTRY_ID, "Remove packaging intro");
     } else if (syncPlan.applyIntro) {
-      void upsertResolvedIntroPlacement(syncPlan.applyIntro.assetId, syncPlan.applyIntro.path, syncArgs.introSource, candidateItemsById.get(syncPlan.applyIntro.assetId)?.durationMs);
+      void applyPackage("intro", syncPlan.applyIntro.assetId, syncPlan.applyIntro.path, syncArgs.introSource);
     }
     if (syncPlan.removeOutro) {
       removePackagingPlacement(PACKAGING_OUTRO_ENTRY_ID, "Remove packaging outro");
     } else if (syncPlan.applyOutro) {
-      void upsertResolvedOutroPlacement(syncPlan.applyOutro.assetId, syncPlan.applyOutro.path, syncArgs.outroSource, candidateItemsById.get(syncPlan.applyOutro.assetId)?.durationMs);
+      void applyPackage("outro", syncPlan.applyOutro.assetId, syncPlan.applyOutro.path, syncArgs.outroSource);
     }
-  }, [packagingIntroPlacement?.asset_path, packagingOutroPlacement?.asset_path, removePackagingPlacement, upsertResolvedIntroPlacement, upsertResolvedOutroPlacement]);
+  }, [packagingIntroPlacement?.asset_path, packagingOutroPlacement?.asset_path, removePackagingPlacement, applyPackage]);
 
   const persistIntroOutroSelection = useCallback(async (next: HammerIntroOutroSelection): Promise<void> => {
     setIntroOutroSelection(next);
@@ -1012,8 +1013,8 @@ export function useHammerWorkspaceShellVisualEditing(
       args.setTranscriptTimingHint("Intro asset is unavailable. Re-upload or re-select it in Intro/Outro Source Desk.");
       return;
     }
-    void upsertResolvedIntroPlacement(assetId, resolved.path, source, resolved.durationMs);
-  }, [args.setTranscriptTimingHint, upsertResolvedIntroPlacement]);
+    void applyPackage("intro", assetId, resolved.path, source);
+  }, [args.setTranscriptTimingHint, applyPackage, introOutroCandidateItemsById]);
 
   const applyOutroToTimeline = useCallback((assetId: string, source: "profile" | "episode" | "manual"): void => {
     const resolved = introOutroCandidateItemsById.get(assetId) ?? null;
@@ -1021,8 +1022,8 @@ export function useHammerWorkspaceShellVisualEditing(
       args.setTranscriptTimingHint("Outro asset is unavailable. Re-upload or re-select it in Intro/Outro Source Desk.");
       return;
     }
-    void upsertResolvedOutroPlacement(assetId, resolved.path, source, resolved.durationMs);
-  }, [args.setTranscriptTimingHint, upsertResolvedOutroPlacement]);
+    void applyPackage("outro", assetId, resolved.path, source);
+  }, [args.setTranscriptTimingHint, applyPackage, introOutroCandidateItemsById]);
 
   const applyIntroPlacement = useCallback((): void => {
     const assetId = introOutroSelection.intro_asset_id;
@@ -1047,14 +1048,14 @@ export function useHammerWorkspaceShellVisualEditing(
     if (!packaging) return;
     if (packaging.intro_asset_id && !packagingIntroPlacement) {
       const asset = introOutroCandidateItemsById.get(packaging.intro_asset_id);
-      if (asset?.path && asset.durationMs && asset.durationMs > 0) {
-        void upsertResolvedIntroPlacement(packaging.intro_asset_id, asset.path, packaging.intro_source === "profile" ? "profile" : packaging.intro_source === "manual" ? "manual" : "episode", asset.durationMs);
+      if (asset?.path) {
+        void applyPackage("intro", packaging.intro_asset_id, asset.path, packaging.intro_source === "profile" ? "profile" : packaging.intro_source === "manual" ? "manual" : "episode", true);
       }
     }
     if (packaging.outro_asset_id && !packagingOutroPlacement) {
       const asset = introOutroCandidateItemsById.get(packaging.outro_asset_id);
-      if (asset?.path && asset.durationMs && asset.durationMs > 0) {
-        void upsertResolvedOutroPlacement(packaging.outro_asset_id, asset.path, packaging.outro_source === "profile" ? "profile" : packaging.outro_source === "manual" ? "manual" : "episode", asset.durationMs);
+      if (asset?.path) {
+        void applyPackage("outro", packaging.outro_asset_id, asset.path, packaging.outro_source === "profile" ? "profile" : packaging.outro_source === "manual" ? "manual" : "episode", true);
       }
     }
   }, [
@@ -1062,8 +1063,7 @@ export function useHammerWorkspaceShellVisualEditing(
     introOutroCandidateItemsById,
     packagingIntroPlacement,
     packagingOutroPlacement,
-    upsertResolvedIntroPlacement,
-    upsertResolvedOutroPlacement,
+    applyPackage,
   ]);
 
   const toggleLogoOverlay = useCallback((): void => {
@@ -1138,7 +1138,6 @@ export function useHammerWorkspaceShellVisualEditing(
   useEffect(() => {
     if (args.visualPlacementEditingEnabled) return;
     setTimelineImageDragState(null);
-    setPreviewCanvasDragState(null);
     setImagePlacementDraftWindows({});
   }, [args.visualPlacementEditingEnabled]);
 
@@ -1258,70 +1257,46 @@ export function useHammerWorkspaceShellVisualEditing(
     };
   }, [args.seekPlayheadToTime, args.timelineDurationSec, args.transcriptDurationSec, commitVisualPlacementWindow, timelineImageDragState]);
 
-  useEffect(() => {
-    if (!previewCanvasDragState) return;
-    const handleMouseMove = (event: globalThis.MouseEvent): void => {
-      if (event.buttons === 0) {
-        const draft = imagePlacementTransformsRef.current[previewCanvasDragState.placementId] ?? null;
-        if (draft) {
-          commitImagePlacementTransform(previewCanvasDragState.placementId, draft, "Adjust visual overlay geometry");
-          setImagePlacementTransforms((current) => {
-            if (!current[previewCanvasDragState.placementId]) return current;
-            const next = { ...current };
-            delete next[previewCanvasDragState.placementId];
-            return next;
-          });
-        }
-        setPreviewCanvasDragState(null);
-        return;
-      }
-      const canvasRect = args.previewSurfaceRef.current?.getBoundingClientRect() ?? null;
-      if (!canvasRect || canvasRect.width <= 0 || canvasRect.height <= 0) return;
-      const deltaXPct = ((event.clientX - previewCanvasDragState.pointerStartX) / canvasRect.width) * 100;
-      const deltaYPct = ((event.clientY - previewCanvasDragState.pointerStartY) / canvasRect.height) * 100;
-      if (previewCanvasDragState.mode === "move") {
-        updateImagePlacementTransform(previewCanvasDragState.placementId, (current) => ({
-          ...current,
-          leftPct: previewCanvasDragState.origin.leftPct + deltaXPct,
-          topPct: previewCanvasDragState.origin.topPct + deltaYPct,
-        }));
-        return;
-      }
-      const safeAspectRatio = Number.isFinite(previewCanvasDragState.originAspectRatio) && previewCanvasDragState.originAspectRatio > 0
-        ? previewCanvasDragState.originAspectRatio
-        : previewCanvasDragState.origin.widthPct / Math.max(1, previewCanvasDragState.origin.heightPct);
-      const dominantDeltaPct = Math.abs(deltaXPct) >= Math.abs(deltaYPct * safeAspectRatio) ? deltaXPct : deltaYPct * safeAspectRatio;
-      const maxWidthPct = Math.min(92, 100 - previewCanvasDragState.origin.leftPct);
-      const maxHeightPct = Math.min(92, 100 - previewCanvasDragState.origin.topPct);
-      const maxWidthFromHeight = maxHeightPct * safeAspectRatio;
-      const nextWidthPct = clampNumber(previewCanvasDragState.origin.widthPct + dominantDeltaPct, 8, Math.min(maxWidthPct, maxWidthFromHeight));
-      const nextHeightPct = clampNumber(nextWidthPct / safeAspectRatio, 8, maxHeightPct);
-      updateImagePlacementTransform(previewCanvasDragState.placementId, (current) => ({
-        ...current,
-        widthPct: nextWidthPct,
-        heightPct: nextHeightPct,
-      }));
-    };
-    const handleMouseUp = (): void => {
-      const draft = imagePlacementTransformsRef.current[previewCanvasDragState.placementId] ?? null;
-      if (draft) {
-        commitImagePlacementTransform(previewCanvasDragState.placementId, draft, "Adjust visual overlay geometry");
-      }
-      setImagePlacementTransforms((current) => {
-        if (!current[previewCanvasDragState.placementId]) return current;
+  useLayoutEffect(() => {
+    const drag = previewCanvasDragState;
+    if (!drag) return;
+    const id = drag.placementId;
+    const finish = () => {
+      setImagePlacementTransforms(current => {
+        if (!current[id]) return current;
         const next = { ...current };
-        delete next[previewCanvasDragState.placementId];
+        delete next[id];
         return next;
       });
       setPreviewCanvasDragState(null);
     };
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
-    return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
+    if (!(args.previewEditable ?? args.visualPlacementEditingEnabled)) { finish(); return; }
+    const position = (event: globalThis.MouseEvent) => {
+      const surface = args.previewSurfaceRef.current;
+      const bounds = (surface?.querySelector(".hammer-preview-canvas") ?? surface)?.getBoundingClientRect();
+      return bounds && dragBox(drag, event, bounds);
     };
-  }, [args.previewSurfaceRef, commitImagePlacementTransform, previewCanvasDragState, updateImagePlacementTransform]);
+    const release = (event: globalThis.MouseEvent) => {
+      const final = position(event);
+      if (final && (event.clientX !== drag.pointerStartX || event.clientY !== drag.pointerStartY)) {
+        commitImagePlacementTransform(id, final, "Adjust visual overlay geometry");
+      }
+      finish();
+    };
+    const move = (event: globalThis.MouseEvent) => {
+      if (!event.buttons) { finish(); return; }
+      const draft = position(event);
+      if (draft) setImagePlacementTransforms(current => ({ ...current, [id]: draft }));
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", release);
+    window.addEventListener("blur", finish);
+    return () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", release);
+      window.removeEventListener("blur", finish);
+    };
+  }, [args.previewEditable, args.visualPlacementEditingEnabled, args.previewSurfaceRef, commitImagePlacementTransform, previewCanvasDragState]);
 
   return {
     selectedVisualFlowStep,

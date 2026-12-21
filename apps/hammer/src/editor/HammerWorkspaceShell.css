@@ -1200,6 +1200,8 @@ Guardrails:
 }
 
 .hammer-preview-canvas__bbox {
+  user-select: none;
+  box-sizing: border-box;
   position: absolute;
   border: 1px solid rgba(125, 211, 252, 0.54);
   border-radius: 6px;
@@ -1210,6 +1212,7 @@ Guardrails:
 }
 
 .hammer-preview-canvas__bbox.is-monitor {
+  cursor: default;
   border: none;
   border-radius: 0;
   background: transparent;

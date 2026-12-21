@@ -86,6 +86,7 @@ export function useHammerAutomaticPlacementLifecycle(args: {
   evidence: { placementId: string; result: CanonicalAutomaticPlacementResult } | null;
   setEvidence: (value: { placementId: string; result: CanonicalAutomaticPlacementResult } | null) => void;
   automaticPlacementEnabled: boolean;
+  allowAutomaticPreview?: boolean;
   isPlaybackActive: boolean;
   previewVideoRef: RefObject<HTMLVideoElement | null>;
   automaticallyPlacedIds: RefObject<Set<string>>;
@@ -94,7 +95,7 @@ export function useHammerAutomaticPlacementLifecycle(args: {
   setStatus: (value: string | null) => void;
   commitTransform: (placementId: string, transform: PreviewPlacementTransform, reason: string) => boolean;
 }) {
-  const { selectedPlacement, selectedTransform, evidence, setEvidence, automaticPlacementEnabled,
+  const { allowAutomaticPreview = true, selectedPlacement, selectedTransform, evidence, setEvidence, automaticPlacementEnabled,
     isPlaybackActive, previewVideoRef, automaticallyPlacedIds, fallbackPlacedIds, setOverrides,
     setStatus, commitTransform } = args;
   const previousPlacementIdRef = useRef<string | null>(null);
@@ -108,7 +109,7 @@ export function useHammerAutomaticPlacementLifecycle(args: {
     previousPlacementIdRef.current = placementId;
     setEvidence(null);
     setStatus(null);
-  }, [automaticallyPlacedIds, fallbackPlacedIds, selectedPlacement?.id, setEvidence, setOverrides, setStatus]);
+  }, [allowAutomaticPreview, automaticallyPlacedIds, fallbackPlacedIds, selectedPlacement?.id, setEvidence, setOverrides, setStatus]);
 
   const previewAutoPosition = useCallback((): void => {
     const command = resolveHammerAutomaticPlacementCommand({
@@ -129,7 +130,7 @@ export function useHammerAutomaticPlacementLifecycle(args: {
 
   useEffect(() => {
     const placementId = selectedPlacement?.id ?? null;
-    if (!placementId || automaticallyPlacedIds.current.has(placementId)) return;
+    if (!allowAutomaticPreview || !placementId || automaticallyPlacedIds.current.has(placementId)) return;
     if (evidence?.placementId !== placementId) return;
     const t = selectedTransformRef.current;
     const stillAtDefaultGeometry = Math.abs(t.leftPct - DEFAULT_IMAGE_PLACEMENT_TRANSFORM.leftPct) < 0.01
@@ -152,11 +153,11 @@ export function useHammerAutomaticPlacementLifecycle(args: {
     fallbackPlacedIds.current.delete(placementId);
     setOverrides((current) => applyPreviewOverride(current, command.placementId, command.transform));
     setStatus(`Mask-safe preview active (${command.zone}) · Apply Auto Position to save.`);
-  }, [automaticallyPlacedIds, evidence, fallbackPlacedIds, isPlaybackActive, previewVideoRef, selectedPlacement?.id, setEvidence, setOverrides, setStatus]);
+  }, [allowAutomaticPreview, automaticallyPlacedIds, evidence, fallbackPlacedIds, isPlaybackActive, previewVideoRef, selectedPlacement?.id, setEvidence, setOverrides, setStatus]);
 
   useEffect(() => {
     const placementId = selectedPlacement?.id ?? null;
-    if (!placementId || !automaticallyPlacedIds.current.has(placementId) || evidence?.placementId !== placementId) return;
+    if (!allowAutomaticPreview || !placementId || !automaticallyPlacedIds.current.has(placementId) || evidence?.placementId !== placementId) return;
     const frame = evidence.result.requestedFrameRef;
     const t = selectedTransformRef.current;
     const currentRect = { x: frame.width * (t.leftPct / 100), y: frame.height * (t.topPct / 100), width: frame.width * (t.widthPct / 100), height: frame.height * (t.heightPct / 100) };
@@ -169,11 +170,11 @@ export function useHammerAutomaticPlacementLifecycle(args: {
     if (alreadyShowingResolvedPlacement) return;
     setOverrides((current) => applyPreviewOverride(current, command.placementId, command.transform));
     setStatus(`Mask-following preview active (${command.zone}) · Apply Auto Position to save.`);
-  }, [automaticallyPlacedIds, evidence, isPlaybackActive, previewVideoRef, selectedPlacement?.id, setEvidence, setOverrides, setStatus]);
+  }, [allowAutomaticPreview, automaticallyPlacedIds, evidence, isPlaybackActive, previewVideoRef, selectedPlacement?.id, setEvidence, setOverrides, setStatus]);
 
   useEffect(() => {
     const placementId = selectedPlacement?.id ?? null;
-    if (!placementId || automaticallyPlacedIds.current.has(placementId) || !automaticPlacementEnabled) return;
+    if (!allowAutomaticPreview || !placementId || automaticallyPlacedIds.current.has(placementId) || !automaticPlacementEnabled) return;
     if (evidence?.placementId === placementId && evidence.result.placement) return;
     const t = selectedTransformRef.current;
     const stillAtDefaultGeometry = Math.abs(t.leftPct - DEFAULT_IMAGE_PLACEMENT_TRANSFORM.leftPct) < 0.01
@@ -192,7 +193,7 @@ export function useHammerAutomaticPlacementLifecycle(args: {
       setStatus("Face-aware analysis unavailable; conservative corner preview active · Apply Auto Position to save.");
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [automaticPlacementEnabled, automaticallyPlacedIds, evidence, fallbackPlacedIds, selectedPlacement?.id, setOverrides, setStatus]);
+  }, [allowAutomaticPreview, automaticPlacementEnabled, automaticallyPlacedIds, evidence, fallbackPlacedIds, selectedPlacement?.id, setOverrides, setStatus]);
 
   const resetPreviewAutoPosition = useCallback((): void => {
     if (!selectedPlacement) return;

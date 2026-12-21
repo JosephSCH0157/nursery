@@ -1,3 +1,4 @@
+import { projectPackageRanges } from "./hammerPackageRanges";
 import type { HammerMediaProvenance } from "./hammerMediaProvenance";
 import type { HammerAudioTreatmentV1 } from "./hammerAudioGraphV1";
 import type { HammerSourceGroupV1, HammerVisualCompositionV1 } from "./hammerVisualCompositionV1";
@@ -216,6 +217,41 @@ export function applyHammerCompositionCommand(composition: HammerCompositionV2, 
     const endDelta = command.end_sec - selected.timeline_end_sec;
     const ids = linkedClipIds(composition, command.clip_id);
     for (const track of composition.tracks) if (track.locked && track.clips.some((clip) => ids.has(clip.clip_id))) throw new Error("composition_track_locked");
+    const intro = command.clip_id === composition.packaging.intro_clip_id;
+    if (intro || command.clip_id === composition.packaging.outro_clip_id) {
+      const duration = command.end_sec - command.start_sec;
+      // Trim commands use the displayed program clock, even for a legacy span.
+      const offset = intro ? 0 : projectPackageRanges(composition).offset;
+      const from = (selected.payload.package_trim === true ? selected.source_start_sec : 0) + startDelta - offset;
+      const available = composition.source_media.find(m => m.media_id === selected.source_media_id)?.duration_ms;
+      if (!available || !Number.isFinite(from + duration) || from < 0 || from + duration > available / 1000 + 0.0005) throw new Error("package_trim_invalid");
+      const delta = duration - (selected.timeline_end_sec - selected.timeline_start_sec);
+      if (intro && delta && composition.tracks.some(track => track.locked &&
+        track.clips.length > 0)) {
+        throw new Error("composition_track_locked");
+      }
+      const shift = (time: number) => Math.round((time + delta) * 1000) / 1000;
+      let { captions, automated_placements } = composition;
+      if (intro && delta) {
+        if (captions.artifact) {
+          const { fingerprint: _priorFingerprint, ...seed } = captions.artifact;
+          const cues = seed.cues.map(cue => ({ ...cue, start_sec: shift(cue.start_sec), end_sec: shift(cue.end_sec) }));
+          captions = { ...captions, artifact: signHammerCaptionArtifactV1({ ...seed, cues }) };
+        }
+        automated_placements = automated_placements.map(placement => {
+          const payload = { ...placement.payload };
+          if (typeof payload.start_sec === "number") payload.start_sec = shift(payload.start_sec);
+          if (typeof payload.end_sec === "number") payload.end_sec = shift(payload.end_sec);
+          return { ...placement, payload };
+        });
+      }
+      return withRevision(composition, { captions, automated_placements, tracks: mapClips(composition, clip => {
+        if (ids.has(clip.clip_id)) return Object.freeze({ ...clip, source_start_sec: from, source_end_sec: from + duration,
+          timeline_end_sec: clip.timeline_start_sec + duration, payload: { ...clip.payload, package_trim: true } });
+        if (!intro || !delta) return clip;
+        return Object.freeze({ ...clip, timeline_start_sec: shift(clip.timeline_start_sec), timeline_end_sec: shift(clip.timeline_end_sec) });
+      }) });
+    }
     return withRevision(composition, { tracks: mapClips(composition, (clip) => ids.has(clip.clip_id) ? Object.freeze({ ...clip, timeline_start_sec: clip.timeline_start_sec + startDelta, timeline_end_sec: clip.timeline_end_sec + endDelta, source_start_sec: clip.source_start_sec + startDelta, source_end_sec: clip.source_end_sec + endDelta }) : clip) });
   }
   if (command.type === "split_clip") {

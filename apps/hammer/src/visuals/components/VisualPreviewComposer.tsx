@@ -25,6 +25,9 @@ export interface VisualPreviewOverlayModel {
   fit_mode: "contain" | "cover";
   animation_class: string;
   selected: boolean;
+  locked?: boolean;
+  positionSource?: "draft" | "automatic" | "saved";
+  fullFrame?: boolean;
   dimmed: boolean;
 }
 
@@ -33,6 +36,7 @@ interface VisualPreviewComposerProps {
   emptyStateMessage?: string;
   baseLabel?: string;
   editable: boolean;
+  restriction?: string;
   onSelectClip: (clipId: string) => void;
   onBeginMove: (event: MouseEvent<HTMLElement>, clipId: string) => void;
   onBeginResize: (event: MouseEvent<HTMLButtonElement>, clipId: string) => void;
@@ -75,6 +79,10 @@ export default function VisualPreviewComposer(props: VisualPreviewComposerProps)
   const [decoded, setDecoded] = useState<Record<string, boolean>>({});
   const visible = props.overlays.filter(o => !o.preload && o.opacity > 0);
   const top = visible.filter(o => o.src && decoded[o.src]).at(-1);
+  const insets = visible.filter(o => !o.fullFrame && o.src && decoded[o.src]);
+  const overlap = insets.some((a, i) => insets.slice(i + 1).some(b =>
+    a.left_pct < b.left_pct + b.width_pct && b.left_pct < a.left_pct + a.width_pct
+    && a.top_pct < b.top_pct + b.height_pct && b.top_pct < a.top_pct + a.height_pct));
   const pending = visible.find(o => !o.src || !decoded[o.src]);
   const failed = pending?.failed || (pending?.src && decoded[pending.src] === false);
   const interval = (item: VisualPreviewOverlayModel) => item.startSec != null && item.endSec != null
@@ -98,6 +106,9 @@ export default function VisualPreviewComposer(props: VisualPreviewComposerProps)
     <>
     <div className="hammer-preview-surface__label">
       {label}
+      {top?.positionSource === "automatic" && " · Auto position preview"}
+      {overlap && !top?.playing && (props.editable ? " · Overlap. Drag to separate." : " · Overlapping visuals")}
+      {visible.length > 0 && props.restriction && !visible.some(o => o.playing) && ` · ${props.restriction}`}
       {pending && (failed ? ` · Cannot display ${pending.label}${interval(pending)}. Check the asset in Source Desk.`
         : ` · Loading ${pending.label}${interval(pending)}`)}
     </div>
@@ -107,12 +118,13 @@ export default function VisualPreviewComposer(props: VisualPreviewComposerProps)
           key={JSON.stringify([overlay.clip_id, overlay.src])}
           style={{ visibility: !overlay.preload && decoded[overlay.src!] ? "visible" : "hidden" }}
           aria-hidden={overlay.preload}
+          data-position-source={overlay.positionSource}
           className={[
             "hammer-preview-canvas__bbox",
             !overlay.preload && overlay.animation_class,
-            overlay.playing || !props.editable ? "is-monitor" : "",
-            props.editable && !overlay.playing && overlay.selected ? "is-selected" : "",
-            props.editable && !overlay.playing && overlay.dimmed ? "is-dimmed" : "",
+            overlay.playing || overlay.locked || !props.editable ? "is-monitor" : "",
+            props.editable && !overlay.locked && !overlay.playing && overlay.selected ? "is-selected" : "",
+            props.editable && !overlay.locked && !overlay.playing && overlay.dimmed ? "is-dimmed" : "",
           ].filter(Boolean).join(" ")}
           ref={(node) => {
             applyOverlayLayout(node, overlay);
@@ -126,26 +138,21 @@ export default function VisualPreviewComposer(props: VisualPreviewComposerProps)
             props.onSelectClip(overlay.clip_id);
           }}
           onMouseDown={(event) => {
-            if (!props.editable) {
-              props.onSelectClip(overlay.clip_id);
-              return;
-            }
-            if (!overlay.selected) {
-              props.onSelectClip(overlay.clip_id);
-              return;
-            }
-            props.onBeginMove(event, overlay.clip_id);
+            if (event.button !== 0 || overlay.playing || overlay.preload) return;
+            event.preventDefault();
+            if (!overlay.selected) props.onSelectClip(overlay.clip_id);
+            if (props.editable && !overlay.locked) props.onBeginMove(event, overlay.clip_id);
           }}
         >
           {overlay.kind === "broll" ? (
             <VideoLayer overlay={overlay} register={props.onRegisterBrollVideoRef}
               report={ready => report(overlay.src!, ready)} />
           ) : (
-            <img src={overlay.src!} alt={overlay.label} onLoad={() => report(overlay.src!, true)}
+            <img draggable={false} src={overlay.src!} alt={overlay.label} onLoad={() => report(overlay.src!, true)}
               onError={() => report(overlay.src!, false)}
               className={`hammer-preview-canvas__image hammer-preview-canvas__image--${overlay.fit_mode}`} />
           )}
-          {props.editable && !overlay.playing && overlay.selected ? (
+          {props.editable && !overlay.locked && !overlay.playing && overlay.selected ? (
             <VisualOverlayHandles onResizePointerDown={(event) => props.onBeginResize(event, overlay.clip_id)} />
           ) : null}
         </div>

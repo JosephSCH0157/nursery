@@ -50,7 +50,7 @@ export function useHammerWorkspaceShellReleaseBasis(
     visualBackgroundWashDimAmount, visualBackgroundWashDesaturateAmount, ffmpegAvailable,
   } = input;
   return useMemo(() => buildHammerWorkspaceShellReleaseBasis({
-    launchContext, releaseProfileAuthority, previewMode, transcriptSourceId, transcriptSegments, structuredTranscript,
+    packageTiming: input.packageTiming, launchContext, releaseProfileAuthority, previewMode, transcriptSourceId, transcriptSegments, structuredTranscript,
     outputSelection, captionFormatting, selectedCaptionArtifactFormat, captionBuildState,
     captionEditedState, editorialAuthorityGraph, visualTimeline, visualPlacements, audioPolish,
     selectedSegmentId, selectedClipId, mediaRef, workspaceMapping, mediaSourceLabel,
@@ -63,7 +63,7 @@ export function useHammerWorkspaceShellReleaseBasis(
     selectedBackgroundReplacementAssetId, visualBackgroundWashEnabled,
     visualBackgroundWashDimAmount, visualBackgroundWashDesaturateAmount, ffmpegAvailable,
   }), [
-    captionBuildState,
+    input.packageTiming, captionBuildState,
     captionEditedState,
     captionFormatting, outputSelection,
     transcriptSegments,

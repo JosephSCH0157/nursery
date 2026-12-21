@@ -443,6 +443,7 @@ export function projectEditPlanFromEditorialAuthorityGraph(args: {
 export function buildHammerRenderAssembly(args: {
   canonicalGraph: HammerEditorialAuthorityGraph;
   runtimeCapabilities: HammerRenderRuntimeCapabilities;
+  packageTiming?: import("./hammerPackagingTiming").PackageTiming;
   transcriptSegments?: HammerRenderAssemblyTranscriptSegmentInput[] | null;
   captionChunks?: HammerRenderAssemblyCaptionChunkInput[] | null;
 }): HammerRenderAssemblyResult {
@@ -569,6 +570,7 @@ export function buildHammerRenderAssembly(args: {
     export: exportPlan,
     handoff: handoffPlan,
     export_timeline: buildHammerExportTimelineAssembly({
+      packageTiming: args.packageTiming,
       graph: args.canonicalGraph,
       operations,
       transcriptSegments: args.transcriptSegments ?? null,
@@ -646,6 +648,7 @@ function computeFinalDurationFromStructuralDeletes(args: {
 }
 
 function buildHammerExportTimelineAssembly(args: {
+  packageTiming?: import("./hammerPackagingTiming").PackageTiming;
   graph: HammerEditorialAuthorityGraph;
   operations: HammerRenderAssemblyOperationResolution[];
   transcriptSegments: HammerRenderAssemblyTranscriptSegmentInput[] | null;
@@ -667,8 +670,10 @@ function buildHammerExportTimelineAssembly(args: {
     0,
     ...(args.transcriptSegments ?? []).map((segment) => segment.end_sec),
   );
+  const timing = args.packageTiming;
+  const packaged = timing && !timing.issue && (timing.introDurationSec || timing.outroDurationSec) ? timing : null;
   const structuralDurationSec = computeFinalDurationFromStructuralDeletes({
-    base_duration_sec: transcriptDurationSec,
+    base_duration_sec: packaged?.compositionDurationSec ?? transcriptDurationSec,
     rippleDeletes,
   });
 
@@ -932,7 +937,11 @@ function buildHammerExportTimelineAssembly(args: {
     ...transitionLayers.map((layer) => layer.end_sec),
     ...captionTimingMap.map((entry) => entry.end_sec),
   );
-  const finalDurationSec = roundToMillisecondSec(maxLayerEndSec);
+  const offset = packaged?.introDurationSec ?? 0;
+  const shift = <T extends { start_sec: number; end_sec: number }>(layer: T): T => offset ? {
+    ...layer, start_sec: roundToMillisecondSec(layer.start_sec + offset), end_sec: roundToMillisecondSec(layer.end_sec + offset),
+  } : layer;
+  const finalDurationSec = roundToMillisecondSec(offset + maxLayerEndSec + (packaged?.outroDurationSec ?? 0));
   const finalDurationMs = Math.round(finalDurationSec * 1000);
   const exportPosture = aggregatePosture([args.exportPosture, captionPosture]);
   if (exportPosture !== "authoritative") {
@@ -943,10 +952,10 @@ function buildHammerExportTimelineAssembly(args: {
     final_duration_sec: finalDurationSec,
     final_duration_ms: finalDurationMs,
     export_posture: exportPosture,
-    audio_layers: audioLayers,
-    visual_layers: visualLayers,
-    transition_layers: transitionLayers,
-    caption_timing_map: captionTimingMap,
+    audio_layers: audioLayers.map(shift),
+    visual_layers: visualLayers.map(shift),
+    transition_layers: transitionLayers.map(shift),
+    caption_timing_map: captionTimingMap.map(shift),
     attention_reasons: Array.from(attentionReasons).sort(),
     unsupported_or_degraded_ops: unsupportedOrDegradedOps,
   };

@@ -24,11 +24,6 @@ export function isIntroOutroPackagingClip(clip: HammerVisualClip): boolean {
   return clip.system_type === "intro" || clip.system_type === "outro";
 }
 
-export function resolvePackagingClipDurationSec(clip: HammerVisualClip | null | undefined): number {
-  if (!clip) return 0;
-  return clampTimeSec(Math.max(0, clip.end_sec - clip.start_sec));
-}
-
 export function resolvePackagingTransport(args: {
   introDurationSec: number;
   outroDurationSec: number;
@@ -41,7 +36,7 @@ export function resolvePackagingTransport(args: {
   const totalDurationSec = clampTimeSec(introDurationSec + compositionDurationSec + outroDurationSec);
   const clampedPlayheadSec = Math.max(0, Math.min(totalDurationSec, args.playheadSec));
   const compositionOffsetSec = introDurationSec;
-  const programEndTransportSec = compositionOffsetSec + compositionDurationSec;
+  const programEndTransportSec = clampTimeSec(compositionOffsetSec + compositionDurationSec);
 
   if (clampedPlayheadSec >= totalDurationSec) {
     return {

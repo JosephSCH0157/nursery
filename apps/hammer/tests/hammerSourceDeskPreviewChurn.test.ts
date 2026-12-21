@@ -137,7 +137,7 @@ async function timeline_transforms_do_not_request_preview_media() {
     "utf-8",
   );
   const dragEffectMatch = visualEditingSource.match(
-    /if \(!timelineImageDragState\) return;([\s\S]*?)useEffect\(\(\) => \{\s*if \(!previewCanvasDragState\) return;/,
+    /if \(!timelineImageDragState\) return;([\s\S]*?)useLayoutEffect\(\(\) => \{\s*const drag = previewCanvasDragState;/,
   );
   const dragEffectSlice = dragEffectMatch?.[1] ?? "";
 

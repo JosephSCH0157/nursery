@@ -1,3 +1,4 @@
+import { projectPackageRanges } from "./hammerPackageRanges";
 import { hammerStableFingerprint, type HammerCompositionTrackKind, type HammerCompositionV2 } from "./hammerCompositionV2";
 import { assertHammerCompositionV2 } from "./hammerCompositionTransactionV2";
 import { resolveHammerMediaSource, type HammerDerivedArtifact, type HammerMediaProvenance, type HammerResolvedMediaSource } from "./hammerMediaProvenance";
@@ -60,8 +61,10 @@ function sortOperations(a: HammerRenderOperationV1, b: HammerRenderOperationV1):
   return a.start_sec - b.start_sec || a.layer_index - b.layer_index || a.operation_id.localeCompare(b.operation_id);
 }
 
-export function compileHammerRenderPlan(composition: HammerCompositionV2): HammerRenderPlanV1 {
-  assertHammerCompositionV2(composition);
+export function compileHammerRenderPlan(input: HammerCompositionV2): HammerRenderPlanV1 {
+  assertHammerCompositionV2(input);
+  const { composition, offset } = projectPackageRanges(input);
+  const shiftTime = (sec: number) => offset ? Math.round((sec + offset) * 1000) / 1000 : sec;
   if (composition.captions.stale && (composition.captions.artifact || composition.tracks.some((track) => track.kind === "caption" && track.clips.some((clip) => clip.enabled)))) throw new Error("caption_artifact_stale");
   const sourceById = new Map(composition.source_media.map((source) => [source.media_id, source]));
   const hasSolo = composition.tracks.some((track) => track.solo);
@@ -111,8 +114,8 @@ export function compileHammerRenderPlan(composition: HammerCompositionV2): Hamme
       track_id: null,
       track_role: "caption_artifact",
       layer_index: composition.tracks.length + index,
-      start_sec: cue.start_sec,
-      end_sec: cue.end_sec,
+      start_sec: shiftTime(cue.start_sec),
+      end_sec: shiftTime(cue.end_sec),
       source_start_sec: null,
       source_end_sec: null,
       source_media_id: null,
@@ -147,8 +150,8 @@ export function compileHammerRenderPlan(composition: HammerCompositionV2): Hamme
     track_id: null,
     track_role: "automatic_placement",
     layer_index: composition.tracks.length + captionArtifactOperations.length + audioOperations.length + index,
-    start_sec: typeof placement.payload.start_sec === "number" ? placement.payload.start_sec : 0,
-    end_sec: typeof placement.payload.end_sec === "number" ? placement.payload.end_sec : duration,
+    start_sec: typeof placement.payload.start_sec === "number" ? shiftTime(placement.payload.start_sec) : 0,
+    end_sec: typeof placement.payload.end_sec === "number" ? shiftTime(placement.payload.end_sec) : duration,
     source_start_sec: null,
     source_end_sec: null,
     source_media_id: null,
