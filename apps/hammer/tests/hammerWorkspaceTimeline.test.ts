@@ -263,6 +263,7 @@ async function testDisabledSegmentsExcludedFromEffectivePlaybackTime() {
     buildSegment({ segment_id: "c", start_sec: 2, end_sec: 3 }),
   ];
   assert.equal(resolveEffectivePlaybackTime(segments, 0.5), 0.5);
+  assert.equal(resolveEffectivePlaybackTime(segments, 0.547), 0.547);
   assert.equal(resolveEffectivePlaybackTime(segments, 1.4), 2);
 }
 

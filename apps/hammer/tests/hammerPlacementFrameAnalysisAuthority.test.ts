@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
+import { analysisFrameReady } from "../src/features/auto-placement/analysisFrameReady";
 import { PlacementFrameAnalysisAuthority } from "../src/features/auto-placement/placementFrameAnalysisAuthority";
 import type { FaceAnalysisFrame, FaceAnalysisResult, FaceLandmarkProvider } from "../src/features/eye-contact-assist/types";
 import type { SegmentationProvider, SegmentationResult } from "../src/features/visual-effects/types";
@@ -70,6 +71,51 @@ test("invalid or low-confidence primary evidence preserves the existing fallback
     assert.equal(fallbackCounters.segment, 1);
     await authority.dispose();
   }
+});
+
+test("analysis accepts only a decoded frame with a finite, nonempty full-frame ROI", () => {
+  const video = { readyState: 2, videoWidth: 320, videoHeight: 180, seeking: false };
+  const valid = (changes: object, time = 0) => analysisFrameReady({ ...video, ...changes } as HTMLVideoElement, time);
+  assert.equal(valid({}), true);
+  for (const state of [{ readyState: 1 }, { seeking: true }, { videoWidth: 0 }, { videoHeight: NaN }, { error: {} }]) {
+    assert.equal(valid(state), false);
+  }
+  assert.equal(valid({}, Infinity), false);
+  assert.equal(analysisFrameReady({ width: 0, height: 0 } as HTMLCanvasElement, 2), false);
+  assert.equal(valid({ readyState: 4 }), true);
+});
+
+test("a failed face task retains shared pixels until segmentation settles", async () => {
+  const counters = { initialize: 0, segment: 0, dispose: 0 };
+  const result = segmentation([255, 0, 0, 0]);
+  let released = 0;
+  let resets = 0;
+  let finish!: (value: SegmentationResult) => void;
+  const pending = new Promise<SegmentationResult>(resolve => { finish = resolve; });
+  const authority = new PlacementFrameAnalysisAuthority({ factories: {
+    face: () => ({ name: "face", initialize: async () => {}, isReady: () => true, getReadiness: () => ({ status: "ready" }),
+      analyzeFrame: async () => { throw Error("face failed"); }, dispose: async () => {} }),
+    primarySegmentation: () => ({ ...fakeSegmentationProvider("primary", result, counters), segmentFrame: () => pending }),
+    fallbackSegmentation: () => fakeSegmentationProvider("fallback", result, counters),
+    randomAccessDecoder: () => ({
+      capture: async () => ({ frameRef, pixels: {} as CanvasImageSource, release: () => { released++; } }),
+      reset: () => { resets++; }, dispose: async () => {},
+    }),
+  } });
+  const rejected = assert.rejects(authority.analyze({
+    requestId: "request", placementId: "placement", sourceIdentity: frameRef.sourceIdentity,
+    sourceUrl: "blob:test", compositionPresentationTimeSec: 67.7, sourceMediaTimeSec: 67.7, expectedMediaRevision: "rev-1",
+    geometricRevision: "2x2", matteOptions: { featherPx: 0, subjectExpansionPx: 0, temporalSmoothing: 0, quality: "medium" },
+    abortSignal: new AbortController().signal,
+  }), /face failed/);
+  await new Promise(resolve => setImmediate(resolve));
+  authority.releaseRandomAccessSource();
+  assert.equal(resets, 1);
+  assert.equal(released, 0);
+  finish(result);
+  await rejected;
+  assert.equal(released, 1);
+  await authority.dispose();
 });
 
 test("random-access requests reuse one decoder and retain strict source-media time", async () => {

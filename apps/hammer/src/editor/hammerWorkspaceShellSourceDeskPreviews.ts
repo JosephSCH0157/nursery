@@ -156,9 +156,6 @@ export function useHammerWorkspaceShellSourceDeskPreviews(args: UseHammerWorkspa
         if (unchanged) return previous;
         const merged = { ...previous };
         for (const key of nextKeys) {
-          if (merged[key] && merged[key] !== nextUrls[key]) {
-            URL.revokeObjectURL(merged[key]);
-          }
           merged[key] = nextUrls[key];
         }
         return merged;
@@ -176,6 +173,13 @@ export function useHammerWorkspaceShellSourceDeskPreviews(args: UseHammerWorkspa
   }, [args.workpieceId, args.fetchKey]);
 
   useEffect(() => {
+    // Release after React commits the replacement, never inside a state
+    // updater which React may replay or abandon.
+    const merged = previewUrlsRef.current;
+    const retained = new Set(Object.values(args.previewUrls));
+    for (const key of Object.keys(merged)) {
+      if (!retained.has(merged[key])) URL.revokeObjectURL(merged[key]);
+    }
     previewUrlsRef.current = args.previewUrls;
   }, [args.previewUrls]);
 

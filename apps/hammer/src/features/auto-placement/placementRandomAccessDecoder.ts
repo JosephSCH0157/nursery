@@ -22,7 +22,9 @@ function abortError(): DOMException {
 
 function waitForEvent(target: HTMLVideoElement, event: "loadedmetadata" | "loadeddata" | "seeked", signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    const timer = window.setTimeout(() => { cleanup(); reject(new Error(`Random-access placement media timed out waiting for ${event}.`)); }, 5000);
+    // The placement queue bounds the entire request at twelve seconds.
+    // Cold range seeks can outlast the initial five-second metadata window.
+    const timer = window.setTimeout(() => { cleanup(); reject(new Error(`Random-access placement media timed out waiting for ${event}.`)); }, event === "seeked" ? 10_000 : 5000);
     const cleanup = () => { window.clearTimeout(timer); target.removeEventListener(event, onEvent); target.removeEventListener("error", onError); signal.removeEventListener("abort", onAbort); };
     const onEvent = () => { cleanup(); resolve(); };
     const onError = () => { cleanup(); reject(new Error("Random-access placement media failed to decode.")); };
@@ -57,6 +59,7 @@ export class BrowserPlacementRandomAccessDecoder implements PlacementRandomAcces
 
   public constructor(videoFactory: () => HTMLVideoElement = () => document.createElement("video")) {
     this.video = videoFactory();
+    this.video.crossOrigin = "anonymous";
     this.video.preload = "auto";
     this.video.muted = true;
     this.video.playsInline = true;

@@ -345,7 +345,7 @@ export function useHammerWorkspaceShellPlayback(
 
   useEffect(() => {
     const audio = args.previewAudioRef.current;
-    const video = args.previewVideoRef.current;
+    const video = args.previewVideoRef.current === audio ? null : args.previewVideoRef.current;
     const onAudioError = () => {
       if (audio) reportPlaybackFailure(audio, audio.error ?? new Error("Canonical audio/video media error."), "canonical_media_error");
     };
@@ -415,8 +415,12 @@ export function useHammerWorkspaceShellPlayback(
   useEffect(() => {
     const previewAudio = args.previewAudioRef.current;
     if (!previewAudio) return;
-    const previewVideo = args.previewVideoRef.current;
-    const segmentationVideo = args.segmentationVideoRef?.current ?? null;
+    const picture = args.previewVideoRef.current;
+    const previewVideo = picture === previewAudio ? null : picture;
+    // The monitor normally doubles as the analysis source. Never reset its
+    // drift correction or seek it a second time for optional processing.
+    const segmentationVideo = args.segmentationVideoRef?.current === picture
+      ? null : args.segmentationVideoRef?.current ?? null;
     const runtimeWindow = window as HammerPlaybackAuthorityWindow;
     const activeOwnerId = runtimeWindow.__forgeHammerActivePreviewOwnerId__;
     if (args.isPlaybackActive && activeOwnerId && activeOwnerId !== args.playbackOwnerIdRef.current) {
@@ -427,6 +431,10 @@ export function useHammerWorkspaceShellPlayback(
 
     let srcChanged = false;
     if (lastPlaybackMediaSrcRef.current !== args.playbackMediaSrc) {
+      if (lastPlaybackMediaSrcRef.current !== null) {
+        primaryPlayRequestRef.current += 1;
+        primaryPlayPendingRef.current = false;
+      }
       lastPlaybackMediaSrcRef.current = args.playbackMediaSrc;
       srcChanged = true;
     }
@@ -476,7 +484,6 @@ export function useHammerWorkspaceShellPlayback(
     }
     const shouldSynchronizeCurrentTime = (
       srcChanged
-      || segmentationVideoSrcChanged
       || !args.isPlaybackActive
       || args.isScrubbing
       || transportProgress.shouldSyncMediaTime
@@ -533,7 +540,7 @@ export function useHammerWorkspaceShellPlayback(
       segmentationVideo.muted = true;
       segmentationVideo.volume = 0;
       segmentationVideo.playbackRate = previewAudio.playbackRate;
-      if (shouldSynchronizeCurrentTime && Math.abs(segmentationVideo.currentTime - targetMediaTime) > SCRUB_SEEK_THRESHOLD_SEC) {
+      if ((segmentationVideoSrcChanged || shouldSynchronizeCurrentTime) && Math.abs(segmentationVideo.currentTime - targetMediaTime) > SCRUB_SEEK_THRESHOLD_SEC) {
         segmentationVideo.currentTime = clampHammerMediaSeekTime(targetMediaTime, segmentationVideo.duration, args.playbackMediaDurationSec);
       }
     }
@@ -550,6 +557,8 @@ export function useHammerWorkspaceShellPlayback(
     }
 
     if (!args.isPlaybackActive) {
+      primaryPlayRequestRef.current += 1;
+      primaryPlayPendingRef.current = false;
       previewAudio.pause();
       previewVideo?.pause();
       segmentationVideo?.pause();
@@ -562,7 +571,13 @@ export function useHammerWorkspaceShellPlayback(
     }
     claimGlobalPlaybackAuthority(previewAudio);
     if (previewAudio.paused && !primaryPlayPendingRef.current) {
-      void previewAudio.play().catch((reason: unknown) => {
+      const request = ++primaryPlayRequestRef.current;
+      primaryPlayPendingRef.current = true;
+      void previewAudio.play().then(() => {
+        if (request === primaryPlayRequestRef.current) primaryPlayPendingRef.current = false;
+      }).catch((reason: unknown) => {
+        if (request !== primaryPlayRequestRef.current || previewAudio !== args.previewAudioRef.current) return;
+        primaryPlayPendingRef.current = false;
         reportPlaybackFailure(previewAudio, reason, "effect_resume");
         args.setIsPlaybackActive(false);
         releaseGlobalPlaybackAuthority(previewAudio);
@@ -769,10 +784,10 @@ export function useHammerWorkspaceShellPlayback(
 
     const nativePreviewBefore = inspectHammerStudioRackNativePreview(previewAudio);
     console.info("[HammerPlayback:user_activation]", {
-      source: args.playbackMediaSrc,
+      source: args.playbackMediaSrc.split(":")[0],
       phase: args.playbackPhase,
       readiness: args.playbackReady ? "playable" : "blocked",
-      currentSrc: previewAudio.currentSrc,
+      currentSrc: previewAudio.currentSrc.split(":")[0],
       readyState: previewAudio.readyState,
       networkState: previewAudio.networkState,
       duration: previewAudio.duration,
@@ -811,7 +826,7 @@ export function useHammerWorkspaceShellPlayback(
         );
       }
       const previewVideo = args.previewVideoRef.current;
-      if (previewVideo && Math.abs(previewVideo.currentTime - activationMediaTime) > PLAYHEAD_WINDOW_EPSILON_SEC) {
+      if (previewVideo && previewVideo !== previewAudio && Math.abs(previewVideo.currentTime - activationMediaTime) > PLAYHEAD_WINDOW_EPSILON_SEC) {
         previewVideo.currentTime = clampHammerMediaSeekTime(
           activationMediaTime,
           previewVideo.duration,
@@ -861,7 +876,7 @@ export function useHammerWorkspaceShellPlayback(
     }
 
     const previewVideo = args.previewVideoRef.current;
-    if (previewVideo && args.previewVideoSrc) {
+    if (previewVideo && previewVideo !== previewAudio && args.previewVideoSrc) {
       previewVideo.muted = true;
       previewVideo.volume = 0;
       void previewVideo.play().catch((reason: unknown) => {
@@ -893,11 +908,11 @@ export function useHammerWorkspaceShellPlayback(
       seekPreviewAudioWithOptionalSeamFade({ audio: previewAudio, targetTime: mediaTarget, applySeamFade: false });
     }
     const previewVideo = args.previewVideoRef.current;
-    if (previewVideo) {
+    if (previewVideo && previewVideo !== previewAudio) {
       previewVideo.currentTime = clampHammerMediaSeekTime(mediaTarget, previewVideo.duration, args.playbackMediaDurationSec);
     }
     const segmentationVideo = args.segmentationVideoRef?.current;
-    if (segmentationVideo) {
+    if (segmentationVideo && segmentationVideo !== previewVideo) {
       segmentationVideo.currentTime = clampHammerMediaSeekTime(mediaTarget, segmentationVideo.duration, args.playbackMediaDurationSec);
     }
     args.setFocusOverride(resolveFocusAfterPlayheadChange(args.focusOverride));

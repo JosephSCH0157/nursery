@@ -243,7 +243,7 @@ export function useHammerWorkspaceShellShortcuts(
         if (event.key === " " || event.code === "Space") {
           event.preventDefault();
           event.stopPropagation();
-          args.togglePlayback();
+          if (!event.repeat) args.togglePlayback();
           return;
         }
 

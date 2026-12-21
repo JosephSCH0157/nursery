@@ -86,13 +86,17 @@ export function useHammerTimelineAutomaticPlacement(args: {
     if (paused) {
       activeAbortRef.current?.abort();
       queue.cancelActive();
+      authority.releaseRandomAccessSource();
       return;
     }
     let cancelled = false;
     const run = async () => {
       while (!cancelled) {
         const item = queue.takeNext();
-        if (!item) return;
+        if (!item) {
+          authority.releaseRandomAccessSource();
+          return;
+        }
         const detail = item as HammerTimelinePlacementWorkItem;
         const abort = new AbortController();
         activeAbortRef.current = abort;
@@ -202,5 +206,5 @@ export function useHammerTimelineAutomaticPlacementFromTimeline(args: {
     const timer = window.setTimeout(() => setPaused(false), 300);
     return () => window.clearTimeout(timer);
   }, [isPlaybackActive, isScrubbing]);
-  return useHammerTimelineAutomaticPlacement({ authority, items, paused, setOverrides });
+  return useHammerTimelineAutomaticPlacement({ authority, items, paused: paused || isPlaybackActive || isScrubbing, setOverrides });
 }

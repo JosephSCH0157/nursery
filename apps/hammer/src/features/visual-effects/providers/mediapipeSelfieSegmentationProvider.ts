@@ -1,3 +1,4 @@
+import { analysisFrameReady } from "../../auto-placement/analysisFrameReady";
 import type {
   SegmentationConfidenceSummary,
   SegmentationProvider,
@@ -176,7 +177,16 @@ export class MediapipeSelfieSegmentationProvider implements SegmentationProvider
     this.modulePromise = null;
   }
 
+  // MediaPipe has one onResults slot. Keep concurrent preview and placement
+  // requests from replacing the callback of an outstanding send.
+  private pending: Promise<void> = Promise.resolve();
   public async segmentFrame(args: { source: CanvasImageSource; timestampSec: number }): Promise<SegmentationResult> {
+    const result = this.pending.then(() => this.processFrame(args));
+    this.pending = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  private async processFrame(args: { source: CanvasImageSource; timestampSec: number }): Promise<SegmentationResult> {
     if (!this.engine) {
       await this.initialize();
     }
@@ -185,6 +195,7 @@ export class MediapipeSelfieSegmentationProvider implements SegmentationProvider
     }
 
     const started = nowMs();
+    if (!analysisFrameReady(args.source, args.timestampSec)) throw Error("Segmentation frame is unavailable.");
     const engine = this.engine;
     const results = await new Promise<{ segmentationMask: HTMLCanvasElement | HTMLImageElement | ImageBitmap }>((resolve, reject) => {
       engine.onResults((value) => resolve(value));

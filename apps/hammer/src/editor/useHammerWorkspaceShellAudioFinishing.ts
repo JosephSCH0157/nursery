@@ -114,7 +114,7 @@ export function useHammerAudioFinishingEnabledModuleCount(rack: HammerStudioRack
 export function useHammerAudioFinishingNativePreviewEffect(args: { mode: HammerAudioFinalizationCompareMode; rack: HammerStudioRackState; mediaSrc: string | null; videoRef: MutableRefObject<HTMLVideoElement | null>; audioRef: MutableRefObject<HTMLVideoElement | null> }) {
   useEffect(() => {
     const previewRack = args.mode === "before" ? { ...args.rack, is_bypassed: true } : args.rack;
-    applyHammerStudioRackNativePreview(args.videoRef.current, previewRack);
+    if (args.videoRef.current !== args.audioRef.current) applyHammerStudioRackNativePreview(args.videoRef.current, previewRack);
     applyHammerStudioRackNativePreview(args.audioRef.current, previewRack);
   }, [args.audioRef, args.mediaSrc, args.mode, args.rack, args.videoRef]);
 }
@@ -151,11 +151,9 @@ export function useHammerAudioFinishingPreviewSourceState() {
 
 export function useHammerAudioFinishingPreviewRefs() {
   return {
-    previewSrcToRevokeRef: useRef<string | null>(null),
+    processedUrls: useRef(new Set<string>()),
     previewInFlightRef: useRef(false),
     previewKeyRef: useRef<string | null>(null),
-    playbackSrcToRevokeRef: useRef<string | null>(null),
-    videoSrcToRevokeRef: useRef<string | null>(null),
     requestLifecycleRef: useRef(createHammerAudioFinishingRequestLifecycle("audio-preview:initial")),
   };
 }
@@ -183,32 +181,34 @@ export function useHammerAudioFinishingPreviewEffects(
   const {
     activeTool, currentPass, compareMode, rack, transcriptSegments, workspaceId,
     workpieceId, historyHeadEntryId, runtime, mediaRef, localRootAbs, preferredPlayback, hasAudibleProcessing, ffmpegAvailable, playbackMediaSrc,
-    previewVideoSrc, setRenderStatus,
+    setRenderStatus,
   } = args;
-  const localSource = args.localPlayback?.source ?? null;
   const localSelected = args.localPlayback?.active ?? false;
   const shouldUseProcessed = !localSelected && activeTool === "audio" && currentPass === "audio_finalization" && compareMode === "after" && hasAudibleProcessing;
+  // Only own processed output here. The raw and local loaders own their
+  // respective sources, which can also be mounted by the picture monitor.
   useEffect(() => {
-    const current = refs.previewSrcToRevokeRef.current;
-    if (current?.startsWith("blob:") && current !== previewSrc) URL.revokeObjectURL(current);
-    refs.previewSrcToRevokeRef.current = previewSrc?.startsWith("blob:") ? previewSrc : null;
-    return () => { const next = refs.previewSrcToRevokeRef.current; if (next?.startsWith("blob:")) URL.revokeObjectURL(next); refs.previewSrcToRevokeRef.current = null; };
-  }, [previewSrc, refs.previewSrcToRevokeRef]);
+    const owned = refs.processedUrls.current;
+    if (previewSrc?.startsWith("blob:")) owned.add(previewSrc);
+    for (const url of owned) {
+      if (url === previewSrc || url === playbackMediaSrc) continue;
+      URL.revokeObjectURL(url);
+      owned.delete(url);
+    }
+  }, [previewSrc, playbackMediaSrc, refs.processedUrls]);
   useEffect(() => {
-    const current = refs.playbackSrcToRevokeRef.current;
-    if (current?.startsWith("blob:") && current !== playbackMediaSrc) URL.revokeObjectURL(current);
-    refs.playbackSrcToRevokeRef.current = playbackMediaSrc?.startsWith("blob:") && playbackMediaSrc !== previewSrc && playbackMediaSrc !== localSource?.url ? playbackMediaSrc : null;
-    return () => { const next = refs.playbackSrcToRevokeRef.current; if (next?.startsWith("blob:")) URL.revokeObjectURL(next); refs.playbackSrcToRevokeRef.current = null; };
-  }, [playbackMediaSrc, previewSrc, localSource?.url, refs.playbackSrcToRevokeRef]);
-  useEffect(() => {
-    const current = refs.videoSrcToRevokeRef.current;
-    if (current?.startsWith("blob:") && current !== previewVideoSrc) URL.revokeObjectURL(current);
-    refs.videoSrcToRevokeRef.current = previewVideoSrc?.startsWith("blob:") && previewVideoSrc !== localSource?.url ? previewVideoSrc : null;
-    return () => { const next = refs.videoSrcToRevokeRef.current; if (next?.startsWith("blob:")) URL.revokeObjectURL(next); refs.videoSrcToRevokeRef.current = null; };
-  }, [previewVideoSrc, localSource?.url, refs.videoSrcToRevokeRef]);
+    const owned = refs.processedUrls.current;
+    const lifecycle = refs.requestLifecycleRef.current;
+    return () => {
+      lifecycle.invalidate();
+      for (const url of owned) URL.revokeObjectURL(url);
+      owned.clear();
+    };
+  }, [refs.processedUrls, refs.requestLifecycleRef]);
   useEffect(() => {
     if (!shouldUseProcessed) {
       if (import.meta.env.DEV && currentPass === "audio_finalization" && activeTool === "audio") console.info("[Hammer][AudioComparePreview] inactive", { compareMode: compareMode, studioRackHasAudibleProcessing: hasAudibleProcessing, playbackBackendPreference: rack.backend_preference });
+      refs.requestLifecycleRef.current.invalidate();
       refs.previewKeyRef.current = null; setPreviewSrc(null); return;
     }
     const renderRackState = { ...rack, backend_preference: "ffmpeg" as const };
@@ -235,7 +235,12 @@ export function useHammerAudioFinishingPreviewEffects(
         setPreviewSrc(null); return;
       }
       if (result.outputLocalRelpath && localRootAbs) { setPreviewSrc(buildHammerDevMediaUrl(localRootAbs, result.outputLocalRelpath)); return; }
-      if (result.outputWorkpiecePath) { setPreviewSrc(await loadCanonicalAudioPolishPreviewUrl({ workpieceId: workpieceId, workpiecePath: result.outputWorkpiecePath, mimeType: result.outputMimeType })); return; }
+      if (result.outputWorkpiecePath) {
+        const url = await loadCanonicalAudioPolishPreviewUrl({ workpieceId, workpiecePath: result.outputWorkpiecePath, mimeType: result.outputMimeType });
+        if (refs.requestLifecycleRef.current.accepts(requestToken)) setPreviewSrc(url);
+        else if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
+        return;
+      }
       setPreviewSrc(null);
     } catch { if (refs.requestLifecycleRef.current.accepts(requestToken)) setPreviewSrc(null); } finally { refs.previewInFlightRef.current = false; } })();
     }, 350); return () => window.clearTimeout(timer);

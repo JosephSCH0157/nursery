@@ -1,3 +1,4 @@
+import { analysisFrameReady } from "../../auto-placement/analysisFrameReady";
 import { useEffect, useMemo, useRef } from "react";
 import type { FaceAnalysisFrame, FaceAnalysisFrameRef, FaceAnalysisResult } from "../types";
 import { FaceAnalysisFrameCapture, acceptFaceAnalysisForFrame, cloneFaceAnalysisFrame } from "../analysis/faceAnalysisAuthority";
@@ -20,25 +21,34 @@ export default function FaceAnalysisPreviewLayer(props: {
     let cancelled = false;
     let animationFrame = 0;
     let inFlight = false;
-    void props.analysisAuthority.initialize();
+    void props.analysisAuthority.initialize().catch(() => {
+      if (!cancelled) props.onResult({ kind: "unavailable", reason: "provider_initialization_failed" });
+    });
 
     const tick = (nowMs: number) => {
       animationFrame = requestAnimationFrame(tick);
       if (cancelled || inFlight || nowMs - lastRunMs.current < (1000 / 12)) return;
       const video = props.videoRef.current;
-      if (!video || video.videoWidth <= 0 || video.videoHeight <= 0) {
+      if (!video || !analysisFrameReady(video, video.currentTime)) {
         props.onResult({ kind: "unavailable", reason: "analysis_frame_unavailable" });
         return;
       }
       lastRunMs.current = nowMs;
       inFlight = true;
-      const frame = capture.capture({
-        source: video,
-        sourceIdentity: video.currentSrc || video.src || "hammer-preview-video",
-        sourcePresentationTimeSec: video.currentTime,
-        width: video.videoWidth,
-        height: video.videoHeight,
-      });
+      let frame: FaceAnalysisFrame;
+      try {
+        frame = capture.capture({
+          source: video,
+          sourceIdentity: video.currentSrc || video.src || "hammer-preview-video",
+          sourcePresentationTimeSec: video.currentTime,
+          width: video.videoWidth,
+          height: video.videoHeight,
+        });
+      } catch {
+        inFlight = false;
+        props.onResult({ kind: "unavailable", reason: "analysis_frame_unavailable" });
+        return;
+      }
       latestFrameRef.current = frame.frameRef;
       if (props.onCapturedFrame && nowMs - lastSharedCaptureMs.current >= 500) {
         lastSharedCaptureMs.current = nowMs;
@@ -47,7 +57,9 @@ export default function FaceAnalysisPreviewLayer(props: {
       props.onResult(null);
       void props.analysisAuthority.analyzeFace(frame)
         .then((result) => {
-          if (cancelled || !latestFrameRef.current) return;
+          if (cancelled || !latestFrameRef.current || video.seeking
+            || video.currentSrc !== frame.frameRef.sourceIdentity
+            || Math.abs(video.currentTime - frame.frameRef.sourcePresentationTimeSec) > 0.75) return;
           const current = acceptFaceAnalysisForFrame(result, latestFrameRef.current);
           if (current) props.onResult(current);
         })

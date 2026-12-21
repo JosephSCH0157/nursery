@@ -606,6 +606,5 @@ export function resolveEffectivePlaybackTime(
   playheadSec: number,
 ): number {
   const segment = resolvePlayheadSegment(segments, playheadSec);
-  if (!segment || !segment.is_disabled) return roundToTenth(playheadSec);
-  return roundToTenth(segment.end_sec);
+  return segment?.is_disabled ? segment.end_sec : playheadSec;
 }

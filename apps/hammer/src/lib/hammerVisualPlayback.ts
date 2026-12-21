@@ -18,7 +18,10 @@ export function visualPlaybackId(clip: HammerVisualClip, asset: HammerVisualAsse
 
 // Read the same scoped Tongs RPC without invoking the editor's metadata repair.
 // The result is ephemeral. Never promote a preview proof into a saved asset or release.
-export async function loadVisualPlayback(target: Target, asset: HammerVisualAsset, id: string,
+type PreviewReference = Pick<HammerVisualAsset, "canonical_asset_id" | "asset_ref" | "path" | "storage_key"
+  | "authority_state" | "authority_workspace_id" | "authority_workpiece_id" | "authority_content_hash">;
+
+export async function loadVisualPlayback(target: Target, asset: PreviewReference, id: string,
   reader = (window as Window & { __forge_supabase_tongs_client__?: Reader }).__forge_supabase_tongs_client__,
   fetcher = tongsFetch): Promise<PreviewMedia> {
   if (!reader || !asset.path || !uuid.test(id) || id !== (asset.canonical_asset_id ?? asset.asset_ref)
@@ -68,4 +71,32 @@ export async function loadVisualPlayback(target: Target, asset: HammerVisualAsse
     URL.revokeObjectURL(url);
     throw err;
   }
+}
+
+// The library lists logical names. Some registered videos have extensionless
+// object keys. Use the same evidence and byte checks as the timeline.
+export async function loadRegisteredDeskVisual(target: Target, path: string, assets: readonly HammerVisualAsset[]) {
+  const matches = assets.filter(asset => asset.path === path);
+  const saved = matches[0];
+  if (saved) {
+    const id = saved.canonical_asset_id ?? saved.asset_ref;
+    if (matches.some(a => (a.canonical_asset_id ?? a.asset_ref) !== id
+      || a.authority_state === "conflicting_evidence" || (uuid.test(a.asset_ref) && a.asset_ref !== id))) {
+      throw Error("Conflicting visual registration");
+    }
+    return (await loadVisualPlayback(target, saved, id)).url;
+  }
+  const reader = (window as Window & { __forge_supabase_tongs_client__?: {
+    from(table: "assets"): { select(columns: "id"): AssetQuery };
+  } }).__forge_supabase_tongs_client__;
+  if (!reader) throw Error("Visual registry unavailable");
+  const { data, error } = await reader.from("assets").select("id").eq("workspace_id", target.workspaceId)
+    .eq("workpiece_id", target.workpieceId).eq("path", path).maybeSingle();
+  if (error || !data || !uuid.test(data.id)) throw Error("Visual registration unavailable");
+  return (await loadVisualPlayback(target, { path, canonical_asset_id: data.id, asset_ref: data.id, storage_key: null }, data.id)).url;
+}
+
+interface AssetQuery {
+  eq(column: string, value: string): AssetQuery;
+  maybeSingle(): PromiseLike<{ data: { id: string } | null; error: unknown }>;
 }

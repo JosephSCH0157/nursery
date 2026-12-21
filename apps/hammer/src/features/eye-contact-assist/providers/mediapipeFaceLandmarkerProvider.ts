@@ -1,3 +1,4 @@
+import { analysisFrameReady } from "../../auto-placement/analysisFrameReady";
 import type {
   FaceLandmarkProvider,
   FaceLandmarkProviderReadiness,
@@ -248,6 +249,9 @@ export class MediapipeFaceLandmarkerProvider implements FaceLandmarkProvider {
       ? requestedTimestampMs
       : Math.max(requestedTimestampMs, this.lastTimestampMs + 1);
     this.lastTimestampMs = timestampMs;
+    if (!analysisFrameReady(frame.pixels, frame.frameRef.sourcePresentationTimeSec)) {
+      return { kind: "unavailable", reason: "analysis_frame_unavailable" };
+    }
     let result: ReturnType<MediapipeFaceLandmarker["detectForVideo"]>;
     try {
       result = this.engine.detectForVideo(frame.pixels, timestampMs);

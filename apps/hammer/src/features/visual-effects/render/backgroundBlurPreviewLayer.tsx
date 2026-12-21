@@ -1,3 +1,4 @@
+import { analysisFrameReady } from "../../auto-placement/analysisFrameReady";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   BackgroundBlurSettings,
@@ -304,7 +305,9 @@ export default function BackgroundBlurPreviewLayer(props: {
   useEffect(() => {
     if (!props.analysisFrame) return;
     analysisFrameQueue.offer(props.analysisFrame);
-  }, [analysisFrameQueue, props.analysisFrame]);
+    // Paused video produces no further decoded-frame callback after a seek.
+    if (props.videoRef.current?.paused) previewRuntimeRef.current?.requestFrame("decoded_frame");
+  }, [analysisFrameQueue, props.analysisFrame, props.videoRef]);
 
   useEffect(() => () => {
     analysisFrameQueue.dispose();
@@ -743,7 +746,9 @@ export default function BackgroundBlurPreviewLayer(props: {
           await provider.initialize();
         }
 
+        if (cancelled || args.frameToken !== frameTokenRef.current) return;
         let segmentationSource = args.source;
+        if (!analysisFrameReady(segmentationSource, args.sourceTimeSec)) return;
         if (!args.analysisFrame) {
           const policy = qualityPolicyRef.current;
           const size = resolvePreviewAnalysisSize({ width: args.frameInput.width, height: args.frameInput.height, maxLongEdge: policy.maxAnalysisLongEdgePx });
@@ -752,7 +757,8 @@ export default function BackgroundBlurPreviewLayer(props: {
           if (analysisCanvas.width !== size.width) analysisCanvas.width = size.width;
           if (analysisCanvas.height !== size.height) analysisCanvas.height = size.height;
           const analysisCtx = analysisCanvas.getContext("2d", { alpha: false });
-          analysisCtx?.drawImage(args.source, 0, 0, size.width, size.height);
+          if (!analysisCtx || !size.width || !size.height) throw Error("Analysis canvas unavailable");
+          analysisCtx.drawImage(args.source, 0, 0, size.width, size.height);
           analysisResolutionRef.current = size;
           segmentationSource = analysisCanvas;
         }
@@ -907,6 +913,10 @@ export default function BackgroundBlurPreviewLayer(props: {
         segmentationSampleCountRef.current += 1;
         segmentationCompletedRef.current += 1;
         previewRuntimeRef.current?.recordSegmentationCompleted(seg.processingMs);
+        if (props.videoRef.current?.paused && (settingsRef.current.enabled || settingsRef.current.replacementEnabled
+          || settingsRef.current.washEnabled || maskPreviewModeRef.current)) {
+          previewRuntimeRef.current?.requestFrame("control_change");
+        }
 
         if (props.debugMasks) {
           latestRawPlaneRef.current = {
@@ -982,7 +992,9 @@ export default function BackgroundBlurPreviewLayer(props: {
               ? Math.max(0, Math.round(nowMs() - latestMatteFrameRef.current.generatedAtMs))
               : null,
             lastConfidence: roundToTenth(seg.confidenceSummary.score),
-            degradedReason: prev.degradedReason === "reusing_recent_mask" ? null : prev.degradedReason,
+            degradedReason: ["reusing_recent_mask", "reusing_stale_mask", "video_not_ready",
+              "segmentation_unavailable", "invalid_frame_dimensions", "provider_error"].includes(prev.degradedReason ?? "")
+              ? null : prev.degradedReason,
             statusMessage: null,
             warnings: [...new Set([...seg.warnings, ...(prev.warnings ?? [])])],
             mask: {
@@ -998,6 +1010,7 @@ export default function BackgroundBlurPreviewLayer(props: {
           };
         }, true);
       } catch (error) {
+        if (cancelled || args.frameToken !== frameTokenRef.current) return;
         segmentationFailedRef.current += 1;
         previewRuntimeRef.current?.recordSegmentationFailure();
         if (args.analysisFrame) {
@@ -1089,7 +1102,7 @@ export default function BackgroundBlurPreviewLayer(props: {
         return;
       }
 
-      if (video.readyState < 2) {
+      if (!analysisFrameReady(video, video.currentTime)) {
         const readiness = provider.getReadiness();
         setRuntimeStatus((prev) => ({
           ...prev,
@@ -1105,12 +1118,9 @@ export default function BackgroundBlurPreviewLayer(props: {
 
       const settings = settingsRef.current;
       const policy = qualityPolicyRef.current;
-      const visualModeActive = settings.enabled
-        || settings.replacementEnabled
-        || settings.washEnabled
-        || maskPreviewModeRef.current
-        || analysisFrameQueue.hasPending();
-      if (!visualModeActive) {
+      const effectActive = settings.enabled || settings.replacementEnabled || settings.washEnabled;
+      const needsComposite = effectActive || maskPreviewModeRef.current;
+      if (!needsComposite && !analysisFrameQueue.hasPending()) {
         drawPassthroughFrame({ source: video, output: canvas });
         publishStatus((prev) => ({
           ...prev,
@@ -1183,7 +1193,13 @@ export default function BackgroundBlurPreviewLayer(props: {
       const enoughWallTime = lastSegAttempt == null || (now - lastSegAttempt) >= minSegGapMs;
       const enoughSourceDelta = lastSegSource == null || Math.abs(sourceTimeSec - lastSegSource) >= minSegSourceDeltaSec;
       const hasNoMaskYet = latestMatteFrameRef.current == null;
-      const analysisFrame = analysisFrameQueue.take();
+      let analysisFrame = analysisFrameQueue.take();
+      if (analysisFrame && (analysisFrame.frameRef.sourceIdentity !== (video.currentSrc || video.src)
+          || Math.abs(analysisFrame.frameRef.sourcePresentationTimeSec - sourceTimeSec) * 1000 > MASK_FRESH_MAX_AGE_MS
+          || !analysisFrameReady(analysisFrame.pixels, analysisFrame.frameRef.sourcePresentationTimeSec))) {
+        analysisFrame.release();
+        analysisFrame = null;
+      }
       const shouldAttemptSegmentation = Boolean(analysisFrame) || (enoughWallTime && enoughSourceDelta) || hasNoMaskYet;
 
       if (shouldAttemptSegmentation && !inFlightRef.current) {
@@ -1208,6 +1224,9 @@ export default function BackgroundBlurPreviewLayer(props: {
         }
         skippedSegmentationFramesRef.current += 1;
       }
+
+      // Placement requests need a matte even when no background renderer is enabled.
+      if (!needsComposite) return;
 
       const lastCompositeAt = lastCompositeAtMsRef.current;
       const lastCompositeSource = lastCompositeSourceTimeSecRef.current;
@@ -1300,7 +1319,9 @@ export default function BackgroundBlurPreviewLayer(props: {
         edgeFeatherPx: settings.edgeFeatherPx * matteControlScale,
       };
       const geometry = resolvePreviewContentGeometry({ source: video, destWidth: canvas.width, destHeight: canvas.height });
-      let composite = settings.washEnabled
+      let composite = !effectActive
+        ? { compositingMs: 0, droppedFrame: false, degradedReason: null, warnings: [] }
+        : settings.washEnabled
         ? washRenderer.render({ source: video, matte, settings: renderSettings, output: canvas, geometry })
         : settings.replacementEnabled
         ? replacementRenderer.render({ source: video, matte, settings: renderSettings, output: canvas, geometry })
@@ -1453,7 +1474,27 @@ export default function BackgroundBlurPreviewLayer(props: {
     };
 
     const video = props.videoRef.current;
-    const runtime = new HammerPreviewRuntime(() => { void tick(); });
+    const invalidate = () => {
+      frameTokenRef.current += 1;
+      analysisFrameQueue.dispose();
+      latestMatteFrameRef.current = null;
+      lastSegmentationSourceTimeSecRef.current = null;
+      lastCompositeSourceTimeSecRef.current = null;
+      matteRefiner.reset();
+      const output = canvasRef.current;
+      output?.getContext("2d")?.clearRect(0, 0, output.width, output.height);
+      publishStatus(prev => ({ ...prev, mask: {
+        status: "missing", providerSource: "none", reason: "video_not_ready",
+        providerStatus: resolveProviderStatus(provider.getReadiness()), resolution: null, confidence: null, generationMs: null,
+      }, lastMaskAgeMs: null, degradedReason: "video_not_ready",
+        statusMessage: "Waiting for a decoded frame. Background effects will resume automatically." }), true);
+    };
+    video?.addEventListener("seeking", invalidate);
+    video?.addEventListener("emptied", invalidate);
+    const runtime = new HammerPreviewRuntime(() => { void tick().catch(() => {
+      if (!cancelled) publishStatus(prev => ({ ...prev, degradedReason: "provider_error",
+        statusMessage: "Subject detection failed. Source playback continues." }));
+    }); });
     previewRuntimeRef.current = runtime;
     const diagnosticsEnabled = isSegmentationFrameLogEnabled();
     const performanceWindow = window as typeof window & { __hammerPreviewPerformance?: {
@@ -1485,6 +1526,8 @@ export default function BackgroundBlurPreviewLayer(props: {
 
     return () => {
       cancelled = true;
+      video?.removeEventListener("seeking", invalidate);
+      video?.removeEventListener("emptied", invalidate);
       runtime.dispose();
       longTaskObserver?.disconnect();
       if (performanceWindow.__hammerPreviewPerformance === performanceBridge) delete performanceWindow.__hammerPreviewPerformance;

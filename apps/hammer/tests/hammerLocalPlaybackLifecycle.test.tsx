@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { act, createElement, Fragment } from "react";
+import { act, createElement, Fragment, useState } from "react";
+import { useHammerWorkspaceShellSourceDeskPreviews } from "../src/editor/hammerWorkspaceShellSourceDeskPreviews";
 import { createRoot } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import { hashLocalMediaInWorker } from "../src/media/verifyLocalMedia";
@@ -92,6 +93,49 @@ test("worker verification forwards progress and releases resources on completion
   } finally {
     ControlledWorker.postingError = null;
     restore();
+  }
+});
+
+test("overlapping Source Desk loads release discarded results and retain mounted media until replacement", async () => {
+  const dom = new JSDOM('<div id="app"></div>', { url: "http://localhost" });
+  const restore = installGlobals({ window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const container = dom.window.document.getElementById("app")!;
+  const root = createRoot(container);
+  const pending: Array<(url: string) => void> = [];
+  const revoke = URL.revokeObjectURL;
+  const releases: Array<[string, string | null]> = [];
+  URL.revokeObjectURL = url => releases.push([url, container.querySelector("video")?.getAttribute("src") ?? null]);
+  function Fixture({ revision }: { revision: number }) {
+    const [urls, setUrls] = useState<Record<string, string>>({});
+    const [failures, setFailures] = useState<Record<string, true>>({});
+    useHammerWorkspaceShellSourceDeskPreviews({
+      workpieceId: "fixture", previewPaths: ["a"], requestedPreviewPathCount: 1,
+      fetchKey: String(revision), maxItems: 1, concurrency: 1,
+      loadWorkpieceMediaPreviewUrl: () => new Promise<string>(resolve => pending.push(resolve)),
+      readHammerMediaPreviewErrorDiagnostics: () => null,
+      normalizeWorkpieceRelativePath: (_, path) => path,
+      setPreviewUrls: setUrls, setPreviewFailures: setFailures, previewFailures: failures, previewUrls: urls,
+    });
+    return createElement("video", { src: urls.a });
+  }
+  const render = (key: string, revision: number) => act(async () => root.render(createElement(Fixture, { key, revision })));
+  try {
+    await render("first", 1);
+    await render("first", 2);
+    await act(async () => pending[1]!("blob:current"));
+    await act(async () => pending[0]!("blob:stale"));
+    assert.deepEqual(releases, [["blob:stale", "blob:current"]]);
+    await render("second", 3);
+    assert.deepEqual(releases[1], ["blob:current", null]);
+    await act(async () => pending[2]!("blob:next"));
+    await act(async () => root.render(null));
+    assert.deepEqual(releases[2], ["blob:next", null]);
+    assert.equal(releases.length, 3);
+  } finally {
+    await act(async () => root.unmount());
+    URL.revokeObjectURL = revoke;
+    restore();
+    dom.window.close();
   }
 });
 

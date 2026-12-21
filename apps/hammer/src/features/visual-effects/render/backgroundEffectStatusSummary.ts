@@ -21,6 +21,9 @@ function uniqStrings(values: string[]): string[] {
 
 export function explainBackgroundDegradation(reason: string): string {
   switch (reason) {
+    case "video_not_ready":
+    case "invalid_frame_dimensions":
+      return "Waiting for a decoded frame. Background effects resume automatically.";
     case "reusing_recent_mask":
     case "reusing_stale_mask":
       return "Subject edges may lag while the last mask is reused. Pause to refresh.";

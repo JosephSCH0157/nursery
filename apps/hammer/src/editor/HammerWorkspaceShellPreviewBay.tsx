@@ -212,6 +212,12 @@ export default function HammerWorkspaceShellPreviewBay(props: { vm: HammerWorksp
   const analysisAuthority = props.analysisAuthority;
   const performanceMediaOverride = resolveHammerPreviewPerformanceMediaOverride({ development: import.meta.env.DEV, search: typeof window === "undefined" ? "" : window.location.search });
   const visualPreviewMediaSrc = performanceMediaOverride ?? vm.previewVideoSrc;
+  const shared = Boolean(visualPreviewMediaSrc && visualPreviewMediaSrc === vm.playbackMediaSrc);
+  const { previewAudioRef, previewVideoRef } = vm;
+  const bindPrimary = useCallback((node: HTMLVideoElement | null) => {
+    previewAudioRef.current = node;
+    if (shared) previewVideoRef.current = node;
+  }, [previewAudioRef, previewVideoRef, shared]);
   const segmentationMediaSrc = performanceMediaOverride ?? vm.segmentationSourceVideoSrc;
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [faceAnalysisResult, setFaceAnalysisResult] = useState<FaceAnalysisResult | null>(null);
@@ -227,6 +233,9 @@ export default function HammerWorkspaceShellPreviewBay(props: { vm: HammerWorksp
   const previewHealth = useMemo(() => {
     if (!videoReady) return { label: "Loading", state: "loading" } as const;
     if (!vm.backgroundEffect.enabled) return { label: "Live", state: "live" } as const;
+    if (backgroundRuntimeStatus?.degradedReason === "video_not_ready") {
+      return { label: "Waiting for video · subject detection resumes automatically", state: "refining" } as const;
+    }
     if (!backgroundRuntimeStatus || backgroundRuntimeStatus.mask.status !== "ok") {
       return backgroundRuntimeStatus?.provider.readiness.status === "failed"
         ? ({ label: "Unavailable", state: "unavailable" } as const)
@@ -445,19 +454,23 @@ export default function HammerWorkspaceShellPreviewBay(props: { vm: HammerWorksp
       </header>
       <div className="hammer-bay-body hammer-preview-bay__body">
         <div className="hammer-preview-surface" ref={vm.previewSurfaceRef} data-playback-readiness={vm.playbackReadinessStatus}>
-          <video
-            ref={vm.previewVideoRef}
-            src={visualPreviewMediaSrc ?? undefined}
-            muted
-            preload="auto"
-            playsInline
-            className="hammer-preview-media"
-            onLoadedData={() => setVideoReady(true)}
-          />
+          {!shared && (
+            <video
+              ref={vm.previewVideoRef}
+              crossOrigin="anonymous"
+              src={visualPreviewMediaSrc ?? undefined}
+              muted
+              preload="auto"
+              playsInline
+              className="hammer-preview-media"
+              onLoadedData={() => setVideoReady(true)}
+            />
+          )}
           {!videoReady ? <div className="hammer-preview-loading" aria-label="Loading preview"><span /></div> : null}
           {vm.segmentationSourceVideoRef !== vm.previewVideoRef ? (
             <video
               ref={vm.segmentationSourceVideoRef}
+              crossOrigin="anonymous"
               src={segmentationMediaSrc ?? undefined}
               muted
               preload="auto"
@@ -469,9 +482,10 @@ export default function HammerWorkspaceShellPreviewBay(props: { vm: HammerWorksp
           {/* The editor exposes the synchronized transcript beside this source preview. */}
           {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
           <HammerAudibleMedia
-            ref={vm.previewAudioRef}
+            ref={bindPrimary}
             src={vm.playbackMediaSrc ?? undefined}
-            preload="metadata"
+            preload={shared ? "auto" : "metadata"}
+            onLoadedData={shared ? () => setVideoReady(true) : undefined}
             playsInline
             onTimeUpdate={(event) => {
               if (!vm.isPlaybackActive) return;
@@ -480,7 +494,7 @@ export default function HammerWorkspaceShellPreviewBay(props: { vm: HammerWorksp
             onEnded={(event) => {
               vm.handlePlaybackEnded(event.currentTarget.currentTime);
             }}
-            className="hammer-preview-media hammer-preview-media--audio"
+            className={shared ? "hammer-preview-media" : "hammer-preview-media hammer-preview-media--audio"}
           />
           <BackgroundBlurPreviewLayer
             analysisAuthority={analysisAuthority}

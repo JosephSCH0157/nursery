@@ -1,3 +1,5 @@
+import { loadRegisteredDeskVisual } from "../lib/hammerVisualPlayback";
+import type { HammerVisualAsset } from "../visuals/model/hammerVisualTypes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { buildSourceDeskPreviewFetchKey } from "./sourceDeskPreviewChurn";
@@ -44,6 +46,7 @@ type SelectedSourceDeskPlacement = {
 };
 
 export type UseHammerWorkspaceShellSourceDeskControllerArgs = {
+  visualAssets?: readonly HammerVisualAsset[];
   workspaceId: string;
   workpieceId: string;
   isPlaybackActive: boolean;
@@ -265,7 +268,6 @@ export function useHammerWorkspaceShellSourceDeskController(
       if (!existing) return current;
       const next = { ...current };
       delete next[path];
-      URL.revokeObjectURL(existing);
       return next;
     });
     args.setSourceDeskPreviewFailures((current) => (
@@ -283,12 +285,7 @@ export function useHammerWorkspaceShellSourceDeskController(
     args.setSourceDeskRequestedPreviewPaths([]);
     args.setSourceDeskVisiblePreviewPaths([]);
     args.setSourceDeskPreviewFailures({});
-    args.setSourceDeskPreviewUrls((current) => {
-      for (const url of Object.values(current)) {
-        URL.revokeObjectURL(url);
-      }
-      return {};
-    });
+    args.setSourceDeskPreviewUrls({});
   }, [args.workpieceId]);
 
   useEffect(() => {
@@ -422,7 +419,9 @@ export function useHammerWorkspaceShellSourceDeskController(
     maxItems: SOURCE_DESK_PREVIEW_MAX_ITEMS,
     concurrency: SOURCE_DESK_PREVIEW_FETCH_CONCURRENCY,
     paused: args.isPlaybackActive && args.sourceDeskRequestedPreviewPaths.length === 0,
-    loadWorkpieceMediaPreviewUrl,
+    loadWorkpieceMediaPreviewUrl: request => /^assets\/(broll-v2|reference-clips)\//.test(request.path)
+      ? loadRegisteredDeskVisual({ workspaceId: args.workspaceId, workpieceId: request.workpieceId }, request.path, args.visualAssets ?? [])
+      : loadWorkpieceMediaPreviewUrl(request),
     readHammerMediaPreviewErrorDiagnostics,
     normalizeWorkpieceRelativePath,
     setPreviewUrls: args.setSourceDeskPreviewUrls,

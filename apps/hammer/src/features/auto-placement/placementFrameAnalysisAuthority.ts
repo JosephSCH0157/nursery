@@ -135,7 +135,12 @@ export class PlacementFrameAnalysisAuthority {
       }
       const face = this.analyzeFace(frame);
       const segment = this.segmentDisplayedFrame({ source: frame.pixels, sourcePresentationTimeSec: frame.frameRef.sourcePresentationTimeSec });
-      const [faceResult, segmentation] = await Promise.all([face, segment]);
+      // One failed consumer must not zero the shared canvas under the other.
+      const [faces, masks] = await Promise.allSettled([face, segment]);
+      if (faces.status === "rejected") throw faces.reason;
+      if (masks.status === "rejected") throw masks.reason;
+      const faceResult = faces.value;
+      const segmentation = masks.value;
       if (request.abortSignal.aborted) throw abortError();
       const matteResult: FrameBoundPlacementMatteResult = (() => {
         if (!validMask(segmentation.result)) {
@@ -222,6 +227,10 @@ export class PlacementFrameAnalysisAuthority {
   private initializeFallbackSegmentationProvider(): Promise<void> {
     this.fallbackSegmentationInitialization ??= this.fallbackSegmentationProvider.initialize();
     return this.fallbackSegmentationInitialization;
+  }
+
+  public releaseRandomAccessSource(): void {
+    this.randomAccessDecoder?.reset();
   }
 
   private getRandomAccessDecoder(): PlacementRandomAccessDecoder {
