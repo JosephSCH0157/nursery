@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { deriveStableHammerAssetIdFromPath } from "../src/lib/hammerAssetIdentity";
 import {
+  canBootstrapPackaging,
   buildIntroOutroCandidateItems,
   buildIntroOutroCandidateItemsById,
   buildIntroOutroPackagingSyncPlan,
@@ -12,6 +13,14 @@ import type {
   HammerStoredMediaFile,
   HammerWorkspaceIntroOutroDefaults,
 } from "../src/lib/hammerSourceDeskMediaApi";
+
+assert.equal(canBootstrapPackaging(null, null), true);
+assert.equal(canBootstrapPackaging("history/epoch", null), false);
+const placed = { clips: [{ system_type: "intro" }] } as NonNullable<Parameters<typeof canBootstrapPackaging>[1]>;
+assert.equal(canBootstrapPackaging(null, placed), false);
+assert.equal(canBootstrapPackaging(null, { ...placed, clips: [], packaging: {
+  version: 1, intro_asset_id: null, outro_asset_id: "outro", intro_source: null, outro_source: "manual",
+} }), false);
 
 function createCandidateMap(paths: string[]) {
   const files: HammerStoredMediaFile[] = paths.map((path, index) => ({

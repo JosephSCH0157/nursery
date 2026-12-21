@@ -186,6 +186,20 @@ function deriveHammerSessionIssueDiagnostics(args: HammerIssueDiagnosticsArgs): 
       });
       return issues;
     case "recovery_available":
+      if (sessionState.reasonCodes.includes("editorial_reconciliation_required")) {
+        issues.push({
+          id: "editorial_reconciliation_required",
+          severity: "warning",
+          title: sessionState.humanLabel,
+          summary: sessionState.detail ?? "The saved history could not be verified.",
+          affectedAreas: ["persistence", "transcript_editing", "visuals"],
+          safeActions: ["Review playback and existing placements. Keep the current revision."],
+          recommendedAction: "Reconcile the saved components with their edit history before editing.",
+          canAutoFix: false,
+          fixActionId: null,
+        });
+        return issues;
+      }
       issues.push({
         id: "recovery_available",
         severity: "warning",

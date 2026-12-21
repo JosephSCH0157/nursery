@@ -70,6 +70,7 @@ import { deriveLegacyVisualPlacementsFromTimeline } from "../visuals/persistence
 import {
   buildIntroOutroCandidateItems,
   buildIntroOutroCandidateItemsById,
+  canBootstrapPackaging,
 } from "./hammerIntroOutroState";
 import {
   compositionTimeToTransportTime,
@@ -1064,6 +1065,8 @@ function HammerWorkspaceShellWithContext(
     }
     return byId;
   }, [editableVisualTimeline?.assets]);
+  const allowPackagingBootstrap = canBootstrapPackaging(props.recordingRevisionHistoryPath, props.visualTimeline)
+    && canBootstrapPackaging(null, editableVisualTimeline);
   const freshOverlays = useRef(new Map<string, string>());
   const previewRestriction = historyEpochPending ? "Saving edit…"
     : !historyAuthority.getController() || (!props.onWorkspaceSnapshotChange && !historyAuthority.getEpochPersistenceState())
@@ -1123,7 +1126,7 @@ function HammerWorkspaceShellWithContext(
     currentPass,
     transcriptDurationSec,
     timelineDurationSec,
-    compositionDurationSec, previewEditable, previewOverrides: previewAutoPositionOverrides,
+    allowIntentProjection: !props.recordingRevisionHistoryPath, compositionDurationSec, previewEditable, previewOverrides: previewAutoPositionOverrides,
     onOverlayAdded: (id, timestamp) => freshOverlays.current.set(id, timestamp),
     visualPlacementEditingEnabled: activeTool === "video" && activeVisualTool === "images",
     storedMediaFiles,
@@ -1746,7 +1749,7 @@ function HammerWorkspaceShellWithContext(
     reportVisibleSourceDeskPreviewPaths,
     handleSourceDeskUpload,
   } = useHammerWorkspaceShellSourceDeskController({
-    visualAssets: editableVisualTimeline?.assets,
+    allowPackagingBootstrap, visualAssets: editableVisualTimeline?.assets,
     workspaceId: launchContext.workspace_id,
     workpieceId: launchContext.workpiece_id,
     isPlaybackActive,

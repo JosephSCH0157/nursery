@@ -46,6 +46,7 @@ type SelectedSourceDeskPlacement = {
 };
 
 export type UseHammerWorkspaceShellSourceDeskControllerArgs = {
+  allowPackagingBootstrap?: boolean;
   visualAssets?: readonly HammerVisualAsset[];
   workspaceId: string;
   workpieceId: string;
@@ -364,7 +365,11 @@ export function useHammerWorkspaceShellSourceDeskController(
         defaults,
       });
 
-      if (repairPlan.shouldApply && attemptedWorkspaceDefaultsApplyRef.current !== workpieceId) {
+      // A workspace default is a new-project seed. A missing picker record
+      // must never cause a media copy or edit during history hydration.
+      const live = latestArgsRef.current;
+      if (live.workpieceId !== workpieceId || live.workspaceId !== workspaceId) return;
+      if (live.allowPackagingBootstrap && repairPlan.shouldApply && attemptedWorkspaceDefaultsApplyRef.current !== workpieceId) {
         attemptedWorkspaceDefaultsApplyRef.current = workpieceId;
         try {
           const applied = defaults
@@ -395,7 +400,7 @@ export function useHammerWorkspaceShellSourceDeskController(
         outro_asset_id: null,
         updated_at: new Date().toISOString(),
       };
-      latestArgs.setIntroOutroSelection(resolvedSelection);
+      if (latestArgsRef.current.allowPackagingBootstrap) latestArgs.setIntroOutroSelection(resolvedSelection);
     } catch (error) {
       if (refreshRunId === refreshRunIdRef.current) {
         latestArgs.setSourceDeskError(error instanceof Error ? error.message : "Hammer could not load Source Desk media.");

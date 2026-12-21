@@ -14,6 +14,7 @@ export type HammerSessionStateCode =
   | "idle";
 
 export type HammerSessionReasonCode =
+  | "editorial_reconciliation_required"
   | "stale_snapshot_detected"
   | "conflict_detected"
   | "save_failed"
@@ -123,6 +124,17 @@ export function deriveHammerSessionState(
         : "A newer canonical state is available. Reload before continuing."),
       isBlocking: true,
       isDegraded: false,
+    };
+  }
+
+  if (recoveryAvailable && /^(The immutable epoch head failed strict authority validation|History verification failed|Canonical editorial authority is missing|The epoch anchor failed strict identity|The epoch artifact bytes do not match|The revision history pointer references a missing artifact)/.test(input.recoveryState?.detail ?? "")) {
+    return {
+      status: "recovery_available",
+      reasonCodes: ["editorial_reconciliation_required"],
+      humanLabel: "Editorial history needs reconciliation",
+      detail: `${input.recoveryState?.detail} Saving is restricted. Ask the workspace owner to review the saved history and approve a reconciled revision. Reloading cannot repair it.`,
+      isBlocking: false,
+      isDegraded: true,
     };
   }
 
@@ -253,6 +265,7 @@ export function deriveHammerSessionStateActions(
   switch (state.status) {
     case "reload_required":
     case "recovery_available":
+      if (state.reasonCodes.includes("editorial_reconciliation_required")) return [];
       return [{ id: "reload_latest", label: "Reload latest" }];
     case "save_failed":
       return [{ id: "retry_save", label: "Retry save" }];

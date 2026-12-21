@@ -144,6 +144,32 @@ test("canonical hydration preserves asset A when a later asset B reuses its path
   assert.notEqual(resolved.clips[0]?.canonical_asset_id, "asset-B");
 });
 
+test("registered intro and outro lookups do not rewrite null metadata in a committed package", async () => {
+  const id = "package" as CanonicalAssetId;
+  for (const system_type of ["intro", "outro"] as const) {
+    const timeline = createEmptyVisualTimelineState({
+      assets: [{ ...he9CommittedTimeline.assets[0]!, asset_id: id, canonical_asset_id: id,
+        authority_state: "canonical_proven", path: "intro.mp4", storage_key: null, authority_content_hash: null }],
+      clips: [{ ...he9CommittedTimeline.clips[0]!, asset_id: id, canonical_asset_id: id, system_type }],
+    });
+    let calls = 0;
+    const resolved = await resolveHammerCanonicalVisualHydration({
+      workspaceId: "ws", workpieceId: "episode", timeline,
+      resolveAuthority: async (): Promise<CanonicalAssetAuthority> => {
+        calls++;
+        return { state: "ready", code: null, canonicalAssetId: id, workspaceId: "ws",
+          scope: { kind: "workpiece", workpieceId: "episode", workspaceReusePolicy: "not_applicable" },
+          contentHash: "verified" as MediaContentHash, storageObjectKey: "objects/video" as StorageObjectKey,
+          path: "intro.mp4", mimeType: "video/mp4" };
+      },
+    });
+    assert.equal(calls, 1);
+    assert.equal(resolved.assets[0]?.storage_key, null);
+    assert.equal(resolved.assets[0]?.authority_content_hash, null);
+    assert.equal(resolved.assets[0]?.authority_state, "canonical_proven");
+  }
+});
+
 test("cross-workpiece canonical hydration preserves intent as unresolved", async () => {
   const assetA = "asset-A" as CanonicalAssetId;
   const timeline = createEmptyVisualTimelineState({

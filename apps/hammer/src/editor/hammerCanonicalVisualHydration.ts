@@ -43,6 +43,8 @@ export async function resolveHammerCanonicalVisualHydration(args: {
   resolveAuthority?: typeof resolveHammerCanonicalAssetAuthority;
 }): Promise<HammerVisualTimelineState> {
   const resolveAuthority = args.resolveAuthority ?? resolveHammerCanonicalAssetAuthority;
+  const packaged = new Set(args.timeline.clips.filter(clip => clip.system_type === "intro" || clip.system_type === "outro")
+    .map(clip => clip.asset_id));
   const assets = await Promise.all(args.timeline.assets.map(async (asset) => {
     if (!asset.canonical_asset_id) return { ...asset, authority_state: "legacy_unresolved" as const };
     const authority = await resolveAuthority({
@@ -52,6 +54,11 @@ export async function resolveHammerCanonicalVisualHydration(args: {
       expectedContentHash: asset.authority_content_hash,
     }).catch(() => null);
     if (!authority || authority.state !== "ready") return { ...asset, authority_state: "legacy_unresolved" as const };
+    // Earlier package edits persisted nulls for both lookup fields. Validate
+    // the live binding, but don't inject new values into a signed edit on open.
+    const preservePackageFields = packaged.has(asset.asset_id) && asset.authority_state === "canonical_proven"
+      && asset.asset_id === authority.canonicalAssetId && asset.path === authority.path
+      && asset.authority_content_hash === null && asset.storage_key === null;
     return {
       ...asset,
       asset_id: authority.canonicalAssetId,
@@ -59,9 +66,9 @@ export async function resolveHammerCanonicalVisualHydration(args: {
       authority_state: "canonical_proven" as const,
       authority_workspace_id: authority.workspaceId ?? args.workspaceId,
       authority_workpiece_id: authority.scope?.kind === "workpiece" ? authority.scope.workpieceId : null,
-      authority_content_hash: authority.contentHash ?? null,
+      authority_content_hash: preservePackageFields ? null : authority.contentHash ?? null,
       path: authority.path ?? asset.path,
-      storage_key: authority.storageObjectKey ?? asset.storage_key,
+      storage_key: preservePackageFields ? null : authority.storageObjectKey ?? asset.storage_key,
       mime_type: authority.mimeType ?? asset.mime_type,
     };
   }));

@@ -451,6 +451,32 @@ export class HammerHistoryVerificationError extends Error {
   }
 }
 
+// Before packaging and canonical asset links, visual patches omitted these
+// defaults. Only accept an exact inverse with those additions and no other
+// differences. The original epoch hash and the current head must both verify.
+function matchesOriginalVisualBase(
+  baseline: HammerEditorStateSerializable, entries: HammerHistoryEntry[], expected: string,
+): boolean {
+  const inverse = entries.flatMap(entry => [...entry.inversePatch].reverse());
+  const timeline = inverse.find(p => p.path === "/visualTimeline");
+  const placements = inverse.find(p => p.path === "/visualPlacements");
+  if (timeline?.op !== "replace" || placements?.op !== "replace" ||
+      !timeline.value || !placements.value || !baseline.visualTimeline || !baseline.visualPlacements) return false;
+  const original = { ...baseline, visualTimeline: timeline.value as HammerVisualTimelineState,
+    visualPlacements: placements.value as HammerPersistedVisualPlacements };
+  if (hashEditorState(original) !== expected || original.visualTimeline.version !== 2 ||
+      Object.prototype.hasOwnProperty.call(original.visualTimeline, "packaging") || !Array.isArray(original.visualPlacements.placements)) return false;
+  const projected = {
+    ...original,
+    visualTimeline: { ...original.visualTimeline, packaging: createEmptyVisualTimelineState().packaging },
+    visualPlacements: { ...original.visualPlacements, placements: original.visualPlacements.placements.map(p => ({
+      canonical_asset_id: null, canonical_asset_workspace_id: null, canonical_asset_workpiece_id: null,
+      canonical_asset_content_hash: null, ...p,
+    })) },
+  };
+  return serializeCanonicalEditorState(projected) === serializeCanonicalEditorState(baseline);
+}
+
 /** Projects only interaction-session fields explicitly owned by active history. */
 export function projectHammerHistoryOwnedSessionHead(args: {
   document: HammerHistoryDocumentV1;
@@ -540,7 +566,8 @@ export function verifyHammerHistoryAgainstCanonicalHead(args: {
     );
   }
   const expectedCanonicalBase = args.canonicalBaseHash ?? args.document.baseRevisionId;
-  const canonicalBaseMatches = hashEditorState(baseline) === expectedCanonicalBase;
+  const canonicalBaseMatches = hashEditorState(baseline) === expectedCanonicalBase
+    || (!!args.canonicalBaseHash && matchesOriginalVisualBase(baseline, activeEntries, expectedCanonicalBase));
   const verifiedLegacyBaseMatches = legacyBaseline !== null
     && hashEditorStateLegacy(legacyBaseline) === args.document.baseRevisionId
     && hashEditorState(legacyBaseline) === hashEditorState(baseline);

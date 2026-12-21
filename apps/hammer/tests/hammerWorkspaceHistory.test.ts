@@ -744,7 +744,39 @@ async function testExistingLegacyHistoryVerificationRemainsAvailable() {
   assert.equal(hashEditorState(verified.replayedHead), hashEditorState(head));
 }
 
+function testHistoricalVisualDefaults() {
+  const original = JSON.parse(JSON.stringify(baseState()));
+  delete original.visualTimeline.packaging;
+  for (const row of original.visualPlacements.placements) {
+    delete row.canonical_asset_id;
+    delete row.canonical_asset_workspace_id;
+    delete row.canonical_asset_workpiece_id;
+    delete row.canonical_asset_content_hash;
+  }
+  const canonicalBaseHash = hashEditorState(original);
+  const document = createHammerHistoryDocument({ workpieceId: "old", sessionId: "session",
+    baseRevisionId: hashEditorStateLegacy(original) });
+  const controller = createHammerHistoryController({ document, initialState: original });
+  const next = cloneEditorState(original);
+  next.visualTimeline!.revision++;
+  next.visualTimeline!.clips[0]!.geometry.x = 0.1;
+  next.visualPlacements = deriveLegacyVisualPlacementsFromTimeline(next.visualTimeline!);
+  controller.beginTransaction("Move", "visual_adjustment");
+  const patches = buildStatePatches(original, next);
+  controller.recordPatch(patches.forward, patches.inverse);
+  controller.commitTransaction();
+  const canonicalHead = controller.getState();
+  const check = () => verifyHammerHistoryAgainstCanonicalHead({ document, canonicalHead, canonicalBaseHash });
+  assert.equal(hashEditorState(check().replayedHead), hashEditorState(canonicalHead));
+  assert.throws(() => verifyHammerHistoryAgainstCanonicalHead({ document, canonicalHead, canonicalBaseHash: "hammer-state:00000000" }));
+  const bad = structuredClone(original);
+  bad.visualTimeline.clips[0].geometry.x = 0.75;
+  document.entries[0]!.inversePatch.find(p => p.path === "/visualTimeline")!.value = bad.visualTimeline;
+  assert.throws(check, /declared history base/);
+}
+
 async function run() {
+  testHistoricalVisualDefaults();
   await testPatchRoundTrip();
   await testControllerUndoRedoAndRedoClear();
   await testCoalescedTextEdits();

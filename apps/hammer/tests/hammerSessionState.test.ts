@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
+import { deriveHammerIssueDiagnostics } from "../src/editor/hammerIssueDiagnostics";
 import { deriveHammerSessionState, deriveHammerSessionStateActions } from "../src/editor/hammerSessionState";
 import { createHammerPrepState } from "../src/prep/hammerPrep";
+
+for (const detail of [
+  "The immutable epoch head failed strict authority validation.",
+  "History verification failed (history_current_head_mismatch). Canonical history was not installed.",
+  "Canonical editorial authority is missing.",
+]) {
+  const sessionState = deriveHammerSessionState(buildInput({ recoveryState: { recoveryAvailable: true, detail } }));
+  assert.equal(sessionState.humanLabel, "Editorial history needs reconciliation");
+  assert.deepEqual(deriveHammerSessionStateActions(sessionState), []);
+  const [issue] = deriveHammerIssueDiagnostics({ sessionState, mediaPrepOutputs: null,
+    mediaLabelMismatchWarning: null, actualRecordingMismatchWarning: null });
+  assert.equal(issue?.canAutoFix, false);
+  assert.equal(issue?.fixActionId, null);
+  assert.match(issue!.summary, /workspace owner/);
+}
 
 function buildInput(overrides: Partial<Parameters<typeof deriveHammerSessionState>[0]> = {}) {
   return {

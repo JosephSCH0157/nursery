@@ -84,6 +84,7 @@ export type UseHammerWorkspaceShellVisualEditingArgs = {
   timelineDurationSec: number;
   visualPlacementEditingEnabled: boolean;
   compositionDurationSec?: number;
+  allowIntentProjection?: boolean;
   previewEditable?: boolean;
   previewOverrides?: Record<string, HammerImagePlacementTransform>;
   onOverlayAdded?: (id: string, updatedAt: string) => void;
@@ -631,6 +632,8 @@ export function useHammerWorkspaceShellVisualEditing(
     visualMode: string;
     uncertaintyFlags?: string[];
     overlayGeometry?: HammerVisualGeometry;
+    contentHash?: string | null;
+    storageKey?: string | null;
     systemMeta?: {
       system_managed: true;
       system_type: "intro" | "outro";
@@ -662,8 +665,9 @@ export function useHammerWorkspaceShellVisualEditing(
           canonical_asset_state: "canonical_proven",
           canonical_asset_workspace_id: args.workspaceId,
           canonical_asset_workpiece_id: args.workpieceId,
+          canonical_asset_content_hash: placementArgs.contentHash ?? null,
           asset_path: placementArgs.assetPath,
-          storage_key: null,
+          storage_key: placementArgs.storageKey ?? null,
           label: placementArgs.label,
           visual_mode: placementArgs.visualMode,
           start_sec: placementArgs.systemMeta ? placementArgs.startSec : Math.max(0, roundToTenth(placementArgs.startSec)),
@@ -844,12 +848,13 @@ export function useHammerWorkspaceShellVisualEditing(
     const request = { assetId };
     packageRequests.current.set(entryId, request);
     try {
-      await requireReadyHammerCanonicalAssetAuthority({ workspaceId, workpieceId, canonicalAssetId: assetId as CanonicalAssetId, expectedPath: assetPath });
+      const authority = await requireReadyHammerCanonicalAssetAuthority({ workspaceId, workpieceId, canonicalAssetId: assetId as CanonicalAssetId, expectedPath: assetPath });
       const duration = await measureRegisteredPackageMedia(workpieceId, assetId, assetPath);
       if (packageRequests.current.get(entryId) !== request) return;
       const startSec = role === "intro" ? 0 : programDuration;
       upsertPackagingPlacement({
         entryId,
+        contentHash: authority.contentHash, storageKey: authority.storageObjectKey,
         assetPath, assetId, label: role === "intro" ? "Packaging Intro" : "Packaging Outro",
         startSec, endSec: startSec + duration, visualMode: `packaging_${role}`,
         uncertaintyFlags: [`packaging:${role}`],
@@ -1045,7 +1050,9 @@ export function useHammerWorkspaceShellVisualEditing(
 
   useEffect(() => {
     const packaging = args.editableVisualTimeline?.packaging;
-    if (!packaging) return;
+    // Legacy timelines can store intent alone. An epoch already has a
+    // committed projection and must never acquire an edit just from opening.
+    if (!args.allowIntentProjection || !packaging) return;
     if (packaging.intro_asset_id && !packagingIntroPlacement) {
       const asset = introOutroCandidateItemsById.get(packaging.intro_asset_id);
       if (asset?.path) {
@@ -1059,6 +1066,7 @@ export function useHammerWorkspaceShellVisualEditing(
       }
     }
   }, [
+    args.allowIntentProjection,
     args.editableVisualTimeline?.packaging,
     introOutroCandidateItemsById,
     packagingIntroPlacement,

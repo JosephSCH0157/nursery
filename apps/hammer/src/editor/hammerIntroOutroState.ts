@@ -4,6 +4,12 @@ import type {
   HammerWorkspaceIntroOutroDefaults,
 } from "../lib/hammerSourceDeskMediaApi";
 
+export function canBootstrapPackaging(historyPath: string | null | undefined,
+  timeline: import("../visuals/model/hammerVisualTypes").HammerVisualTimelineState | null | undefined) {
+  return !historyPath && !timeline?.packaging?.intro_asset_id && !timeline?.packaging?.outro_asset_id
+    && !timeline?.clips.some(clip => clip.system_type === "intro" || clip.system_type === "outro");
+}
+
 export interface HammerIntroOutroCandidateItem extends HammerStoredMediaFile {
   assetId: string;
 }
