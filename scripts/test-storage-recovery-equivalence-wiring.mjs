@@ -124,7 +124,22 @@ test('exact-route validators and effective six-control implementation retain ori
       {maxBuffer: 8 * 1024 * 1024, env: {...process.env, GIT_OPTIONAL_LOCKS: '0'}});
     // Existing Git checkout conversion is permitted; frozen verifier is stricter.
     const normalized = bytes => bytes.toString('utf8').replaceAll('\r\n', '\n');
-    assert.equal(normalized(readFileSync(path)), normalized(original), path);
+    let expected = normalized(original);
+    if (path === 'packages/tongs/src/workpiece-commit-api.ts') {
+      // Only the reviewed Hammer playback methods changed. Keep the exact
+      // original prefix and suffix and pin the replacement bytes to Git.
+      const playback = normalized(execFileSync('git', ['show',
+        `56c7857147f4662bbb4e08d8e6345c761489ebb9:${path}`],
+        {maxBuffer: 8 * 1024 * 1024, env: {...process.env, GIT_OPTIONAL_LOCKS: '0'}}));
+      const start = expected.indexOf('  async openHammerAuthority(');
+      const end = expected.indexOf('  async advanceHammerPreparation(', start);
+      const replacementEnd = playback.indexOf('  async advanceHammerPreparation(', start);
+      assert.ok(start > 0 && end > start && replacementEnd > start);
+      assert.ok(playback.startsWith('  private async registeredOriginalSha256(', start));
+      expected = expected.slice(0, start) + playback.slice(start, replacementEnd) + expected.slice(end);
+      assert.ok(expected === playback, 'Playback successor must leave every other byte unchanged');
+    }
+    assert.ok(normalized(readFileSync(path)) === expected, path);
   }
 });
 

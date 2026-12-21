@@ -5,6 +5,7 @@ import type { HammerEditInstruction } from "../../../../packages/contracts/hamme
 import type { HammerLaunchContext } from "../../../../packages/contracts/hammer/launch-context.contract";
 import type { HammerTranscriptSegment } from "../../../../packages/contracts/hammer/transcript.contract";
 import { cloneHammerEditorialAuthorityGraph, type HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
+import { resolveActiveLookPreset, resolveActiveExposureAdjustment } from "./hammerActiveLook";
 import type { HammerPlacementOutboundDiagnostics, HammerWorkspaceSnapshot } from "./hammerWorkspaceSnapshot";
 import type {
   HammerPassId,
@@ -235,7 +236,6 @@ import {
   resolvePassMeta,
   type HammerEditorMode,
   type HammerSourceTabId,
-  type HammerVisualLutPreset,
 } from "./hammerWorkspaceShellCore";
 import {
   resolveOutputSelectionFromTranscript,
@@ -320,24 +320,6 @@ type HammerWorkspaceShellProps = {
     options?: { persistNow?: boolean; placementDiagnostics?: HammerPlacementOutboundDiagnostics },
   ) => void;
 };
-
-function resolveActiveLookPreset(
-  graph: HammerEditorialAuthorityGraph | null | undefined,
-): HammerVisualLutPreset | null {
-  const operation = (graph?.operations ?? []).find((candidate) => (
-    candidate.lifecycle === "active" && candidate.instruction.type === "apply_look"
-  )) ?? null;
-  return operation?.instruction.type === "apply_look" ? operation.instruction.preset : null;
-}
-
-function resolveActiveExposureAdjustment(
-  graph: HammerEditorialAuthorityGraph | null | undefined,
-): number | null {
-  const operation = (graph?.operations ?? []).find((candidate) => (
-    candidate.lifecycle === "active" && candidate.instruction.type === "apply_exposure"
-  )) ?? null;
-  return operation?.instruction.type === "apply_exposure" ? operation.instruction.exposure : null;
-}
 
 type HammerSourceAssetItem = {
   id: string; canonicalAssetId: string | null;

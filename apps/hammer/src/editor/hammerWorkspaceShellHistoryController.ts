@@ -15,9 +15,7 @@ import {
   cloneEditorState,
   type HammerEditorStateSerializable,
   type HammerHistoryController,
-  type HammerHistoryDocumentV1,
   type HammerHistoryEntry,
-  type HammerHistoryKind,
   type HammerOutputSelectionState,
 } from "./hammerWorkspaceHistory";
 import { syncEditableTranscriptSegments, resolveTranscriptDurationSec } from "./hammerWorkspaceTranscript";
@@ -29,48 +27,15 @@ import type { HammerWorkspaceShellSnapshotAuthority } from "./hammerWorkspaceShe
 import { buildVisualTimelineDiagnostics, preservePlacementRichTimelineDuringHydration } from "./hammerVisualTimelineHydrationGuard";
 import { cloneHammerDerivedTextLayers, listHammerDerivedTextLayers, setHammerDerivedTextLayerActive } from "../macros/hammerDerivedTranscriptLayers";
 import { resolveHammerDerivedLayersForUndoStack } from "./hammerCompositionHistoryCommands";
-import { startAndHydrateHammerHistoryEpoch, type HammerHistoryEpochPersistenceAuthority, type HammerHistoryEpochPersistenceState } from "./hammerHistoryEpochPersistence";
+import { startAndHydrateHammerHistoryEpoch, type HammerHistoryEpochPersistenceState } from "./hammerHistoryEpochPersistence";
 import type { HammerHistoryEpochStartCandidate } from "./hammerHistoryEpochStartWorkflow";
 import { loadHammerRevisionHistoryHydration, type HammerHistoryEpochTransportRequest, type HammerRevisionHistoryHydration } from "../lib/hammerHistoryEpochApi";
 import { reconstructLegacyEditorStateHashInput, verifyEpochAnchorBaseHash } from "./hammerHistoryHashCompatibility";
 import { applyHammerHistoryCommandState } from "./hammerHistoryCommandState"; import { attachHammerMutationPersistenceReceipt, createHammerMutationPersistenceReceipt, type HammerAppliedHistoryMutation, type HammerMutationPersistenceResult } from "./hammerMutationPersistenceReceipt";
 export { captureHammerHistoryPostSaveSnapshotRequest, persistHammerHistorySaveBoundary, type HammerHistoryPostSaveSnapshotRequest } from "./hammerHistorySaveBoundary";
-import { cloneHammerHistoryDocument, persistHammerHistorySaveBoundary, type HammerHistoryPostSaveSnapshotRequest } from "./hammerHistorySaveBoundary";
-export type HammerHistoryCommandAuthorityConfig = {
-  workspaceId: string;
-  workpieceId: string;
-  revisionId: string | null;
-  historyPath?: string | null;
-  selectionSegmentId: string | null;
-  activeTool: string | null;
-  captureState: () => HammerEditorStateSerializable;
-  normalizeState: (state: HammerEditorStateSerializable) => HammerEditorStateSerializable;
-  applyState: (state: HammerEditorStateSerializable, reason: string) => void;
-  setDerivedLayers: (layers: DerivedLayersState) => void;
-  onHistoryNavigation: () => void;
-  getViewingTranscript: () => HammerPersistedStructuredTranscript | null;
-  formatDerivedLayerLabel: (layer: NonNullable<DerivedLayersState>["layers"][number]) => string;
-  setHistoryStatus: (status: string | null) => void;
-  captureSnapshotRequest: (
-    document: HammerHistoryDocumentV1,
-    state: HammerEditorStateSerializable,
-  ) => HammerHistoryPostSaveSnapshotRequest;
-  onHistorySaved: (request: HammerHistoryPostSaveSnapshotRequest) => Promise<void>;
-  saveDocument?: (document: HammerHistoryDocumentV1) => Promise<{ ok: true } | { ok: false; error: string }>;
-  epochPersistence?: HammerHistoryEpochPersistenceAuthority;
-  isTransitionPending?: () => boolean;
-};
-export type HammerHistoryMutationArgs = {
-  label: string;
-  kind?: HammerHistoryKind;
-  affectedSegments?: string[];
-  affectedPlacementIds?: string[];
-  toolId?: string;
-  transactionId?: string;
-  allowCoalesce?: boolean;
-  immediatePersist?: boolean;
-  computeAfter: (before: HammerEditorStateSerializable) => HammerEditorStateSerializable;
-};
+import { cloneHammerHistoryDocument, persistHammerHistorySaveBoundary } from "./hammerHistorySaveBoundary";
+import type { HammerHistoryCommandAuthorityConfig, HammerHistoryMutationArgs } from "./hammerHistoryCommandContract";
+export type { HammerHistoryCommandAuthorityConfig, HammerHistoryMutationArgs } from "./hammerHistoryCommandContract";
 export interface HammerHistoryCommandAuthority {
   configure(config: HammerHistoryCommandAuthorityConfig): void;
   getController(): HammerHistoryController | null;
@@ -464,6 +429,7 @@ export function resolveBaselineAuthorityGraph(args: {
 }
 
 export function useHammerWorkspaceShellHistoryController(args: UseHammerWorkspaceShellHistoryControllerArgs): boolean {
+  const hasEditorialAuthority = Boolean(args.editorialAuthorityGraph);
   const pointerKey = args.recordingRevisionHistoryPath
     ? JSON.stringify([args.launchContext.workpiece_id, args.canonicalRecordingId, args.recordingRevisionId,
       args.recordingRevisionUpdatedAt, args.recordingRevisionHistoryPath])
@@ -704,7 +670,8 @@ export function useHammerWorkspaceShellHistoryController(args: UseHammerWorkspac
     args.transcriptSourceId,
     args.visualTimelineResetKey,
     args.legacyHashVisualTimeline,
-    Boolean(args.editorialAuthorityGraph),
+    hasEditorialAuthority,
+    pointerKey,
   ]);
   return !args.actualRecordingMismatchWarning && (!pointerKey || verifiedPointer === pointerKey);
 }
