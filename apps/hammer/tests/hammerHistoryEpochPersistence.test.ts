@@ -1,3 +1,5 @@
+import { createHammerAutoPlacementFixtureTimeline } from "../src/dev/hammerAutoPlacementFixture";
+import { applyWorkspaceVisualTimelineAction } from "../src/editor/hammerWorkspaceMutationGateway";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDefaultHammerStudioRackState, normalizeHammerStudioRackState } from "../src/editor/hammerStudioRack";
@@ -223,4 +225,49 @@ test("legacy anchor acceptance requires exact reconstruction and pinned componen
   const hashes = Object.fromEntries(componentNames.map((key) => [key, current[key].registry.sha256])) as HammerHistoryEpochEnvelopeV1["base"]["component_sha256"]; const authority = Object.fromEntries(componentNames.map((key) => [key, current[key].authority])) as HammerHistoryComponentAuthority;
   assert.equal(hashEditorState(canonical), hashEditorState(legacy)); const accepted = await verifyEpochAnchorBaseHash({ expectedHash, canonicalState: canonical, legacyReconstruction: legacy, workpieceId: ids.workpiece, componentPaths: Object.fromEntries(componentNames.map((key) => [key, current[key].registry.path])) as never, componentHashes: hashes, loadComponentAuthority: async () => authority });
   assert.equal(accepted.ok, true); assert.equal(accepted.ok && accepted.match.algorithm, "json-stringify-v0"); const rejected = await verifyEpochAnchorBaseHash({ expectedHash: "hammer-state:00000000", canonicalState: canonical, legacyReconstruction: legacy, workpieceId: ids.workpiece, componentPaths: null, componentHashes: hashes }); assert.equal(rejected.ok, false);
+});
+
+test("separate visual gestures survive serialized epoch reopen and undo in order", async () => {
+  const f = await fixture();
+  const current = await componentBasis();
+  const initial = cloneEditorState(beforeState);
+  initial.visualTimeline = createHammerAutoPlacementFixtureTimeline();
+  const base = hashEditorState(initial);
+  const controller = createHammerHistoryController({ initialState: initial, document: createHammerHistoryDocument({
+    workpieceId: ids.workpiece, sessionId: "gesture-fixture", baseRevisionId: base,
+  }) });
+  const clip = initial.visualTimeline.clips[0]!;
+  const common = { clip_id: clip.clip_id, updated_at: "2026-08-19T14:00:00.000Z" };
+  const moved = applyWorkspaceVisualTimelineAction(initial, {
+    ...common, type: "UPDATE_CLIP_TIMING", start_sec: 11.02, end_sec: 15.087,
+  });
+  assert.ok(controller.applyMutation({ label: "Move", kind: "visual_adjustment", nextState: moved }));
+  const resized = applyWorkspaceVisualTimelineAction(moved, {
+    ...common, type: "UPDATE_CLIP_GEOMETRY", geometry: { ...clip.geometry, x: 0.21, width: 0.32 },
+  });
+  assert.ok(controller.applyMutation({ label: "Resize", kind: "visual_adjustment", nextState: resized }));
+  const identity = { workspaceId: ids.workspace, workpieceId: ids.workpiece, revisionId: ids.revision, canonicalRecordingId: ids.recording };
+  const request = await buildHammerHistoryEpochCommitDraft({
+    basis: { ...f.authority.getState()!.basis, epochBaseHash: base, canonicalEpochBaseHash: base },
+    state: resized, document: controller.document, headId: crypto.randomUUID(), initiatingUserId: ids.user,
+    idempotencyKey: crypto.randomUUID(), createdAt: new Date().toISOString(), components: current,
+    projectedComponents: projectHammerHistoryAtomicComponents({ current, state: resized, identity }),
+  });
+  const read = (bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes));
+  const lanes = Object.fromEntries(request.component_changes.map(c => [c.component, read(c.serialized_bytes)]));
+  const envelope = validateHammerHistoryEpochHeadEnvelope(read(request.head.serialized_bytes), {
+    ...identity, historyPath: request.head.path, revisionUpdatedAt: request.expected_revision_updated_at,
+  });
+  assert.ok(envelope);
+  const reopened = { ...initial, visualTimeline: lanes.visual_timeline, visualPlacements: lanes.visual_placements };
+  assert.equal(hashEditorState(reopened), hashEditorState(resized));
+  const verified = verifyHammerHistoryAgainstCanonicalHead({ document: envelope.history, canonicalHead: reopened });
+  const fresh = createHammerHistoryController({ document: envelope.history, initialState: verified.replayedHead });
+  assert.ok(fresh.undo());
+  assert.equal(hashEditorState(fresh.getState()), hashEditorState(moved));
+  assert.ok(fresh.undo());
+  assert.equal(hashEditorState(fresh.getState()), base);
+  assert.ok(fresh.redo());
+  assert.ok(fresh.redo());
+  assert.equal(hashEditorState(fresh.getState()), hashEditorState(resized));
 });

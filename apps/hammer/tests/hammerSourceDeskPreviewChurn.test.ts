@@ -136,10 +136,13 @@ async function timeline_transforms_do_not_request_preview_media() {
     new URL("../src/editor/useHammerWorkspaceShellVisualEditing.ts", import.meta.url),
     "utf-8",
   );
-  const dragEffectMatch = visualEditingSource.match(
-    /if \(!timelineImageDragState\) return;([\s\S]*?)useLayoutEffect\(\(\) => \{\s*const drag = previewCanvasDragState;/,
-  );
-  const dragEffectSlice = dragEffectMatch?.[1] ?? "";
+  // Both lanes now share a pointer controller instead of separate mouse effects.
+  const controller = await readFile(new URL("../src/editor/hammerVisualGesture.ts", import.meta.url), "utf-8");
+  const dragSection = visualEditingSource.match(/const beginTimelineImagePlacementDrag =([\s\S]*?)const beginPreviewCanvasDrag =/);
+  assert.ok(dragSection);
+  assert.match(dragSection[1], /beginVisualGesture/);
+  const dragEffectSlice = controller + dragSection[1];
+  assert.doesNotMatch(dragEffectSlice, /seekPlayheadToTime|loadVisualPlayback|measureRegisteredPackageMedia/);
 
   caseAssert(
     dragEffectSlice.length > 0 && !dragEffectSlice.includes("loadWorkpieceMediaPreviewUrl("),

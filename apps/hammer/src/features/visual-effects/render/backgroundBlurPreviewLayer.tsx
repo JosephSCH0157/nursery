@@ -1,3 +1,4 @@
+import { manipulatingVisual } from "../../../editor/hammerVisualGesture";
 import { analysisFrameReady } from "../../auto-placement/analysisFrameReady";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -1085,7 +1086,7 @@ export default function BackgroundBlurPreviewLayer(props: {
     };
 
     const tick = async (): Promise<void> => {
-      if (cancelled) return;
+      if (cancelled || manipulatingVisual()) return;
       const video = props.videoRef.current;
       const canvas = canvasRef.current;
       if (!video || !canvas) {
@@ -1495,6 +1496,8 @@ export default function BackgroundBlurPreviewLayer(props: {
       if (!cancelled) publishStatus(prev => ({ ...prev, degradedReason: "provider_error",
         statusMessage: "Subject detection failed. Source playback continues." }));
     }); });
+    const resume = () => runtime.requestFrame("control_change");
+    window.addEventListener("hammer-gesture-ended", resume);
     previewRuntimeRef.current = runtime;
     const diagnosticsEnabled = isSegmentationFrameLogEnabled();
     const performanceWindow = window as typeof window & { __hammerPreviewPerformance?: {
@@ -1528,6 +1531,7 @@ export default function BackgroundBlurPreviewLayer(props: {
       cancelled = true;
       video?.removeEventListener("seeking", invalidate);
       video?.removeEventListener("emptied", invalidate);
+      window.removeEventListener("hammer-gesture-ended", resume);
       runtime.dispose();
       longTaskObserver?.disconnect();
       if (performanceWindow.__hammerPreviewPerformance === performanceBridge) delete performanceWindow.__hammerPreviewPerformance;

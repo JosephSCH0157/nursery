@@ -283,7 +283,7 @@ export function useHammerWorkspaceShellSelection(
       focusOverride: "time-focus",
       clearTranscriptTextRange: true,
       seekTimeSec: nextArgs.snapPlayhead === false ? null : nextRevealTime,
-      revealTimeSec: nextRevealTime,
+      revealTimeSec: nextArgs.snapPlayhead === false ? null : nextRevealTime,
     });
   }, [applyLinkedSelectionState, args, visualItems]);
 

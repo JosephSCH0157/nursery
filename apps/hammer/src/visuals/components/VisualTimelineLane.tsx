@@ -7,6 +7,7 @@ import VisualClipBlock, {
 } from "./VisualClipBlock";
 
 interface VisualTimelineLaneProps {
+  zoom?: number;
   label: string;
   countLabel?: string;
   clips: VisualClipBlockModel[];
@@ -58,14 +59,22 @@ export function layoutVisualClipRows(
 export default function VisualTimelineLane(props: VisualTimelineLaneProps) {
   const playheadPercent = toPercent(props.playheadSec, props.durationSec);
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const [sharedWidth, setSharedWidth] = useState(0);
   const [trackWidthPx, setTrackWidthPx] = useState(0);
   useEffect(() => {
     const track = trackRef.current;
     if (!track) return;
-    const updateWidth = () => setTrackWidthPx(track.clientWidth);
+    // The SVG lanes reserve a label column and scrollbar. Mirror their actual
+    // time axis so equal pointer deltas mean equal time in either lane.
+    const axis = track.closest(".hammer-timeline-dock__body")?.querySelector(".hammer-timeline-lane__canvas");
+    const updateWidth = () => {
+      setSharedWidth(axis?.getBoundingClientRect().width ?? 0);
+      setTrackWidthPx(track.clientWidth);
+    };
     updateWidth();
     const observer = new ResizeObserver(updateWidth);
     observer.observe(track);
+    if (axis) observer.observe(axis);
     return () => observer.disconnect();
   }, []);
   const rowLayout = useMemo(
@@ -88,7 +97,7 @@ export default function VisualTimelineLane(props: VisualTimelineLaneProps) {
       <div
         className="hammer-visual-timeline-lane__track"
         ref={trackRef}
-        style={{ minHeight: `${12 + (rowLayout.rowCount * VISUAL_CLIP_ROW_HEIGHT_PX)}px` }}
+        style={{ width: sharedWidth || (props.zoom ?? 100) + "%", boxSizing: "border-box", minHeight: `${12 + (rowLayout.rowCount * VISUAL_CLIP_ROW_HEIGHT_PX)}px` }}
       >
         <div
           className="hammer-visual-timeline-lane__playhead"
@@ -100,9 +109,9 @@ export default function VisualTimelineLane(props: VisualTimelineLaneProps) {
             clip={clip}
             durationSec={props.durationSec}
             rowIndex={rowLayout.rowByClipId.get(clip.clipId) ?? 0}
-            showTrimHandles={props.editable}
+            showTrimHandles={props.editable && !clip.locked && clip.selected && clip.still}
             onSelect={props.onSelectClip}
-            onMovePointerDown={props.onMoveClip ? (event) => props.onMoveClip?.(event, clip) : undefined}
+            onMovePointerDown={props.editable && props.onMoveClip ? (event) => props.onMoveClip?.(event, clip) : undefined}
             onTrimStartPointerDown={props.onTrimClipStart ? (event) => props.onTrimClipStart?.(event, clip) : undefined}
             onTrimEndPointerDown={props.onTrimClipEnd ? (event) => props.onTrimClipEnd?.(event, clip) : undefined}
           />

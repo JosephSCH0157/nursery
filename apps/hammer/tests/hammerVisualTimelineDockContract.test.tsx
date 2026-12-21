@@ -98,7 +98,23 @@ test("dock display duration includes mounted clips beyond playback duration", ()
     />,
   );
 
-  assert.match(markup, /data-clip-id="placement-target"[^>]*style="left:92\.1774[^"]*;width:1%[^"]*"/);
-  assert.match(markup, /data-clip-id="placement-later"[^>]*style="left:99\.3560[^"]*;width:1%[^"]*"/);
+  // Keep the real percentage at high zoom. A fixed pixel minimum protects the hit target at low zoom.
+  assert.match(markup, /min-width:14px/);
+  assert.match(markup, /data-clip-id="placement-target"[^>]*style="left:92\.1774[^"]*;width:0\.64393[^"]*"/);
+  assert.match(markup, /data-clip-id="placement-later"[^>]*style="left:99\.3560[^"]*;width:0\.64393[^"]*"/);
   assert.doesNotMatch(markup, /data-clip-id="placement-target"[^>]*style="left:100%/);
+});
+
+test("only selected, editable stills expose timeline trim targets", () => {
+  for (const [selected, still, locked, editable, expected] of [
+    [true, true, false, true, 2], [false, true, false, true, 0],
+    [true, false, false, true, 0], [true, true, true, true, 0], [true, true, false, false, 0],
+  ] as const) {
+    const markup = renderToStaticMarkup(<VisualTimelineDock
+      clips={[{ clipId: "a", label: "Clip", startSec: 1, endSec: 2, selected, still, locked }]}
+      zoom={1200} playheadSec={0} durationSec={300} selectedClipId={selected ? "a" : null}
+      editable={editable} onSelectClip={() => undefined} />);
+    assert.equal(markup.match(/hammer-visual-clip-block__handle--/g)?.length ?? 0, expected);
+    assert.match(markup, /width:1200%/);
+  }
 });

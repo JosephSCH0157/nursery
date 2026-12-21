@@ -208,6 +208,7 @@ export function createHammerHistoryEpochPersistenceAuthority(adapters: HammerHis
           if (job.generation === generation) lastConflict = "history_epoch_atomic_acknowledgement_missing";
           result = conflict(job.generation === generation ? "history_epoch_atomic_acknowledgement_missing" : "history_epoch_head_stale_generation");
         }
+        if (job.generation === generation && result.outcome === "conflict") lastConflict = result.code;
         for (const waiter of job.waiters) waiter.resolve(result);
         const queuedAfterCommit = currentPending();
         if (result.outcome !== "conflict" && queuedAfterCommit && queuedAfterCommit.generation === job.generation && sameQueuedOperation(job, queuedAfterCommit)) {

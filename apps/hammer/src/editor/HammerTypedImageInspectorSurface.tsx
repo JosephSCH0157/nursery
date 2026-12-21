@@ -1,7 +1,6 @@
 import type { JSX } from "react";
 import type { HammerImageAnimationToolBayContext, HammerImagePlacementToolBayContext, HammerImageTimingToolBayContext, HammerImageTransformToolBayContext } from "./hammerToolBayContext";
 import { clampImagePlacementTransform, DEFAULT_IMAGE_PLACEMENT_TRANSFORM, MIN_IMAGE_PLACEMENT_DURATION_SEC } from "./hammerWorkspaceShellVisualUtils";
-import { roundToTenth } from "./hammerWorkspaceTimeline";
 
 export type HammerImageInspectorContext = HammerImagePlacementToolBayContext | HammerImageTimingToolBayContext | HammerImageTransformToolBayContext | HammerImageAnimationToolBayContext;
 
@@ -86,44 +85,31 @@ export function HammerTypedImageInspectorSurface(props: { context: HammerImageIn
                           Selected: {imagePlacementSnapshot.label}
                           {` (${imagePlacementSnapshot.startSec.toFixed(1)}s - ${imagePlacementSnapshot.endSec.toFixed(1)}s)`}
                         </div>
-                        <label className="hammer-tool-field">
-                          <span>Start (sec)</span>
-                          <input
-                            type="number"
-                            min={0}
-                            step={0.1}
-                            value={imagePlacementSnapshot.startSec}
-                            onChange={(event) => {
-                              const nextStart = Math.max(0, Number(event.target.value) || 0);
-                              const minEnd = roundToTenth(nextStart + MIN_IMAGE_PLACEMENT_DURATION_SEC);
-                              commitVisualPlacementWindow(imagePlacementSnapshot.id, {
-                                startSec: nextStart,
-                                endSec: Math.max(minEnd, imagePlacementSnapshot.endSec),
-                                label: "Adjust image clip start",
-                              });
-                            }}
-                          />
-                        </label>
-                        <label className="hammer-tool-field">
-                          <span>End (sec)</span>
-                          <input
-                            type="number"
-                            min={0}
-                            step={0.1}
-                            value={imagePlacementSnapshot.endSec}
-                            onChange={(event) => {
-                              const nextEnd = Math.max(0, Number(event.target.value) || 0);
-                              commitVisualPlacementWindow(imagePlacementSnapshot.id, {
-                                startSec: imagePlacementSnapshot.startSec,
-                                endSec: Math.max(
-                                  roundToTenth(imagePlacementSnapshot.startSec + MIN_IMAGE_PLACEMENT_DURATION_SEC),
-                                  nextEnd,
-                                ),
-                                label: "Adjust image clip end",
-                              });
-                            }}
-                          />
-                        </label>
+                        {(["Start", "End", "Duration"] as const).map(field => {
+                          const { id, startSec, endSec } = imagePlacementSnapshot;
+                          const value = Number((field === "Start" ? startSec : field === "End" ? endSec : endSec - startSec).toFixed(3));
+                          return <label className="hammer-tool-field" key={[id, field, value].join(":")}>
+                            <span>{field} (sec)</span>
+                            <input type="number" min={field === "Duration" ? MIN_IMAGE_PLACEMENT_DURATION_SEC : 0}
+                              step={0.001} defaultValue={value}
+                              onKeyDown={event => {
+                                if (event.key === "Escape") event.currentTarget.value = String(value);
+                                if (event.key === "Escape" || event.key === "Enter") {
+                                  event.preventDefault();
+                                  event.currentTarget.blur();
+                                }
+                              }}
+                              onBlur={event => {
+                                const next = event.currentTarget.valueAsNumber;
+                                event.currentTarget.value = String(value);
+                                if (!Number.isFinite(next) || next === value || next < 0) return;
+                                const start = field === "Start" ? Math.min(next, endSec - MIN_IMAGE_PLACEMENT_DURATION_SEC) : startSec;
+                                const end = field === "Duration" ? start + next : field === "End" ? next : endSec;
+                                commitVisualPlacementWindow(id, { startSec: start, endSec: Math.max(start + MIN_IMAGE_PLACEMENT_DURATION_SEC, end),
+                                  label: "Adjust still " + field.toLowerCase() });
+                              }} />
+                          </label>;
+                        })}
                         <div className="hammer-source-card__actions">
                           <button type="button" onClick={() => updateVisualPlacementTiming(imagePlacementSnapshot.id, -0.5)}>
                             Move -0.5s

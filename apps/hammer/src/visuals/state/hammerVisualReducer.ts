@@ -1,3 +1,4 @@
+import { acceptsVideoWindow } from "../model/hammerVideoWindow";
 import { createDefaultVisualLane, createEmptyVisualTimelineState } from "../model/hammerVisualDefaults";
 import {
   assertValidTimelineState,
@@ -262,6 +263,10 @@ export function hammerVisualTimelineReducer(
     }
     case "UPDATE_CLIP_TIMING": {
       const currentClip = findClip(state, action.clip_id);
+      const asset = state.assets.find(item => item.asset_id === currentClip?.asset_id);
+      if (currentClip && (asset?.kind === "broll" || asset?.kind === "reference_clip")) {
+        if (!acceptsVideoWindow(currentClip, action.start_sec, action.end_sec, action.restore)) return state;
+      }
       if (!currentClip || currentClip.locked) return state;
       const updatedAt = readTimestamp(action.updated_at);
       return nextState(state, updatedAt, (draft) => {

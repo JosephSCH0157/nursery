@@ -681,6 +681,7 @@ export function buildTimelineDockVM(args: any) {
       onSelectClip: (clipId: string) => {
         args.selectVisualClip({
           clipId,
+          snapPlayhead: false,
           origin: "timeline",
           revealUI: true,
           allowSurfaceSwitch: true,
@@ -691,8 +692,8 @@ export function buildTimelineDockVM(args: any) {
         args.beginTimelineImagePlacementDrag(event as any, {
           placementId: clip.clipId,
           mode: "move",
-          startSec: Math.max(0, clip.startSec - args.compositionOffsetSec),
-          endSec: Math.max(0, clip.endSec - args.compositionOffsetSec),
+          startSec: clip.startSec,
+          endSec: clip.endSec,
         });
       },
       onTrimClipStart: (event: any, clip: { clipId: string; startSec: number; endSec: number }) => {
@@ -700,8 +701,8 @@ export function buildTimelineDockVM(args: any) {
         args.beginTimelineImagePlacementDrag(event as any, {
           placementId: clip.clipId,
           mode: "resize_start",
-          startSec: Math.max(0, clip.startSec - args.compositionOffsetSec),
-          endSec: Math.max(0, clip.endSec - args.compositionOffsetSec),
+          startSec: clip.startSec,
+          endSec: clip.endSec,
         });
       },
       onTrimClipEnd: (event: any, clip: { clipId: string; startSec: number; endSec: number }) => {
@@ -709,8 +710,8 @@ export function buildTimelineDockVM(args: any) {
         args.beginTimelineImagePlacementDrag(event as any, {
           placementId: clip.clipId,
           mode: "resize_end",
-          startSec: Math.max(0, clip.startSec - args.compositionOffsetSec),
-          endSec: Math.max(0, clip.endSec - args.compositionOffsetSec),
+          startSec: clip.startSec,
+          endSec: clip.endSec,
         });
       },
     },

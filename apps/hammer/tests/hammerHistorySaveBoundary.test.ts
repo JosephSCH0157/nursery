@@ -370,3 +370,34 @@ test("history refs and navigation construction remain outside the shell", () => 
   assert.equal(controller.includes("const derivedLayerTransitions = new Map"), true);
   assert.equal(controller.includes("useHammerHistoryCommandAuthority"), true);
 });
+
+test("pending canonical visual edits retain ordered undo entries and the live playhead on a failed save", async () => {
+  const snapshots: HammerHistoryDocumentV1[] = [];
+  const release: Array<() => void> = [];
+  const fixture = authorityFixture({
+    isTransitionPending: () => true,
+    epochPersistence: {
+      getState: () => ({ pending: true, basis: {} as never, lastConflict: null }),
+      enqueue: async document => {
+        snapshots.push(document);
+        await new Promise<void>(resolve => release.push(resolve));
+        return { outcome: "conflict", code: "history_epoch_atomic_component_basis_conflict", terminal: true, retryable: false };
+      },
+      install() {}, clear() {}, startEpoch: async () => { throw Error("unexpected start"); },
+    },
+  });
+  fixture.setState({ ...fixture.getState(), playheadSec: 4.125 });
+  for (const text of ["one", "two", "three"]) {
+    assert.ok(fixture.authority.applyMutation({ label: text, kind: "visual_adjustment", immediatePersist: true,
+      affectedPlacementIds: ["fixture"], computeAfter: before => editText(before, text) }));
+  }
+  assert.deepEqual(snapshots.map(d => d.undoStack.length), [1, 2, 3]);
+  assert.equal(fixture.getState().playheadSec, 4.125);
+  assert.equal(fixture.authority.getController()!.getState().playheadSec, 0);
+  assert.equal(fixture.authority.applyMutation({ label: "blocked", computeAfter: before => editText(before, "blocked") }), null);
+  release.forEach(done => done());
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.match(fixture.statuses.at(-1) ?? "", /Unsaved canonical edit/);
+  assert.equal(fixture.getState().transcriptSegments[0]?.text, "three");
+  assert.equal(fixture.authority.getController()!.document.entries.length, 3);
+});

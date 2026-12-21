@@ -15,7 +15,7 @@ export function HammerTypedBrollReferenceSurface(props: { context: Context }): J
     addMinimalTransition, discardHearthBrollSuggestion, focusBoundAttentionOperation,
     moveResolvedBrollBinding, navigateBoundAttention, removePlacement: removeVisualPlacement,
     replaceResolvedBrollBinding, resolveHearthBrollSuggestion, revertResolvedBrollBinding,
-    setFocusOverride, setTranscriptTimingHint, setVideoSnapMode, trimResolvedBrollBinding,
+    setFocusOverride, setTranscriptTimingHint, setVideoSnapMode,
   } = context.commands;
   const selectedPlacement = context.data.placement;
   return <div data-hammer-tool-bay-surface={context.surface} data-hammer-selected-placement-id={context.data.placementId}>
@@ -142,18 +142,6 @@ export function HammerTypedBrollReferenceSurface(props: { context: Context }): J
                             onClick={() => moveResolvedBrollBinding(selectedBoundBrollInspectorState.operationId, 0.5)}
                           >
                             Move +0.5s
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => trimResolvedBrollBinding(selectedBoundBrollInspectorState.operationId, "start", 0.25)}
-                          >
-                            Trim In +0.25s
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => trimResolvedBrollBinding(selectedBoundBrollInspectorState.operationId, "end", -0.25)}
-                          >
-                            Trim Out -0.25s
                           </button>
                           {sourceBrollItems.filter((item) => item.canonicalAssetId && item.assetPath
                             && item.canonicalAssetId !== selectedBoundBrollInspectorState.assetRef).map((item) => (

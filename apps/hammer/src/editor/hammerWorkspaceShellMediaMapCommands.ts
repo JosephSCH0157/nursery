@@ -24,7 +24,7 @@ import type { HammerHistoryEntry } from "./hammerWorkspaceHistory";
 import type { HammerHistoryMutationArgs } from "./hammerWorkspaceShellHistoryController";
 import { deriveHammerMediaMapBeats, type HammerMediaMapBeat } from "./useHammerWorkspaceShellMediaMap";
 import type { HammerMediaMapSuggestionType } from "./hammerWorkspaceShellMediaUtils";
-import { roundToTenth } from "./hammerWorkspaceTimeline";
+import { verifiedVideoSeconds, fullVideoEnd } from "./hammerBrollDuration";
 import { removeGovernedBrollPlacement, updateGovernedBrollTiming } from "./hammerGovernedBrollMutation";
 import { requireReadyHammerCanonicalAssetAuthority } from "../lib/hammerCanonicalAssetAuthority";
 import type { CanonicalAssetId } from "../../../../packages/tongs/src/canonical-asset-authority";
@@ -133,6 +133,7 @@ export function createHammerMediaMapMutationCommands(args: {
       expectedPath: input.assetPath,
       requiredAssetKind: "broll",
     });
+    const seconds = await verifiedVideoSeconds(authority, args.identity.workpieceId, input.assetPath);
     const placementId = args.createPlacementId();
     args.applyHistoryMutation({
       label: "Resolve Hearth B-roll suggestion",
@@ -145,11 +146,8 @@ export function createHammerMediaMapMutationCommands(args: {
         if (!graph) return before;
         const operation = graph.operations.find((item) => item.operation_id === input.operationId) ?? null;
         if (!operation || operation.instruction.type !== "insert_broll") return before;
-        const startSec = Math.max(0, roundToTenth(operation.instruction.start_sec));
-        const endSec = Math.max(
-          startSec + 0.5,
-          Math.min(args.transcriptDurationSec, roundToTenth(operation.instruction.end_sec)),
-        );
+        const startSec = Math.max(0, operation.instruction.start_sec);
+        const endSec = fullVideoEnd(startSec, seconds, args.transcriptDurationSec);
         const resolvedGraph = resolveInsertBrollSuggestionInGraph({
           graph,
           operationId: input.operationId,
@@ -260,46 +258,9 @@ export function createHammerMediaMapMutationCommands(args: {
         const operation = graph.operations.find((item) => item.operation_id === operationId) ?? null;
         if (!operation || operation.instruction.type !== "insert_broll"
           || operation.instruction.asset_binding_state === "unresolved") return before;
-        const duration = Math.max(
-          0.5,
-          roundToTenth(operation.instruction.end_sec - operation.instruction.start_sec),
-        );
-        const candidateStart = Math.max(0, roundToTenth(operation.instruction.start_sec + deltaSec));
-        const maxStart = Math.max(0, roundToTenth(args.transcriptDurationSec - duration));
-        const nextStart = Math.min(candidateStart, maxStart);
-        const nextEnd = Math.min(args.transcriptDurationSec, roundToTenth(nextStart + duration));
-        const clip = resolveCanonicalWorkspaceVisualTimeline(before).clips.find((item) => item.authority_operation_id === operationId) ?? null;
-        return clip ? updateGovernedBrollTiming({ before, clipId: clip.clip_id, operationId, startSec: nextStart, endSec: nextEnd, nowIso: new Date().toISOString() }) : before;
-      },
-    });
-  };
-
-  const trimResolvedBrollBinding = (
-    operationId: string,
-    edge: "start" | "end",
-    deltaSec: number,
-  ): void => {
-    args.applyHistoryMutation({
-      label: edge === "start" ? "Trim b-roll in point" : "Trim b-roll out point",
-      kind: "visual_adjustment",
-      toolId: "video",
-      immediatePersist: true,
-      computeAfter: (before) => {
-        const graph = before.editorialAuthorityGraph;
-        if (!graph) return before;
-        const operation = graph.operations.find((item) => item.operation_id === operationId) ?? null;
-        if (!operation || operation.instruction.type !== "insert_broll"
-          || operation.instruction.asset_binding_state === "unresolved") return before;
-        let nextStart = operation.instruction.start_sec;
-        let nextEnd = operation.instruction.end_sec;
-        if (edge === "start") {
-          nextStart = Math.max(0, roundToTenth(nextStart + deltaSec));
-          nextStart = Math.min(nextStart, roundToTenth(nextEnd - 0.5));
-        } else {
-          nextEnd = Math.min(args.transcriptDurationSec, roundToTenth(nextEnd + deltaSec));
-          nextEnd = Math.max(nextEnd, roundToTenth(nextStart + 0.5));
-        }
-        if (nextEnd <= nextStart) return before;
+        const duration = operation.instruction.end_sec - operation.instruction.start_sec;
+        const nextStart = Math.max(0, Math.min(args.transcriptDurationSec - duration, operation.instruction.start_sec + deltaSec));
+        const nextEnd = Number((nextStart + duration).toFixed(3));
         const clip = resolveCanonicalWorkspaceVisualTimeline(before).clips.find((item) => item.authority_operation_id === operationId) ?? null;
         return clip ? updateGovernedBrollTiming({ before, clipId: clip.clip_id, operationId, startSec: nextStart, endSec: nextEnd, nowIso: new Date().toISOString() }) : before;
       },
@@ -319,6 +280,7 @@ export function createHammerMediaMapMutationCommands(args: {
       expectedPath: input.assetPath,
       requiredAssetKind: "broll",
     });
+    const seconds = await verifiedVideoSeconds(authority, args.identity.workpieceId, input.assetPath);
     args.applyHistoryMutation({
       label: "Replace resolved b-roll asset",
       kind: "visual_adjustment",
@@ -330,10 +292,12 @@ export function createHammerMediaMapMutationCommands(args: {
         const operation = graph.operations.find((item) => item.operation_id === input.operationId) ?? null;
         if (!operation || operation.instruction.type !== "insert_broll"
           || operation.instruction.asset_binding_state === "unresolved") return before;
+        const bound = resolveCanonicalWorkspaceVisualTimeline(before).clips.find(c => c.authority_operation_id === input.operationId);
+        if (!bound || bound.locked || bound.start_sec !== operation.instruction.start_sec) return before;
         const nextGraph = updateResolvedInsertBrollOperationInGraph({
           graph,
           operationId: input.operationId,
-          changes: { asset_ref: authority.canonicalAssetId },
+          changes: { asset_ref: authority.canonicalAssetId, end_sec: fullVideoEnd(operation.instruction.start_sec, seconds, args.transcriptDurationSec) },
         });
         if (!nextGraph) return before;
         const synchronizedGraph = synchronizeLinkedAudioDuckForBrollOperation({
@@ -362,7 +326,7 @@ export function createHammerMediaMapMutationCommands(args: {
             label: input.label || clip.label,
             visual_mode: clip.visual_mode,
             start_sec: clip.start_sec,
-            end_sec: clip.end_sec,
+            end_sec: fullVideoEnd(clip.start_sec, seconds, args.transcriptDurationSec),
             confidence: clip.confidence,
             timing_source: "ordered_fallback",
             status: clip.placement_status,
@@ -385,7 +349,7 @@ export function createHammerMediaMapMutationCommands(args: {
               ? timeline.assets.map((item) => item.asset_id === assetId ? asset : item)
               : [...timeline.assets, asset],
             clips: timeline.clips.map((candidate) => candidate.authority_operation_id === input.operationId
-              ? { ...candidate, asset_id: assetId, canonical_asset_id: assetId, canonical_asset_state: "canonical_proven", updated_at: asset.updated_at }
+              ? { ...candidate, end_sec: nextRecord.end_sec, asset_id: assetId, canonical_asset_id: assetId, canonical_asset_state: "canonical_proven", updated_at: asset.updated_at }
               : candidate),
           };
         });
@@ -417,7 +381,6 @@ export function createHammerMediaMapMutationCommands(args: {
     resolveHearthBrollSuggestion,
     discardHearthBrollSuggestion,
     moveResolvedBrollBinding,
-    trimResolvedBrollBinding,
     replaceResolvedBrollBinding,
     revertResolvedBrollBinding,
   };

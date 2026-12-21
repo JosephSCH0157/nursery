@@ -1,3 +1,4 @@
+import { manipulatingVisual } from "../../../editor/hammerVisualGesture";
 import { analysisFrameReady } from "../../auto-placement/analysisFrameReady";
 import { useEffect, useMemo, useRef } from "react";
 import type { FaceAnalysisFrame, FaceAnalysisResult } from "../types";
@@ -26,7 +27,7 @@ export default function FaceAnalysisPreviewLayer(props: {
     let lastShared = -Infinity;
 
     function schedule() {
-      if (cancelled || !video) return;
+      if (cancelled || !video || manipulatingVisual()) return;
       clearTimeout(timer);
       cancelAnimationFrame(animationFrame);
       // Yield between inferences. Paused video wakes only on a media event.
@@ -43,7 +44,7 @@ export default function FaceAnalysisPreviewLayer(props: {
     }
 
     const tick = (nowMs: number) => {
-      if (cancelled || video !== props.videoRef.current) return;
+      if (cancelled || manipulatingVisual() || video !== props.videoRef.current) return;
       if (!analysisFrameReady(video, video.currentTime)) {
         props.onResult({ kind: "unavailable", reason: "analysis_frame_unavailable" });
         return;
@@ -101,12 +102,14 @@ export default function FaceAnalysisPreviewLayer(props: {
           if (!video.paused && generation === revision) schedule();
         });
     };
+    window.addEventListener("hammer-gesture-ended", schedule);
     const events = ["loadeddata", "canplay", "seeked", "playing", "pause", "resize"];
     for (const event of events) video.addEventListener(event, schedule);
     video.addEventListener("seeking", invalidate);
     video.addEventListener("emptied", invalidate);
     schedule();
     return () => {
+      window.removeEventListener("hammer-gesture-ended", schedule);
       cancelled = true;
       for (const event of events) video.removeEventListener(event, schedule);
       video.removeEventListener("seeking", invalidate);

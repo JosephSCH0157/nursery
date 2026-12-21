@@ -10,7 +10,7 @@ export default function VisualOverlayHandles(props: VisualOverlayHandlesProps) {
       type="button"
       className="hammer-preview-canvas__resize-handle"
       aria-label="Resize selected visual"
-      onMouseDown={(event) => {
+      onPointerDown={(event) => {
         event.stopPropagation();
         props.onResizePointerDown(event);
       }}

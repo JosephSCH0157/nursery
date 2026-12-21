@@ -1,3 +1,6 @@
+import type { OriginalVideoWindow } from "../visuals/model/hammerVideoWindow";
+import { verifiedVideoSeconds, fullVideoEnd } from "./hammerBrollDuration";
+import { beginVisualGesture, timelinePaint, visualWindow } from "./hammerVisualGesture";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { measureRegisteredPackageMedia } from "./hammerPackagingTiming";
 import { dragBox, fullFrame } from "./hammerOverlayLayout";
@@ -40,8 +43,6 @@ import {
   createVisualPlacementId,
   DEFAULT_VISUAL_PLACEMENT_GEOMETRY,
   geometryToTransform,
-  IMAGE_PLACEMENT_COARSE_STEP_SEC,
-  IMAGE_PLACEMENT_FINE_STEP_SEC,
   LOGO_POSITION_OPTIONS,
   LOGO_SIZE_OPTIONS,
   MIN_IMAGE_PLACEMENT_DURATION_SEC,
@@ -50,12 +51,9 @@ import {
   PACKAGING_OUTRO_ENTRY_ID,
   positionFromLogoOption,
   resolvePlacementGeometry,
-  roundImagePlacementTime,
-  snapImagePlacementTime,
   transformToGeometry,
   type HammerImageAnimationContextMenuState,
   type HammerImageAnimationPreset,
-  type HammerImagePlacementDraftWindow,
   type HammerImagePlacementTransform,
   type HammerLogoOverlayPosition,
   type HammerLogoOverlaySize,
@@ -82,6 +80,7 @@ export type UseHammerWorkspaceShellVisualEditingArgs = {
   currentPass: HammerPassId;
   transcriptDurationSec: number;
   timelineDurationSec: number;
+  compositionOffsetSec?: number;
   visualPlacementEditingEnabled: boolean;
   compositionDurationSec?: number;
   allowIntentProjection?: boolean;
@@ -118,10 +117,6 @@ export type UseHammerWorkspaceShellVisualEditingArgs = {
 export type UseHammerWorkspaceShellVisualEditingResult = {
   selectedVisualFlowStep: HammerVisualFlowStepId;
   setSelectedVisualFlowStep: Dispatch<SetStateAction<HammerVisualFlowStepId>>;
-  imagePlacementDraftWindows: Record<string, HammerImagePlacementDraftWindow>;
-  setImagePlacementDraftWindows: Dispatch<SetStateAction<Record<string, HammerImagePlacementDraftWindow>>>;
-  timelineImageDragState: HammerTimelineImageDragState | null;
-  setTimelineImageDragState: Dispatch<SetStateAction<HammerTimelineImageDragState | null>>;
   imagePlacementTransforms: Record<string, HammerImagePlacementTransform>;
   setImagePlacementTransforms: Dispatch<SetStateAction<Record<string, HammerImagePlacementTransform>>>;
   previewCanvasDragState: HammerPreviewCanvasDragState | null;
@@ -158,7 +153,7 @@ export type UseHammerWorkspaceShellVisualEditingResult = {
   }) => void;
   persistIntroOutroSelection: (next: HammerIntroOutroSelection) => Promise<void>;
   persistWorkspaceIntroOutroDefaultsNow: () => Promise<void>;
-  commitVisualPlacementWindow: (placementId: string, args: { startSec: number; endSec: number; label: string }) => boolean;
+  commitVisualPlacementWindow: (placementId: string, args: { startSec: number; endSec: number; label: string; restore?: OriginalVideoWindow }) => boolean;
   updateVisualPlacementTiming: (placementId: string, deltaSec: number) => void;
   updateImagePlacementTransform: (
     placementId: string,
@@ -203,8 +198,6 @@ export function useHammerWorkspaceShellVisualEditing(
   args: UseHammerWorkspaceShellVisualEditingArgs,
 ): UseHammerWorkspaceShellVisualEditingResult {
   const [selectedVisualFlowStep, setSelectedVisualFlowStep] = useState<HammerVisualFlowStepId>("media_map");
-  const [imagePlacementDraftWindows, setImagePlacementDraftWindows] = useState<Record<string, HammerImagePlacementDraftWindow>>({});
-  const [timelineImageDragState, setTimelineImageDragState] = useState<HammerTimelineImageDragState | null>(null);
   const [imagePlacementTransforms, setImagePlacementTransforms] = useState<Record<string, HammerImagePlacementTransform>>({});
   const [previewCanvasDragState, setPreviewCanvasDragState] = useState<HammerPreviewCanvasDragState | null>(null);
   const [imageAnimationContextMenu, setImageAnimationContextMenu] = useState<HammerImageAnimationContextMenuState | null>(null);
@@ -222,7 +215,6 @@ export function useHammerWorkspaceShellVisualEditing(
   const [savingWorkspaceIntroOutroDefaults, setSavingWorkspaceIntroOutroDefaults] = useState(false);
   const [applyIntroOutroSelectionToFutureEpisodes, setApplyIntroOutroSelectionToFutureEpisodes] = useState(false);
 
-  const imagePlacementDraftWindowsRef = useRef<Record<string, HammerImagePlacementDraftWindow>>({});
   const imagePlacementTransformsRef = useRef<Record<string, HammerImagePlacementTransform>>({});
   const pickerInitializedFromPackagingRef = useRef<string | null>(null);
 
@@ -236,10 +228,6 @@ export function useHammerWorkspaceShellVisualEditing(
   const packagingIntroPlacement = (args.editableVisualPlacements?.placements ?? []).find((item) => item.entry_id === PACKAGING_INTRO_ENTRY_ID) ?? null;
   const packagingOutroPlacement = (args.editableVisualPlacements?.placements ?? []).find((item) => item.entry_id === PACKAGING_OUTRO_ENTRY_ID) ?? null;
   const packagingLogoPlacement = (args.editableVisualPlacements?.placements ?? []).find((item) => item.entry_id === PACKAGING_LOGO_ENTRY_ID) ?? null;
-
-  useEffect(() => {
-    imagePlacementDraftWindowsRef.current = imagePlacementDraftWindows;
-  }, [imagePlacementDraftWindows]);
 
   useEffect(() => {
     imagePlacementTransformsRef.current = imagePlacementTransforms;
@@ -259,13 +247,15 @@ export function useHammerWorkspaceShellVisualEditing(
 
   const commitVisualPlacementWindow = useCallback((
     placementId: string,
-    commitArgs: { startSec: number; endSec: number; label: string },
+    commitArgs: { startSec: number; endSec: number; label: string; restore?: OriginalVideoWindow },
   ): boolean => {
-    const clampedStart = Math.max(0, Math.min(args.transcriptDurationSec, roundImagePlacementTime(commitArgs.startSec)));
-    const clampedEnd = Math.max(
-      roundImagePlacementTime(clampedStart + MIN_IMAGE_PLACEMENT_DURATION_SEC),
-      Math.min(args.transcriptDurationSec, roundImagePlacementTime(commitArgs.endSec)),
-    );
+    const clampedStart = Number(commitArgs.startSec.toFixed(3));
+    const clampedEnd = Number(commitArgs.endSec.toFixed(3));
+    if (!Number.isFinite(clampedStart + clampedEnd) || clampedStart < 0 || clampedEnd <= clampedStart
+      || clampedEnd > args.transcriptDurationSec + 0.0005) {
+      args.setTranscriptTimingHint("Placement must fit inside the recording.");
+      return false;
+    }
     const currentClip = args.editableVisualTimeline ? selectClipById(args.editableVisualTimeline, placementId) : null;
     const currentStart = currentClip?.start_sec ?? null;
     const currentEnd = currentClip?.end_sec ?? null;
@@ -281,9 +271,10 @@ export function useHammerWorkspaceShellVisualEditing(
       computeAfter: (before) => {
         const nowIso = new Date().toISOString();
         const operationId = resolveGovernedBrollOperationId(before, placementId);
+        if (!operationId && currentClip?.authority_operation_id && currentClip.visual_mode?.match(/b_?roll|reference_clip/i)) return before;
         return operationId
-          ? updateGovernedBrollTiming({ before, clipId: placementId, operationId, startSec: clampedStart, endSec: clampedEnd, nowIso })
-          : args.applyVisualTimelineAction(before, { type: "UPDATE_CLIP_TIMING", clip_id: placementId, start_sec: clampedStart, end_sec: clampedEnd, updated_at: nowIso });
+          ? updateGovernedBrollTiming({ before, clipId: placementId, operationId, restore: commitArgs.restore, startSec: clampedStart, endSec: clampedEnd, nowIso })
+          : args.applyVisualTimelineAction(before, { type: "UPDATE_CLIP_TIMING", clip_id: placementId, restore: commitArgs.restore, start_sec: clampedStart, end_sec: clampedEnd, updated_at: nowIso });
       },
     });
     if (applied && !currentClip?.authority_operation_id) {
@@ -333,14 +324,10 @@ export function useHammerWorkspaceShellVisualEditing(
   const updateVisualPlacementTiming = useCallback((placementId: string, deltaSec: number): void => {
     const placement = args.editableVisualTimeline ? selectClipById(args.editableVisualTimeline, placementId) : null;
     if (!placement) return;
-    const duration = Math.max(MIN_IMAGE_PLACEMENT_DURATION_SEC, roundImagePlacementTime(placement.end_sec - placement.start_sec));
-    const nextStart = Math.max(0, roundImagePlacementTime(placement.start_sec + deltaSec));
-    const maxStart = Math.max(0, roundImagePlacementTime(args.transcriptDurationSec - duration));
-    const clampedStart = Math.min(nextStart, maxStart);
-    const nextEnd = Math.min(args.transcriptDurationSec, roundImagePlacementTime(clampedStart + duration));
+    const window = visualWindow(placement.start_sec, placement.end_sec, deltaSec, args.transcriptDurationSec, "move");
+    if (!window) return;
     commitVisualPlacementWindow(placementId, {
-      startSec: clampedStart,
-      endSec: nextEnd,
+      ...window,
       label: "Adjust visual placement timing",
     });
   }, [args.editableVisualTimeline, args.transcriptDurationSec, commitVisualPlacementWindow]);
@@ -362,32 +349,33 @@ export function useHammerWorkspaceShellVisualEditing(
     });
   }, [args.editableVisualTimeline]);
 
+  const gesture = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => () => gesture.current?.(), [args.workpieceId, args.visualPlacementEditingEnabled]);
+  useLayoutEffect(() => {
+    if (!args.previewEditable && previewCanvasDragState) gesture.current?.();
+  }, [args.previewEditable, previewCanvasDragState]);
+
   const beginTimelineImagePlacementDrag = useCallback((
     event: MouseEvent<HTMLElement | SVGElement>,
     dragArgs: { placementId: string; mode: HammerTimelineImageDragState["mode"]; startSec: number; endSec: number },
   ): void => {
     if (!args.visualPlacementEditingEnabled) return;
-    const button = (event as unknown as { button?: number }).button;
-    if (button != null && button !== 0) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const currentTarget = event.currentTarget as Element;
-    const laneTrack = currentTarget.closest(".hammer-visual-timeline-lane__track, .hammer-timeline-lane__track");
-    const ownerSvg = currentTarget instanceof SVGElement ? currentTarget.ownerSVGElement : null;
-    const trackRect = laneTrack instanceof HTMLElement
-      ? laneTrack.getBoundingClientRect()
-      : ownerSvg?.getBoundingClientRect() ?? currentTarget.getBoundingClientRect();
-    if (trackRect.width <= 0) return;
-    args.setFocusOverride("time-focus");
-    args.setSelectedClipId(dragArgs.placementId);
-    setTimelineImageDragState({
-      placementId: dragArgs.placementId,
-      mode: dragArgs.mode,
-      pointerStartX: event.clientX,
-      originStartSec: dragArgs.startSec,
-      originEndSec: dragArgs.endSec,
-      pxToSec: args.timelineDurationSec / trackRect.width,
-    });
+    const { placementId, mode } = dragArgs;
+    const timeline = args.editableVisualTimeline;
+    const clip = timeline && selectClipById(timeline, placementId);
+    if (!clip || clip.locked || event.button !== 0) return;
+    const kind = timeline.assets.find(a => a.asset_id === clip.asset_id)?.kind;
+    if (mode !== "move" && kind !== "image") return;
+    const track = event.currentTarget.closest(".hammer-visual-timeline-lane__track, svg");
+    const width = track?.getBoundingClientRect().width;
+    if (!width) return;
+    const startX = event.clientX;
+    const { paint, restore } = timelinePaint(placementId, args.compositionOffsetSec ?? 0, args.timelineDurationSec);
+    gesture.current = beginVisualGesture(event, p => visualWindow(clip.start_sec, clip.end_sec,
+      (p.clientX - startX) * args.timelineDurationSec / width, args.transcriptDurationSec, mode, p.shiftKey),
+      paint, restore, value => commitVisualPlacementWindow(placementId, {
+        ...value, label: mode === "move" ? "Move visual clip" : "Trim still image",
+      }));
   }, [args]);
 
   const beginPreviewCanvasDrag = useCallback((
@@ -403,14 +391,22 @@ export function useHammerWorkspaceShellVisualEditing(
     event.stopPropagation();
     args.setFocusOverride("tool-focus");
     args.setSelectedClipId(dragArgs.placementId);
-    setPreviewCanvasDragState({
-      placementId: dragArgs.placementId,
-      mode: dragArgs.mode,
-      pointerStartX: event.clientX,
-      pointerStartY: event.clientY,
-      origin: activeTransform,
-      originAspectRatio: activeTransform.widthPct / Math.max(1, activeTransform.heightPct),
-    });
+    const box = event.currentTarget.closest<HTMLElement>(".hammer-preview-canvas__bbox");
+    const bounds = box?.closest(".hammer-preview-canvas")?.getBoundingClientRect();
+    if (!box || !bounds) return;
+    const drag = { ...dragArgs, pointerStartX: event.clientX, pointerStartY: event.clientY,
+      origin: activeTransform, originAspectRatio: activeTransform.widthPct / Math.max(1, activeTransform.heightPct) };
+    const initial = box.style.cssText;
+    gesture.current = beginVisualGesture(event, p => dragBox(drag, p, bounds), draft => {
+      box.dataset.dragging = "true";
+      Object.assign(box.style, { left: draft.leftPct + "%", top: draft.topPct + "%",
+        width: draft.widthPct + "%", height: draft.heightPct + "%" });
+    }, () => {
+      delete box.dataset.dragging;
+      box.style.cssText = initial;
+      setPreviewCanvasDragState(null);
+    }, final => commitImagePlacementTransform(drag.placementId, final, "Adjust visual overlay geometry"));
+    if (gesture.current) setPreviewCanvasDragState(drag);
   }, [args, imagePlacementTransforms]);
 
   const openImageAnimationContextMenu = useCallback((event: MouseEvent<SVGGElement>, placementId: string): void => {
@@ -592,7 +588,8 @@ export function useHammerWorkspaceShellVisualEditing(
       workspaceId: args.workspaceId, workpieceId: args.workpieceId,
       canonicalAssetId: placementArgs.canonicalAssetId as CanonicalAssetId,
       expectedPath: placementArgs.assetPath,
-    }).then((authority) => {
+    }).then(async (authority) => {
+    const verifiedDurationSec = await verifiedVideoSeconds(authority, args.workpieceId, placementArgs.assetPath);
     const placementId = createVisualPlacementId();
     const insertedAt = new Date().toISOString();
     const added = args.applyHistoryMutation({
@@ -606,12 +603,12 @@ export function useHammerWorkspaceShellVisualEditing(
           ? before.transcriptSegments.find((segment) => segment.segment_id === before.selectedSegmentId) ?? null
           : before.transcriptSegments[0] ?? null;
         if (!anchorSegment) return before;
-        const nextStart = Math.max(0, roundToTenth(before.playheadSec));
-        const nextEnd = Math.max(nextStart + 0.5, Math.min(args.transcriptDurationSec, roundToTenth(nextStart + 3)));
+        const nextStart = Math.max(0, Number((before.playheadSec - (args.compositionOffsetSec ?? 0)).toFixed(3)));
+        fullVideoEnd(nextStart, verifiedDurationSec, args.transcriptDurationSec);
         const updatedAt = insertedAt;
         return createGovernedBrollPlacement({ before, placementId, canonicalAssetId: authority.canonicalAssetId, canonicalAuthority: authority, assetPath: placementArgs.assetPath,
           label: placementArgs.label, kind: placementArgs.kind, segmentId: anchorSegment.segment_id,
-          segmentText: anchorSegment.text, startSec: nextStart, endSec: nextEnd, nowIso: updatedAt,
+          segmentText: anchorSegment.text, startSec: nextStart, verifiedDurationSec, nowIso: updatedAt,
           identity: { graphId: `${args.workpieceId}:authority`, workspaceId: args.workspaceId,
             workpieceId: args.workpieceId, sessionId: args.sessionId, sourceTranscriptId: args.transcriptSourceId } });
       },
@@ -1119,35 +1116,16 @@ export function useHammerWorkspaceShellVisualEditing(
   }, [packagingLogoAssetPath, packagingLogoPlacement, packagingLogoPosition, packagingLogoSize, setTranscriptTimingHint, transcriptDurationSec, upsertPackagingPlacement]);
 
   const flushPendingPlacementDrafts = useCallback((): void => {
-    const timelineDrafts = imagePlacementDraftWindowsRef.current;
     const transformDrafts = imagePlacementTransformsRef.current;
-    for (const [placementId, draft] of Object.entries(timelineDrafts)) {
-      commitVisualPlacementWindow(placementId, {
-        startSec: draft.startSec,
-        endSec: draft.endSec,
-        label: "Commit visual placement timing",
-      });
-    }
     for (const [placementId, draft] of Object.entries(transformDrafts)) {
       commitImagePlacementTransform(placementId, draft, "Commit visual overlay geometry");
-    }
-    if (Object.keys(timelineDrafts).length > 0) {
-      imagePlacementDraftWindowsRef.current = {};
-      setImagePlacementDraftWindows({});
     }
     if (Object.keys(transformDrafts).length > 0) {
       imagePlacementTransformsRef.current = {};
       setImagePlacementTransforms({});
     }
-    if (timelineImageDragState) setTimelineImageDragState(null);
-    if (previewCanvasDragState) setPreviewCanvasDragState(null);
-  }, [commitImagePlacementTransform, commitVisualPlacementWindow, previewCanvasDragState, timelineImageDragState]);
 
-  useEffect(() => {
-    if (args.visualPlacementEditingEnabled) return;
-    setTimelineImageDragState(null);
-    setImagePlacementDraftWindows({});
-  }, [args.visualPlacementEditingEnabled]);
+  }, [commitImagePlacementTransform]);
 
   useEffect(() => {
     if (packagingLogoAssetPath) return;
@@ -1194,125 +1172,9 @@ export function useHammerWorkspaceShellVisualEditing(
     setSelectedVisualFlowStep("broll");
   }, [args.currentPass]);
 
-  useEffect(() => {
-    if (!timelineImageDragState) return;
-    const handleMouseMove = (event: globalThis.MouseEvent): void => {
-      if (event.buttons === 0) {
-        const draft = imagePlacementDraftWindowsRef.current[timelineImageDragState.placementId] ?? null;
-        if (draft) {
-          commitVisualPlacementWindow(timelineImageDragState.placementId, {
-            startSec: draft.startSec,
-            endSec: draft.endSec,
-            label: timelineImageDragState.mode === "move" ? "Move image clip" : "Resize image clip",
-          });
-          setImagePlacementDraftWindows((current) => {
-            if (!current[timelineImageDragState.placementId]) return current;
-            const next = { ...current };
-            delete next[timelineImageDragState.placementId];
-            return next;
-          });
-        }
-        setTimelineImageDragState(null);
-        return;
-      }
-      const dragStepSec = event.shiftKey ? IMAGE_PLACEMENT_COARSE_STEP_SEC : IMAGE_PLACEMENT_FINE_STEP_SEC;
-      const deltaSec = snapImagePlacementTime((event.clientX - timelineImageDragState.pointerStartX) * timelineImageDragState.pxToSec, dragStepSec);
-      const originalDuration = Math.max(MIN_IMAGE_PLACEMENT_DURATION_SEC, roundImagePlacementTime(timelineImageDragState.originEndSec - timelineImageDragState.originStartSec));
-      let startSec = timelineImageDragState.originStartSec;
-      let endSec = timelineImageDragState.originEndSec;
-      if (timelineImageDragState.mode === "move") {
-        const tentativeStart = snapImagePlacementTime(timelineImageDragState.originStartSec + deltaSec, dragStepSec);
-        const maxStart = Math.max(0, snapImagePlacementTime(args.transcriptDurationSec - originalDuration, dragStepSec));
-        startSec = Math.max(0, Math.min(maxStart, tentativeStart));
-        endSec = Math.min(args.transcriptDurationSec, snapImagePlacementTime(startSec + originalDuration, dragStepSec));
-      } else if (timelineImageDragState.mode === "resize_start") {
-        const maxStart = snapImagePlacementTime(timelineImageDragState.originEndSec - MIN_IMAGE_PLACEMENT_DURATION_SEC, dragStepSec);
-        startSec = Math.max(0, Math.min(maxStart, snapImagePlacementTime(timelineImageDragState.originStartSec + deltaSec, dragStepSec)));
-        endSec = timelineImageDragState.originEndSec;
-      } else {
-        const minEnd = snapImagePlacementTime(timelineImageDragState.originStartSec + MIN_IMAGE_PLACEMENT_DURATION_SEC, dragStepSec);
-        endSec = Math.max(minEnd, Math.min(args.timelineDurationSec, snapImagePlacementTime(timelineImageDragState.originEndSec + deltaSec, dragStepSec)));
-        startSec = timelineImageDragState.originStartSec;
-      }
-      setImagePlacementDraftWindows((current) => ({
-        ...current,
-        [timelineImageDragState.placementId]: { startSec, endSec },
-      }));
-      args.seekPlayheadToTime(startSec, "playhead", { snapToBoundary: false });
-    };
-    const handleMouseUp = (): void => {
-      const draft = imagePlacementDraftWindowsRef.current[timelineImageDragState.placementId] ?? null;
-      if (draft) {
-        commitVisualPlacementWindow(timelineImageDragState.placementId, {
-          startSec: draft.startSec,
-          endSec: draft.endSec,
-          label: timelineImageDragState.mode === "move" ? "Move image clip" : "Resize image clip",
-        });
-      }
-      setImagePlacementDraftWindows((current) => {
-        if (!current[timelineImageDragState.placementId]) return current;
-        const next = { ...current };
-        delete next[timelineImageDragState.placementId];
-        return next;
-      });
-      setTimelineImageDragState(null);
-    };
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
-    return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
-    };
-  }, [args.seekPlayheadToTime, args.timelineDurationSec, args.transcriptDurationSec, commitVisualPlacementWindow, timelineImageDragState]);
-
-  useLayoutEffect(() => {
-    const drag = previewCanvasDragState;
-    if (!drag) return;
-    const id = drag.placementId;
-    const finish = () => {
-      setImagePlacementTransforms(current => {
-        if (!current[id]) return current;
-        const next = { ...current };
-        delete next[id];
-        return next;
-      });
-      setPreviewCanvasDragState(null);
-    };
-    if (!(args.previewEditable ?? args.visualPlacementEditingEnabled)) { finish(); return; }
-    const position = (event: globalThis.MouseEvent) => {
-      const surface = args.previewSurfaceRef.current;
-      const bounds = (surface?.querySelector(".hammer-preview-canvas") ?? surface)?.getBoundingClientRect();
-      return bounds && dragBox(drag, event, bounds);
-    };
-    const release = (event: globalThis.MouseEvent) => {
-      const final = position(event);
-      if (final && (event.clientX !== drag.pointerStartX || event.clientY !== drag.pointerStartY)) {
-        commitImagePlacementTransform(id, final, "Adjust visual overlay geometry");
-      }
-      finish();
-    };
-    const move = (event: globalThis.MouseEvent) => {
-      if (!event.buttons) { finish(); return; }
-      const draft = position(event);
-      if (draft) setImagePlacementTransforms(current => ({ ...current, [id]: draft }));
-    };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", release);
-    window.addEventListener("blur", finish);
-    return () => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", release);
-      window.removeEventListener("blur", finish);
-    };
-  }, [args.previewEditable, args.visualPlacementEditingEnabled, args.previewSurfaceRef, commitImagePlacementTransform, previewCanvasDragState]);
-
   return {
     selectedVisualFlowStep,
     setSelectedVisualFlowStep,
-    imagePlacementDraftWindows,
-    setImagePlacementDraftWindows,
-    timelineImageDragState,
-    setTimelineImageDragState,
     imagePlacementTransforms,
     setImagePlacementTransforms,
     previewCanvasDragState,

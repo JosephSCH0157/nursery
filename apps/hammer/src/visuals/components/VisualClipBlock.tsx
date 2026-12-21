@@ -8,6 +8,7 @@ export interface VisualClipBlockModel {
   selected: boolean;
   disabled?: boolean;
   locked?: boolean;
+  still?: boolean;
 }
 
 export const VISUAL_CLIP_MIN_WIDTH_PX = 14;
@@ -32,7 +33,7 @@ function toPercent(value: number, durationSec: number): number {
 export default function VisualClipBlock(props: VisualClipBlockProps) {
   const { clip, durationSec } = props;
   const leftPercent = toPercent(clip.startSec, durationSec);
-  const widthPercent = Math.max(1, toPercent(clip.endSec - clip.startSec, durationSec));
+  const widthPercent = Math.max(0, toPercent(clip.endSec - clip.startSec, durationSec));
 
   return (
     <div
@@ -42,7 +43,7 @@ export default function VisualClipBlock(props: VisualClipBlockProps) {
       aria-label={`Visual clip ${clip.startSec.toFixed(1)}-${clip.endSec.toFixed(1)}s`}
       className={[
         "hammer-visual-clip-block",
-        props.showTrimHandles ? "is-editable" : "",
+        props.onMovePointerDown && !clip.locked ? "is-editable" : "",
         clip.selected ? "is-selected" : "",
         clip.disabled ? "is-disabled" : "",
         clip.locked ? "is-locked" : "",
@@ -53,7 +54,8 @@ export default function VisualClipBlock(props: VisualClipBlockProps) {
         minWidth: `${VISUAL_CLIP_MIN_WIDTH_PX}px`,
         top: `${6 + ((props.rowIndex ?? 0) * VISUAL_CLIP_ROW_HEIGHT_PX)}px`,
       }}
-      onMouseDown={(event) => {
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
         // Selection must settle before editable drag/focus effects can reflow the
         // timeline and move this element away from the eventual click target.
         props.onSelect(clip.clipId);
@@ -77,7 +79,7 @@ export default function VisualClipBlock(props: VisualClipBlockProps) {
           <div
             className="hammer-visual-clip-block__handle hammer-visual-clip-block__handle--start"
             aria-hidden="true"
-            onMouseDown={(event) => {
+            onPointerDown={(event) => {
               event.stopPropagation();
               props.onTrimStartPointerDown?.(event, clip.clipId);
             }}
@@ -85,14 +87,13 @@ export default function VisualClipBlock(props: VisualClipBlockProps) {
           <div
             className="hammer-visual-clip-block__handle hammer-visual-clip-block__handle--end"
             aria-hidden="true"
-            onMouseDown={(event) => {
+            onPointerDown={(event) => {
               event.stopPropagation();
               props.onTrimEndPointerDown?.(event, clip.clipId);
             }}
           />
         </>
       ) : null}
-      <span className="hammer-visual-clip-block__label" aria-hidden="true" />
     </div>
   );
 }

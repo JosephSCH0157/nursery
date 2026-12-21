@@ -55,7 +55,7 @@ function commandFixture() {
       state: "ready", code: null, canonicalAssetId: request.canonicalAssetId,
       workspaceId: request.workspaceId,
       scope: { kind: "workpiece", workpieceId: "wp1", workspaceReusePolicy: "not_applicable" },
-      assetKind: "broll", path: request.expectedPath ?? undefined,
+      assetKind: "broll", durationMs: request.canonicalAssetId === "asset-replacement" ? 2067 : 2000, path: request.expectedPath ?? undefined,
       storageObjectKey: request.expectedPath as never,
       contentHash: "hash-authority" as never,
     }),
@@ -124,9 +124,9 @@ test("resolved binding move, replace, and revert preserve operation identity and
   if (operation?.instruction.type !== "insert_broll") assert.fail("expected resolved B-roll operation");
   assert.deepEqual({ id: operation.operation_id, asset: operation.instruction.asset_ref,
     start: operation.instruction.start_sec, end: operation.instruction.end_sec },
-  { id: "op:b1", asset: "asset-replacement", start: 2, end: 4 });
+  { id: "op:b1", asset: "asset-replacement", start: 2, end: 4.067 });
   assert.deepEqual(state.visualTimeline?.clips.map((clip) => [clip.clip_id, clip.start_sec, clip.end_sec]),
-    [["placement1", 2, 4]]);
+    [["placement1", 2, 4.067]]);
   assert.deepEqual(evaluateHammerBrollConsistency({ graph: state.editorialAuthorityGraph, visualTimeline: state.visualTimeline }),
     { status: "aligned", findings: [] });
   fixture.commands.revertResolvedBrollBinding("op:b1");

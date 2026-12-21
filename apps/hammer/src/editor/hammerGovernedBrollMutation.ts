@@ -1,3 +1,4 @@
+import { acceptsVideoWindow, type OriginalVideoWindow } from "../visuals/model/hammerVideoWindow";
 import type { HammerEditorStateSerializable } from "./hammerWorkspaceHistory";
 import type { HammerVisualPlacementRecord } from "../persistence/hammerPersistenceContract";
 import {
@@ -44,17 +45,21 @@ export function createGovernedBrollPlacement(args: {
   segmentId: string;
   segmentText: string;
   startSec: number;
-  endSec: number;
+  verifiedDurationSec: number;
   identity: HammerGovernedBrollIdentity;
   nowIso: string;
 }): HammerEditorStateSerializable {
+  const endSec = Number((args.startSec + args.verifiedDurationSec).toFixed(3));
+  if (!Number.isFinite(endSec) || args.verifiedDurationSec < 0.25
+    || args.canonicalAuthority.state !== "ready" || args.canonicalAuthority.canonicalAssetId !== args.canonicalAssetId
+    || (args.canonicalAuthority.durationMs && args.canonicalAuthority.durationMs !== Math.round(args.verifiedDurationSec * 1000))) return args.before;
   let graph = appendAuthorityInstructionToGraph({
     graph: args.before.editorialAuthorityGraph,
     instruction: createInsertBrollInstruction({
       segmentId: args.segmentId,
       assetRef: args.canonicalAssetId,
       startSec: args.startSec,
-      endSec: args.endSec,
+      endSec,
       intentSource: "manual",
       assetBindingState: "resolved",
       duckPreference: "auto",
@@ -70,7 +75,7 @@ export function createGovernedBrollPlacement(args: {
     instruction: createAudioDuckInstruction({
       segmentId: args.segmentId,
       startSec: args.startSec,
-      endSec: args.endSec,
+      endSec,
       duckGainDb: -9,
       linkedBrollOperationId: brollOperationId,
       nowIso: args.nowIso,
@@ -106,7 +111,7 @@ export function createGovernedBrollPlacement(args: {
     label: args.label,
     visual_mode: args.kind,
     start_sec: args.startSec,
-    end_sec: args.endSec,
+    end_sec: endSec,
     confidence: null,
     timing_source: "ordered_fallback",
     status: "placed",
@@ -152,6 +157,7 @@ export function updateGovernedBrollTiming(args: {
   operationId: string;
   startSec: number;
   endSec: number;
+  restore?: OriginalVideoWindow;
   nowIso: string;
 }): HammerEditorStateSerializable {
   const graph = args.before.editorialAuthorityGraph;
@@ -159,6 +165,7 @@ export function updateGovernedBrollTiming(args: {
   const operation = graph?.operations.find((item) => item.operation_id === args.operationId) ?? null;
   if (!graph || !clip || clip.authority_operation_id !== args.operationId || !operation || operation.lifecycle !== "active"
     || operation.instruction.type !== "insert_broll" || operation.instruction.asset_binding_state === "unresolved") return args.before;
+  if (!acceptsVideoWindow(clip, args.startSec, args.endSec, args.restore)) return args.before;
   const updated = updateResolvedInsertBrollOperationInGraph({
     graph,
     operationId: args.operationId,

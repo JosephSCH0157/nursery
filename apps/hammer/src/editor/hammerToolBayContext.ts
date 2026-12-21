@@ -116,7 +116,6 @@ export type BrollCommands = Readonly<{
   navigateBoundAttention(direction: "next" | "previous"): void;
   focusBoundAttentionOperation(operationId: string): void;
   moveResolvedBrollBinding(operationId: string, deltaSec: number): void;
-  trimResolvedBrollBinding(operationId: string, edge: "start" | "end", deltaSec: number): void;
   replaceResolvedBrollBinding(input: Readonly<{ operationId: string; canonicalAssetId: string; assetPath: string; label: string }>): Promise<void>;
   revertResolvedBrollBinding(operationId: string): void;
   resolveHearthBrollSuggestion(input: Readonly<{ operationId: string; canonicalAssetId: string; assetPath: string; label: string }>): Promise<void>;

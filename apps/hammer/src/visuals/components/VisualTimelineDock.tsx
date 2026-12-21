@@ -4,6 +4,7 @@ import VisualTimelineLane from "./VisualTimelineLane";
 import type { VisualClipBlockModel } from "./VisualClipBlock";
 
 interface VisualTimelineDockProps {
+  zoom?: number;
   clips: VisualClipBlockModel[];
   playheadSec: number;
   durationSec: number;
@@ -41,11 +42,11 @@ export default function VisualTimelineDock(props: VisualTimelineDockProps) {
     if (!(track instanceof HTMLElement)) return;
     const left = selected.offsetLeft;
     const right = left + selected.offsetWidth;
-    const viewLeft = track.scrollLeft;
-    const viewRight = viewLeft + track.clientWidth;
+    const viewLeft = container.scrollLeft;
+    const viewRight = viewLeft + container.clientWidth;
     if (left >= viewLeft && right <= viewRight) return;
-    const centeredLeft = Math.max(0, left - ((track.clientWidth - selected.offsetWidth) / 2));
-    track.scrollTo({
+    const centeredLeft = Math.max(0, left - ((container.clientWidth - selected.offsetWidth) / 2));
+    container.scrollTo({
       left: centeredLeft,
       behavior: "smooth",
     });
@@ -54,6 +55,7 @@ export default function VisualTimelineDock(props: VisualTimelineDockProps) {
   return (
     <section className="hammer-visual-timeline-dock" aria-label="Visual timeline dock" ref={dockRef}>
       <VisualTimelineLane
+        zoom={props.zoom}
         label="Visuals"
         countLabel={`${props.clips.length} composition clips`}
         clips={props.clips}

@@ -1200,6 +1200,7 @@ Guardrails:
 }
 
 .hammer-preview-canvas__bbox {
+  touch-action: none;
   user-select: none;
   box-sizing: border-box;
   position: absolute;
@@ -1269,7 +1270,7 @@ Guardrails:
   transform-origin: center;
 }
 
-.hammer-preview-canvas__image {
+.hammer-preview-canvas__image, .hammer-preview-canvas__video {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -1278,40 +1279,14 @@ Guardrails:
   pointer-events: none;
 }
 
-.hammer-preview-canvas__image--cover {
-  object-fit: cover;
-}
-
-.hammer-preview-canvas__image--contain {
-  object-fit: contain;
-}
-
-.hammer-preview-canvas__video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  -webkit-user-select: none;
-  user-select: none;
-  pointer-events: none;
-}
-
-.hammer-preview-canvas__fallback {
-  width: 100%;
-  height: 100%;
-  display: grid;
-  place-items: center;
-  font-size: 11px;
-  color: #dbeafe;
-  text-align: center;
-  padding: 8px;
-}
+.hammer-preview-canvas__image--contain { object-fit: contain; }
 
 .hammer-preview-canvas__resize-handle {
   position: absolute;
-  right: -8px;
-  bottom: -8px;
-  width: 18px;
-  height: 18px;
+  right: 3px;
+  bottom: 3px;
+  width: 22px;
+  height: 22px;
   border: 2px solid rgba(8, 47, 73, 0.95);
   border-radius: 999px;
   background: rgba(125, 211, 252, 1);
@@ -1454,10 +1429,6 @@ Guardrails:
   padding: 9px 9px 8px;
   display: grid;
   gap: 8px;
-}
-
-.hammer-visual-tool-selector {
-  align-content: start;
 }
 
 .hammer-tool-state-grid {
@@ -2288,26 +2259,6 @@ Guardrails:
   min-width: 780px;
 }
 
-.hammer-timeline-board.is-zoom-100 {
-  width: 100%;
-}
-
-.hammer-timeline-board.is-zoom-125 {
-  width: 125%;
-}
-
-.hammer-timeline-board.is-zoom-150 {
-  width: 150%;
-}
-
-.hammer-timeline-board.is-zoom-200 {
-  width: 200%;
-}
-
-.hammer-timeline-board.is-zoom-300 {
-  width: 300%;
-}
-
 .hammer-timeline-ruler {
   position: relative;
   height: 28px;
@@ -2472,12 +2423,16 @@ Guardrails:
 }
 
 .hammer-visual-timeline-dock {
+  overflow-x: auto;
+  min-width: 0;
   display: grid;
   gap: 0.4rem;
   margin: 0.35rem 0 0.7rem;
 }
 
 .hammer-visual-timeline-lane {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 0.35rem;
 }
@@ -2527,6 +2482,7 @@ Guardrails:
 
 .hammer-visual-clip-block.is-editable {
   cursor: grab;
+  touch-action: none;
 }
 
 .hammer-visual-clip-block.is-editable:active {
@@ -2534,6 +2490,7 @@ Guardrails:
 }
 
 .hammer-visual-clip-block.is-selected {
+  z-index: 2;
   border-color: rgba(255, 205, 108, 0.92);
   box-shadow: 0 0 0 1px rgba(255, 205, 108, 0.6);
 }
@@ -2542,17 +2499,11 @@ Guardrails:
   opacity: 0.5;
 }
 
-.hammer-visual-clip-block__label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .hammer-visual-clip-block__handle {
   position: absolute;
   top: 3px;
   bottom: 3px;
-  width: 6px;
+  width: 10px;
   border: none;
   border-radius: 3px;
   background: rgba(255, 255, 255, 0.65);
@@ -2560,11 +2511,11 @@ Guardrails:
 }
 
 .hammer-visual-clip-block__handle--start {
-  left: 2px;
+  left: -7px;
 }
 
 .hammer-visual-clip-block__handle--end {
-  right: 2px;
+  right: -7px;
 }
 
 .hammer-timeline-gap {
@@ -2582,6 +2533,7 @@ Guardrails:
 
 .hammer-timeline-block.is-image-placement-editable {
   cursor: grab;
+  touch-action: none;
 }
 
 .hammer-timeline-block.is-image-placement-editable:active {
@@ -2644,6 +2596,7 @@ Guardrails:
 }
 
 .hammer-timeline-block__resize {
+  vector-effect: non-scaling-stroke;
   fill: rgba(226, 232, 240, 0.95);
   stroke: rgba(15, 23, 42, 0.76);
   stroke-width: 0.8;

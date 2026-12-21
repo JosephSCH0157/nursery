@@ -29,7 +29,7 @@ function emptyState(): HammerEditorStateSerializable {
 
 function add(kind: "broll" | "reference_clip" = "broll"): HammerEditorStateSerializable {
   return createGovernedBrollPlacement({ before: emptyState(), placementId: "clip:1", canonicalAssetId, canonicalAuthority, assetPath: "assets/grove.mp4",
-    label: "Grove", kind, segmentId: "segment:1", segmentText: "Orange groves", startSec: 1, endSec: 4,
+    label: "Grove", kind, segmentId: "segment:1", segmentText: "Orange groves", startSec: 1, verifiedDurationSec: 3,
     identity, nowIso: NOW });
 }
 
@@ -61,20 +61,23 @@ test("executable reference add retains reference provenance while creating gover
   assertAligned(state);
 });
 
-test("governed move and trim synchronize graph, clip, duck, and compatibility projection", () => {
+test("B-roll moves preserve the original duration and synchronize graph, clip, duck, and compatibility projection", () => {
   const before = add();
   const broll = before.editorialAuthorityGraph?.operations.find((item) => item.instruction.type === "insert_broll");
   assert.ok(broll);
+  // The former trim expectation contradicted the full-video placement contract.
+  assert.equal(updateGovernedBrollTiming({ before, clipId: "clip:1", operationId: broll.operation_id,
+    startSec: 2, endSec: 3.5, nowIso: NOW }), before);
   const after = updateGovernedBrollTiming({ before, clipId: "clip:1", operationId: broll.operation_id,
-    startSec: 2, endSec: 3.5, nowIso: "2026-08-25T12:01:00.000Z" });
+    startSec: 2, endSec: 5, nowIso: "2026-08-25T12:01:00.000Z" });
   const nextBroll = after.editorialAuthorityGraph?.operations.find((item) => item.operation_id === broll.operation_id);
   const duck = after.editorialAuthorityGraph?.operations.find((item) => item.instruction.type === "audio_duck");
   assert.ok(nextBroll?.instruction.type === "insert_broll" && duck?.instruction.type === "audio_duck");
-  assert.deepEqual([nextBroll.instruction.start_sec, nextBroll.instruction.end_sec], [2, 3.5]);
-  assert.deepEqual([after.visualTimeline?.clips[0]?.start_sec, after.visualTimeline?.clips[0]?.end_sec], [2, 3.5]);
+  assert.deepEqual([nextBroll.instruction.start_sec, nextBroll.instruction.end_sec], [2, 5]);
+  assert.deepEqual([after.visualTimeline?.clips[0]?.start_sec, after.visualTimeline?.clips[0]?.end_sec], [2, 5]);
   assert.equal(after.visualTimeline?.clips[0]?.canonical_asset_id, canonicalAssetId);
-  assert.deepEqual([duck.instruction.start_sec, duck.instruction.end_sec], [2, 3.5]);
-  assert.deepEqual([after.visualPlacements?.placements[0]?.start_sec, after.visualPlacements?.placements[0]?.end_sec], [2, 3.5]);
+  assert.deepEqual([duck.instruction.start_sec, duck.instruction.end_sec], [2, 5]);
+  assert.deepEqual([after.visualPlacements?.placements[0]?.start_sec, after.visualPlacements?.placements[0]?.end_sec], [2, 5]);
   assertAligned(after);
 });
 
@@ -126,4 +129,14 @@ test("generic visual commands route governed clips through the compound boundary
   assert.match(visualEditing, /resolveGovernedBrollOperationId\(before, placementId\)[\s\S]*removeGovernedBrollPlacement/);
   assert.match(visualEditing, /createGovernedBrollPlacement\(\{/);
   assert.doesNotMatch(governed, /applyHistoryMutation|Supabase|schedulePersist|localStorage/);
+});
+
+test("explicit restoration changes the placement and duck together, retaining the original history state", () => {
+  const before = add();
+  const clip = before.visualTimeline!.clips[0]!;
+  const after = updateGovernedBrollTiming({ before, operationId: clip.authority_operation_id!, clipId: clip.clip_id,
+    startSec: 1, endSec: 5.067, nowIso: NOW, restore: { assetId: canonicalAssetId, seconds: 4.067, authority: { ...canonicalAuthority, durationMs: 4067 } } });
+  assertAligned(after);
+  assert.equal(after.visualTimeline?.clips[0]?.end_sec, 5.067);
+  assert.equal(before.visualTimeline?.clips[0]?.end_sec, 4);
 });

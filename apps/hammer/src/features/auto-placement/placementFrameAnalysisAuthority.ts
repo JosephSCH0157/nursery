@@ -1,3 +1,4 @@
+import { manipulatingVisual } from "../../editor/hammerVisualGesture";
 import type { FaceAnalysisFrame, FaceAnalysisFrameRef, FaceAnalysisResult, FaceLandmarkProvider } from "../eye-contact-assist/types";
 import { createFaceLandmarkProvider, type FaceLandmarkProviderId } from "../eye-contact-assist/providers/faceLandmarkProviderRegistry";
 import type { MatteBuildOptions, SegmentationProvider, SegmentationProviderReadiness, SegmentationResult } from "../visual-effects/types";
@@ -73,7 +74,10 @@ export class PlacementFrameAnalysisAuthority {
   // Display and timeline consumers share MediaPipe. Give input and paint a
   // turn between jobs, including when a preceding provider rejected.
   private infer<T>(job: () => Promise<T>): Promise<T> {
-    const result = this.inferenceTail.then(() => {
+    const result = this.inferenceTail.then(async () => {
+      while (manipulatingVisual()) {
+        await new Promise<void>(resolve => window.addEventListener("hammer-gesture-ended", () => resolve(), { once: true }));
+      }
       this.assertActive();
       return job();
     });

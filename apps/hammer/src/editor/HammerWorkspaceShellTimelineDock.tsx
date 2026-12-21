@@ -464,6 +464,7 @@ export default function HammerWorkspaceShellTimelineDock(props: { vm: HammerWork
           </section>
         ) : null}
         <VisualTimelineDock
+          zoom={timelineZoomPercent}
           clips={visualTimelineDock.clips}
           playheadSec={visualTimelineDock.playheadSec}
           durationSec={visualTimelineDock.durationSec}
@@ -483,6 +484,7 @@ export default function HammerWorkspaceShellTimelineDock(props: { vm: HammerWork
           {editableTranscriptSegmentsLength > 0 ? (
             <section
               className={`hammer-timeline-board ${timelineBoardZoomClassName}`}
+              style={{ width: timelineZoomPercent + "%" }}
               aria-label="Track-based timeline"
             >
               <div
@@ -574,7 +576,7 @@ export default function HammerWorkspaceShellTimelineDock(props: { vm: HammerWork
                     onKeyDown={handleTimelineSliderKeyDown}
                     onMouseDown={(event) => {
                       const target = event.target as Element | null;
-                      if (target?.closest?.(".hammer-timeline-block.is-image-placement-editable")) {
+                      if (target?.closest?.(".hammer-timeline-block[data-clip-id]")) {
                         return;
                       }
                       beginTimelineScrub(event);
@@ -606,12 +608,13 @@ export default function HammerWorkspaceShellTimelineDock(props: { vm: HammerWork
                       />
                       {lane.blocks.map((block: any) => {
                         const x = (block.startSec / timelineDurationSec) * 1000;
-                        const width = Math.max(14, ((block.endSec - block.startSec) / timelineDurationSec) * 1000);
+                        const unit = 100 / (timelineZoomPercent || 100);
+                        const width = Math.max(14 * unit, ((block.endSec - block.startSec) / timelineDurationSec) * 1000);
                         const hideBlockLabel = lane.id === "stills" || lane.id === "broll";
                         const imagePlacementEditable = visualPlacementEditingEnabled
                           && (lane.id === "stills" || lane.id === "broll")
                           && (block.tone === "image" || block.tone === "broll")
-                          && Boolean(block.placementId);
+                          && !block.locked && Boolean(block.placementId);
                         const imageAnimationMenuEnabled = currentPass === "image_placement"
                           && lane.id === "stills"
                           && block.tone === "image"
@@ -622,12 +625,17 @@ export default function HammerWorkspaceShellTimelineDock(props: { vm: HammerWork
                         return (
                           <g
                             key={block.id}
+                            data-clip-id={block.placementId}
+                            data-zoom-unit={unit}
                             role="button"
                             tabIndex={0}
                             className={`hammer-timeline-block hammer-timeline-block--${block.tone}${block.selected ? " is-active" : ""}${block.inRange ? " is-range" : ""}${block.disabled ? " is-disabled" : ""}${imagePlacementEditable ? " is-image-placement-editable" : ""}${hasImageAnimationPreset ? " has-animation-preset" : ""}`}
                             transform={`translate(${x} 5)`}
-                            onMouseDown={(event) => {
+                            onPointerDown={(event) => {
                               event.stopPropagation();
+                              if (hideBlockLabel) event.preventDefault();
+                              if (event.button !== 0) return;
+                              if (hideBlockLabel) block.onSelect();
                               if (imagePlacementEditable && block.placementId) {
                                 beginTimelineImagePlacementDrag(event, {
                                   placementId: block.placementId,
@@ -637,13 +645,14 @@ export default function HammerWorkspaceShellTimelineDock(props: { vm: HammerWork
                                 });
                               }
                             }}
+                            onMouseDown={event => event.stopPropagation()}
                             onContextMenu={(event) => {
                               if (!imageAnimationMenuEnabled || !block.placementId) return;
                               openImageAnimationContextMenu(event, block.placementId);
                             }}
                             onClick={(event) => {
                               event.stopPropagation();
-                              block.onSelect();
+                              if (!hideBlockLabel || event.detail === 0) block.onSelect();
                             }}
                             onKeyDown={(event) => {
                               if (event.key !== "Enter" && event.key !== " ") return;
@@ -659,17 +668,17 @@ export default function HammerWorkspaceShellTimelineDock(props: { vm: HammerWork
                               <title>{`${block.label} ${block.startSec.toFixed(1)}-${block.endSec.toFixed(1)}s`}</title>
                             )}
                             <rect className="hammer-timeline-block__rect" width={width} height={22} rx={3} ry={3} />
-                            {imagePlacementEditable ? (
+                            {imagePlacementEditable && lane.id === "stills" && block.selected ? (
                               <>
                                 <rect
                                   className="hammer-timeline-block__resize hammer-timeline-block__resize--start"
-                                  x={0}
+                                  x={-3 * unit}
                                   y={2}
-                                  width={6}
+                                  width={5 * unit}
                                   height={18}
                                   rx={2}
                                   ry={2}
-                                  onMouseDown={(event) => {
+                                  onPointerDown={(event) => {
                                     if (!block.placementId) return;
                                     beginTimelineImagePlacementDrag(event, {
                                       placementId: block.placementId,
@@ -681,13 +690,13 @@ export default function HammerWorkspaceShellTimelineDock(props: { vm: HammerWork
                                 />
                                 <rect
                                   className="hammer-timeline-block__resize hammer-timeline-block__resize--end"
-                                  x={Math.max(0, width - 6)}
+                                  x={width - 2 * unit}
                                   y={2}
-                                  width={6}
+                                  width={5 * unit}
                                   height={18}
                                   rx={2}
                                   ry={2}
-                                  onMouseDown={(event) => {
+                                  onPointerDown={(event) => {
                                     if (!block.placementId) return;
                                     beginTimelineImagePlacementDrag(event, {
                                       placementId: block.placementId,

@@ -137,7 +137,7 @@ export default function VisualPreviewComposer(props: VisualPreviewComposerProps)
             event.preventDefault();
             props.onSelectClip(overlay.clip_id);
           }}
-          onMouseDown={(event) => {
+          onPointerDown={(event) => {
             if (event.button !== 0 || overlay.playing || overlay.preload) return;
             event.preventDefault();
             if (!overlay.selected) props.onSelectClip(overlay.clip_id);

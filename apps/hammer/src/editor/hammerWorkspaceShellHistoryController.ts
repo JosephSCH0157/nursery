@@ -31,7 +31,7 @@ import { startAndHydrateHammerHistoryEpoch, type HammerHistoryEpochPersistenceSt
 import type { HammerHistoryEpochStartCandidate } from "./hammerHistoryEpochStartWorkflow";
 import { loadHammerRevisionHistoryHydration, type HammerHistoryEpochTransportRequest, type HammerRevisionHistoryHydration } from "../lib/hammerHistoryEpochApi";
 import { reconstructLegacyEditorStateHashInput, verifyEpochAnchorBaseHash } from "./hammerHistoryHashCompatibility";
-import { applyHammerHistoryCommandState } from "./hammerHistoryCommandState"; import { attachHammerMutationPersistenceReceipt, createHammerMutationPersistenceReceipt, type HammerAppliedHistoryMutation, type HammerMutationPersistenceResult } from "./hammerMutationPersistenceReceipt";
+import { applyHammerHistoryCommandState, projectHistoryMutation } from "./hammerHistoryCommandState"; import { attachHammerMutationPersistenceReceipt, createHammerMutationPersistenceReceipt, type HammerAppliedHistoryMutation, type HammerMutationPersistenceResult } from "./hammerMutationPersistenceReceipt";
 export { captureHammerHistoryPostSaveSnapshotRequest, persistHammerHistorySaveBoundary, type HammerHistoryPostSaveSnapshotRequest } from "./hammerHistorySaveBoundary";
 import { cloneHammerHistoryDocument, persistHammerHistorySaveBoundary } from "./hammerHistorySaveBoundary";
 import type { HammerHistoryCommandAuthorityConfig, HammerHistoryMutationArgs } from "./hammerHistoryCommandContract";
@@ -61,7 +61,7 @@ export function createHammerHistoryCommandAuthority(initialConfig: HammerHistory
   let config = initialConfig;
   let controller: HammerHistoryController | null = null;
   let persistTimer: ReturnType<typeof setTimeout> | null = null;
-  let generation = 0;
+  let generation = 0, saveSequence = 0;
   let baselineState: HammerEditorStateSerializable | null = null;
   let baselineDerivedLayers: DerivedLayersState = cloneHammerDerivedTextLayers(undefined);
   const derivedLayerTransitions = new Map<string, DerivedLayerHistoryTransition>();
@@ -83,6 +83,7 @@ export function createHammerHistoryCommandAuthority(initialConfig: HammerHistory
 
   const persist = async (): Promise<void> => {
     if (!controller) return;
+    const sequence = ++saveSequence;
     const receiptBatch = pendingPersistenceReceipts.splice(0); const saveGeneration = generation;
     const saveConfig = config;
     const document = cloneHammerHistoryDocument(controller.document);
@@ -124,15 +125,13 @@ export function createHammerHistoryCommandAuthority(initialConfig: HammerHistory
     const result = await resultPromise;
     if (saveGeneration !== generation) { receiptBatch.forEach((receipt) => receipt.settle({ state: "failed", error: "history_persistence_generation_changed" })); return; }
     const persistenceResult: HammerMutationPersistenceResult = result.ok ? { state: "acknowledged" } : { state: "failed", error: result.error }; receiptBatch.forEach((receipt) => receipt.settle(persistenceResult));
+    if (sequence !== saveSequence) return;
     config.setHistoryStatus(result.ok ? null : `Unsaved canonical edit: ${result.error}`);
   };
 
   const schedulePersist = (immediate = false): void => {
     clearPersistTimer();
-    if (immediate) {
-      void persist();
-      return;
-    }
+    if (immediate) return void persist();
     persistTimer = setTimeout(() => {
       persistTimer = null;
       void persist();
@@ -169,9 +168,12 @@ export function createHammerHistoryCommandAuthority(initialConfig: HammerHistory
       return started.result;
     },
     applyMutation(args) {
-      if (config.isTransitionPending?.()) return null;
+      const epoch = config.epochPersistence?.getState();
+      if (epoch?.lastConflict || (config.isTransitionPending?.()
+        && !(epoch?.pending && args.kind === "visual_adjustment"))) return null;
       if (!controller) return null;
-      const durableAfter = applyHammerHistoryCommandState({ liveBefore: config.captureState(), computeAfter: args.computeAfter, durableBefore: controller.getState(), normalize: config.normalizeState });
+      const liveBefore = config.captureState();
+      const durableAfter = applyHammerHistoryCommandState({ liveBefore, computeAfter: args.computeAfter, durableBefore: controller.getState(), normalize: config.normalizeState });
       if (!durableAfter) return null;
       const entry = controller.applyMutation({
         label: args.label,
@@ -186,12 +188,12 @@ export function createHammerHistoryCommandAuthority(initialConfig: HammerHistory
       });
       if (!entry) return null;
       const persistenceReceipt = createHammerMutationPersistenceReceipt(); pendingPersistenceReceipts.push(persistenceReceipt);
-      config.applyState(controller.getState(), "history:mutation_apply");
+      config.applyState(projectHistoryMutation(controller.getState(), liveBefore, args), "history:mutation_apply");
       schedulePersist(args.immediatePersist === true);
       return attachHammerMutationPersistenceReceipt(entry, persistenceReceipt.promise);
     },
     undo() {
-      if (config.isTransitionPending?.()) return;
+      if (config.isTransitionPending?.() || config.epochPersistence?.getState()?.lastConflict) return;
       if (!controller) return;
       const entry = controller.undo();
       if (!entry) return;
@@ -202,7 +204,7 @@ export function createHammerHistoryCommandAuthority(initialConfig: HammerHistory
       schedulePersist();
     },
     redo() {
-      if (config.isTransitionPending?.()) return;
+      if (config.isTransitionPending?.() || config.epochPersistence?.getState()?.lastConflict) return;
       if (!controller) return;
       const entry = controller.redo();
       if (!entry) return;
@@ -240,6 +242,7 @@ export function createHammerHistoryCommandAuthority(initialConfig: HammerHistory
       } : null;
     },
     jumpToEntry(entryId) {
+      if (config.isTransitionPending?.() || config.epochPersistence?.getState()?.lastConflict) return null;
       if (!baselineState) return null;
       if (!controller || !controller.document.entries.some((entry) => entry.id === entryId)) return null;
       const currentPath = [
@@ -290,6 +293,7 @@ export function createHammerHistoryCommandAuthority(initialConfig: HammerHistory
       return { undoStack, hasRedo: redoStack.length > 0 };
     },
     restoreCurrentState() {
+      if (config.isTransitionPending?.() || config.epochPersistence?.getState()?.lastConflict) return false;
       if (!controller || controller.document.redoStack.length === 0) return false;
       controller.document.redoStack = [];
       controller.document.updatedAt = new Date().toISOString();
@@ -382,8 +386,6 @@ export type UseHammerWorkspaceShellHistoryControllerArgs = {
 
   setTimelineMarkers: (markers: Array<{ id: string; label: string; timeSec: number }>) => void;
   setSelectedClipId: (clipId: string | null) => void;
-  setImagePlacementDraftWindows: (value: any) => void;
-  setTimelineImageDragState: (value: any) => void;
   setImagePlacementTransforms: (value: any) => void;
   setPreviewCanvasDragState: (value: any) => void;
   setImageAnimationContextMenu: (value: any) => void;
@@ -507,8 +509,6 @@ export function useHammerWorkspaceShellHistoryController(args: UseHammerWorkspac
     args.applyWorkspaceState(baselineState, "history:baseline_init");
     args.setTimelineMarkers([]);
     args.setSelectedClipId(null);
-    args.setImagePlacementDraftWindows({});
-    args.setTimelineImageDragState(null);
     args.setImagePlacementTransforms({});
     args.setPreviewCanvasDragState(null);
     args.setImageAnimationContextMenu(null);

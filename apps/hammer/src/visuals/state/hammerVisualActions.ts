@@ -1,3 +1,4 @@
+import type { OriginalVideoWindow } from "../model/hammerVideoWindow";
 import type {
   HammerVisualAnchorHint,
   HammerVisualAnimation,
@@ -37,6 +38,7 @@ export type HammerVisualTimelineAction =
   } & HammerVisualMutationMeta)
   | ({
     type: "UPDATE_CLIP_TIMING";
+    restore?: OriginalVideoWindow;
     clip_id: string;
     start_sec: number;
     end_sec: number;
