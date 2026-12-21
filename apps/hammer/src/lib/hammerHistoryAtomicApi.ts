@@ -110,7 +110,7 @@ export function projectHammerHistoryAtomicComponents(args: {
   const authority = object(args.current.editorial_authority.data) ? args.current.editorial_authority.data : null;
   if (!audio || !transcript || !authority) throw new Error("Canonical history component envelopes are malformed.");
   return Object.freeze({
-    audio: { ...(audio as unknown as HammerPersistedAudioPolish), audio_edit: args.state.audioEdit },
+    audio: { ...(audio as unknown as HammerPersistedAudioPolish), audio_edit: args.state.audioEdit, studio_rack: args.state.studioRack },
     editorial_authority: args.state.editorialAuthorityGraph ? {
       ...authority,
       schema_version: 1,

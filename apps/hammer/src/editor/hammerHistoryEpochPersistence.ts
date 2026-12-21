@@ -1,7 +1,9 @@
 import { HAMMER_EDITOR_STATE_HASH_ALGORITHM, HAMMER_EDITOR_STATE_LEGACY_HASH_ALGORITHM, createHammerHistoryController, hashEditorState, type HammerEditorStateHashAlgorithm, type HammerEditorStateSerializable, type HammerHistoryController, type HammerHistoryDocumentV1 } from "./hammerWorkspaceHistory";
 import { useMemo, useRef } from "react";
+import { verifyHammerHistoryAgainstCanonicalHead } from "./hammerWorkspaceHistory";
 import {
   loadHammerRevisionHistoryHydration,
+  validateHammerHistoryEpochHeadEnvelope,
   startHammerHistoryEpoch,
   type HammerHistoryBoundary,
   type HammerHistoryComponentAuthority,
@@ -126,6 +128,15 @@ export async function buildHammerHistoryEpochCommitDraft(args: HammerHistoryEpoc
     history: args.document, boundary: BOUNDARY, component_changes: frozenChanges,
     artifact: { path: headPath, content_type: "application/json" },
   } as const;
+  // Do not stage an immutable head that the next open would reject.
+  if (!validateHammerHistoryEpochHeadEnvelope(envelope, {
+    workspaceId: args.basis.workspaceId, workpieceId: args.basis.workpieceId,
+    canonicalRecordingId: args.basis.canonicalRecordingId, revisionId: args.basis.revisionId,
+    historyPath: headPath, revisionUpdatedAt: args.basis.revisionUpdatedAt,
+  })) throw new Error("history_epoch_atomic_history_invalid");
+  verifyHammerHistoryAgainstCanonicalHead({
+    document: args.document, canonicalHead: args.state, canonicalBaseHash: args.basis.canonicalEpochBaseHash,
+  });
   const headBytes = hammerHistoryAtomicInternals.encode(envelope); const headSha = await hammerHistoryAtomicInternals.sha256(headBytes);
   const request: HammerHistoryAtomicRequest = {
     workspace_id: args.basis.workspaceId, workpiece_id: args.basis.workpieceId, canonical_recording_id: args.basis.canonicalRecordingId,
@@ -189,7 +200,14 @@ export function createHammerHistoryEpochPersistenceAuthority(adapters: HammerHis
     running = true; notifyPending();
     try {
       while (pending) {
-        const job = pending; pending = null; const result = await runJob(job);
+        const job = pending; pending = null;
+        let result: HammerHistoryTransitionResult;
+        try { result = await runJob(job); }
+        catch {
+          // A lost acknowledgement must never advance the local durable basis.
+          if (job.generation === generation) lastConflict = "history_epoch_atomic_acknowledgement_missing";
+          result = conflict(job.generation === generation ? "history_epoch_atomic_acknowledgement_missing" : "history_epoch_head_stale_generation");
+        }
         for (const waiter of job.waiters) waiter.resolve(result);
         const queuedAfterCommit = currentPending();
         if (result.outcome !== "conflict" && queuedAfterCommit && queuedAfterCommit.generation === job.generation && sameQueuedOperation(job, queuedAfterCommit)) {

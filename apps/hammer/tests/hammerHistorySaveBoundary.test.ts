@@ -343,6 +343,21 @@ test("authority owns baseline, derived transitions, jump, and restore bookkeepin
   fixture.authority.clearPersistTimer();
 });
 
+test("a history jump applies the prefix through the requested entry, not its tail", () => {
+  const fixture = authorityFixture();
+  try {
+    const first = fixture.authority.applyMutation({ label: "First", computeAfter: (before) => editText(before, "first") });
+    assert.ok(first);
+    fixture.authority.applyMutation({ label: "Second", computeAfter: (before) => editText(before, "second") });
+    assert.equal(fixture.authority.jumpToEntry(first.id)?.hasRedo, true);
+    const controller = fixture.authority.getController()!;
+    assert.equal(controller.getState().transcriptSegments[0]?.text, "first");
+    assert.equal(hashEditorState(controller.getState()), first.resultStateHash);
+    fixture.authority.redo();
+    assert.equal(controller.getState().transcriptSegments[0]?.text, "second");
+  } finally { fixture.authority.clearPersistTimer(); }
+});
+
 test("history refs and navigation construction remain outside the shell", () => {
   const shell = readFileSync(new URL("../src/editor/HammerWorkspaceShell.tsx", import.meta.url), "utf8");
   const controller = readFileSync(new URL("../src/editor/hammerWorkspaceShellHistoryController.ts", import.meta.url), "utf8");

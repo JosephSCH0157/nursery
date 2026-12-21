@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createDefaultHammerStudioRackState, normalizeHammerStudioRackState } from "../src/editor/hammerStudioRack";
+import { createHammerHistoryDocument, verifyHammerHistoryAgainstCanonicalHead } from "../src/editor/hammerWorkspaceHistory";
+import { projectHammerHistoryAtomicComponents } from "../src/lib/hammerHistoryAtomicApi";
+import { createEmptyVisualTimelineState } from "../src/visuals/model/hammerVisualDefaults";
 import { buildHammerHistoryEpochCommitDraft, createHammerHistoryEpochPersistenceAuthority } from "../src/editor/hammerHistoryEpochPersistence";
 import { HAMMER_EDITOR_STATE_HASH_ALGORITHM, cloneEditorState, createHammerHistoryController, hashEditorState, hashEditorStateLegacy, type HammerEditorStateSerializable, type HammerHistoryDocumentV1 } from "../src/editor/hammerWorkspaceHistory";
 import { verifyEpochAnchorBaseHash } from "../src/editor/hammerHistoryHashCompatibility";
@@ -17,9 +21,9 @@ const afterState = state([]);
 const waitUntil = async (predicate: () => boolean) => { for (let attempt = 0; attempt < 100 && !predicate(); attempt += 1) await new Promise((resolve) => setTimeout(resolve, 2)); assert.equal(predicate(), true); };
 const bounded = async <T>(value: Promise<T>, label: string): Promise<T> => Promise.race([value, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${label} timed out`)), 1_000))]);
 
-function document(editorState = afterState): HammerHistoryDocumentV1 {
+function document(editorState = afterState, legacyBase = false): HammerHistoryDocumentV1 {
   const entryId = "77777777-7777-4777-8777-777777777777";
-  return { version: 1, workpieceId: ids.workpiece, sessionId: `epoch:${ids.epoch}`, baseRevisionId: "hammer-state:1234abcd", createdAt: "2026-08-19T14:01:00.123456Z", updatedAt: "2026-08-19T14:02:00.123456Z", headEntryId: entryId,
+  return { version: 1, workpieceId: ids.workpiece, sessionId: `epoch:${ids.epoch}`, baseRevisionId: legacyBase ? hashEditorStateLegacy(beforeState) : hashEditorState(beforeState), createdAt: "2026-08-19T14:01:00.123456Z", updatedAt: "2026-08-19T14:02:00.123456Z", headEntryId: entryId,
     entries: [{ id: entryId, parentEntryId: null, timestamp: "2026-08-19T14:02:00.123456Z", kind: "visual_adjustment", label: "Remove unresolved placement", forwardPatch: [{ op: "replace", path: "/visualPlacements", value: editorState.visualPlacements }], inversePatch: [{ op: "replace", path: "/visualPlacements", value: beforeState.visualPlacements }], affectedPlacementIds: ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"], baseStateHash: hashEditorState(beforeState), resultStateHash: hashEditorState(editorState) }], checkpoints: [], undoStack: [entryId], redoStack: [], metadata: {} };
 }
 
@@ -36,17 +40,18 @@ function projected(current: HammerHistoryAtomicComponentBasis, editorState: Hamm
   return Object.fromEntries(componentNames.map((component) => [component, component === "visual_placements" ? editorState.visualPlacements : current[component].data])) as Readonly<Record<(typeof componentNames)[number], unknown>>;
 }
 
-async function fixture(options: { conflictAt?: number; holdFirst?: boolean; legacyBase?: boolean } = {}) {
+async function fixture(options: { conflictAt?: number; holdFirst?: boolean; legacyBase?: boolean; loseAcknowledgement?: boolean } = {}) {
   let current = await componentBasis(); const componentHashes = Object.fromEntries(componentNames.map((component) => [component, current[component].registry.sha256])) as HammerHistoryEpochEnvelopeV1["base"]["component_sha256"];
   const registry = { path: anchorPath, sha256: "7".repeat(64), bytes: 100, revision: 9, updated_at: "2026-08-19 14:01:00.123456+00", storage_bucket: "forge-workpieces", storage_key: `workpieces/${ids.workpiece}/${anchorPath}` };
   const anchorDocument = document(beforeState); anchorDocument.headEntryId = null; anchorDocument.entries = []; anchorDocument.undoStack = [];
-  const anchor: Extract<HammerRevisionHistoryHydration, { kind: "epoch_anchor" }> = { kind: "epoch_anchor", pointer: anchorPath, sequence: 0, document: anchorDocument, epoch: { schema: "forge.hammer-history-epoch", schema_version: 1, epoch_id: ids.epoch, workspace_id: ids.workspace, workpiece_id: ids.workpiece, canonical_recording_id: ids.recording, recording_revision_id: ids.revision, base: { editor_state_hash: "hammer-state:1234abcd", component_sha256: componentHashes }, creation: { reason: "legacy_history_unrecoverable", created_at: "2026-08-19T14:01:00.123456Z", initiating_user_id: ids.user }, predecessor: { original_path: "legacy", archive_path: `hammer/revisions/${ids.revision}/history/archive/${"a".repeat(64)}.history.v1.json`, sha256: "a".repeat(64), bytes: 1, registry_revision: 1, registry_updated_at: "2026-08-19 14:00:00.123456+00" }, history: { entries: [], undo_stack: [], redo_stack: [], checkpoints: [] }, boundary }, durable_basis: { revision_updated_at: "2026-08-19 14:01:00.654321+00", history_path: anchorPath, registry } };
+  const anchor: Extract<HammerRevisionHistoryHydration, { kind: "epoch_anchor" }> = { kind: "epoch_anchor", pointer: anchorPath, sequence: 0, document: anchorDocument, epoch: { schema: "forge.hammer-history-epoch", schema_version: 1, epoch_id: ids.epoch, workspace_id: ids.workspace, workpiece_id: ids.workpiece, canonical_recording_id: ids.recording, recording_revision_id: ids.revision, base: { editor_state_hash: options.legacyBase ? hashEditorStateLegacy(beforeState) : hashEditorState(beforeState), component_sha256: componentHashes }, creation: { reason: "legacy_history_unrecoverable", created_at: "2026-08-19T14:01:00.123456Z", initiating_user_id: ids.user }, predecessor: { original_path: "legacy", archive_path: `hammer/revisions/${ids.revision}/history/archive/${"a".repeat(64)}.history.v1.json`, sha256: "a".repeat(64), bytes: 1, registry_revision: 1, registry_updated_at: "2026-08-19 14:00:00.123456+00" }, history: { entries: [], undo_stack: [], redo_stack: [], checkpoints: [] }, boundary }, durable_basis: { revision_updated_at: "2026-08-19 14:01:00.654321+00", history_path: anchorPath, registry } };
   const requests: HammerHistoryAtomicRequest[] = []; const releases: Array<() => void> = []; let id = 10;
   const authority = createHammerHistoryEpochPersistenceAuthority({
     createId: () => `${String(id++).padStart(8, "0")}-0000-4000-8000-000000000000`, now: () => "2026-08-19T14:02:00.123456Z", initiatingUserId: () => ids.user,
     resolveComponents: async (editorState) => ({ current, projected: projected(current, editorState) }),
     commitAtomic: async ({ request }) => {
       requests.push(request); if (options.holdFirst && requests.length === 1) await new Promise<void>((resolve) => releases.push(resolve));
+      if (options.loseAcknowledgement) throw new Error("connection interrupted");
       if (options.conflictAt === requests.length) return { outcome: "conflict", code: "history_epoch_head_pointer_conflict", terminal: true, retryable: false };
       const nextRows = { ...current } as Record<string, HammerHistoryAtomicComponentBasis[(typeof componentNames)[number]]>;
       for (const change of request.component_changes) nextRows[change.component] = { data: JSON.parse(new TextDecoder().decode(change.serialized_bytes)), bytes: change.serialized_bytes, authority: { workpiece_id: ids.workpiece, path: change.path, sha256: change.next.sha256, bytes: change.next.bytes, registry_revision: change.next.revision, registry_updated_at: change.next.updated_at, content_type: "application/json" }, registry: { path: change.path, sha256: change.next.sha256, bytes: change.next.bytes, revision: change.next.revision, updated_at: change.next.updated_at, storage_bucket: change.next.storage_bucket, storage_key: change.next.storage_key } };
@@ -54,9 +59,72 @@ async function fixture(options: { conflictAt?: number; holdFirst?: boolean; lega
       return { outcome: "committed", history_path: request.head.path, revision_updated_at: `2026-08-19 14:02:0${requests.length}.654321+00`, operation_fingerprint: request.operation_fingerprint, head_id: request.head.head_id, transition_id: `${String(80 + requests.length).padStart(8, "0")}-0000-4000-8000-000000000000` };
     },
   });
-  authority.install(anchor, { workspaceId: ids.workspace, workpieceId: ids.workpiece, canonicalRecordingId: ids.recording, revisionId: ids.revision }, options.legacyBase ? { canonicalHash: "hammer-state:abcdef12", algorithm: "json-stringify-v0" } : undefined);
+  authority.install(anchor, { workspaceId: ids.workspace, workpieceId: ids.workpiece, canonicalRecordingId: ids.recording, revisionId: ids.revision }, options.legacyBase ? { canonicalHash: hashEditorState(beforeState), algorithm: "json-stringify-v0" } : undefined);
   return { authority, requests, releases, anchor, componentHashes };
 }
+
+test("a matching active result with a broken inverse cannot replace committed history", async () => {
+  const f = await fixture();
+  const broken = document();
+  broken.entries[0]!.inversePatch = [{ op: "replace", path: "/visualPlacements", value: null }];
+  assert.equal((await f.authority.enqueue(broken, afterState)).outcome, "conflict");
+  assert.equal(f.requests.length, 0);
+  assert.equal(f.authority.getState()?.basis.sequence, 0);
+});
+
+test("reject an undo head whose editor state no longer matches its active entry", async () => {
+  const f = await fixture();
+  const changed = cloneEditorState(afterState);
+  changed.playheadSec = 9;
+  const result = await f.authority.enqueue(document(), changed);
+  assert.equal(result.outcome, "conflict");
+  assert.equal(f.requests.length, 0);
+  assert.equal(f.authority.getState()?.basis.sequence, 0);
+});
+
+test("atomic component bytes reopen with transcript, timeline, placements and rack settings intact", async () => {
+  const f = await fixture();
+  const current = await componentBasis();
+  const initial = cloneEditorState(beforeState);
+  initial.studioRack = createDefaultHammerStudioRackState();
+  initial.visualTimeline = createEmptyVisualTimelineState({ updated_at: "2026-08-19T14:00:00.000Z" });
+  initial.transcriptSegments = [{ segment_id: "s1", text: "Fixture", start_sec: 0, end_sec: 1, speaker: "Host" }];
+  const base = hashEditorState(initial);
+  const controller = createHammerHistoryController({ initialState: initial, document: createHammerHistoryDocument({
+    workpieceId: ids.workpiece, sessionId: "fixture", baseRevisionId: base,
+  }) });
+  const edit = cloneEditorState(initial);
+  edit.transcriptSegments[0]!.is_disabled = true;
+  edit.visualTimeline!.revision += 1;
+  edit.visualPlacements = afterState.visualPlacements;
+  edit.studioRack.is_enabled = true;
+  edit.studioRack.modules.gate.is_enabled = true;
+  edit.studioRack.modules.gate.threshold_db = -39;
+  assert.ok(controller.applyMutation({ label: "Edit fixture", kind: "editor_state_change", nextState: edit }));
+  const saved = controller.getState();
+  const identity = { workspaceId: ids.workspace, workpieceId: ids.workpiece, revisionId: ids.revision, canonicalRecordingId: ids.recording };
+  const request = await buildHammerHistoryEpochCommitDraft({
+    basis: { ...f.authority.getState()!.basis, epochBaseHash: base, canonicalEpochBaseHash: base },
+    state: saved, document: controller.document, headId: crypto.randomUUID(), initiatingUserId: ids.user,
+    idempotencyKey: crypto.randomUUID(), createdAt: new Date().toISOString(), components: current,
+    projectedComponents: projectHammerHistoryAtomicComponents({ current, state: saved, identity }),
+  });
+  const read = (bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes));
+  const lanes = Object.fromEntries(request.component_changes.map(c => [c.component, read(c.serialized_bytes)]));
+  const envelope = validateHammerHistoryEpochHeadEnvelope(read(request.head.serialized_bytes), {
+    ...identity, historyPath: request.head.path, revisionUpdatedAt: request.expected_revision_updated_at,
+  });
+  assert.ok(envelope);
+  const reopened = { ...initial, transcriptSegments: lanes.transcript.segments, visualTimeline: lanes.visual_timeline,
+    visualPlacements: lanes.visual_placements, studioRack: normalizeHammerStudioRackState(lanes.audio.studio_rack) };
+  assert.equal(hashEditorState(reopened), hashEditorState(edit));
+  const verified = verifyHammerHistoryAgainstCanonicalHead({ document: envelope.history, canonicalHead: reopened });
+  const fresh = createHammerHistoryController({ document: envelope.history, initialState: verified.replayedHead });
+  assert.ok(fresh.undo());
+  assert.equal(hashEditorState(fresh.getState()), base);
+  assert.ok(fresh.redo());
+  assert.equal(hashEditorState(fresh.getState()), hashEditorState(edit));
+});
 
 test("anchor mutation atomically includes only the byte-changed placement component", async () => {
   const f = await fixture(); const result = await f.authority.enqueue(document(), afterState);
@@ -78,6 +146,16 @@ test("overlapping equivalent autosaves share one atomic acknowledgement", async 
   assert.equal((await first).outcome, "committed"); assert.equal((await second).outcome, "committed"); assert.equal((await third).outcome, "committed"); assert.equal(f.requests.length, 1); assert.equal(f.authority.getState()!.basis.sequence, 1);
 });
 
+test("an interrupted save settles the caller and retains the confirmed basis", async () => {
+  const f = await fixture({ loseAcknowledgement: true });
+  const before = f.authority.getState()!.basis;
+  const result = await f.authority.enqueue(document(), afterState);
+  assert.equal(result.outcome, "conflict");
+  assert.equal(f.authority.getState()!.lastConflict, "history_epoch_atomic_acknowledgement_missing");
+  assert.equal(f.authority.getState()!.pending, false);
+  assert.deepEqual(f.authority.getState()!.basis, before);
+});
+
 test("terminal conflict preserves the frozen durable basis and local operation", async () => {
   const f = await fixture({ conflictAt: 1 }); const before = structuredClone(f.authority.getState()!.basis); const result = await f.authority.enqueue(document(), afterState);
   assert.equal(result.outcome, "conflict"); assert.deepEqual(f.authority.getState()!.basis, before); assert.equal(f.authority.getState()!.lastConflict, "history_epoch_head_pointer_conflict");
@@ -89,12 +167,12 @@ test("reload invalidates an in-flight acknowledgement without installing its hea
 });
 
 test("first atomic head after a verified legacy anchor preserves the dual hash boundary", async () => {
-  const f = await fixture({ legacyBase: true }); const result = await f.authority.enqueue(document(), afterState);
-  assert.equal(result.outcome, "committed"); assert.deepEqual(f.requests[0]!.envelope.base, { editor_state_hash: "hammer-state:1234abcd", component_sha256: f.componentHashes, hash_algorithm: "json-stringify-v0", canonical_editor_state_hash: "hammer-state:abcdef12" }); assert.equal((f.requests[0]!.envelope.result as { hash_algorithm: string }).hash_algorithm, HAMMER_EDITOR_STATE_HASH_ALGORITHM);
+  const f = await fixture({ legacyBase: true }); const result = await f.authority.enqueue(document(afterState, true), afterState);
+  assert.equal(result.outcome, "committed"); assert.deepEqual(f.requests[0]!.envelope.base, { editor_state_hash: hashEditorStateLegacy(beforeState), component_sha256: f.componentHashes, hash_algorithm: "json-stringify-v0", canonical_editor_state_hash: hashEditorState(beforeState) }); assert.equal((f.requests[0]!.envelope.result as { hash_algorithm: string }).hash_algorithm, HAMMER_EDITOR_STATE_HASH_ALGORITHM);
 });
 
 test("sequence-zero reopen, edit, reopen, undo, and redo preserve the atomic component chain", async () => {
-  const f = await fixture({ legacyBase: true }); assert.equal((await f.authority.enqueue(document(), afterState)).outcome, "committed");
+  const f = await fixture({ legacyBase: true }); assert.equal((await f.authority.enqueue(document(afterState, true), afterState)).outcome, "committed");
   const first = f.requests[0]!; const firstEnvelope = validateHammerHistoryEpochHeadEnvelope(first.envelope, { workspaceId: ids.workspace, workpieceId: ids.workpiece, canonicalRecordingId: ids.recording, revisionId: ids.revision, historyPath: first.head.path, revisionUpdatedAt: "2026-08-19 14:02:01.654321+00" });
   assert.ok(firstEnvelope); assert.equal(firstEnvelope.result.editor_state_hash, hashEditorState(afterState));
   const controller = createHammerHistoryController({ document: structuredClone(firstEnvelope.history), initialState: afterState });

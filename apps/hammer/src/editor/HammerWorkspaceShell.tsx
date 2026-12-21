@@ -2353,7 +2353,7 @@ function HammerWorkspaceShellWithContext(
     reconcileSpeakerPanelOptions(speakerOptions);
   }, [reconcileSpeakerPanelOptions, speakerOptions, speakerPanelOptions.hostSpeaker]);
 
-  useHammerWorkspaceShellHistoryController({
+  const historyReady = useHammerWorkspaceShellHistoryController({
     launchContext,
     actualRecordingMismatchWarning,
     recordingRevisionId: props.recordingRevisionId ?? null,
@@ -2366,6 +2366,7 @@ function HammerWorkspaceShellWithContext(
     transcriptSourceId,
     previewMode,
     audioEdit: props.audioPolish?.audio_edit ?? null,
+    studioRack: props.audioPolish?.studio_rack,
     maxUndoSteps: HISTORY_MAX_SIZE,
     playheadSec,
     selectedSegmentId,
@@ -3811,7 +3812,10 @@ const readinessStatusLabel = readinessVerdict.status === "ready"
   ]);
 
   useHammerWorkspaceShellSnapshotEmitter({
-    suppressCanonicalPersistence: Boolean((props.historyEpochPersistenceAuthority ?? defaultHistoryEpochPersistence)?.getState()),
+    // An immutable pointer owns these components before hydration completes
+    // and even when validation fails. Never race it with a mutable autosave.
+    suppressCanonicalPersistence: Boolean(!historyReady || props.recordingRevisionHistoryPath?.includes("/history/epochs/")
+      || (props.historyEpochPersistenceAuthority ?? defaultHistoryEpochPersistence)?.getState()),
     onWorkspaceSnapshotChange: props.onWorkspaceSnapshotChange,
     persistNowRequestNonce,
     launchContext,
@@ -3836,6 +3840,7 @@ const readinessStatusLabel = readinessVerdict.status === "ready"
     editableVisualPlacements,
     editableVisualTimeline,
     editableAudioPolish,
+    editableStudioRack,
     visualPreviewSettings: {
       white_balance: visualWhiteBalance,
       color_amount: visualColorAmount,

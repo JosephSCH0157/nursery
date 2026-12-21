@@ -7,6 +7,7 @@ import {
 } from "../src/editor/hammerWorkspaceShellSnapshotEmitter";
 import type { HammerHistoryPostSaveSnapshotRequest } from "../src/editor/hammerWorkspaceShellHistoryController";
 import { createDefaultHammerStudioRackState } from "../src/editor/hammerStudioRack";
+import { createHammerHistoryController, createHammerHistoryDocument } from "../src/editor/hammerWorkspaceHistory";
 import type { HammerHistorySnapshotV1, HammerSnapshotManifestV1 } from "../src/lib/hammerSnapshotArtifactApi";
 import type { HammerPersistedStructuredTranscript } from "../src/persistence/hammerPersistenceContract";
 
@@ -117,6 +118,30 @@ function request(headEntryId: string, undoDepth: number, text: string): HammerHi
 function successfulManifest(manifest: HammerSnapshotManifestV1) {
   return { ok: true as const, status: 200, exists: true, data: manifest };
 }
+
+test("a stale snapshot with matching identity cannot replace the committed replay", async () => {
+  const stale = request("head-40", 40, "stale");
+  const fallbackState = request("head-40", 40, "committed").editorState;
+  let payload!: HammerHistorySnapshotV1;
+  let index!: HammerSnapshotManifestV1;
+  const authority = createHammerWorkspaceShellSnapshotAuthority({
+    savePayload: async ({ snapshot }) => {
+      payload = snapshot;
+      return { ok: true, status: 200, exists: true, data: snapshot };
+    },
+    saveManifest: async ({ manifest }) => successfulManifest(index = manifest),
+    loadManifest: async () => successfulManifest(index),
+    loadPayload: async () => ({ ok: true, status: 200, exists: true, data: payload }),
+  });
+  await authority.produce(stale);
+  await authority.loadManifest("w1", null);
+  const historyDocument = createHammerHistoryDocument(stale);
+  historyDocument.undoStack = ["head-40"];
+  const controller = createHammerHistoryController({ document: historyDocument, initialState: fallbackState });
+  const recovered = await authority.recover({ ...stale, historyDocument, controller, fallbackState });
+  assert.match(recovered.status ?? "", /state mismatch/);
+  assert.equal(recovered.state, fallbackState);
+});
 
 test("snapshot authority preserves immutable request and payload then manifest ordering", async () => {
   let release!: () => void;

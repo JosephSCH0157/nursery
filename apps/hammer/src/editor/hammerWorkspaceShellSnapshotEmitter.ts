@@ -19,6 +19,8 @@ import { deriveLegacyVisualPlacementsFromTimeline } from "../visuals/persistence
 import { createSemanticEditPlanSignature } from "../lib/editPlanSignature";
 import { projectEditPlanFromEditorialAuthorityGraph } from "./hammerRenderAssembly";
 import type { HammerHistoryPostSaveSnapshotRequest } from "./hammerWorkspaceShellHistoryController";
+import { hashEditorState } from "./hammerWorkspaceHistory";
+import { createDefaultHammerStudioRackState } from "./hammerStudioRack";
 import type {
   HammerEditorStateSerializable,
   HammerHistoryController,
@@ -187,10 +189,13 @@ export function createHammerWorkspaceShellSnapshotAuthority(
           : "snapshot head not found in ledger";
         return { state: args.fallbackState, status: `Snapshot fallback: ${reason}. Opened with full history replay.` };
       }
-      return {
-        state: args.controller.getReplayStateFromBaseline(snapshot.editorState, snapshot.headEntryId),
-        status: null,
-      };
+      try {
+        const state = args.controller.getReplayStateFromBaseline(snapshot.editorState, snapshot.headEntryId);
+        if (hashEditorState(state) === hashEditorState(args.fallbackState)) return { state, status: null };
+      } catch {
+        // A malformed optimization cannot displace a successful full replay.
+      }
+      return { state: args.fallbackState, status: "Snapshot fallback: state mismatch. Opened with full history replay." };
     },
     async produce(request) {
       const productionGeneration = generation;
@@ -296,6 +301,7 @@ export type UseHammerWorkspaceShellSnapshotEmitterArgs = {
   editableVisualPlacements: HammerPersistedVisualPlacements | null;
   editableVisualTimeline: HammerVisualTimelineState | null;
   editableAudioPolish: HammerPersistedAudioPolish | null;
+  editableStudioRack?: HammerEditorStateSerializable["studioRack"];
 
   visualPreviewSettings: HammerPersistedVisualPreviewSettings;
   visualBackgroundReplaceImageUrl: string;
@@ -394,6 +400,8 @@ export function useHammerWorkspaceShellSnapshotEmitter(args: UseHammerWorkspaceS
       audioPolish: args.editableAudioPolish
         ? {
           status: args.editableAudioPolish.status,
+          audioEdit: args.editableAudioPolish.audio_edit,
+          studioRack: args.editableStudioRack,
           preparedAt: args.editableAudioPolish.prepared_at,
           preparedPasses: args.editableAudioPolish.prepared_passes,
           sourceMediaSignature: args.editableAudioPolish.source_media_signature,
@@ -479,7 +487,11 @@ export function useHammerWorkspaceShellSnapshotEmitter(args: UseHammerWorkspaceS
         ? deriveLegacyVisualPlacementsFromTimeline(args.editableVisualTimeline)
         : args.editableVisualPlacements,
       visualTimeline: args.editableVisualTimeline,
-      audioPolish: args.editableAudioPolish,
+      audioPolish: args.editableAudioPolish && args.editableStudioRack
+        && (args.editableAudioPolish.studio_rack
+          || JSON.stringify(args.editableStudioRack) !== JSON.stringify(createDefaultHammerStudioRackState()))
+        ? { ...args.editableAudioPolish, studio_rack: args.editableStudioRack }
+        : args.editableAudioPolish,
     };
 
     args.onWorkspaceSnapshotChange(snapshot, {
@@ -503,6 +515,7 @@ export function useHammerWorkspaceShellSnapshotEmitter(args: UseHammerWorkspaceS
     args.editableVisualPlacements,
     args.editableVisualTimeline,
     args.editableAudioPolish,
+    args.editableStudioRack,
     args.currentPass,
     args.passStatus,
     args.selectedSegmentId,

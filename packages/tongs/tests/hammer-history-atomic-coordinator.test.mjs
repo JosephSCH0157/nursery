@@ -8,6 +8,38 @@ const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const token = "2026-08-21 18:22:33.123456+00";
 const components = ["audio", "editorial_authority", "transcript", "visual_placements", "visual_timeline"];
 
+test("head bytes must describe the validated envelope even with a matching digest", async () => {
+  const f = await fixture();
+  const { request } = f;
+  request.head.serialized_bytes = enc({ ...request.envelope, sequence: 99 });
+  request.head.bytes = request.head.serialized_bytes.length;
+  request.head.sha256 = sha(request.head.serialized_bytes);
+  request.operation_fingerprint = await fingerprintHammerHistoryAtomicRequest(request);
+  assert.equal((await coordinateHammerHistoryAtomicComponentHead(f)).code, "history_epoch_atomic_envelope_conflict");
+  assert.equal(f.state.writes, 0);
+});
+
+test("a correctly fingerprinted but divergent active head fails before staging", async () => {
+  const f = await fixture();
+  const { request } = f;
+  const id = randomUUID();
+  const patch = { op: "replace", path: "/playheadSec", value: 1 };
+  request.history.entries.push({
+    id, parentEntryId: null, timestamp: request.history.createdAt, label: "Fixture", kind: "editor_state_change",
+    forwardPatch: [patch], inversePatch: [{ ...patch, value: 0 }], resultStateHash: "hammer-state:33333333",
+  });
+  request.history.headEntryId = id;
+  request.history.undoStack.push(id);
+  request.head.serialized_bytes = enc(request.envelope);
+  request.head.bytes = request.head.serialized_bytes.length;
+  request.head.sha256 = sha(request.head.serialized_bytes);
+  request.operation_fingerprint = await fingerprintHammerHistoryAtomicRequest(request);
+  const result = await coordinateHammerHistoryAtomicComponentHead(f);
+  assert.equal(result.code, "history_epoch_atomic_history_invalid");
+  assert.equal(f.state.writes, 0);
+  assert.equal(f.state.commits, 0);
+});
+
 async function fixture(options = {}) {
   const ids = Object.fromEntries(["workspace","workpiece","recording","revision","user","epoch","head","transition"].map((key) => [key, randomUUID()]));
   const parentPath = `hammer/revisions/${ids.revision}/history/epochs/${ids.epoch}.v1.json`;

@@ -367,6 +367,7 @@ export interface HammerAudioPolishAnalysis {
 }
 
 export interface HammerPersistedAudioPolish {
+  studio_rack?: import("../editor/hammerStudioRack").HammerStudioRackState;
   schema_version: 1;
   status: HammerAudioPolishStatus;
   prepared_passes: HammerAudioPolishPass[];

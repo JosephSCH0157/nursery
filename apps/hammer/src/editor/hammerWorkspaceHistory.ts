@@ -1368,6 +1368,7 @@ export function createHammerHistoryController(args: {
                 return null;
               }
               previousEntry.forwardPatch = clonePatches(mergedPatchSet.forward);
+              previousEntry.inversePatch = clonePatches(mergedPatchSet.inverse);
               previousEntry.resultStateHash = hashEditorState(nextState);
               previousEntry.timestamp = new Date().toISOString();
               previousEntry.canonicalOperationDeltas = canonicalOperationDeltas.length > 0

@@ -218,6 +218,8 @@ async function testCoalescedTextEdits() {
 
   const second = cloneEditorState(first);
   second.transcriptSegments[0] = { ...second.transcriptSegments[0], text: "hello edited" };
+  // A later drag/key event can also change a lane untouched by the first.
+  second.studioRack.is_enabled = true;
   controller.applyMutation({
     label: "Edit transcript text",
     kind: "transcript_text_edit",
@@ -231,6 +233,9 @@ async function testCoalescedTextEdits() {
   assert.equal(controller.getState().transcriptSegments[0]?.text, "hello edited");
   controller.undo();
   assert.equal(controller.getState().transcriptSegments[0]?.text, "hello");
+  assert.equal(hashEditorState(controller.getState()), hashEditorState(initial));
+  controller.redo();
+  assert.equal(hashEditorState(controller.getState()), hashEditorState(second));
 }
 
 async function testNormalizeAndReplay() {

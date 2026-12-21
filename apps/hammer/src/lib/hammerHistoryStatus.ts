@@ -1,3 +1,9 @@
+export function isHammerHistoryRecoveryStatus(status: string | null): boolean {
+  return Boolean(status) && status !== "Saving canonical edit…"
+    && status !== "History jump mode: reviewing a past state."
+    && status !== "Restored this state. Future history steps were cleared.";
+}
+
 export type HistoryArtifactPresence = {
   historyExists: boolean;
   snapshotManifestExists: boolean;

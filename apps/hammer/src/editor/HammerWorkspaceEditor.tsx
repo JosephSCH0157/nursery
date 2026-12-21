@@ -31,6 +31,7 @@ import type {
   HammerPresenceRow,
 } from "../persistence/hammerPersistenceContract";
 import { applyHammerSessionAction } from "./hammerSessionActions";
+import { isHammerHistoryRecoveryStatus } from "../lib/hammerHistoryStatus";
 import { resolveHammerReloadFailure, resolveHammerReloadSuccess, resolveHammerSaveFailure, resolveHammerSaveSuccess } from "./hammerSessionHostLoop";
 import { deriveHammerSessionState } from "./hammerSessionState";
 import { deriveHammerIssueDiagnostics, type HammerIssueFixActionId } from "./hammerIssueDiagnostics";
@@ -4097,7 +4098,7 @@ export default function HammerWorkspaceEditor(
         lastSavedAt,
       },
       recoveryState: {
-        recoveryAvailable: Boolean(historyRecoveryStatus),
+        recoveryAvailable: isHammerHistoryRecoveryStatus(historyRecoveryStatus),
         reloadRequired: Boolean(presenceConflictDetail),
         conflictDetected: Boolean(presenceConflictDetail),
         detail: presenceConflictDetail ?? historyRecoveryStatus,

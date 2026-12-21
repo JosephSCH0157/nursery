@@ -104,7 +104,7 @@ export function isProtectedHammerHistoryEpochHeadPath(path: string): boolean {
   return /^hammer\/revisions\/[0-9a-f-]+\/history\/epochs\/[0-9a-f-]+\/heads\/[0-9a-f-]+\.history\.v1\.json$/i.test(path);
 }
 
-function validateHistory(value: unknown, request: HammerHistoryEpochHeadRequest): value is HammerHistoryDocumentV1 {
+export function validateHammerHeadHistory(value: unknown, request: Pick<HammerHistoryEpochHeadRequest, "workpieceId" | "envelope">): value is HammerHistoryDocumentV1 {
   if (!object(value)) return false;
   const allowed = ["version", "workpieceId", "sessionId", "baseRevisionId", "createdAt", "updatedAt", "headEntryId", "entries", "checkpoints", "undoStack", "redoStack", "metadata"];
   if (Object.keys(value).some((key) => !allowed.includes(key)) || value.version !== 1 || value.workpieceId !== request.workpieceId
@@ -156,7 +156,7 @@ function validateEnvelope(request: HammerHistoryEpochHeadRequest): HammerHistory
     || ("hash_algorithm" in v.base && (v.base.hash_algorithm !== LEGACY_HASH_ALGORITHM || !stateHash(v.base.canonical_editor_state_hash)))) return conflict("history_epoch_head_base_conflict");
   if (!object(v.result) || !(exact(v.result, ["editor_state_hash", "component_authority"]) || exact(v.result, ["editor_state_hash", "component_authority", "hash_algorithm"])) || !stateHash(v.result.editor_state_hash) || !validateAuthority(v.result.component_authority)
     || ("hash_algorithm" in v.result && !hashAlgorithm(v.result.hash_algorithm))) return conflict("history_epoch_head_component_authority_conflict");
-  if (!validateHistory(v.history, request)) return conflict("history_epoch_head_history_invalid");
+  if (!validateHammerHeadHistory(v.history, request)) return conflict("history_epoch_head_history_invalid");
   if (!object(v.boundary) || !exact(v.boundary, ["prior_history_status", "merged", "traversable", "statement"]) || v.boundary.prior_history_status !== "unavailable" || v.boundary.merged !== false || v.boundary.traversable !== false || v.boundary.statement !== "Prior undo history is unavailable and was not merged into this epoch.") return conflict("history_epoch_head_boundary_invalid");
   return null;
 }

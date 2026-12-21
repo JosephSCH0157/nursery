@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { HammerLaunchContext } from "../../../../packages/contracts/hammer/launch-context.contract";
 import type { HammerEditPlan, HammerPreviewMode } from "../../../../packages/contracts/hammer/edit-plan.contract";
 import { cloneHammerEditorialAuthorityGraph, type HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
@@ -21,7 +21,7 @@ import {
   type HammerOutputSelectionState,
 } from "./hammerWorkspaceHistory";
 import { syncEditableTranscriptSegments, resolveTranscriptDurationSec } from "./hammerWorkspaceTranscript";
-import { createDefaultHammerStudioRackState } from "./hammerStudioRack";
+import { createDefaultHammerStudioRackState, normalizeHammerStudioRackState } from "./hammerStudioRack";
 import { projectEditorialAuthorityGraphFromEditPlan } from "./hammerRenderAssembly";
 import { resolveHammerHistoryStatus } from "../lib/hammerHistoryStatus";
 import { loadHammerHistoryDocument, loadHammerHistoryPresence, saveHammerHistoryDocument, saveHammerRevisionHistoryDocument } from "../lib/hammerHistoryArtifactApi";
@@ -300,7 +300,18 @@ export function createHammerHistoryCommandAuthority(initialConfig: HammerHistory
         undoStack = reversePath.reverse();
       }
       const redoStack = targetIndex >= 0 ? currentPath.slice(targetIndex + 1).reverse() : [];
-      const replayed = controller.getReplayStateFromBaseline(baselineState, entryId);
+      // The second replay argument skips through a snapshot head. A history
+      // jump needs the selected prefix, including the destination entry.
+      const target = createHammerHistoryController({
+        document: { ...controller.document, undoStack, redoStack, headEntryId: entryId },
+        initialState: baselineState,
+      });
+      const replayed = target.getReplayStateFromBaseline(baselineState);
+      const expected = controller.document.entries.find((item) => item.id === entryId)?.resultStateHash;
+      if (expected && hashEditorState(replayed) !== expected) {
+        config.setHistoryStatus("History jump stopped: the selected state does not match its saved entry.");
+        return null;
+      }
       controller.document.undoStack = [...undoStack];
       controller.document.redoStack = [...redoStack];
       controller.document.headEntryId = entryId;
@@ -390,6 +401,7 @@ export type UseHammerWorkspaceShellHistoryControllerArgs = {
   transcriptSourceId: string;
   previewMode: HammerPreviewMode;
   audioEdit: HammerPersistedAudioEdit | null;
+  studioRack?: ReturnType<typeof createDefaultHammerStudioRackState>;
   maxUndoSteps: number;
   playheadSec: number;
   selectedSegmentId: string | null;
@@ -451,9 +463,15 @@ export function resolveBaselineAuthorityGraph(args: {
   return args.projectedAuthorityGraph;
 }
 
-export function useHammerWorkspaceShellHistoryController(args: UseHammerWorkspaceShellHistoryControllerArgs): void {
+export function useHammerWorkspaceShellHistoryController(args: UseHammerWorkspaceShellHistoryControllerArgs): boolean {
+  const pointerKey = args.recordingRevisionHistoryPath
+    ? JSON.stringify([args.launchContext.workpiece_id, args.canonicalRecordingId, args.recordingRevisionId,
+      args.recordingRevisionUpdatedAt, args.recordingRevisionHistoryPath])
+    : null;
+  const [verifiedPointer, setVerifiedPointer] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
+    setVerifiedPointer(null);
     args.historyAuthority.invalidate();
     args.setHistoryEpochStartCandidate(null);
     args.setHistoryEpochArchivedNotice(false);
@@ -487,7 +505,7 @@ export function useHammerWorkspaceShellHistoryController(args: UseHammerWorkspac
       visualPlacements: args.visualPlacements ?? null,
       visualTimeline: protectedTimeline.timeline,
       audioEdit: args.audioEdit ?? null,
-      studioRack: createDefaultHammerStudioRackState(),
+      studioRack: normalizeHammerStudioRackState(args.studioRack),
       editorialAuthorityGraph: baselineAuthorityGraph,
       outputSelection: baselineOutputSelection,
       selectedSegmentId: synced.selectedSegmentId,
@@ -501,7 +519,8 @@ export function useHammerWorkspaceShellHistoryController(args: UseHammerWorkspac
     const baseRevisionId = hashEditorState(baselineState);
     const legacyBaselineState = reconstructLegacyEditorStateHashInput(baselineState, args.legacyHashVisualTimeline);
 
-    args.historyAuthority.installController(createHammerHistoryController({
+    // A provisional empty ledger must never overwrite an existing pointer.
+    args.historyAuthority.installController(pointerKey || args.actualRecordingMismatchWarning ? null : createHammerHistoryController({
       document: createHammerHistoryDocument({
         workpieceId: args.launchContext.workpiece_id,
         sessionId: args.launchContext.session_id ?? `${args.launchContext.workpiece_id}:session`,
@@ -561,7 +580,7 @@ export function useHammerWorkspaceShellHistoryController(args: UseHammerWorkspac
         revisionId,
       );
       const historyPresenceResult = revisionId
-        ? { ok: true as const, status: 200, exists: true, data: null as { version: number } | null }
+        ? { ok: true as const, status: 200, exists: Boolean(pointerKey), data: null as { version: number } | null }
         : await loadHammerHistoryPresence(args.launchContext.workpiece_id);
       if (!active) return;
 
@@ -603,10 +622,11 @@ export function useHammerWorkspaceShellHistoryController(args: UseHammerWorkspac
           legacyReconstruction: legacyBaselineState, workpieceId: args.launchContext.workpiece_id,
           componentPaths: args.historyEpochComponentPaths, componentHashes: hydration.epoch.base.component_sha256 })
         : null;
+      if (!active) return;
       if (epochBaseVerification && !epochBaseVerification.ok) {
         args.historyAuthority.installController(null); args.setHistoryStatus(epochBaseVerification.error); return;
       }
-      if (hydration?.kind !== "epoch_anchor" && loaded.baseRevisionId !== baseRevisionId) {
+      if (hydration?.kind === "epoch_head" || (hydration?.kind !== "epoch_anchor" && loaded.baseRevisionId !== baseRevisionId)) {
         try {
           replayBaselineState = verifyHammerHistoryAgainstCanonicalHead({ document: loaded, canonicalHead: projectHammerHistoryOwnedSessionHead({ document: loaded, canonicalHead: baselineState }),
             legacyCanonicalHeadReconstruction: legacyBaselineState,
@@ -628,6 +648,10 @@ export function useHammerWorkspaceShellHistoryController(args: UseHammerWorkspac
         }
       }
 
+      if (pointerKey && !args.editorialAuthorityGraph) {
+        args.setHistoryStatus("Canonical editorial authority is missing. Review the original transcript and edit history before saving.");
+        return;
+      }
       const controller = createHammerHistoryController({
         document: loaded,
         initialState: replayBaselineState,
@@ -653,6 +677,7 @@ export function useHammerWorkspaceShellHistoryController(args: UseHammerWorkspac
       }, epochBaseVerification?.ok && epochBaseVerification.match.algorithm ? { canonicalHash: epochBaseVerification.match.canonicalHash, algorithm: epochBaseVerification.match.algorithm } : undefined);
       else args.historyAuthority.installController(controller);
       args.applyWorkspaceState(replayed, "history:replay_apply");
+      setVerifiedPointer(pointerKey);
       args.setHistoryStatus(resolveHammerHistoryStatus({
         historyExists: true,
         snapshotManifestExists,
@@ -679,5 +704,7 @@ export function useHammerWorkspaceShellHistoryController(args: UseHammerWorkspac
     args.transcriptSourceId,
     args.visualTimelineResetKey,
     args.legacyHashVisualTimeline,
+    Boolean(args.editorialAuthorityGraph),
   ]);
+  return !args.actualRecordingMismatchWarning && (!pointerKey || verifiedPointer === pointerKey);
 }

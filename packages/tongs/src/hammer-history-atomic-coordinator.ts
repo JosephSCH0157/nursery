@@ -1,4 +1,5 @@
 import type { HammerHistoryComponentAuthority, HammerHistoryDocumentV1, HammerHistoryEpochHeadEnvelopeV1 } from "./hammer-history-epoch-head-coordinator.js";
+import { validateHammerHeadHistory } from "./hammer-history-epoch-head-coordinator.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA_RE = /^[0-9a-f]{64}$/;
@@ -133,6 +134,16 @@ async function validateRequest(request: HammerHistoryAtomicRequest): Promise<Ham
   if (request.envelope.workspace_id !== request.workspace_id || request.envelope.workpiece_id !== request.workpiece_id || request.envelope.canonical_recording_id !== request.canonical_recording_id || request.envelope.recording_revision_id !== request.recording_revision_id
     || request.envelope.head_id !== request.head.head_id || request.envelope.sequence !== request.parent.sequence + 1 || request.envelope.parent.path !== request.parent.path || request.envelope.parent.sha256 !== request.parent.sha256
     || !stableEqual(request.envelope.component_changes, request.component_changes.map(({ serialized_bytes: _bytes, content_type: _content, ...change }) => { void _bytes; void _content; return change; })) || !stableEqual(request.envelope.history, request.history)) return conflict("history_epoch_atomic_envelope_conflict");
+  try {
+    const storedHead = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(request.head.serialized_bytes));
+    if (!stableEqual(storedHead, request.envelope)) return conflict("history_epoch_atomic_envelope_conflict");
+  } catch {
+    return conflict("history_epoch_atomic_head_invalid");
+  }
+  if (!object(request.envelope.base) || !object(request.envelope.result)
+    || !validateHammerHeadHistory(request.history, { workpieceId: request.workpiece_id, envelope: request.envelope })) {
+    return conflict("history_epoch_atomic_history_invalid");
+  }
   if (await fingerprintHammerHistoryAtomicRequest(request) !== request.operation_fingerprint) return conflict("history_epoch_atomic_fingerprint_conflict");
   return null;
 }

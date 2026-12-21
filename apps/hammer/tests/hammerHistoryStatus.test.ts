@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
-import { resolveHammerHistoryStatus } from "../src/lib/hammerHistoryStatus";
+import { isHammerHistoryRecoveryStatus, resolveHammerHistoryStatus } from "../src/lib/hammerHistoryStatus";
+
+assert.equal(isHammerHistoryRecoveryStatus("Saving canonical edit…"), false);
+assert.equal(isHammerHistoryRecoveryStatus("History jump mode: reviewing a past state."), false);
+assert.equal(isHammerHistoryRecoveryStatus("Unsaved canonical edit: conflict"), true);
+assert.equal(isHammerHistoryRecoveryStatus("History verification failed (history_current_head_mismatch)."), true);
 
 async function testFirstOpenSuppressesMessage() {
   assert.equal(resolveHammerHistoryStatus({
