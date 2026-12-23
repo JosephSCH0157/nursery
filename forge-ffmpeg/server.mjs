@@ -30,6 +30,8 @@ const PROTECTED_ROUTE_CONFIG = new Map([
   ["GET /ffmpeg/version", { concurrency: 2, requestsPerWindow: readPositiveInteger(process.env.MAX_VERSION_REQUESTS_PER_MINUTE) ?? 20 }],
   ["POST /transcode/wav", { concurrency: readPositiveInteger(process.env.MAX_CONCURRENT_TRANSCODES) ?? 2, requestsPerWindow: readPositiveInteger(process.env.MAX_TRANSCODE_REQUESTS_PER_MINUTE) ?? 30 }],
   ["POST /probe/media", { concurrency: readPositiveInteger(process.env.MAX_CONCURRENT_PROBES) ?? 4, requestsPerWindow: readPositiveInteger(process.env.MAX_PROBE_REQUESTS_PER_MINUTE) ?? 60 }],
+  ["POST /render/studio-rack", { concurrency: 1, requestsPerWindow: 12 }],
+  ["GET /render/studio-rack", { concurrency: 2, requestsPerWindow: 60 }],
   ["POST /derive/poster", { concurrency: readPositiveInteger(process.env.MAX_CONCURRENT_POSTERS) ?? 2, requestsPerWindow: readPositiveInteger(process.env.MAX_POSTER_REQUESTS_PER_MINUTE) ?? 30 }],
   ["POST /render/background-effect", { concurrency: readPositiveInteger(process.env.MAX_CONCURRENT_BACKGROUND_EFFECTS) ?? 1, requestsPerWindow: readPositiveInteger(process.env.MAX_BACKGROUND_EFFECT_REQUESTS_PER_MINUTE) ?? 6 }],
 ]);
@@ -455,6 +457,26 @@ const server = http.createServer(async (req, res) => {
 
     if (method === "GET" && url.pathname === "/ffmpeg/version") {
       await runProtectedRoute(req, res, "GET /ffmpeg/version", handleFfmpegVersion);
+      return;
+    }
+
+    if ((method === "POST" || method === "GET") && url.pathname === "/render/studio-rack") {
+      await runProtectedRoute(req, res, method + " /render/studio-rack", async () => {
+        if (req.forgeContext.callerId !== "netlify") return sendJson(res, 403, { ok: false });
+        const audio = await import("./hammer-audio.mjs");
+        if (method === "GET") {
+          await audio.loadHammerLinuxRunner();
+          return sendJson(res, 200, { ok: true, engine: "hammer-studio-rack", ffmpeg: true, ffprobe: true });
+        }
+        const input = await readRequestBuffer(req, MAX_INPUT_BYTES);
+        try {
+          const result = await audio.computeAudio(input);
+          res.writeHead(200, { "content-type": "application/octet-stream", "content-length": result.length, "cache-control": "no-store" });
+          res.end(result);
+        } catch {
+          sendJson(res, 422, { ok: false, error: { message: "Unable to verify or render this audio." } });
+        }
+      });
       return;
     }
 

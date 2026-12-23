@@ -13,6 +13,12 @@
     directory = "apps/nursery/netlify/functions"
 
 [[redirects]]
+  from = "/api/hammer/render/studio-rack"
+  to = "/.netlify/functions/hammer-studio-rack"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/hearth/topic-discovery"
   to = "/.netlify/functions/hearth-topic-discovery"
   status = 200

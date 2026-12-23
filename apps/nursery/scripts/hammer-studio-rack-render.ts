@@ -1,3 +1,4 @@
+import { pcmData, speechEnvelope, speechFilter } from "./hammer-speech-envelope";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import type { IncomingMessage } from "node:http";
@@ -37,6 +38,8 @@ export type HammerRackNativeRunner = {
 
 export type HammerRenderRequestContext = {
   native?: HammerRackNativeRunner;
+  workerInput?: { bytes: Buffer; capture: (bytes: Buffer) => void };
+  tongs?: (url: URL, init: RequestInit) => Promise<Response>;
   origin: string;
   authorization: string | null;
   userAuthorization: string | null;
@@ -285,7 +288,7 @@ function createSkippedResponse(args: {
   };
 }
 
-function normalizeStudioRackRenderRequest(body: unknown): NormalizedStudioRackRenderRequest | null {
+export function normalizeStudioRackRenderRequest(body: unknown): NormalizedStudioRackRenderRequest | null {
   const row = readObject(body);
   if (!row) return null;
   const workspaceId = readTrimmed(row.workspace_id);
@@ -405,6 +408,8 @@ async function renderWaveBufferWithFfmpeg(args: {
   ffmpegBin: string;
   filterComplex: string;
   outputLabel: string;
+  floating?: boolean;
+  mask?: Buffer;
 }): Promise<Buffer> {
   const tempRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), "hammer-studio-rack-render-"));
   const safeExtension = args.sourceExtension || ".bin";
@@ -413,6 +418,8 @@ async function renderWaveBufferWithFfmpeg(args: {
   try {
     await fsPromises.writeFile(inputPath, args.sourceBytes);
 
+    const control = path.join(tempRoot, "control.f32");
+    if (args.mask) await fsPromises.writeFile(control, args.mask);
     const ffmpegArgs = [
       "-hide_banner",
       "-loglevel",
@@ -421,11 +428,12 @@ async function renderWaveBufferWithFfmpeg(args: {
       ...(args.native?.input(args.sourceBytes) ?? []),
       "-i",
       inputPath,
+      ...(args.mask ? ["-f", "f32le", "-ar", "48000", "-ac", "1", "-i", control] : []),
       "-vn",
       ...(args.filterComplex ? ["-filter_complex", args.filterComplex] : []),
       ...(args.filterComplex ? ["-map", `[${args.outputLabel}]`] : ["-map", "0:a:0"]),
       "-acodec",
-      "pcm_s16le",
+      args.floating ? "pcm_f32le" : "pcm_s16le",
       "-ar",
       "48000",
       "-ac",
@@ -494,13 +502,13 @@ function parseLoudnormMeasurement(stderr: string): HammerLoudnessMeasurementV1 {
   });
 }
 
-async function analyzeLoudnessWithFfmpeg(args: { native?: HammerRackNativeRunner; ffmpegBin: string; bytes: Buffer; targetLufs: number; targetLra: number; truePeak: number }): Promise<HammerLoudnessMeasurementV1> {
+async function measureAudio(args: { native?: HammerRackNativeRunner; ffmpegBin: string; bytes: Buffer; targetLufs: number; targetLra: number; truePeak: number }, meter = false): Promise<string> {
   const tempRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), "hammer-loudnorm-analysis-"));
   const inputPath = path.join(tempRoot, "input.wav");
   try {
     await fsPromises.writeFile(inputPath, args.bytes);
     const analysisArgs = ["-hide_banner", "-nostats", ...(args.native?.input(args.bytes) ?? []), "-i", inputPath, "-af",
-      `loudnorm=I=${args.targetLufs}:TP=${args.truePeak}:LRA=${args.targetLra}:print_format=json`, "-f", "null", "-"];
+      meter ? "ebur128=peak=true:framelog=verbose" : `loudnorm=I=${args.targetLufs}:TP=${args.truePeak}:LRA=${args.targetLra}:print_format=json`, "-f", "null", "-"];
     const stderr = args.native ? (await args.native.run("ffmpeg", analysisArgs, FFMPEG_PROCESS_TIMEOUT_MS)).stderr : await new Promise<string>((resolve, reject) => {
       const child = spawn(args.ffmpegBin, analysisArgs, { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
       let output = ""; const timeoutId = setTimeout(() => child.kill(), FFMPEG_PROCESS_TIMEOUT_MS);
@@ -512,14 +520,26 @@ async function analyzeLoudnessWithFfmpeg(args: { native?: HammerRackNativeRunner
         else reject(new Error(output.trim() || "FFmpeg loudnorm analysis failed."));
       });
     });
-    return parseLoudnormMeasurement(stderr);
+    return stderr;
   } finally { await fsPromises.rm(tempRoot, { recursive: true, force: true }).catch(() => undefined); }
+}
+
+async function analyzeLoudnessWithFfmpeg(args: Parameters<typeof measureAudio>[0]) {
+  return parseLoudnormMeasurement(await measureAudio(args));
+}
+
+async function integrated(args: Parameters<typeof measureAudio>[0]) {
+  const summary = (await measureAudio(args, true)).split("Summary:").pop();
+  const value = Number(summary?.match(/I:\s+([-\d.]+) LUFS/)?.[1]);
+  if (!Number.isFinite(value) || value <= -70) throw new Error("Could not measure speech loudness.");
+  return value;
 }
 
 function readPcm16SamplePeakDbfs(buffer: Buffer): number | null {
   if (buffer.length < 44 || buffer.toString("ascii", 0, 4) !== "RIFF") return null;
   let peak = 0;
-  for (let offset = 44; offset + 1 < buffer.length; offset += 2) peak = Math.max(peak, Math.abs(buffer.readInt16LE(offset)));
+  buffer = pcmData(buffer);
+  for (let offset = 0; offset + 1 < buffer.length; offset += 2) peak = Math.max(peak, Math.abs(buffer.readInt16LE(offset)));
   return peak === 0 ? null : 20 * Math.log10(peak / 32768);
 }
 
@@ -546,7 +566,7 @@ function readWavDurationMs(buffer: Buffer): number | null {
   return Math.round((dataSize / byteRate) * 1000);
 }
 
-async function loadCanonicalWorkpieceFile(args: {
+export async function loadCanonicalWorkpieceFile(args: {
   context: HammerRenderRequestContext;
   request: NormalizedStudioRackRenderRequest;
   workpiecePath: string;
@@ -557,7 +577,7 @@ async function loadCanonicalWorkpieceFile(args: {
 
   const fetchTimeout = createTimeoutAbortController(CANONICAL_MEDIA_FETCH_TIMEOUT_MS);
   try {
-    const response = await fetch(url, {
+    const response = await (args.context.tongs ?? fetch)(url, {
       method: "GET",
       headers: {
         accept: "application/octet-stream, application/json",
@@ -602,7 +622,7 @@ async function commitCanonicalWorkpieceFile(args: {
   eventPayload: Record<string, unknown>;
 }): Promise<void> {
   const url = new URL(`/tongs/workpieces/${encodeURIComponent(args.request.workpiece_id)}/commit-file`, args.context.origin);
-  const response = await fetch(url, {
+  const response = await (args.context.tongs ?? fetch)(url, {
     method: "POST",
     headers: {
       accept: "application/json",
@@ -758,9 +778,10 @@ export async function handleHammerStudioRackRenderRequest(
 
   let sourceMedia: LoadedSourceMedia;
   try {
-    if (request.render_purpose === "final" && (!context?.commitFinalAudioMaster || !context.userAuthorization && !context.authorization))
+    if (!context?.workerInput && request.render_purpose === "final" && (!context?.commitFinalAudioMaster || !context.userAuthorization && !context.authorization))
       throw new Error("Final audio render authority is unavailable.");
-    sourceMedia = await loadSourceMedia(request, context);
+    sourceMedia = context?.workerInput ? { sourceLabel: "canonical", sourceExtension: ".bin", sourceBytes: context.workerInput.bytes,
+      canonicalWorkpiecePath: request.canonical_workpiece_path, localRootAbs: null } : await loadSourceMedia(request, context);
     if (request.source_sha256 && crypto.createHash("sha256").update(sourceMedia.sourceBytes).digest("hex") !== request.source_sha256.toLowerCase())
       throw new Error("Recording changed. Reload before rendering audio.");
   } catch (error) {
@@ -854,16 +875,23 @@ export async function handleHammerStudioRackRenderRequest(
       || seconds * 48000 * 4 > (request.monitor_only ? 96 : 256) * 1024 * 1024) {
       throw new Error("Audio exceeds the bounded render size. Use live preview and render a shorter section.");
     }
+    const staticGain = request.dsp_plan.operations.some(op => op.enabled && op.parameters.static_gain);
+    const selective = request.dsp_plan.operations.some(op => op.enabled && op.parameters.selective);
     const preLoudnessWaveBytes = await renderWaveBufferWithFfmpeg({ native: context?.native,
       sourceBytes: sourceMedia.sourceBytes,
       sourceExtension: sourceMedia.sourceExtension,
       sourceLabel: sourceMedia.sourceLabel,
       ffmpegBin,
       filterComplex: timelinePlan.filterComplex,
-      outputLabel: timelinePlan.outputLabel,
+      outputLabel: timelinePlan.outputLabel, floating: staticGain,
     });
     const loudnessOperation = request.dsp_plan.operations.find((operation) => operation.id === "loudness_normalization" && operation.enabled) ?? null;
     const limiterOperation = request.dsp_plan.operations.find((operation) => operation.id === "output_limiter" && operation.enabled) ?? null;
+    async function refine(input: Buffer) {
+      const mask = await speechEnvelope(input);
+      return renderWaveBufferWithFfmpeg({ native: context?.native, sourceBytes: input, sourceExtension: ".wav",
+        sourceLabel: "selective speech", ffmpegBin: ffmpegBin!, filterComplex: speechFilter, outputLabel: "out", mask });
+    }
     let loudnessReceipt: HammerExactAudioLoudnessReceiptV1 = Object.freeze({ status: "not_requested", target_lufs: null, target_lra_lu: null, true_peak_ceiling_dbtp: null, first_pass: null, second_pass_parameters: null, verification: null, sample_peak_dbfs: readPcm16SamplePeakDbfs(preLoudnessWaveBytes) });
     let renderedWaveBytes = preLoudnessWaveBytes;
     let exactLoudnessFilter = "";
@@ -873,11 +901,27 @@ export async function handleHammerStudioRackRenderRequest(
       const truePeak = Number(loudnessOperation.parameters.true_peak_dbtp);
       if (![targetLufs, targetLra, truePeak].every(Number.isFinite)) throw new Error("Canonical loudness targets are invalid.");
       const firstPass = await analyzeLoudnessWithFfmpeg({ native: context?.native, ffmpegBin, bytes: preLoudnessWaveBytes, targetLufs, targetLra, truePeak });
-      const secondPassParameters = Object.freeze({ measured_I: firstPass.integrated_lufs, measured_LRA: firstPass.loudness_range_lu, measured_TP: firstPass.true_peak_dbtp, measured_thresh: firstPass.threshold_lufs, offset: firstPass.offset_lu });
+      let secondPassParameters: Record<string, number> = Object.freeze({ measured_I: firstPass.integrated_lufs, measured_LRA: firstPass.loudness_range_lu, measured_TP: firstPass.true_peak_dbtp, measured_thresh: firstPass.threshold_lufs, offset: firstPass.offset_lu });
       const loudnorm = `loudnorm=I=${targetLufs}:TP=${truePeak}:LRA=${targetLra}:measured_I=${firstPass.integrated_lufs}:measured_LRA=${firstPass.loudness_range_lu}:measured_TP=${firstPass.true_peak_dbtp}:measured_thresh=${firstPass.threshold_lufs}:offset=${firstPass.offset_lu}:linear=true:print_format=summary`;
       const limiter = limiterOperation ? `,alimiter=limit=${Math.pow(10, Number(limiterOperation.parameters.ceiling_dbfs) / 20).toFixed(6)}:level=false` : "";
-      exactLoudnessFilter = `${loudnorm}${limiter}`;
-      renderedWaveBytes = await renderWaveBufferWithFfmpeg({ native: context?.native, sourceBytes: preLoudnessWaveBytes, sourceExtension: ".wav", sourceLabel: "pre-loudness exact audio", ffmpegBin, filterComplex: `[0:a:0]${exactLoudnessFilter}[outa]`, outputLabel: "outa" });
+      if (staticGain) {
+        const analysis = { native: context?.native, ffmpegBin, targetLufs, targetLra, truePeak };
+        let gain = 0;
+        for (let pass = 0; pass < 4; pass++) {
+          secondPassParameters = { gain_db: gain };
+          exactLoudnessFilter = "volume=" + gain + "dB,alimiter=limit=0.80:level=false:attack=5:release=100,aresample=48000";
+          renderedWaveBytes = await renderWaveBufferWithFfmpeg({ native: context?.native, sourceBytes: preLoudnessWaveBytes,
+            sourceExtension: ".wav", sourceLabel: "speech leveling", ffmpegBin, filterComplex: "[0:a]" + exactLoudnessFilter + "[outa]",
+            outputLabel: "outa", floating: selective });
+          const error = targetLufs - await integrated({ ...analysis, bytes: renderedWaveBytes });
+          if (Math.abs(error) < .15) break;
+          gain = Number((gain + error).toFixed(2));
+        }
+      } else {
+        exactLoudnessFilter = loudnorm + limiter;
+        renderedWaveBytes = await renderWaveBufferWithFfmpeg({ native: context?.native, sourceBytes: preLoudnessWaveBytes, sourceExtension: ".wav", sourceLabel: "pre-loudness exact audio", ffmpegBin, filterComplex: `[0:a:0]${exactLoudnessFilter}[outa]`, outputLabel: "outa" });
+      }
+      if (selective) renderedWaveBytes = await refine(renderedWaveBytes);
       const verification = await analyzeLoudnessWithFfmpeg({ native: context?.native, ffmpegBin, bytes: renderedWaveBytes, targetLufs, targetLra, truePeak });
       const verified = Math.abs(verification.integrated_lufs - targetLufs) <= 1 && verification.true_peak_dbtp <= truePeak;
       loudnessReceipt = Object.freeze({ status: verified ? "verified" : "failed", target_lufs: targetLufs, target_lra_lu: targetLra, true_peak_ceiling_dbtp: truePeak, first_pass: firstPass, second_pass_parameters: secondPassParameters, verification, sample_peak_dbfs: readPcm16SamplePeakDbfs(renderedWaveBytes) });
@@ -888,6 +932,13 @@ export async function handleHammerStudioRackRenderRequest(
       exactLoudnessFilter = `alimiter=limit=${Math.pow(10, ceiling / 20).toFixed(6)}:level=false`;
       renderedWaveBytes = await renderWaveBufferWithFfmpeg({ native: context?.native, sourceBytes: preLoudnessWaveBytes, sourceExtension: ".wav", sourceLabel: "pre-limiter exact audio", ffmpegBin, filterComplex: `[0:a:0]${exactLoudnessFilter}[outa]`, outputLabel: "outa" });
       loudnessReceipt = Object.freeze({ ...loudnessReceipt, sample_peak_dbfs: readPcm16SamplePeakDbfs(renderedWaveBytes) });
+    }
+    if (selective) {
+      if (!loudnessOperation) {
+        renderedWaveBytes = await refine(renderedWaveBytes);
+        loudnessReceipt = Object.freeze({ ...loudnessReceipt, sample_peak_dbfs: readPcm16SamplePeakDbfs(renderedWaveBytes) });
+      }
+      exactLoudnessFilter += ";selective-speech-v1:" + speechFilter;
     }
     const outputWorkpiecePath = buildArtifactRelpath(request, sourceMedia.sourceLabel);
     const outputDurationMs = readWavDurationMs(renderedWaveBytes);
@@ -907,60 +958,14 @@ export async function handleHammerStudioRackRenderRequest(
 
     const monitor = request.monitor_only && request.render_purpose === "preview";
     if (monitor && renderedWaveBytes.length > 96 * 1024 * 1024) throw new Error("Exact preview exceeds the in-memory limit. Use live preview.");
-    let commitError: string | null = monitor || canUseCanonicalTongsContext(context)
-      ? null
-      : "Canonical Studio Rack output authority is unavailable.";
-    let canonicalAudioMaster: HammerFinalAudioMasterAuthority | null = null;
-    if (!monitor && canUseCanonicalTongsContext(context)) {
-      try {
-        await commitCanonicalWorkpieceFile({
-          context,
-          request,
-          workpiecePath: outputWorkpiecePath,
-          bytes: renderedWaveBytes,
-          contentType: OUTPUT_MIME_TYPE,
-          eventPayload: {
-            source_path: sourceMedia.canonicalWorkpiecePath,
-            requested_backend: request.requested_backend,
-            resolved_backend: shouldApplyRack ? "ffmpeg" : "native",
-            filter_count: timelinePlan.filterComplex.split(";").length,
-          },
-        });
-        if (request.render_purpose === "final") {
-          if (!request.final_audio_identity || !context?.commitFinalAudioMaster) {
-            throw new Error("Final audio render authority is unavailable.");
-          }
-          canonicalAudioMaster = await context.commitFinalAudioMaster({
-            request,
-            identity: request.final_audio_identity,
-            outputWorkpiecePath,
-            bytes: renderedWaveBytes,
-            durationMs: outputDurationMs ?? 0,
-            mimeType: OUTPUT_MIME_TYPE,
-            renderEvidence: {
-              timeline_summary: timelinePlan.summary,
-              rack_summary: chain.summary,
-              exact_audio_receipt: exactAudioReceipt,
-              output_sample_rate: 48000,
-              output_channels: 2,
-            },
-          });
-          if (canonicalAudioMaster.canonical_content_hash !== outputContentHash || !canonicalAudioMaster.canonical_asset_id)
-            throw new Error("Final master identity does not match the rendered audio.");
-          const { receiptFingerprint: priorFingerprint, ...receiptBody } = exactAudioReceipt;
-          if (!priorFingerprint) throw new Error("Missing pre-registration audio receipt.");
-          exactAudioReceipt = buildHammerExactAudioRenderReceipt({
-            ...receiptBody,
-            output: { ...exactAudioReceipt.output, canonicalAssetId: canonicalAudioMaster.canonical_asset_id },
-          });
-          canonicalAudioMaster = { ...canonicalAudioMaster, exact_audio_receipt_fingerprint: exactAudioReceipt.receiptFingerprint };
-        }
-      } catch (error) {
-        commitError = error instanceof Error && error.message.trim()
-          ? error.message
-          : "Hammer could not commit canonical Studio Rack render output.";
-      }
-    }
+    const committed = context?.workerInput ? null : await registerHammerOutput(request, context, renderedWaveBytes, {
+      exact_audio_receipt: exactAudioReceipt, resolved_backend: shouldApplyRack ? "ffmpeg" : "native",
+      settings_summary: { ...timelinePlan.summary, ...chain.summary },
+    });
+    const commitError = committed?.commitError ?? null;
+    const canonicalAudioMaster = committed?.canonicalAudioMaster ?? null;
+    exactAudioReceipt = committed?.exactAudioReceipt ?? exactAudioReceipt;
+    context?.workerInput?.capture(renderedWaveBytes);
 
     // Read admission does not authorize a local output path. Tongs remains the
     // canonical output and playback authority.
@@ -980,7 +985,7 @@ export async function handleHammerStudioRackRenderRequest(
           resolved_backend: shouldApplyRack ? "ffmpeg" : "native",
           processed_at: new Date().toISOString(),
           output_local_relpath: localArtifactWrite.outputLocalRelpath,
-          monitor_wav: monitor ? renderedWaveBytes.toString("base64") : undefined,
+          monitor_wav: monitor && !context?.workerInput ? renderedWaveBytes.toString("base64") : undefined,
           output_workpiece_path: monitor || commitError ? null : outputWorkpiecePath,
           output_mime_type: OUTPUT_MIME_TYPE,
           output_duration_ms: outputDurationMs,
@@ -1043,4 +1048,75 @@ export async function handleHammerStudioRackRenderRequest(
       },
     };
   }
+}
+
+export async function registerHammerOutput(request: NormalizedStudioRackRenderRequest, context: HammerRenderRequestContext | undefined,
+  renderedWaveBytes: Buffer, data: Pick<HammerStudioRackRenderResponse, "settings_summary" | "exact_audio_receipt" | "resolved_backend">) {
+    const monitor = request.monitor_only && request.render_purpose === "preview";
+    const outputWorkpiecePath = buildArtifactRelpath(request, request.local_relpath ?? "");
+    const outputDurationMs = readWavDurationMs(renderedWaveBytes);
+    const outputContentHash = crypto.createHash("sha256").update(renderedWaveBytes).digest("hex");
+    let exactAudioReceipt = data.exact_audio_receipt;
+    const { total_segments, active_segments, disabled_segments_excluded, post_filter_chain_applied, seam_fade_sec, ...rackSummary } = data.settings_summary;
+    if (!exactAudioReceipt || exactAudioReceipt.output.contentHash !== outputContentHash ||
+        exactAudioReceipt.output.workpiecePath !== outputWorkpiecePath || !outputDurationMs ||
+        exactAudioReceipt.output.durationMs !== outputDurationMs ||
+        canonicalHammerAudioJson(exactAudioReceipt.renderIdentity) !== canonicalHammerAudioJson(request.render_identity))
+      throw new Error("Rendered artifact does not match the requested Hammer identity.");
+    let commitError: string | null = monitor || canUseCanonicalTongsContext(context)
+      ? null
+      : "Canonical Studio Rack output authority is unavailable.";
+    let canonicalAudioMaster: HammerFinalAudioMasterAuthority | null = null;
+    if (!monitor && canUseCanonicalTongsContext(context)) {
+      try {
+        await commitCanonicalWorkpieceFile({
+          context,
+          request,
+          workpiecePath: outputWorkpiecePath,
+          bytes: renderedWaveBytes,
+          contentType: OUTPUT_MIME_TYPE,
+          eventPayload: {
+            source_path: request.canonical_workpiece_path,
+            requested_backend: request.requested_backend,
+            resolved_backend: data.resolved_backend,
+            filter_count: Number(data.settings_summary.filter_count),
+          },
+        });
+        if (request.render_purpose === "final") {
+          if (!request.final_audio_identity || !context?.commitFinalAudioMaster) {
+            throw new Error("Final audio render authority is unavailable.");
+          }
+          canonicalAudioMaster = await context.commitFinalAudioMaster({
+            request,
+            identity: request.final_audio_identity,
+            outputWorkpiecePath,
+            bytes: renderedWaveBytes,
+            durationMs: outputDurationMs ?? 0,
+            mimeType: OUTPUT_MIME_TYPE,
+            renderEvidence: {
+              timeline_summary: { total_segments, active_segments, disabled_segments_excluded, post_filter_chain_applied, seam_fade_sec },
+              rack_summary: rackSummary,
+              exact_audio_receipt: exactAudioReceipt,
+              output_sample_rate: 48000,
+              output_channels: 2,
+            },
+          });
+          if (canonicalAudioMaster.canonical_content_hash !== outputContentHash || !canonicalAudioMaster.canonical_asset_id)
+            throw new Error("Final master identity does not match the rendered audio.");
+          const { receiptFingerprint: priorFingerprint, ...receiptBody } = exactAudioReceipt;
+          if (!priorFingerprint) throw new Error("Missing pre-registration audio receipt.");
+          exactAudioReceipt = buildHammerExactAudioRenderReceipt({
+            ...receiptBody,
+            output: { ...exactAudioReceipt.output, canonicalAssetId: canonicalAudioMaster.canonical_asset_id },
+          });
+          canonicalAudioMaster = { ...canonicalAudioMaster, exact_audio_receipt_fingerprint: exactAudioReceipt.receiptFingerprint };
+        }
+      } catch (error) {
+        commitError = error instanceof Error && error.message.trim()
+          ? error.message
+          : "Hammer could not commit canonical Studio Rack render output.";
+      }
+    }
+
+    return { commitError, canonicalAudioMaster, exactAudioReceipt };
 }

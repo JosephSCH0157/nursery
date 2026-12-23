@@ -56,3 +56,5 @@ FROM runtime AS certification
 COPY *.test.mjs *.test.py ./
 
 FROM runtime AS production
+# Generated from the checked-out Hammer engine before a production image build.
+COPY hammer-audio.mjs ./

@@ -104,3 +104,31 @@ test("all four presets differ before loudness normalization", () => {
   });
   assert.equal(new Set(signatures).size, 4);
 });
+
+test("published speech profiles preserve Balanced, keep the two natural contours distinct and honor manual controls", () => {
+  const rack = createDefaultHammerStudioRackState();
+  rack.is_enabled = true;
+  const filters = () => buildHammerExactDspFfmpegPlan(buildHammerAudioDspPlan(rack)).preLoudnessFilters.join(",");
+  rack.voice_polish = applyHammerVoicePolishPreset(rack.voice_polish!, "podcast_voice_balanced");
+  assert.equal(filters(), "equalizer=f=320:t=q:w=1.1:g=-2.2,deesser=i=0.40:m=0.65:f=0.58:s=o,acompressor=threshold=0.125893:ratio=2.00:attack=18:release=200:makeup=1,volume=1dB,lowshelf=f=150:g=0,equalizer=f=3000:t=q:w=1:g=1.5,highshelf=f=8000:g=0.5");
+  for (const id of ["warm_full", "clean_bright"] as const) {
+    rack.voice_polish = applyHammerVoicePolishPreset(rack.voice_polish, id);
+    const warm = id === "warm_full";
+    assert.ok(filters().includes("agate=threshold=0.010:ratio=1.5:range=0.54:attack=3:release=200:detection=rms"));
+    assert.ok(filters().includes("threshold=0.150000:ratio=1.55:attack=22:release=220"));
+    assert.equal(filters().includes("equalizer=f=480"), warm);
+    assert.ok(filters().includes("lowshelf=f=165:g=" + (warm ? 3.5 : 2)));
+    const operations = buildHammerAudioDspPlan(rack).operations;
+    assert.equal(operations.find(o => o.id === "de_esser")?.parameters.selective, !warm);
+    assert.equal(operations.find(o => o.id === "loudness_normalization")?.parameters.static_gain, true);
+    rack.modules.compressor.is_enabled = true;
+    rack.modules.compressor.ratio = 3.25;
+    assert.ok(filters().includes("ratio=3.25"));
+    rack.modules.compressor.is_enabled = false;
+    rack.voice_polish.fixes.remove_harsh_sibilance = false;
+    assert.ok(!filters().includes("deesser"));
+    rack.is_bypassed = true;
+    assert.equal(filters(), "");
+    rack.is_bypassed = false;
+  }
+});

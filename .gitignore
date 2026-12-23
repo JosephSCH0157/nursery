@@ -50,3 +50,4 @@ tmp_asr_*/
 # Public pinned tools and generated disposable certification receipts.
 /artifacts/tmp/production-tools/
 /artifacts/tmp/production-certification/
+/forge-ffmpeg/hammer-audio.mjs

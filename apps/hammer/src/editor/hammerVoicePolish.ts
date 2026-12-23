@@ -59,7 +59,7 @@ export const HAMMER_VOICE_POLISH_PRESETS: Array<{
     id: "clean_bright",
     fixes: {
       remove_harsh_sibilance: true,
-      reduce_room_boxiness: false,
+      reduce_room_boxiness: true,
       enhance_voice_clarity: true,
       level_volume: true,
     },
@@ -67,9 +67,9 @@ export const HAMMER_VOICE_POLISH_PRESETS: Array<{
   {
     id: "warm_full",
     fixes: {
-      remove_harsh_sibilance: false,
+      remove_harsh_sibilance: true,
       reduce_room_boxiness: true,
-      enhance_voice_clarity: false,
+      enhance_voice_clarity: true,
       level_volume: true,
     },
   },
@@ -112,14 +112,8 @@ export function setHammerVoicePolishFixEnabled(
   fixId: HammerVoicePolishFixId,
   enabled: boolean,
 ): HammerVoicePolishState {
-  return {
-    ...current,
-    preset_id: null,
-    fixes: {
-      ...current.fixes,
-      [fixId]: enabled,
-    },
-  };
+  const fixes = { ...current.fixes, [fixId]: enabled };
+  return { ...current, preset_id: Object.values(fixes).some(Boolean) ? current.preset_id : null, fixes };
 }
 
 export function setHammerVoicePolishDeEsserStrength(

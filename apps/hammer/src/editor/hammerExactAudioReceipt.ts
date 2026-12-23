@@ -12,7 +12,7 @@ import {
 export const HAMMER_EXACT_AUDIO_RECEIPT_VERSION = "HammerExactAudioRenderReceiptV1" as const;
 export const HAMMER_AUDIO_ALGORITHM_VERSIONS = Object.freeze({
   dsp: HAMMER_AUDIO_DSP_IMPLEMENTATION_VERSION,
-  ffmpeg_filter_plan: "ffmpeg-filter-plan.3",
+  ffmpeg_filter_plan: "ffmpeg-filter-plan.4",
   loudness: "ffmpeg-loudnorm-two-pass.1",
   sample_limiter: "ffmpeg-alimiter.1",
 });

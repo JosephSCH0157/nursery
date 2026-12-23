@@ -26,9 +26,9 @@ export function buildHammerNativePreviewPlan(rack: HammerStudioRackState): Hamme
       case "input_gain": filters.push({ kind: "gain", gain: 10 ** (numberParam(p, "gain_db") / 20) }); break;
       case "highpass_cleanup": filters.push({ kind: "highpass", frequency: numberParam(p, "frequency_hz", 80) }); break;
       case "noise_reduction": filters.push({ kind: "noise_reduction", amount: numberParam(p, "amount", 0.18) }); break;
-      case "gate": filters.push({ kind: "gate", range: numberParam(p,"range_db",-10), threshold: numberParam(p, "threshold_db", -52), ratio: 20, attack: numberParam(p, "attack_ms", 12) / 1000, release: numberParam(p, "release_ms", 220) / 1000 }); break;
-      case "corrective_eq": filters.push({ kind: "peaking", frequency: numberParam(p, "frequency_hz", 320), q: numberParam(p, "q", 1.1), gain: numberParam(p, "gain_db", -2.7) }); break;
-      case "de_esser": filters.push({ kind: "de_esser", frequency: numberParam(p, "frequency_hz", 6500), gain: p.strength === "high" ? -4 : p.strength === "low" ? -1.5 : -2.5 }); break;
+      case "gate": filters.push({ kind: "gate", range: numberParam(p,"range_db",-10), threshold: numberParam(p, "threshold_db", -52), ratio: numberParam(p,"ratio",20), attack: numberParam(p, "attack_ms", 12) / 1000, release: numberParam(p, "release_ms", 220) / 1000 }); break;
+      case "corrective_eq": filters.push({ kind: "peaking", frequency: numberParam(p, "frequency_hz", 320), q: numberParam(p, "q", 1.1), gain: numberParam(p, "gain_db", -2.7) }); if (p.second_gain_db) filters.push({kind: "peaking", frequency: 480, q: 1.2, gain: -1.2}); break;
+      case "de_esser": filters.push({ kind: "de_esser", frequency: numberParam(p, "frequency_hz", 6500), gain: p.strength === "strong" || p.strength === "high" ? -4 : p.strength === "low" ? -1.5 : -2.5 }); break;
       case "compression_level": filters.push({ kind: "compressor", threshold: numberParam(p, "threshold_db", -22), ratio: numberParam(p, "ratio", 2), attack: numberParam(p, "attack_ms", 12) / 1000, release: numberParam(p, "release_ms", 160) / 1000 }, { kind: "gain", gain: 10 ** (numberParam(p, "makeup_gain_db") / 20) }); break;
       case "tonal_eq": filters.push(
         { kind: "lowshelf", frequency: numberParam(p, "low_hz", 120), q: 0.7, gain: numberParam(p, "low_gain_db") },
@@ -37,7 +37,7 @@ export function buildHammerNativePreviewPlan(rack: HammerStudioRackState): Hamme
       ); break;
       case "tube_saturation": filters.push({ kind: "lowshelf", frequency: 180, q: 0.7, gain: numberParam(p, "warmth") * 2.5 }, { kind: "highshelf", frequency: 8000, q: 0.7, gain: numberParam(p, "air") * 2 }, { kind: "waveshaper", amount: numberParam(p, "amount") }); break;
       case "reverb": filters.push({ kind: "reverb", mix: numberParam(p, "mix"), decaySec: numberParam(p, "decay_sec", 0.55), predelayMs: numberParam(p, "predelay_ms", 12), seed: String(p.seed ?? "hammer-reverb") }); break;
-      case "loudness_normalization": filters.push({ kind: "compressor", threshold: -18, ratio: 1.6, attack: 0.02, release: 0.18 }, { kind: "gain", gain: numberParam(p, "target_lufs") === -16 ? 1.28 : 1.06 }); break;
+      case "loudness_normalization": if (p.static_gain) break; filters.push({ kind: "compressor", threshold: -18, ratio: 1.6, attack: 0.02, release: 0.18 }, { kind: "gain", gain: numberParam(p, "target_lufs") === -16 ? 1.28 : 1.06 }); break;
       case "output_limiter": filters.push({ kind: "limiter", threshold: numberParam(p, "ceiling_dbfs", -1.5), ratio: 20, attack: 0.002, release: 0.08 }); break;
     }
   }

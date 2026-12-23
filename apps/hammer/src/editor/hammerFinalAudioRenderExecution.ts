@@ -5,7 +5,7 @@ import type { HammerMediaBackboneRuntimeSummary } from "../media/hammerMediaBack
 import { executeDialogueAudioRenderWithBackend, type HammerDialogueRenderExecutionResult } from "./hammerAudioProcessingBackend";
 import type { HammerRenderAssemblyResult } from "./hammerRenderAssembly";
 import type { HammerStudioRackState } from "./hammerStudioRack";
-import { buildHammerAudioDspPlan, buildHammerAudioRenderIdentity } from "./hammerAudioDspPlan";
+import { HAMMER_AUDIO_RENDERER_VERSION, buildHammerAudioDspPlan, buildHammerAudioRenderIdentity } from "./hammerAudioDspPlan";
 
 async function sha256Json(value: unknown): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
@@ -38,7 +38,7 @@ export async function executeHammerFinalAudioRender(args: {
 }): Promise<HammerDialogueRenderExecutionResult> {
   const compositionRevision = Math.max(1, args.canonicalGraph?.graph_version ?? 1);
   const compositionFingerprint = await sha256Json({ recording_revision_id: args.recordingRevisionId, timeline_revision: args.timelineRevision, transcript_segments: args.transcriptSegments, studio_rack: args.studioRack, editorial_authority: args.canonicalGraph, render_assembly: args.renderAssembly.export_timeline });
-  const renderPlanFingerprint = await sha256Json({ composition_fingerprint: compositionFingerprint, timeline_segments: buildSegments(args.transcriptSegments, args.renderAssembly), rack: args.studioRack, audio_layers: args.renderAssembly.export_timeline.audio_layers });
+  const renderPlanFingerprint = await sha256Json({ renderer_version: HAMMER_AUDIO_RENDERER_VERSION, composition_fingerprint: compositionFingerprint, timeline_segments: buildSegments(args.transcriptSegments, args.renderAssembly), rack: args.studioRack, audio_layers: args.renderAssembly.export_timeline.audio_layers });
   const renderJobId = `hammer-audio:${renderPlanFingerprint}`;
   const operationFingerprint = await sha256Json({ render_job_id: renderJobId, composition_fingerprint: compositionFingerprint, render_plan_fingerprint: renderPlanFingerprint });
   const masterOperation = args.canonicalGraph?.operations.find((candidate) => candidate.lifecycle === "active" && candidate.instruction.type === "podcast_master_pass");

@@ -1,8 +1,7 @@
-import { handleHammerStudioRackRenderRequest, type HammerRackNativeRunner, type HammerRenderRequestContext } from "../scripts/hammer-studio-rack-render";
+import { handleHammerStudioRackRenderRequest, type HammerRackNativeRunner } from "../scripts/hammer-studio-rack-render";
 import { detectHammerMediaRuntime } from "../scripts/hammer-media-runtime";
 
-// Internal worker entry point only. The caller supplies an authenticated Tongs context,
-// never paths, provider credentials, arbitrary FFmpeg arguments or a client-supplied origin.
+// Internal compute only. No Tongs credentials, filesystem paths or registration rights.
 export async function loadHammerLinuxRunner(): Promise<HammerRackNativeRunner> {
   if (process.platform !== "linux") throw new Error("Forge media worker requires Linux");
   const commandPath = "/app/media-command.mjs";
@@ -21,11 +20,18 @@ export async function loadHammerLinuxRunner(): Promise<HammerRackNativeRunner> {
     runtime: detectHammerMediaRuntime({}, { probeBinary: name => verified.has(name) }) };
 }
 
-export async function renderHammerLinuxAudio(body: unknown, context: Pick<HammerRenderRequestContext,
-  "origin" | "authorization" | "userAuthorization" | "commitFinalAudioMaster">) {
-  if (!context.userAuthorization || !context.origin) throw new Error("Authenticated Tongs audio context required");
-  return handleHammerStudioRackRenderRequest(body, {
-    origin: context.origin, authorization: context.authorization, userAuthorization: context.userAuthorization,
-    commitFinalAudioMaster: context.commitFinalAudioMaster, native: await loadHammerLinuxRunner(),
+
+import { packAudio, unpackAudio } from "./hammer-audio-wire";
+
+export async function computeAudio(input: Buffer) {
+  const { metadata, bytes } = unpackAudio(input);
+  let output: Buffer | undefined;
+  const result = await handleHammerStudioRackRenderRequest(metadata, {
+    origin: "", authorization: null, userAuthorization: null,
+    native: await loadHammerLinuxRunner(),
+    workerInput: { bytes, capture: value => { output = value; } },
   });
+  const data = result.payload.data;
+  if (!output || data?.status !== "processed") throw new Error("Exact render failed.");
+  return packAudio(data, output);
 }

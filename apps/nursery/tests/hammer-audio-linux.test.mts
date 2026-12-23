@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { hammerAudioGateway } from "../server/hammer-audio-gateway";
+import { masterRegistrar } from "../server/hammer-register-master";
+import { createDefaultHammerStudioRackState } from "../../hammer/src/editor/hammerStudioRack";
+import { applyHammerVoicePolishPreset } from "../../hammer/src/editor/hammerVoicePolish";
+import { buildHammerAudioDspPlan, buildHammerAudioRenderIdentity } from "../../hammer/src/editor/hammerAudioDspPlan";
+
+// Run in the offline Linux runtime with the production worker entry and no remote credentials.
+const entry = "/app/server.mjs";
+const token = "disposable-audio-worker-test".repeat(2);
+process.env.FORGE_FFMPEG_DISABLE_LISTEN = "1";
+process.env.FORGE_FFMPEG_NETLIFY_SERVICE_TOKEN_CURRENT = token;
+const { server } = await import(entry);
+await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+const endpoint = "http://127.0.0.1:" + server.address().port;
+const transport: typeof fetch = async (input, init) => {
+  assert.equal(String(input), "https://worker.invalid/render/studio-rack");
+  assert.equal(new Headers(init?.headers).has("x-forge-user-authorization"), false);
+  return fetch(endpoint + "/render/studio-rack", init);
+};
+const hash = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
+const input = Buffer.alloc(44 + 48000 * 4);
+input.write("RIFF"); input.writeUInt32LE(input.length - 8, 4); input.write("WAVEfmt ", 8);
+input.writeUInt32LE(16, 16); input.writeUInt16LE(1, 20); input.writeUInt16LE(1, 22);
+input.writeUInt32LE(48000, 24); input.writeUInt32LE(96000, 28); input.writeUInt16LE(2, 32);
+input.writeUInt16LE(16, 34); input.write("data", 36); input.writeUInt32LE(input.length - 44, 40);
+for (let i = 44; i < input.length; i += 2) input.writeInt16LE(Math.round(5500 * Math.sin(i * .054)), i);
+const rack = createDefaultHammerStudioRackState();
+rack.is_enabled = true;
+rack.voice_polish = applyHammerVoicePolishPreset(rack.voice_polish!, "warm_full");
+const dsp = buildHammerAudioDspPlan(rack);
+const plan = hash("plan");
+const identity = buildHammerAudioRenderIdentity({ sourceIdentity: "recording", timelineIdentity: plan, historyHead: "head", dspFingerprint: dsp.dspFingerprint });
+const body = {
+  workspace_id: "workspace", workpiece_id: "episode", media_kind: "audio", requested_backend: "ffmpeg",
+  timeline_segments: [{segment_id: "segment", start_sec: 0, end_sec: 2}], rack_state: rack, dsp_plan: dsp, render_identity: identity,
+  source_sha256: hash(input), canonical_workpiece_path: "recordings/test.wav", monitor_only: true,
+};
+const id = { render_job_id: "hammer-audio:" + plan, composition_fingerprint: hash("composition"), render_plan_fingerprint: plan };
+const final = { ...body, monitor_only: false, render_purpose: "final", final_audio_identity: {
+  ...id, operation_fingerprint: hash(JSON.stringify(id)), recording_revision_id: "recording", composition_revision: 1,
+  renderer_version: identity.rendererVersion, output_profile_id: "hammer-audio-master-wav-v1",
+}};
+const writes: Buffer[] = [], calls: string[] = [];
+let reject = false;
+const registrar = masterRegistrar({
+  auth: { getUser: async token => ({ data: {user: token === "fixture" ? { id:"actor" } : null}, error: null }) },
+  schema: () => ({ rpc: async (name: string, args: Record<string,unknown>) => {
+    calls.push(name);
+    if (name === "begin_hammer_audio_render") return { data: { disposition:"started" } };
+    assert.equal(args.p_content_hash, hash(writes[0]));
+    return {data: {asset: { id:"asset", content_hash: args.p_content_hash, storage_key:args.p_storage_key,
+      operation_id: args.p_operation_id, operation_fingerprint: args.p_operation_fingerprint,
+      path:args.p_path, bytes:args.p_byte_size, mime_type:args.p_mime_type, storage_bucket:args.p_storage_bucket, workspace_id:"workspace", workpiece_id:"episode" }}};
+  }}),
+}, "Bearer fixture");
+function call(data: unknown, user: string | null = "Bearer fixture", credential = token) {
+  return hammerAudioGateway(new Request("https://app.invalid", data ? {method:"POST",body:JSON.stringify(data)} : {}),
+    {baseUrl:"https://worker.invalid", serviceToken:credential, callerId:"netlify", timeoutMs:120000, maxAttempts:1,retryDelayMs:0},
+    {origin:"https://app.invalid",authorization:null,userAuthorization:user,commitFinalAudioMaster:registrar,
+      tongs:async (url, init) => {
+        assert.equal(new Headers(init.headers).get("x-forge-user-authorization"), "Bearer fixture");
+        if (url.pathname.endsWith("/read-file")) return new Response(new Uint8Array(input));
+        assert.equal(url.pathname, "/tongs/workpieces/episode/commit-file");
+        if (reject) return new Response(null,{status:403});
+        writes.push(Buffer.from(JSON.parse(String(init.body)).bytes_base64,"base64"));
+        return Response.json({ok:true});
+      }},transport);
+}
+try {
+  assert.equal((await call(null)).status,200);
+  assert.equal((await call(body,null)).status,401);
+  assert.equal((await call({...body,local_root_abs:"/tmp"})).status,400);
+  assert.equal((await call({...body,source_sha256:hash("other")})).status,409);
+  assert.equal((await call({...body,dsp_plan:{...dsp,operations:[]}})).status,400);
+  assert.equal((await call(body,"Bearer fixture","x".repeat(48))).status,401);
+  const preview = await (await call(body)).json();
+  assert.ok(preview.data?.monitor_wav, JSON.stringify(preview.error));
+  assert.equal(writes.length,0);
+  reject = true;
+  assert.equal((await call(final)).status,409);
+  assert.equal(calls.length,0);
+  reject = false;
+  const result = await (await call(final)).json();
+  assert.equal(result.data?.canonical_audio_master?.canonical_asset_id,"asset",JSON.stringify(result.error));
+  assert.deepEqual(calls,["begin_hammer_audio_render","commit_hammer_audio_master"]);
+  assert.deepEqual(writes,[Buffer.from(preview.data.monitor_wav,"base64")]);
+  console.log("PASS protected Linux audio preview, final, Tongs fixture and denials");
+} finally { server.close(); }

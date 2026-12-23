@@ -1,5 +1,10 @@
 # forge-ffmpeg
 
+Before building the production target, run `node apps/nursery/scripts/build-hammer-worker.mjs` from the repository root with the locked workspace dependencies installed. This creates the required ignored worker bundle from the same Hammer plans and renderer used for local previews. Rebuild after source changes. Production COPY fails if the bundle is absent. The certification stage remains independent.
+
+Hammer uses GET and POST /render/studio-rack with the rotating Netlify service credential. Only the application gateway authenticates the user, reads canonical Tongs media and commits output. The Linux process receives a length-prefixed plan plus bytes, never the user's credentials. An unavailable engine or rejected receipt cannot authorize registration. The standard worker input cap, function payload, memory and request timeout limits apply. A local test does not establish deployed capacity.
+
+
 This service is a narrow FFmpeg runtime seam for deterministic media transformations used by Forge.
 
 ## Native input and network isolation
