@@ -245,31 +245,11 @@ export function useHammerWorkspaceShellReleasePrep(
         }
       }
 
-      let renderExecution: HammerDialogueRenderExecutionResult;
-      if (!sendArgs.mediaRef) {
-        renderExecution = {
-          status: "skipped",
-          requestedBackend: sendArgs.editableStudioRack.backend_preference,
-          resolvedBackend: "native",
-          mode: "render",
-          message: "No canonical source media is attached to this workpiece. Studio Rack render was skipped.",
-          outputLocalRelpath: null,
-          outputWorkpiecePath: null,
-          outputMimeType: null,
-          outputDurationMs: null,
-          rawResponse: null,
-          exactAudioReceipt: null,
-        };
-      } else {
-        if (!args.recordingRevisionId) {
-          throw new Error("Final audio rendering requires the canonical recording revision.");
-        }
-        renderExecution = await executeHammerFinalAudioRender({ workspaceId: args.workspaceId, workpieceId: args.workpieceId,
-          recordingRevisionId: args.recordingRevisionId, timelineRevision: sendArgs.timelineRevision, mediaRef: sendArgs.mediaRef,
-          preferredPlayback: sendArgs.preferredPlayback, playbackLocalRootAbs: sendArgs.playbackLocalRootAbs,
-          transcriptSegments: sendArgs.editableTranscriptSegments, studioRack: sendArgs.editableStudioRack,
-          canonicalGraph: sendArgs.canonicalGraph, renderAssembly: sendArgs.renderAssembly, runtimeSummary: sendArgs.mediaBackboneRuntime });
-      }
+      const renderExecution = await executeHammerFinalAudioRender({ workspaceId: args.workspaceId, workpieceId: args.workpieceId,
+        recordingRevisionId: args.recordingRevisionId, timelineRevision: sendArgs.timelineRevision, mediaRef: sendArgs.mediaRef,
+        preferredPlayback: sendArgs.preferredPlayback, playbackLocalRootAbs: sendArgs.playbackLocalRootAbs,
+        transcriptSegments: sendArgs.editableTranscriptSegments, studioRack: sendArgs.editableStudioRack,
+        canonicalGraph: sendArgs.canonicalGraph, renderAssembly: sendArgs.renderAssembly, runtimeSummary: sendArgs.mediaBackboneRuntime });
       args.setStudioRackRenderStatus(renderExecution);
 
       const finalAudioMaster = renderExecution.rawResponse?.canonical_audio_master ?? null;

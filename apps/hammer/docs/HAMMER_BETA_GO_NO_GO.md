@@ -94,6 +94,19 @@ Determine whether Hammer is beta-safe for real editorial sessions by validating:
   - Convert the highest-value `proven_with_limitation` cases (`EP01`, `EP04`, `EP07`, and `EP02`) into more fully live operator-path captures where practical.
   - Keep the proof log active during early beta and record any new `quench_*` downstream constraints or operator-facing recovery failures as first-class evidence, not anecdotes.
 
+## Beta backlog
+
+### Eye Contact Correction — Deferred pending improved source recording
+
+Required before external beta. Founder beta and publication of Florida Oranges
+can proceed without eye contact correction.
+
+The geometric correction trial fell short of competitive visual quality.
+Evaluate NVIDIA Maxine Eye Contact NIM using the newly recorded Florida Oranges
+footage. Verify commercial licensing, operating costs and actual correction
+quality before choosing an implementation. Retain the investigation report,
+comparison player and seven videos in the owner's private Eye-Contact folder.
+
 ## Approval Checklist
 
 - [x] 10 real episodes recorded in the proof run log

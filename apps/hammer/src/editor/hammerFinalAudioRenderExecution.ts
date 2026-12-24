@@ -31,11 +31,29 @@ function buildSegments(segments: HammerTranscriptSegment[], renderAssembly: Hamm
 }
 
 export async function executeHammerFinalAudioRender(args: {
-  workspaceId: string; workpieceId: string; recordingRevisionId: string; timelineRevision: string | null;
-  mediaRef: MediaRef; preferredPlayback: { kind: "raw" | "polished" | "none"; local_relpath: string | null; workpiece_path: string | null; mime_type: string | null };
+  workspaceId: string; workpieceId: string; recordingRevisionId: string | null; timelineRevision: string | null;
+  mediaRef: MediaRef | null; preferredPlayback: { kind: "raw" | "polished" | "none"; local_relpath: string | null; workpiece_path: string | null; mime_type: string | null };
   playbackLocalRootAbs: string | null; transcriptSegments: HammerTranscriptSegment[]; studioRack: HammerStudioRackState;
   canonicalGraph: HammerEditorialAuthorityGraph | null; renderAssembly: HammerRenderAssemblyResult; runtimeSummary: HammerMediaBackboneRuntimeSummary;
 }): Promise<HammerDialogueRenderExecutionResult> {
+  if (!args.mediaRef) {
+    return {
+      status: "skipped",
+      requestedBackend: args.studioRack.backend_preference,
+      resolvedBackend: "native",
+      mode: "render",
+      message: "No canonical source media is attached to this workpiece. Studio Rack render was skipped.",
+      outputLocalRelpath: null,
+      outputWorkpiecePath: null,
+      outputMimeType: null,
+      outputDurationMs: null,
+      rawResponse: null,
+      exactAudioReceipt: null,
+    };
+  }
+  if (!args.recordingRevisionId) {
+    throw new Error("Final audio rendering requires the canonical recording revision.");
+  }
   const compositionRevision = Math.max(1, args.canonicalGraph?.graph_version ?? 1);
   const compositionFingerprint = await sha256Json({ recording_revision_id: args.recordingRevisionId, timeline_revision: args.timelineRevision, transcript_segments: args.transcriptSegments, studio_rack: args.studioRack, editorial_authority: args.canonicalGraph, render_assembly: args.renderAssembly.export_timeline });
   const renderPlanFingerprint = await sha256Json({ renderer_version: HAMMER_AUDIO_RENDERER_VERSION, composition_fingerprint: compositionFingerprint, timeline_segments: buildSegments(args.transcriptSegments, args.renderAssembly), rack: args.studioRack, audio_layers: args.renderAssembly.export_timeline.audio_layers });
