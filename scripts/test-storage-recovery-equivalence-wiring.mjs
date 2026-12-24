@@ -126,8 +126,7 @@ test('exact-route validators and effective six-control implementation retain ori
     const normalized = bytes => bytes.toString('utf8').replaceAll('\r\n', '\n');
     let expected = normalized(original);
     if (path === 'packages/tongs/src/workpiece-commit-api.ts') {
-      // Only the reviewed Hammer playback methods changed. Keep the exact
-      // original prefix and suffix and pin the replacement bytes to Git.
+      // Reconstruct the reviewed Hammer playback successor from the original.
       const playback = normalized(execFileSync('git', ['show',
         `56c7857147f4662bbb4e08d8e6345c761489ebb9:${path}`],
         {maxBuffer: 8 * 1024 * 1024, env: {...process.env, GIT_OPTIONAL_LOCKS: '0'}}));
@@ -138,6 +137,19 @@ test('exact-route validators and effective six-control implementation retain ori
       assert.ok(playback.startsWith('  private async registeredOriginalSha256(', start));
       expected = expected.slice(0, start) + playback.slice(start, replacementEnd) + expected.slice(end);
       assert.ok(expected === playback, 'Playback successor must leave every other byte unchanged');
+      // The Kernel 14 successor guards render job writes against stale revisions.
+      // Pin both edits literally and compare the complete file at both revisions.
+      const render = normalized(execFileSync('git', ['show',
+        `259ea8b6b1b0cf6349cee2835fd0ee10f8d9cb06:${path}`],
+        {maxBuffer: 8 * 1024 * 1024, env: {...process.env, GIT_OPTIONAL_LOCKS: '0'}}));
+      expected = playback.replace('    const usesHammerV2 = Boolean(', `    if (input.render_jobs && input.expected_revision_updated_at && revision.updated_at !== input.expected_revision_updated_at) {
+      throw new HttpError(409, "composition_revision_conflict", "The recording changed before video preparation.");
+    }
+    const usesHammerV2 = Boolean(`).replace(
+        '    if (input.composition_v2 && input.expected_revision_updated_at)',
+        '    if ((input.composition_v2 || input.render_jobs) && input.expected_revision_updated_at)',
+      );
+      assert.ok(expected === render, 'Render job guards must leave every other byte unchanged');
     }
     assert.ok(normalized(readFileSync(path)) === expected, path);
   }
