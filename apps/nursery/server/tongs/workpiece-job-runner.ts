@@ -1,3 +1,5 @@
+import { requestHammerVideoMaster } from "./hammer-video-transport";
+import { buildBackgroundTimeline, backgroundRenderBody } from "./hammer-background-timeline";
 import crypto from "node:crypto";
 import { resolveHammerRenderPayload } from "../../../../packages/tongs/src/server/hammer-render-authority";
 import { compileHammerRenderPlan } from "../../../hammer/src/composition/hammerRenderPlanV1";
@@ -25,7 +27,6 @@ import {
 } from "../../../hammer/src/lib/hammerVisualPlacements";
 import { detectHammerMediaRuntime } from "../../scripts/hammer-media-runtime";
 import {
-  buildHammerForgeFfmpegRequestHeaders,
   readHammerForgeFfmpegClientConfig,
   transcodeToWorkingWavWithForgeFfmpeg,
 } from "../../scripts/hammer-forge-ffmpeg-client";
@@ -77,10 +78,12 @@ const NEAR_SILENT_RMS_DBFS_THRESHOLD = -52;
 const MIN_USABLE_AUDIO_DURATION_SEC = 0.35;
 
 async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): Promise<Record<string, unknown>> {
+  let timeline!: ReturnType<typeof buildBackgroundTimeline>;
   const payload = await resolveHammerRenderPayload(deps.service.supabase, "forge-workpieces", job.workspace_id, job.workpiece_id, job.requested_by, job.payload_json,
     (composition, fingerprint) => {
       const plan = compileHammerRenderPlan(composition as Parameters<typeof compileHammerRenderPlan>[0]);
       if (plan.fingerprint !== fingerprint) throw new Error("Final render plan does not match its committed composition.");
+      timeline = buildBackgroundTimeline(composition as Parameters<typeof compileHammerRenderPlan>[0], plan);
     });
   if (!payload) throw new Error("Final video render payload is missing.");
   const required = (key: string): string => {
@@ -132,22 +135,31 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
     ]);
     const client = readHammerForgeFfmpegClientConfig();
     if (!client) throw new Error("Forge media runtime is not configured for final video rendering.");
-    const response = await fetch(`${client.baseUrl}/render/background-effect`, { method: "POST", headers: buildHammerForgeFfmpegRequestHeaders(client, { "content-type": "application/json" }), body: JSON.stringify({ source_base64: Buffer.from(source.bytes).toString("base64"), audio_master_base64: Buffer.from(audio).toString("base64"), replacement_asset_base64: replacement ? Buffer.from(replacement).toString("base64") : undefined, plan: effectPlan }), signal: AbortSignal.timeout(Math.max(client.timeoutMs, 30 * 60_000)) });
-    if (!response.ok) throw new Error(`Forge final video render failed (${response.status}).`);
-    const output = Buffer.from(await response.arrayBuffer());
-    const encodedEvidence = response.headers.get("x-forge-render-evidence");
+    const visuals: Uint8Array[] = [];
+    for (const asset of timeline.assets) {
+      const stored = await resolveReadyWorkpieceAssetStorage(deps.service.supabase, job.workspace_id, job.workpiece_id,
+        asset.id, null, asset.image ? "image/" : "video/");
+      visuals.push(await downloadAssetStorageBytes(deps.service.supabase, stored.storage_bucket, stored.storage_key));
+    }
+    const { output, encodedEvidence } = await requestHammerVideoMaster(client,
+      backgroundRenderBody(timeline, effectPlan, source.bytes, audio, replacement, visuals));
     const evidence = encodedEvidence ? readJsonObject(JSON.parse(Buffer.from(encodedEvidence, "base64url").toString("utf8"))) : null;
     if (!evidence) throw new Error("Forge final video render returned no verified evidence.");
     const fps = Number(evidence.fps); const frameCount = Number(evidence.frame_count); const width = Number(evidence.width); const height = Number(evidence.height);
-    if (!(fps > 0 && frameCount > 0 && width > 0 && height > 0)) throw new Error("Forge final video render evidence is invalid.");
+    if (fps !== 30 || frameCount !== timeline.clips.at(-1)?.end || evidence.model_sha256 !== segmentationAuthority.model_sha256 || !(width > 0 && height > 0)) throw new Error("Forge final video render evidence is invalid.");
     const contentHash = crypto.createHash("sha256").update(output).digest("hex");
     const outputPath = `hammer/renders/video/${operationId}.mp4`; const storageKey = `workpieces/${job.workpiece_id}/${outputPath}`;
     const uploaded = await deps.service.supabase.storage.from("forge-workpieces").upload(storageKey, output, { contentType: "video/mp4", upsert: false });
-    if (uploaded.error && !/already exists/i.test(uploaded.error.message)) throw new Error(uploaded.error.message);
+    if (uploaded.error) {
+      if (!/already exists/i.test(uploaded.error.message)) throw new Error(uploaded.error.message);
+      const existing = await downloadAssetStorageBytes(deps.service.supabase, "forge-workpieces", storageKey);
+      if (!output.equals(existing)) throw new Error("Existing video master conflicts with the rendered bytes.");
+    }
     possibleExternalCommit = true;
     const acknowledged = crypto.createHash("sha256").update(JSON.stringify({ operation_id: operationId, asset_hash: contentHash, render_plan_fingerprint: renderPlanFingerprint })).digest("hex");
     const committed = await rpc.rpc("commit_hammer_video_master", { p_operation_id: operationId, p_operation_fingerprint: operationFingerprint, p_attempt_id: attemptId, p_path: outputPath, p_mime_type: "video/mp4", p_byte_size: output.byteLength, p_content_hash: contentHash, p_storage_bucket: "forge-workpieces", p_storage_key: storageKey, p_duration_ms: Math.round(frameCount * 1000 / fps), p_width: width, p_height: height, p_fps: fps, p_render_evidence: { ...evidence, recording_revision_id: recordingRevisionId, audio_master_asset_id: audioMasterAssetId, replacement_asset_id: replacementAssetId }, p_acknowledged_result_fingerprint: acknowledged });
     if (committed.error) throw new Error(committed.error.message ?? "Final video master commit failed.");
+    if (readJsonObject(committed.data)?.disposition !== "committed") throw new Error("Video registration was rejected.");
     return { operation_id: operationId, attempt_id: attemptId, content_hash: contentHash, receipt: committed.data };
   } catch (error) {
     await rpc.rpc("fail_hammer_video_render", { p_operation_id: operationId, p_operation_fingerprint: operationFingerprint, p_attempt_id: attemptId, p_failure_code: "final_video_render_failed", p_failure_message: error instanceof Error ? error.message : "Final video render failed.", p_outcome_unknown: possibleExternalCommit });

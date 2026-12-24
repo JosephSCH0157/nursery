@@ -13673,6 +13673,9 @@ export class TongsCommitService {
     const writtenBy = normalizeWrittenBy(input.written_by);
     const nowIso = new Date().toISOString();
 
+    if (input.render_jobs && input.expected_revision_updated_at && revision.updated_at !== input.expected_revision_updated_at) {
+      throw new HttpError(409, "composition_revision_conflict", "The recording changed before video preparation.");
+    }
     const usesHammerV2 = Boolean(
       input.composition_v2 ||
         input.media_provenance ||
@@ -13913,7 +13916,7 @@ export class TongsCommitService {
       .eq("workspace_id", workspaceId)
       .eq("workpiece_id", workpieceId)
       .eq("id", revisionId);
-    if (input.composition_v2 && input.expected_revision_updated_at)
+    if ((input.composition_v2 || input.render_jobs) && input.expected_revision_updated_at)
       updateQuery = updateQuery.eq(
         "updated_at",
         input.expected_revision_updated_at,

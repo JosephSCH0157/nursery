@@ -9,6 +9,10 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+export function kernelSigma(radius: number, longEdge: number): number {
+  return clamp(radius, 0, 64) * longEdge / (3 * 960);
+}
+
 function buildMatteCanvas(args: { matte: ForegroundMatte; featherPx: number }): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = args.matte.width;
@@ -51,6 +55,9 @@ export class BackgroundBlurRenderer implements BackgroundEffectRenderer {
   private backgroundCanvas: HTMLCanvasElement | null = null;
   private matteCanvas: HTMLCanvasElement | null = null;
 
+  private cachedMatte?: ForegroundMatte;
+  private cachedFeather?: number;
+
   public render(args: {
     source: CanvasImageSource;
     matte: ForegroundMatte;
@@ -59,7 +66,6 @@ export class BackgroundBlurRenderer implements BackgroundEffectRenderer {
     geometry?: HammerPreviewContentGeometry | null;
   }): BackgroundEffectFrameResult {
     const started = nowMs();
-    const warnings: string[] = [];
 
     if (!args.settings.enabled) {
       return { compositingMs: 0, droppedFrame: false, degradedReason: "disabled", warnings: [] };
@@ -97,7 +103,8 @@ export class BackgroundBlurRenderer implements BackgroundEffectRenderer {
 
     const blurPx = clamp(args.settings.blurPx, 0, 64);
     if (blurPx <= 0.1) {
-      warnings.push("blur_px_zero");
+      drawSourceContained({ ctx: outputCtx, source: args.source, destWidth: w, destHeight: h, geometry });
+      return { compositingMs: nowMs() - started, droppedFrame: false, degradedReason: null, warnings: [] };
     }
 
     if (!this.subjectCanvas || this.subjectCanvas.width !== w || this.subjectCanvas.height !== h) {
@@ -105,19 +112,23 @@ export class BackgroundBlurRenderer implements BackgroundEffectRenderer {
       this.subjectCanvas.width = w;
       this.subjectCanvas.height = h;
     }
-    if (!this.backgroundCanvas || this.backgroundCanvas.width !== w || this.backgroundCanvas.height !== h) {
-      this.backgroundCanvas = document.createElement("canvas");
-      this.backgroundCanvas.width = w;
-      this.backgroundCanvas.height = h;
-    }
-    if (!this.matteCanvas || this.matteCanvas.width !== args.matte.width || this.matteCanvas.height !== args.matte.height) {
+
+    // Filter the soft layer only. Keep the presenter at full canvas resolution.
+    const { dx, dy, dw, dh } = geometry.contentRect;
+    const scale = Math.min(1, (blurPx >= 10 ? 480 : 960) / Math.max(dw, dh));
+    const bw = Math.max(1, Math.round(dw * scale));
+    const bh = Math.max(1, Math.round(dh * scale));
+    this.backgroundCanvas ??= document.createElement("canvas");
+    if (this.backgroundCanvas.width !== bw) this.backgroundCanvas.width = bw;
+    if (this.backgroundCanvas.height !== bh) this.backgroundCanvas.height = bh;
+    if (!this.matteCanvas || this.cachedMatte !== args.matte || this.cachedFeather !== args.settings.edgeFeatherPx) {
       this.matteCanvas = buildMatteCanvas({ matte: args.matte, featherPx: args.settings.edgeFeatherPx });
-    } else {
-      this.matteCanvas = buildMatteCanvas({ matte: args.matte, featherPx: args.settings.edgeFeatherPx });
+      this.cachedMatte = args.matte;
+      this.cachedFeather = args.settings.edgeFeatherPx;
     }
 
-    const subjCtx = this.subjectCanvas.getContext("2d", { willReadFrequently: true });
-    const bgCtx = this.backgroundCanvas.getContext("2d", { willReadFrequently: true });
+    const subjCtx = this.subjectCanvas.getContext("2d");
+    const bgCtx = this.backgroundCanvas.getContext("2d");
     if (!subjCtx || !bgCtx) {
       return { compositingMs: 0, droppedFrame: true, degradedReason: "canvas_2d_unavailable", warnings: [] };
     }
@@ -133,26 +144,18 @@ export class BackgroundBlurRenderer implements BackgroundEffectRenderer {
     if (!subjectRect) {
       return { compositingMs: 0, droppedFrame: true, degradedReason: "canvas_size_unavailable", warnings: [] };
     }
+    bgCtx.clearRect(0, 0, bw, bh);
+    bgCtx.save();
+    bgCtx.filter = "blur(" + kernelSigma(blurPx, Math.max(bw, bh)).toFixed(3) + "px)";
+    bgCtx.drawImage(this.subjectCanvas, dx, dy, dw, dh, 0, 0, bw, bh);
+    bgCtx.restore();
+
     subjCtx.globalCompositeOperation = "destination-in";
     drawSourceInContentRect({ ctx: subjCtx, source: this.matteCanvas, rect: geometry.contentRect });
     subjCtx.globalCompositeOperation = "source-over";
 
-    bgCtx.clearRect(0, 0, w, h);
-    bgCtx.save();
-    bgCtx.filter = blurPx > 0.1 ? `blur(${blurPx.toFixed(1)}px)` : "none";
-    drawSourceContained({
-      ctx: bgCtx,
-      source: args.source,
-      destWidth: w,
-      destHeight: h,
-      clear: false,
-      clipToContent: true,
-      geometry,
-    });
-    bgCtx.restore();
-
     outputCtx.clearRect(0, 0, w, h);
-    outputCtx.drawImage(this.backgroundCanvas, 0, 0, w, h);
+    outputCtx.drawImage(this.backgroundCanvas, dx, dy, dw, dh);
     outputCtx.drawImage(this.subjectCanvas, 0, 0, w, h);
 
     const finished = nowMs();
@@ -160,7 +163,7 @@ export class BackgroundBlurRenderer implements BackgroundEffectRenderer {
       compositingMs: Math.max(0, Math.round((finished - started) * 10) / 10),
       droppedFrame: false,
       degradedReason: null,
-      warnings: [...new Set([...args.matte.metadata.warnings, ...warnings])],
+      warnings: [...new Set(args.matte.metadata.warnings)],
     };
   }
 }

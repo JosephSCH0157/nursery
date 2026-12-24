@@ -89,7 +89,40 @@ test('actual protected routes preserve media and reject inert indirection before
     for(const route of ['/probe/media','/transcode/wav','/derive/poster']){
       const denied=await send(route,Buffer.from('#EXTM3U\n#EXT-X-VERSION:3\n'),'control.mp4');assert.equal(denied.status,415);
     }
+    // Exercise the production binary upload, WebM timestamps and a real
+    // registered-format overlay through the same protected endpoint.
+    const video = await readFile(webmFile);
+    const parts = [video, wav, Buffer.alloc(0), png.stdout];
+    const header = Buffer.from(JSON.stringify({
+      plan: {effect_kind:'blur', settings_v1:{blur_px:14,edge_feather_px:3,subject_expansion_px:5,temporal_smoothing:0.25},
+        export_authority:{model_sha256:process.env.FORGE_SEGMENTATION_MODEL_SHA256,
+          failure_policy:'fail_closed',confidence_threshold:0.35,frame_policy:{fps:30}}},
+      timeline: {images:[true], clips:[{start:0,end:12,offset:0,asset:-1}],
+        layers:[{asset:0, start:3, end:9, offset:0, rect:[0,0,50,50]}]},
+      lengths:parts.map(part => part.length),
+    }));
+    const prefix=Buffer.alloc(4);
+    prefix.writeUInt32BE(header.length);
+    const body=Buffer.concat([prefix,header,...parts]);
+    const sendBinary=data=>fetch(endpoint+'/render/background-effect',{method:'POST',headers:{
+      authorization:'Bearer '+process.env.FORGE_FFMPEG_NETLIFY_SERVICE_TOKEN_CURRENT,
+      'content-type':'application/vnd.forge.background-v1',
+    },body:data});
+    const truncated=await sendBinary(body.subarray(0,-1));
+    assert.equal(truncated.status,400);
     const renderDenied=await send('/render/background-effect',JSON.stringify({plan:{},source_base64:Buffer.from('inert unsupported source').toString('base64')}));assert.equal(renderDenied.status,415);
+    const binary=await sendBinary(body);
+    if (binary.status !== 200) assert.fail(await binary.text());
+    const proof=JSON.parse(Buffer.from(binary.headers.get('x-forge-render-evidence'),'base64url'));
+    assert.equal(proof.frame_count,12);
+    const pixels=spawnSync('/usr/bin/ffmpeg',['-v','error','-f','mov','-i','pipe:0','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],
+      {input:Buffer.from(await binary.arrayBuffer()),timeout:15000});
+    assert.equal(pixels.status,0,pixels.stderr.toString());
+    assert.equal(pixels.stdout.length,12*64*64*3);
+    for(let i=0;i<12;i++){
+      const offset=(i*64*64+16*64+16)*3;
+      assert.equal(pixels.stdout[offset+1]>pixels.stdout[offset+2],i>=3 && i<9);
+    }
     const anonymous=await fetch(endpoint+'/probe/media',{method:'POST',body:media});assert.equal(anonymous.status,401);
   }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(dir,{recursive:true,force:true});}
 });

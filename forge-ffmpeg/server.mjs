@@ -1,3 +1,5 @@
+import { createReadStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -105,13 +107,17 @@ async function stageMediaInput(bytes,directory,stem,options) {
   await fsPromises.writeFile(filePath,bytes,{mode:0o600});
   return {...type,path:filePath};
 }
-async function inspectMediaFile(input) {
+async function inspectMediaFile(input, withColor = false) {
   const result = await runCommand(
     "ffprobe",
     ["-v", "error", ...mediaInputArgs(input), "-show_streams", "-show_format", "-of", "json", input.path],
     Math.min(FFMPEG_TIMEOUT_MS, 30_000),
   );
-  return parseFfprobeMedia(JSON.parse(result.stdout));
+  const data = JSON.parse(result.stdout);
+  const inspection = parseFfprobeMedia(data);
+  if (!withColor) return inspection;
+  const stream = data.streams.find(s => s.codec_type === "video");
+  return { ...inspection, bt709: stream.color_space === "bt709", fullRange: stream.color_range === "pc" };
 }
 
 function assertDurationWithinLimit(inspection, maximumDurationMs, routeLabel) {
@@ -244,43 +250,168 @@ function decodeBase64Field(payload, field, required = true) {
   return bytes;
 }
 
+// Versioned binary transport avoids base64 and whole-episode JSON copies.
+// Explicit operator limits always take precedence over the binary default.
+const binaryLimit = readPositiveInteger(process.env.MAX_BACKGROUND_EFFECT_INPUT_BYTES)
+  ?? readPositiveInteger(process.env.MAX_INPUT_BYTES) ?? 192 * 1024 * 1024;
+
+export function unpackBackgroundRender(body, total = body.length) {
+  const invalid = () => Object.assign(new Error("Invalid background render envelope."), { statusCode: 400 });
+  if (body.length < 4) throw invalid();
+  const size = body.readUInt32BE(0);
+  if (!size || size > 1024 * 1024 || size + 4 > body.length) throw invalid();
+  let header;
+  try { header = JSON.parse(body.toString("utf8", 4, 4 + size)); } catch { throw invalid(); }
+  if (!Array.isArray(header?.lengths) || header.lengths.length < 3 || header.lengths.length > 67) throw invalid();
+  let cursor = 4 + size;
+  const parts = header.lengths.map((length, i) => {
+    if (!Number.isSafeInteger(length) || length < 0 || (!length && i !== 2) || cursor + length > total) throw invalid();
+    cursor += length;
+    return length;
+  });
+  const t = header.timeline;
+  if (cursor !== total || !Array.isArray(t?.clips) || !t.clips.length || t.clips.length > 2048
+      || !Array.isArray(t.layers) || t.layers.length > 512 || !Array.isArray(t.images)
+      || t.images.length !== parts.length - 3 || t.images.some(i => typeof i !== "boolean")) throw invalid();
+  let end = 0;
+  for (const clip of t.clips) {
+    if (!clip || clip.start !== end || !Number.isInteger(clip.end) || clip.end <= end || clip.end > 216000
+        || !Number.isInteger(clip.offset) || clip.offset < 0 || clip.offset >= 216000
+        || !Number.isInteger(clip.asset) || clip.asset < -1 || clip.asset >= t.images.length || t.images[clip.asset]) throw invalid();
+    end = clip.end;
+  }
+  for (const layer of t.layers) {
+    if (!layer || !Number.isInteger(layer.asset) || layer.asset < 0 || layer.asset >= t.images.length
+        || !Number.isInteger(layer.start) || !Number.isInteger(layer.end) || layer.start < 0 || layer.end > end
+        || layer.start >= layer.end || !Number.isInteger(layer.offset) || layer.offset < 0 || layer.offset >= 216000
+        || !Array.isArray(layer.rect) || layer.rect.length !== 4
+        || layer.rect.some(v => !Number.isFinite(v) || v < 0 || v > 100)) throw invalid();
+  }
+  return { plan: header.plan, timeline: header.timeline, parts };
+}
+
+// Stage one part at a time. The request may contain both a long VP9 recording
+// and a PCM master; neither needs to remain resident during segmentation.
+async function stageBinaryRender(req, directory) {
+  const total = Number(req.headers["content-length"]);
+  if (!Number.isSafeInteger(total) || total < 4)
+    throw Object.assign(new Error("A render content length is required."), { statusCode: 400 });
+  if (total > binaryLimit) throw Object.assign(new Error("Render request too large."), { statusCode: 413 });
+  const chunks = req.iterator({ destroyOnReturn: false });
+  let buffer = Buffer.alloc(0);
+  async function* take(count) {
+    while (count > 0) {
+      if (!buffer.length) {
+        const next = await chunks.next();
+        if (next.done) throw Object.assign(new Error("Incomplete render upload."), { statusCode: 400 });
+        buffer = next.value;
+        req.forgeContext.inputBytes += buffer.length;
+      }
+      const piece = buffer.subarray(0, count);
+      buffer = buffer.subarray(piece.length);
+      count -= piece.length;
+      yield piece;
+    }
+  }
+  async function read(count) {
+    const pieces = [];
+    for await (const piece of take(count)) pieces.push(piece);
+    return Buffer.concat(pieces);
+  }
+  try {
+    const prefix = await read(4);
+    const size = prefix.readUInt32BE();
+    if (size > 1024 * 1024 || size + 4 > total)
+      throw Object.assign(new Error("Invalid render header."), { statusCode: 400 });
+    const payload = unpackBackgroundRender(Buffer.concat([prefix, await read(size)]), total);
+    const files = [];
+    for (const [index, length] of payload.parts.entries()) {
+      if (!length) { files.push(null); continue; }
+      const head = await read(Math.min(length, 376));
+      const type = identifyMedia(head, { wavOnly: index === 1, image: index === 2 || payload.timeline.images[index - 3] === true });
+      const file = path.join(directory, "part-" + index + type.extension);
+      const handle = await fsPromises.open(file, "wx", 0o600);
+      try {
+        await handle.writeFile(head);
+        for await (const chunk of take(length - head.length)) await handle.writeFile(chunk);
+      } finally { await handle.close(); }
+      files.push({ ...type, path: file });
+    }
+    return { payload, files };
+  } finally { await chunks.return(); }
+}
+
+async function stageLegacyRender(req, directory) {
+  const body = await readRequestBuffer(req, MAX_BACKGROUND_EFFECT_INPUT_BYTES);
+  const payload = JSON.parse(body.toString("utf8"));
+  const source = decodeBase64Field(payload, "source_base64");
+  const audio = decodeBase64Field(payload, "audio_master_base64", false);
+  const replacement = decodeBase64Field(payload, "replacement_asset_base64", false);
+  return { payload, files: [
+    await stageMediaInput(source, directory, "source"),
+    audio && await stageMediaInput(audio, directory, "audio-master", { wavOnly: true }),
+    replacement && await stageMediaInput(replacement, directory, "replacement", { image: true }),
+  ] };
+}
+
 async function handleBackgroundEffectRender(req, res) {
   try {
-    const body = await readRequestBuffer(req, MAX_BACKGROUND_EFFECT_INPUT_BYTES);
-    const payload = JSON.parse(body.toString("utf8"));
-    if (!payload?.plan || typeof payload.plan !== "object") throw Object.assign(new Error("plan is required."), { statusCode: 400 });
-    const source = decodeBase64Field(payload, "source_base64");
-    const audio = decodeBase64Field(payload, "audio_master_base64", false);
-    const replacement = decodeBase64Field(payload, "replacement_asset_base64", false);
-    const output = await withTempDir(async (tempDir) => {
-      const input=await stageMediaInput(source,tempDir,'source');
-      const sourcePath=input.path;
-      const audioPath=audio?(await stageMediaInput(audio,tempDir,'audio-master',{wavOnly:true})).path:null;
-      const replacementPath=replacement?(await stageMediaInput(replacement,tempDir,'replacement',{image:true})).path:null;
+    const binary = req.headers["content-type"] === "application/vnd.forge.background-v1";
+    await withTempDir(async (tempDir) => {
+      const { payload, files } = await (binary ? stageBinaryRender : stageLegacyRender)(req, tempDir);
+      if (!payload?.plan || typeof payload.plan !== "object") throw Object.assign(new Error("plan is required."), { statusCode: 400 });
+      const [input, audio, replacement, ...layers] = files;
+      const sourcePath = input.path;
+      const audioPath = audio?.path;
+      const replacementPath = replacement?.path;
       const planPath = path.join(tempDir, "background-effect-plan.json");
       const outputPath = path.join(tempDir, "video-master.mp4");
-      const sourceInspection = await inspectMediaFile(input);
+      const sourceInspection = await inspectMediaFile(input, true);
       assertDurationWithinLimit(sourceInspection, MAX_BACKGROUND_EFFECT_DURATION_MS, "Background-effect render");
-      await fsPromises.writeFile(planPath, JSON.stringify(payload.plan));
-      const args = ["background-effects-render.py", "--input", sourcePath, "--output", outputPath, "--plan", planPath];
+      const plan = { ...payload.plan };
+      delete plan.timeline;
+      if (binary) {
+        const assets = [];
+        for (const [index, staged] of layers.entries()) {
+          const image = payload.timeline?.images?.[index] === true;
+          if (!image) assertDurationWithinLimit(await inspectMediaFile(staged), MAX_BACKGROUND_EFFECT_DURATION_MS, "Video layer");
+          assets.push({ format: staged.format, path: staged.path, image });
+        }
+        plan.timeline = { ...payload.timeline, assets };
+      }
+      await fsPromises.writeFile(planPath, JSON.stringify(plan));
+      const args = ["background-effects-render.py", "--input", sourcePath, "--output", outputPath, "--plan", planPath,
+        "--container", input.format, "--width", String(sourceInspection.width), "--height", String(sourceInspection.height)];
+      if (sourceInspection.bt709) args.push("--bt709");
+      if (sourceInspection.fullRange) args.push("--full-range");
       if (audioPath) args.push("--audio", audioPath);
       if (replacementPath) args.push("--replacement", replacementPath);
       const executed = await runCommand("python", args, BACKGROUND_EFFECT_TIMEOUT_MS);
       const report = JSON.parse(executed.stdout.trim());
       if (!report?.ok || !report.evidence) throw new Error("Background-effect renderer returned invalid evidence.");
-      const bytes = await fsPromises.readFile(outputPath);
-      assertOutputWithinLimit(bytes, MAX_BACKGROUND_EFFECT_OUTPUT_BYTES, "Background-effect render");
-      return { bytes, evidence: report.evidence };
+      const probe = await runCommand("ffprobe", ["-v", "error", ...mediaInputArgs({ format: "mov" }),
+        "-show_streams", "-show_format", "-of", "json", outputPath], Math.min(FFMPEG_TIMEOUT_MS, 30_000));
+      const inspection = JSON.parse(probe.stdout);
+      const verified = parseFfprobeMedia(inspection);
+      const expected = report.evidence.frame_count / report.evidence.fps;
+      if (!inspection.streams.every(stream => Math.abs(Number(stream.duration) - expected) <= 0.05
+        && Math.abs(Number(stream.start_time)) <= 0.035)) throw new Error("Video and audio durations do not agree.");
+      if ((audio && !verified.has_audio) || verified.width !== report.evidence.width || verified.height !== report.evidence.height
+          || Math.abs(verified.duration_ms - report.evidence.frame_count * 1000 / report.evidence.fps) > 50)
+        throw new Error("Background render output does not match its frame or audio evidence.");
+      const { size } = await fsPromises.stat(outputPath);
+      assertOutputWithinLimit({ byteLength: size }, MAX_BACKGROUND_EFFECT_OUTPUT_BYTES, "Background-effect render");
+      res.writeHead(200, {
+        "content-type": "video/mp4",
+        "content-length": size,
+        "cache-control": "no-store",
+        "x-forge-request-id": req.forgeContext.requestId,
+        "x-forge-render-evidence": Buffer.from(JSON.stringify(report.evidence)).toString("base64url"),
+      });
+      await pipeline(createReadStream(outputPath), res);
     });
-    res.writeHead(200, {
-      "content-type": "video/mp4",
-      "content-length": output.bytes.byteLength,
-      "cache-control": "no-store",
-      "x-forge-request-id": req.forgeContext.requestId,
-      "x-forge-render-evidence": Buffer.from(JSON.stringify(output.evidence)).toString("base64url"),
-    });
-    res.end(output.bytes);
   } catch (error) {
+    if (res.headersSent) return res.destroy();
     sendJson(res, error.statusCode ?? 500, { ok: false, error: { message: error.message, stderr: error.stderr ?? null } });
   }
 }

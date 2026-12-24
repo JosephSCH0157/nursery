@@ -1,3 +1,4 @@
+import { executeBackgroundVideo } from "./hammerBackgroundVideoExecution";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { HammerPreparedNextStepActionId } from "./hammerPreparedHandoff";
@@ -281,7 +282,16 @@ export function useHammerWorkspaceShellReleasePrep(
       const exactReceiptValidation = validateHammerExactAudioReleaseReceipt({ receipt: renderExecution.exactAudioReceipt, plan: exactPlan, renderIdentity: renderExecution.exactAudioReceipt?.renderIdentity ?? { sourceIdentity: "missing", timelineIdentity: "missing", historyHead: "missing", dspFingerprint: "missing", rendererVersion: "missing", algorithmVersions: {}, renderFingerprint: "missing" }, canonicalAssetId: finalAudioMaster.canonical_asset_id, contentHash: finalAudioMaster.canonical_content_hash, renderFingerprint: finalAudioMaster.render_fingerprint, receiptFingerprint: finalAudioMaster.exact_audio_receipt_fingerprint });
       if (!exactReceiptValidation.ok) throw new Error(exactReceiptValidation.reasons.map((reason) => reason.label).join(" "));
 
+      const blur = renderAssemblySnapshot.export_timeline.visual_layers.some(layer =>
+        layer.kind === "background_effect" && layer.meta?.effect_kind === "blur");
+      const finalVideoMaster = blur && releasePrepPackageSnapshot.release_profile_authority.profile === "video_episode"
+        && args.recordingRevisionId && canonicalGraphSnapshot && sendArgs.mediaRef?.sha256
+        ? await executeBackgroundVideo({ workspaceId: args.workspaceId, workpieceId: args.workpieceId,
+          recordingRevisionId: args.recordingRevisionId, audioMasterAssetId: finalAudioMaster.canonical_asset_id,
+          graph: canonicalGraphSnapshot, timeline: renderAssemblySnapshot.export_timeline, sourceSha: sendArgs.mediaRef.sha256 })
+        : null;
       const preparedPackage = buildHammerPreparedReleasePackage({
+        finalVideoMaster,
         current: releasePrepPackageSnapshot,
         timelineRevision: timelineRevisionSnapshot,
         recordingRevisionId: args.recordingRevisionId,
@@ -299,6 +309,7 @@ export function useHammerWorkspaceShellReleasePrep(
       }
 
       const quenchPacket = buildHammerQuenchReleasePacket({
+        finalVideoMaster,
         releasePrepPackage: releasePrepPackageSnapshot,
         readinessGate: sendArgs.readinessGate,
         preparedAt: preparedPackage.preparedAt,

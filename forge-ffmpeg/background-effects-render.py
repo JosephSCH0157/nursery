@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+from contextlib import contextmanager
 import json
 import os
 import stat
@@ -47,7 +48,9 @@ def refine(mask: np.ndarray, settings: dict, previous: np.ndarray | None) -> np.
 
 def background(frame: np.ndarray, effect: str, settings: dict, replacement: np.ndarray | None) -> np.ndarray:
     if effect == "blur":
-        radius = max(1, min(64, int(settings.get("blur_px", 8))))
+        radius = max(0, min(64, int(settings.get("blur_px", 8))))
+        if not radius:
+            return frame
         size = radius * 2 + 1
         return cv2.GaussianBlur(frame, (size, size), max(0.1, radius / 3))
     if effect == "wash":
@@ -66,6 +69,177 @@ def background(frame: np.ndarray, effect: str, settings: dict, replacement: np.n
     if effect == "replacement_image" and replacement is not None:
         return cv2.resize(replacement, (frame.shape[1], frame.shape[0]), interpolation=cv2.INTER_AREA)
     raise ValueError("background_effect_kind_unsupported")
+
+
+def media_frames(asset, start, count, width, height, fps, layer=None):
+    fmt = asset["format"]
+    if fmt not in ("mov", "matroska", "avi", "ogg", "mpegts", "mpeg", "jpeg_pipe", "png_pipe", "webp_pipe"):
+        raise ValueError("background_effect_media_format_invalid")
+    decode = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-xerror", "-filter_threads", "1", "-threads", "2",
+              "-protocol_whitelist", "file,pipe", "-format_whitelist", fmt, "-f", fmt]
+    if fmt == "mov":
+        decode += ["-enable_drefs", "0", "-use_absolute_path", "0"]
+    if start:
+        decode += ["-ss", str(start / fps)]
+    image = asset.get("image", False)
+    filters = f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+    channels = 4 if layer else 3
+    if layer:
+        if layer.get("cover"):
+            filters = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},format=bgra"
+        else:
+            filters = (f"scale={width}:{height}:force_original_aspect_ratio=decrease,format=bgra,"
+                       f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black@0")
+    if not image:
+        filters = f"setpts=PTS-STARTPTS,fps={fps}:eof_action=pass," + filters
+    decode += ["-noautorotate", "-i", asset["path"], "-map", "0:v:0", "-an", "-vf", filters,
+               "-frames:v", str(1 if image else count), "-pix_fmt", "bgra" if layer else "bgr24", "-threads:v", "1", "-f", "rawvideo", "pipe:1"]
+    with subprocess.Popen(decode, stdout=subprocess.PIPE) as source:
+        try:
+            raw = None
+            for _ in range(count):
+                if not image or raw is None:
+                    raw = source.stdout.read(width * height * channels)
+                if not raw:
+                    break
+                if len(raw) != width * height * channels:
+                    raise ValueError("background_effect_invalid_frame")
+                yield np.frombuffer(raw, np.uint8).reshape(height, width, channels)
+            if source.wait():
+                raise ValueError("background_effect_decode_failed")
+        finally:
+            if source.poll() is None:
+                source.kill()
+
+
+def program_frames(args, timeline, fps):
+    source = {"format": args.container, "path": args.input}
+    if timeline is None:
+        for index, frame in enumerate(media_frames(source, 0, 216001, args.width, args.height, fps)):
+            if index >= 216000:
+                raise ValueError("background_effect_duration_invalid")
+            yield frame, True, index == 0
+        return
+    cursor = 0
+    for clip in timeline["clips"]:
+        index, start, end, offset = (clip[key] for key in ("asset", "start", "end", "offset"))
+        if not all(type(n) is int for n in (index, start, end, offset)) or not (
+                -1 <= index < len(timeline["assets"]) and start == cursor < end <= 216000 and 0 <= offset < 216000):
+            raise ValueError("background_effect_timeline_invalid")
+        asset = source if index == -1 else timeline["assets"][index]
+        frame = None
+        for frame in media_frames(asset, offset, end - start, args.width, args.height, fps):
+            yield frame, index == -1, cursor == start
+            cursor += 1
+        # WebM may end with an Opus packet after the last video timestamp.
+        # Hold only the final presenter frame, for at most two ticks, and
+        # only when a verified master spans the requested single-shot timeline.
+        if (index == -1 and len(timeline["clips"]) == 1 and offset == 0 and frame is not None
+                and 0 < end - cursor <= 2 and args.audio and timeline.get("master_frames") == end):
+            while cursor < end:
+                yield frame, True, False
+                cursor += 1
+        if cursor != end:
+            raise ValueError("background_effect_clip_incomplete")
+
+
+def audio_inputs(args, timeline, fps):
+    wav = ["-protocol_whitelist", "file,pipe", "-format_whitelist", "wav", "-f", "wav"]
+    # Probe the admitted WAV (including extensible PCM) before any expensive inference.
+    probe = subprocess.check_output(["ffprobe", "-v", "error", *wav, "-show_entries",
+                                     "stream=duration", "-of", "json", args.audio])
+    duration = float(json.loads(probe)["streams"][0]["duration"])
+    inputs = wav + ["-i", args.audio]
+    if not timeline:
+        return inputs + ["-map", "0:v:0", "-map", "1:a:0"]
+    clips = timeline["clips"]
+    total = clips[-1]["end"]
+    timeline["master_frames"] = round(duration * fps)
+    if abs(duration * fps - total) <= 1:
+        return inputs + ["-map", "0:v:0", "-map", "1:a:0"]
+    program = sum(c["end"] - c["start"] for c in clips if c["asset"] == -1)
+    if abs(duration * fps - program) > 1 or not program:
+        raise ValueError("background_effect_audio_timeline_mismatch")
+    # A dialogue-only master needs the registered package audio on either side.
+    # Already packaged masters take the path above and are never doubled.
+    ordered = []
+    filters = []
+    for clip in clips:
+        if clip["asset"] == -1:
+            if not ordered or ordered[-1] != "[program]":
+                ordered.append("[program]")
+            continue
+        asset = timeline["assets"][clip["asset"]]
+        fmt = asset["format"]
+        if fmt not in ("mov", "matroska", "avi", "ogg", "mpegts", "mpeg"):
+            raise ValueError("background_effect_package_invalid")
+        inputs += ["-protocol_whitelist", "file,pipe", "-format_whitelist", fmt, "-f", fmt]
+        if fmt == "mov":
+            inputs += ["-enable_drefs", "0", "-use_absolute_path", "0"]
+        inputs += ["-ss", str(clip["offset"] / fps), "-i", asset["path"]]
+        n = len(filters) + 2
+        length = (clip["end"] - clip["start"]) / fps
+        filters.append(f"[{n}:a:0]atrim=duration={length},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo[p{n}]")
+        ordered.append(f"[p{n}]")
+    if ordered.count("[program]") != 1 or len(filters) > 2:
+        raise ValueError("background_effect_package_order_invalid")
+    filters.append("[1:a:0]aformat=sample_rates=48000:channel_layouts=stereo[program]")
+    filters.append("".join(ordered) + f"concat=n={len(ordered)}:v=0:a=1[mix]")
+    return inputs + ["-filter_complex", ";".join(filters), "-map", "0:v:0", "-map", "[mix]"]
+
+
+@contextmanager
+def codec(args, fps, timeline):
+    common = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-xerror", "-filter_threads", "1", "-threads", "2"]
+    encode = common + ["-thread_queue_size", "1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{args.width}x{args.height}",
+                       "-framerate", str(fps), "-i", "pipe:0"]
+    if args.audio:
+        encode += audio_inputs(args, timeline, fps) + ["-c:a", "aac"]
+    if args.bt709 or args.full_range:
+        matrix = "bt709" if args.bt709 else "bt601"
+        levels = "pc" if args.full_range else "tv"
+        encode += ["-vf", f"scale=out_color_matrix={matrix}:out_range={levels}", "-color_range", levels]
+        if args.bt709:
+            encode += ["-colorspace", "bt709"]
+    encode += ["-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-tune", "zerolatency", "-crf", "18",
+               "-pix_fmt", "yuv420p", "-y", args.output]
+    layers = {}
+    with subprocess.Popen(encode, stdin=subprocess.PIPE) as sink:
+        def write(frame, index):
+            for n, layer in enumerate((timeline or {}).get("layers", [])):
+                if not layer["start"] <= index < layer["end"]:
+                    continue
+                x, y, w, h = [round(value * dim / 100) for value, dim in
+                              zip(layer["rect"], (args.width, args.height, args.width, args.height))]
+                if not (0 <= x < x + w <= args.width and 0 <= y < y + h <= args.height):
+                    raise ValueError("background_effect_layer_invalid")
+                if n not in layers:
+                    if len(layers) >= 8:
+                        raise ValueError("background_effect_layer_limit")
+                    layers[n] = media_frames(timeline["assets"][layer["asset"]], layer["offset"],
+                                             layer["end"] - index, w, h, fps, layer)
+                overlay = next(layers[n], None)
+                if overlay is None:
+                    raise ValueError("background_effect_layer_incomplete")
+                if not frame.flags.writeable:
+                    frame = frame.copy()
+                region = frame[y:y+h, x:x+w]
+                alpha = overlay[:, :, 3].astype(np.float32) / 255
+                region[:] = cv2.blendLinear(overlay[:, :, :3], region, alpha, 1 - alpha)
+                if index + 1 == layer["end"]:
+                    if next(layers.pop(n), None) is not None:
+                        raise ValueError("background_effect_layer_overrun")
+            sink.stdin.write(memoryview(frame))
+        try:
+            yield write
+            sink.stdin.close()
+            if sink.wait():
+                raise ValueError("background_effect_encode_failed")
+        finally:
+            for stream in layers.values():
+                stream.close()
+            if sink.poll() is None:
+                sink.kill()
 
 
 def render(args: argparse.Namespace) -> dict:
@@ -91,19 +265,23 @@ def render(args: argparse.Namespace) -> dict:
     if effect == "replacement_image" and replacement is None:
         raise ValueError("background_effect_replacement_unresolved")
 
-    cap = cv2.VideoCapture(args.input)
-    if not cap.isOpened():
-        raise ValueError("background_effect_source_unreadable")
-    source_fps = cap.get(cv2.CAP_PROP_FPS)
     fps = float(authority["frame_policy"]["fps"])
-    if fps <= 0 or source_fps <= 0 or abs(source_fps - fps) > 0.01:
+    if fps != 30:
         raise ValueError("background_effect_frame_policy_mismatch")
-    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    temp_video = str(Path(args.output).with_suffix(".video-only.mp4"))
-    writer = cv2.VideoWriter(temp_video, cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height))
-    if not writer.isOpened():
-        raise ValueError("background_effect_encoder_unavailable")
+    width, height = args.width, args.height
+    if min(width, height) < 2 or width * height > 4096 * 2160 or width % 2 or height % 2:
+        raise ValueError("background_effect_dimensions_invalid")
+    cv2.setNumThreads(1)
+    # Evaluate the landscape model and kernel in the reviewed 960px coordinate
+    # system. Only the background and alpha are resampled, never the presenter.
+    scale = min(1., 960 / max(width, height)) if effect == "blur" else 1.
+    work_size = (round(width * scale), round(height * scale))
+    if effect == "blur":
+        factor = max(work_size) / 960
+        settings = dict(settings)
+        for key in ("blur_px", "edge_feather_px", "subject_expansion_px"):
+            value = clamp(float(settings.get(key, 0)), 0, 64)
+            settings[key] = max(1, round(value * factor)) if value else 0
 
     options = mp.tasks.vision.ImageSegmenterOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=str(model)),
@@ -116,11 +294,16 @@ def render(args: argparse.Namespace) -> dict:
     confidence_min = 1.0
     threshold = float(authority.get("confidence_threshold", 0.35))
     reset_frames = {int(value) for value in plan.get("temporal_reset_frame_indices", [])}
-    with mp.tasks.vision.ImageSegmenter.create_from_options(options) as segmenter:
-        while True:
-            ok, frame = cap.read()
-            if not ok:
-                break
+    timeline = plan.get("timeline")
+    with codec(args, fps, timeline) as write, mp.tasks.vision.ImageSegmenter.create_from_options(options) as segmenter:
+        for original, program, reset in program_frames(args, timeline, fps):
+            if reset:
+                previous = None
+            if not program or (effect == "blur" and not settings["blur_px"]):
+                write(original, frame_count)
+                frame_count += 1
+                continue
+            frame = cv2.resize(original, work_size, interpolation=cv2.INTER_LINEAR) if scale < 1 else original
             timestamp_ms = int(round(frame_count * 1000 / fps))
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             result = segmenter.segment_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), timestamp_ms)
@@ -137,30 +320,25 @@ def render(args: argparse.Namespace) -> dict:
             matte = refine(mask, settings, previous)
             previous = matte
             bg = background(frame, effect, settings, replacement)
-            alpha = matte[:, :, None]
-            writer.write(np.clip(frame * alpha + bg * (1 - alpha), 0, 255).astype(np.uint8))
+            if scale < 1:
+                matte = cv2.resize(matte, (width, height))
+                bg = cv2.resize(bg, (width, height))
+            mixed = cv2.blendLinear(original, bg, matte, 1 - matte)
+            write(mixed, frame_count)
             frame_count += 1
-    cap.release()
-    writer.release()
     if frame_count == 0:
         raise ValueError("background_effect_frames_missing")
-    # The parent process installs an inherited network-denying seccomp filter.
-    # These two inputs are respectively the generated MP4 and admitted PCM WAV.
-    command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-               "-protocol_whitelist", "file,pipe", "-format_whitelist", "mov", "-f", "mov",
-               "-enable_drefs", "0", "-use_absolute_path", "0", "-i", temp_video]
-    if args.audio:
-        command += ["-protocol_whitelist", "file,pipe", "-format_whitelist", "wav", "-f", "wav", "-i", args.audio, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", args.output]
-    else:
-        command += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", args.output]
-    subprocess.run(command, check=True)
-    Path(temp_video).unlink(missing_ok=True)
     return {"frame_count": frame_count, "fps": fps, "width": width, "height": height, "minimum_confidence": confidence_min, "model_sha256": actual_sha}
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True)
+    parser.add_argument("--bt709", action="store_true")
+    parser.add_argument("--full-range", action="store_true")
+    parser.add_argument("--width", type=int, required=True)
+    parser.add_argument("--height", type=int, required=True)
+    parser.add_argument("--container", choices=("mov", "matroska", "avi", "ogg", "mpegts", "mpeg"), required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--plan", required=True)
     parser.add_argument("--replacement")

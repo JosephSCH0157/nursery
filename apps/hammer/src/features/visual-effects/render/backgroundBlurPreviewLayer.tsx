@@ -18,7 +18,7 @@ import type { FrameBoundPlacementMatteResult } from "../../auto-placement/canoni
 import type { FaceAnalysisFrame } from "../../eye-contact-assist/types";
 import { LatestOwnedAnalysisFrameQueue } from "../../eye-contact-assist/analysis/ownedAnalysisFrameQueue";
 import type { PlacementFrameAnalysisAuthority } from "../../auto-placement/placementFrameAnalysisAuthority";
-import { resolveCanvasBackingScale, resolveMatteControlScale } from "./visualEffectCssSpace";
+import { resolveMatteControlScale } from "./visualEffectCssSpace";
 import { HammerPreviewRuntime, isPreviewCompositeCadenceReady, resolvePreviewAnalysisSize, resolvePreviewBackingSize } from "./hammerPreviewRuntime";
 
 export type HammerBackgroundBlurRuntimeStatus = {
@@ -873,8 +873,11 @@ export default function BackgroundBlurPreviewLayer(props: {
           -policy.subjectExpansionCapPx,
           Math.min(settings.subjectExpansionPx, policy.subjectExpansionCapPx),
         );
-        const effectiveFeatherPx = effectiveFeatherCssPx * matteControlScale;
-        const effectiveExpansionPx = effectiveExpansionCssPx * matteControlScale;
+        const refinementScale = settings.enabled && !settings.washEnabled && !settings.replacementEnabled
+          ? Math.max(seg.width, seg.height) / 960 : matteControlScale;
+        const effectiveFeatherPx = effectiveFeatherCssPx * refinementScale;
+        const effectiveExpansionPx = (settings.enabled && !settings.replacementEnabled && !settings.washEnabled
+          ? Math.max(0, effectiveExpansionCssPx) : effectiveExpansionCssPx) * refinementScale;
         const effectiveTemporal = Math.min(settings.temporalSmoothing, policy.temporalSmoothingCap);
         const temporalForStability = Math.max(0, Math.min(1, effectiveTemporal * 0.92));
         const matte = matteRefiner.buildMatte(seg, {
@@ -1119,7 +1122,7 @@ export default function BackgroundBlurPreviewLayer(props: {
 
       const settings = settingsRef.current;
       const policy = qualityPolicyRef.current;
-      const effectActive = settings.enabled || settings.replacementEnabled || settings.washEnabled;
+      const effectActive = (settings.enabled && settings.blurPx > 0) || settings.replacementEnabled || settings.washEnabled;
       const needsComposite = effectActive || maskPreviewModeRef.current;
       if (!needsComposite && !analysisFrameQueue.hasPending()) {
         drawPassthroughFrame({ source: video, output: canvas });
@@ -1302,12 +1305,6 @@ export default function BackgroundBlurPreviewLayer(props: {
 
       const matte = cachedMatte.matte;
       const canvasRect = canvas.getBoundingClientRect();
-      const backingScale = resolveCanvasBackingScale({
-        canvasWidth: canvas.width,
-        canvasHeight: canvas.height,
-        surfaceCssWidth: canvasRect.width,
-        surfaceCssHeight: canvasRect.height,
-      });
       const matteControlScale = resolveMatteControlScale({
         maskWidth: matte.width,
         maskHeight: matte.height,
@@ -1316,7 +1313,7 @@ export default function BackgroundBlurPreviewLayer(props: {
       }).maskPixelsPerCssPixel;
       const renderSettings = {
         ...settings,
-        blurPx: settings.blurPx * backingScale,
+        blurPx: settings.blurPx,
         edgeFeatherPx: settings.edgeFeatherPx * matteControlScale,
       };
       const geometry = resolvePreviewContentGeometry({ source: video, destWidth: canvas.width, destHeight: canvas.height });
@@ -1551,7 +1548,7 @@ export default function BackgroundBlurPreviewLayer(props: {
 
   if (!props.enabled) return null;
 
-  const show = props.settings.enabled || props.settings.replacementEnabled || props.settings.washEnabled || props.maskPreviewMode;
+  const show = (props.settings.enabled && props.settings.blurPx > 0) || props.settings.replacementEnabled || props.settings.washEnabled || props.maskPreviewMode;
   const canvasClassName = show
     ? "hammer-preview-matte-canvas is-visible"
     : "hammer-preview-matte-canvas";

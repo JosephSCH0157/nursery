@@ -1,0 +1,95 @@
+import type { HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
+import type { HammerLegacyCompositionProjectionInput } from "../composition/hammerLegacyCompositionProjection";
+import type { HammerCompositionTrackV2 } from "../composition/hammerCompositionV2";
+import type { HammerVisualTimelineState } from "../visuals/model/hammerVisualTypes";
+import { geometryToPercentBox } from "../visuals/model/visualPlacementGeometry";
+import type { CanonicalAssetId } from "@forge/tongs/canonical-asset-authority";
+import { requireReadyHammerCanonicalAssetAuthority } from "../lib/hammerCanonicalAssetAuthority";
+import { visualPlaybackId } from "../lib/hammerVisualPlayback";
+
+export function presenterRanges(duration: number, graph: HammerEditorialAuthorityGraph) {
+  let ranges = [{ start: 0, end: duration }];
+  for (const operation of [...graph.operations].sort((a,b) => a.sequence-b.sequence)) {
+    const cut = operation.instruction;
+    if (operation.lifecycle !== "active" || cut.type !== "ripple_delete") continue;
+    let cursor = 0;
+    ranges = ranges.flatMap(({start, end}) => {
+      const from = Math.max(start, Math.min(end, start + cut.start_sec - cursor));
+      const to = Math.max(from, Math.min(end, start + cut.end_sec - cursor));
+      cursor += end - start;
+      return [{start, end: from}, {start: to, end}].filter(r => r.end > r.start);
+    });
+  }
+  return ranges;
+}
+
+// Build a first composition only from the acknowledged recording and saved clips.
+// Existing compositions always retain their own tracks, media and history.
+export async function projectBackgroundTracks(base: HammerLegacyCompositionProjectionInput,
+  graph: HammerEditorialAuthorityGraph, visual: HammerVisualTimelineState | null) {
+  const target = { workspaceId: base.workspace_id, workpieceId: base.workpiece_id };
+  const media = [...base.source_media];
+  const ranges = presenterRanges(base.projected_tracks[0].clips[0].source_end_sec, graph);
+  const program = ranges.reduce((sum,r) => sum + r.end - r.start, 0);
+  const tracks: HammerCompositionTrackV2[] = [];
+  let intro = 0, introId: string | null = null, outroId: string | null = null;
+  // The composition and render plan are both fingerprinted before Tongs
+  // serializes them. Omit undefined optional properties exactly as JSON does.
+  const clips = (visual?.clips ?? []).filter(c => c.enabled)
+    .map(c => JSON.parse(JSON.stringify(c)) as typeof c)
+    .sort((a,b) => a.z_index-b.z_index);
+  const registered = await Promise.all(clips.map(async clip => {
+    const asset = visual?.assets.find(a => a.asset_id === clip.asset_id);
+    const id = asset && visualPlaybackId(clip, asset);
+    // A path or a legacy playback reference alone is not an export identity.
+    if (!asset?.path || !id || !(asset.canonical_asset_id ?? clip.canonical_asset_id))
+      throw new Error("Resolve the visual registration before exporting.");
+    if (clip.animation.preset !== "none" || clip.opacity !== 1)
+      throw new Error("Animated or translucent layers require a matching video compositor.");
+    const proof = await requireReadyHammerCanonicalAssetAuthority({ ...target, canonicalAssetId: id as CanonicalAssetId,
+      expectedPath: asset.path, expectedContentHash: asset.authority_content_hash });
+    if (!proof.contentHash || proof.canonicalAssetId !== id || (!proof.durationMs && clip.system_type)
+      || proof.scope?.kind !== "workpiece" || proof.scope.workpieceId !== target.workpieceId
+      || proof.provenanceClassification === "conflicting_evidence" || proof.provenanceClassification === "legacy_unresolved"
+      || !proof.mimeType?.startsWith(asset.kind === "image" ? "image/" : "video/"))
+      throw new Error("Package duration or media identity is unavailable.");
+    return { clip, asset, proof, path: asset.path, hash: proof.contentHash };
+  }));
+  for (const {clip, proof} of registered) {
+    if (clip.system_type === "intro") {
+      if (introId) throw new Error("Multiple intros are unresolved.");
+      introId = clip.clip_id;
+      intro = Number(proof.durationMs)/1000;
+    }
+    if (clip.system_type === "outro") {
+      if (outroId) throw new Error("Multiple outros are unresolved.");
+      outroId = clip.clip_id;
+    }
+  }
+  for (const track of base.projected_tracks) {
+    let cursor = intro;
+    const first = track.clips[0];
+    tracks.push({ ...track, clips: ranges.map(({start,end},i) => {
+      const at = cursor;
+      cursor += end - start;
+      return { ...first, clip_id: first.clip_id + "-" + i, linked_group_id: first.linked_group_id + "-" + i,
+        source_start_sec: start, source_end_sec: end, timeline_start_sec: at, timeline_end_sec: cursor };
+    }) });
+  }
+  for (const {clip, asset, proof, path, hash} of registered) {
+    const id = "visual:" + clip.clip_id;
+    const start = clip.system_type === "intro" ? 0 : clip.system_type === "outro" ? intro + program : intro + clip.start_sec;
+    const length = clip.system_type ? Number(proof.durationMs)/1000 : clip.end_sec-clip.start_sec;
+    media.push({ schema_version: 1, media_id: id, canonical_asset_id: proof.canonicalAssetId,
+      role: clip.system_type ?? (asset.kind === "image" ? "image" : "broll"), content_fingerprint: hash,
+      canonical_path: path, mime_type: proof.mimeType ?? null, duration_ms: proof.durationMs ?? null,
+      availability: "available", relinked_from_path: null, derived_from_fingerprint: null, generator_version: null });
+    tracks.push({ track_id: id, role: "visual", kind: "video", locked: clip.locked, muted: false, solo: false, visible: true,
+      clips: [{ clip_id: clip.clip_id, track_id: id, kind: "media", source_media_id: id, source_start_sec: 0,
+        source_end_sec: length, timeline_start_sec: start, timeline_end_sec: start + length, enabled: true,
+        linked_group_id: null, payload: { asset_ref: asset.asset_ref, saved_clip: clip,
+          transform: clip.geometry.width === 1 && clip.geometry.height === 1
+            ? {leftPct:0,topPct:0,widthPct:100,heightPct:100} : geometryToPercentBox(clip.geometry), fit: clip.fit_mode ?? "contain" } }] });
+  }
+  return { ...base, source_media: media, projected_tracks: tracks, intro_clip_id: introId, outro_clip_id: outroId };
+}

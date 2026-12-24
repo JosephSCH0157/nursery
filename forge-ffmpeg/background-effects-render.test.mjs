@@ -13,3 +13,18 @@ assert.doesNotMatch(source, /http[s]?:\/\//);
 assert.match(server, /\/render\/background-effect/);
 assert.match(server, /x-forge-render-evidence/);
 console.log("forge-ffmpeg background-effects renderer contract tests passed");
+
+process.env.FORGE_FFMPEG_DISABLE_LISTEN = "1";
+const { unpackBackgroundRender } = await import("./server.mjs");
+function envelope(offset = 0) {
+  const header = Buffer.from(JSON.stringify({
+    lengths: [1, 1, 0], plan: {}, timeline: { images: [], layers: [], clips: [{ asset: -1, start: 0, end: 30, offset }] },
+  }));
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(header.length);
+  return Buffer.concat([size, header, Buffer.from([1, 2])]);
+}
+assert.deepEqual(unpackBackgroundRender(envelope()).parts, [1, 1, 0]);
+assert.throws(() => unpackBackgroundRender(envelope(-1)), /Invalid background/);
+assert.throws(() => unpackBackgroundRender(envelope().subarray(0, -1)), /Invalid background/);
+assert.throws(() => unpackBackgroundRender(Buffer.concat([envelope(), envelope()])), /Invalid background/);
