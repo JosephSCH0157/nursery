@@ -8,3 +8,13 @@ await build({
   outfile: path("../../../forge-ffmpeg/hammer-audio.mjs"),
   bundle: true, platform: "node", format: "esm", target: "node18",
 });
+
+// CI runs the real gateway and registrar against /app/server.mjs. Keep the
+// disposable fixture outside the production image and mount it read-only.
+if (process.argv.includes("--test-fixture")) {
+  await build({
+    entryPoints: [path("../tests/linux/hammer-audio-linux.test.mts")],
+    outfile: path("../node_modules/hammer-audio-linux.test.mjs"),
+    bundle: true, platform: "node", format: "esm", target: "node18",
+  });
+}

@@ -32,6 +32,18 @@ jobs:
       - name: Verify native isolation and legitimate media paths
         run: docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --memory 1g --pids-limit 256 --entrypoint sh forge-ffmpeg-cert:ci -c 'npm test && npm run test:native'
 
+      - uses: pnpm/action-setup@v4
+      - name: Build Hammer audio worker and disposable test harness
+        run: |
+          pnpm install --frozen-lockfile
+          node apps/nursery/scripts/build-hammer-worker.mjs --test-fixture
+          docker build --target production -t forge-ffmpeg-audio:ci forge-ffmpeg
+      - name: Verify Linux audio preview, final rendering, Tongs registration and denials
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --memory 1g --pids-limit 256 \
+            --mount "type=bind,source=$PWD/apps/nursery/node_modules/hammer-audio-linux.test.mjs,target=/app/fixture.mjs,readonly" \
+            --entrypoint node forge-ffmpeg-audio:ci /app/fixture.mjs
+
   nursery-fast-gate:
     name: nursery:fast
     runs-on: ubuntu-latest

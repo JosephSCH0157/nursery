@@ -2424,6 +2424,8 @@ Guardrails:
 
 .hammer-visual-timeline-dock {
   overflow-x: auto;
+  /* Keep clip rows reachable when the outer timeline scrolls vertically. */
+  min-height: max-content;
   min-width: 0;
   display: grid;
   gap: 0.4rem;
@@ -2483,6 +2485,7 @@ Guardrails:
 .hammer-visual-clip-block.is-editable {
   cursor: grab;
   touch-action: none;
+  user-select: none;
 }
 
 .hammer-visual-clip-block.is-editable:active {

@@ -15,7 +15,8 @@ export function beginVisualGesture<T>(
   const target = event.currentTarget;
   const id = (event.nativeEvent as PointerEvent).pointerId;
   if (cancelActive || event.button !== 0 || !target.setPointerCapture) return;
-  event.preventDefault();
+  // Timeline clip buttons need native mouse focus even when a drag is armed.
+  if (!target.matches(".hammer-visual-clip-block")) event.preventDefault();
   event.stopPropagation();
   const x = event.clientX, y = event.clientY;
   let frame = 0;

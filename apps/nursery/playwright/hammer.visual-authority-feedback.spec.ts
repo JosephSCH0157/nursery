@@ -25,6 +25,7 @@ type ScrolledSelectionEvidence = SelectionRaceEvidence & {
   placementCount: number;
 };
 type MountedSelectionEvidence = {
+  historyWrites: number;
   emissions: number;
   events: SelectionEvent[];
   selectedSnapshots: string[][];
@@ -433,7 +434,10 @@ test(`mounted Florida-shaped shell retains visual selection while Source Desk is
       mutationRequests.push(`${request.method()} ${request.url()}`);
     }
   });
-  await page.route("**/api/**", async (route) => {
+  let storageReads = 0;
+  await page.route(/^https?:\/\/[^/]+\/(?:api|tongs)\//, async (route) => {
+    if (route.request().method() !== "GET") return route.abort();
+    if (new URL(route.request().url()).pathname.endsWith("/storage")) storageReads++;
     if (sourceDeskCase.mode === "pending" || sourceDeskCase.mode === "timeout") {
       await new Promise<void>(() => undefined);
       return;
@@ -566,8 +570,24 @@ test(`mounted Florida-shaped shell retains visual selection while Source Desk is
       derived_text_layers: { schema_version: 1, active_layer_id: null, output_layer_id: null, layers: [] },
       subtitle_outputs: { schema_version: 1, last_generated_format: null, srt: null, vtt: null },
     };
-    const evidence: MountedSelectionEvidence = { emissions: 0, events: [], selectedSnapshots: [] };
+    const evidence: MountedSelectionEvidence = { historyWrites: 0, emissions: 0, events: [], selectedSnapshots: [] };
     window.__hammerMountedFloridaSelectionEvidence = evidence;
+    // Provide a disposable session for reads. Acknowledge only this fixture's
+    // revision history in memory, without letting any write reach the network.
+    for (const key of ["__forge_supabase_client__", "__forge_supabase_tongs_client__"]) {
+      Object.defineProperty(window, key, { configurable: true,
+        value: { auth: { getSession: async () => ({ data: { session: { access_token: "fixture" } } }) } },
+      });
+    }
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      if (input === "/tongs/workspaces/ws_demo/workpieces/wp_demo_014/hammer/revisions/frozen-florida-revision"
+          && init?.method === "PUT" && typeof init.body === "string" && JSON.parse(init.body).history?.data) {
+        evidence.historyWrites++;
+        return Response.json({ ok: true });
+      }
+      return originalFetch(input, init);
+    };
     let priorSelectedSnapshot = "";
     const recordSelectedSnapshot = () => {
       const selectedIds = Array.from(document.querySelectorAll("[data-clip-id].is-selected"))
@@ -602,17 +622,23 @@ test(`mounted Florida-shaped shell retains visual selection while Source Desk is
     }));
   }, moduleUrls);
 
-  const target = page.locator('[data-clip-id="placement_mm_from_media_still_broll-beat-f89a4ff5-04b5-408d-9cc9-83a7ad9a65a2"]');
+  // The overview and the editable visual lane represent the same placement.
+  const clipSelector = '[data-clip-id="placement_mm_from_media_still_broll-beat-f89a4ff5-04b5-408d-9cc9-83a7ad9a65a2"]';
+  const target = page.locator(".hammer-visual-clip-block" + clipSelector);
+  const overview = page.locator(".hammer-timeline-block" + clipSelector);
+  await expect(overview).toHaveCount(1);
   await expect(target).toHaveCount(1);
   const expandTimeline = page.locator("section.hammer-timeline-dock").getByRole("button", { name: "Expand", exact: true });
   if (await expandTimeline.isVisible()) await expandTimeline.click();
   const preClickBox = await target.boundingBox();
   expect(preClickBox?.y).toBeGreaterThan(720);
+  await expect(target).toBeVisible();
   const emissionsBefore = await page.evaluate(() => window.__hammerMountedFloridaSelectionEvidence.emissions);
   await target.click();
   await expect(target).toHaveClass(/is-selected/);
   await page.waitForTimeout(sourceDeskCase.settleBeforeSelectionMs);
   await expect(target).toHaveClass(/is-selected/);
+  await expect(overview).toHaveClass(/is-active/);
   const removeTarget = page.getByRole("button", { name: `Remove selected B-roll clip ${"placement_mm_from_media_still_broll-beat-f89a4ff5-04b5-408d-9cc9-83a7ad9a65a2"}`, exact: true });
   await expect(removeTarget).toBeVisible();
   await expect(removeTarget).toHaveAttribute("data-placement-id", "placement_mm_from_media_still_broll-beat-f89a4ff5-04b5-408d-9cc9-83a7ad9a65a2");
@@ -625,17 +651,26 @@ test(`mounted Florida-shaped shell retains visual selection while Source Desk is
     ["placement_mm_from_media_still_broll-beat-f89a4ff5-04b5-408d-9cc9-83a7ad9a65a2"],
   ]);
   expect(evidence.emissions).toBe(emissionsBefore + 1);
+  expect(storageReads).toBeGreaterThan(0);
+  expect(evidence.historyWrites).toBe(0);
   expect(mutationRequests).toEqual([]);
   if (sourceDeskCase.mode === "success") {
+    const writes = () => page.evaluate(() => window.__hammerMountedFloridaSelectionEvidence.historyWrites);
     await removeTarget.click();
     await expect(target).toHaveCount(0);
+    await expect(overview).toHaveCount(0);
     await expect(page.getByText("History: 1 undo / 0 redo", { exact: true })).toBeVisible();
+    await expect.poll(writes).toBe(1);
     await page.getByRole("button", { name: /^Undo/ }).click();
     await expect(target).toHaveCount(1);
+    await expect(overview).toHaveCount(1);
     await expect(page.getByText("History: 0 undo / 1 redo", { exact: true })).toBeVisible();
+    await expect.poll(writes).toBe(2);
     await page.getByRole("button", { name: /^Redo/ }).click();
     await expect(target).toHaveCount(0);
+    await expect(overview).toHaveCount(0);
     await expect(page.getByText("History: 1 undo / 0 redo", { exact: true })).toBeVisible();
+    await expect.poll(writes).toBe(3);
     expect(mutationRequests).toEqual([]);
   }
 });

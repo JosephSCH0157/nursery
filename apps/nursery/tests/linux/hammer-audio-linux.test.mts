@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { hammerAudioGateway } from "../server/hammer-audio-gateway";
-import { masterRegistrar } from "../server/hammer-register-master";
-import { createDefaultHammerStudioRackState } from "../../hammer/src/editor/hammerStudioRack";
-import { applyHammerVoicePolishPreset } from "../../hammer/src/editor/hammerVoicePolish";
-import { buildHammerAudioDspPlan, buildHammerAudioRenderIdentity } from "../../hammer/src/editor/hammerAudioDspPlan";
+import { hammerAudioGateway } from "../../server/hammer-audio-gateway";
+import { masterRegistrar } from "../../server/hammer-register-master";
+import { createDefaultHammerStudioRackState } from "../../../hammer/src/editor/hammerStudioRack";
+import { applyHammerVoicePolishPreset } from "../../../hammer/src/editor/hammerVoicePolish";
+import { buildHammerAudioDspPlan, buildHammerAudioRenderIdentity } from "../../../hammer/src/editor/hammerAudioDspPlan";
 
 // Run in the offline Linux runtime with the production worker entry and no remote credentials.
 const entry = "/app/server.mjs";
