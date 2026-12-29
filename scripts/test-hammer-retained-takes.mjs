@@ -64,6 +64,10 @@ try {
       media_content_type text,media_bytes bigint,recording_session_id uuid,capture_session_id uuid,kept_at timestamptz);
     insert into tongs.hammer_workpiece_state(workspace_id,workpiece_id,updated_by,prep_status) values('${workspace}','${episode}','${user}','idle');
     create table assets(workpiece_id uuid, name text);
+    create table tongs.workpiece_files(workpiece_id uuid,path text,storage_bucket text,storage_key text,
+      bytes bigint,hash_algo text,hash_value text,primary key(workpiece_id,path));
+    create table tongs.hammer_recording_import_requests(id uuid primary key,workspace_id uuid,workpiece_id uuid,
+      state text,media_path text,storage_bucket text,storage_key text,verified_media_bytes bigint,verified_media_hash text);
     insert into assets select '${episode}',unnest(array['script','visual','intro','outro']);
     set test.actor='${user}';`);
   await db.exec(migration);
@@ -124,6 +128,29 @@ try {
   assert.equal((await one("select count(*)::int n from tongs.canonical_recordings")).n,3);
   assert.equal((await one("select count(*)::int n from assets")).n,4);
   assert.deepEqual((await db.query('select * from tongs.current_workpiece_recorded_takes order by keep_id')).rows,before);
+  // Model a pre-signature sealed import in this disposable fixture only.
+  await db.exec(`update tongs.current_workpiece_recorded_takes set source_kind='hammer_import' where keep_id='${b}';
+    update tongs.canonical_recordings set status='sealed',sealed_at=now(),media_signature=null,source_kind='hammer_import'
+      where id='${secondId}';
+    insert into tongs.workpiece_files values('${episode}','take-2','forge-workpieces','workpieces/${episode}/take-2',500,'sha256',repeat('2',64));
+    insert into tongs.hammer_recording_import_requests
+      select source_authority_id,workspace_id,workpiece_id,'committed',media_path,'forge-workpieces','workpieces/${episode}/take-2',500,media_hash
+      from tongs.current_workpiece_recorded_takes where keep_id='${b}';`);
+  for(const change of ["workpiece_files set hash_value=repeat('0',64)","workpiece_files set storage_key='wrong'",
+    "hammer_recording_import_requests set verified_media_bytes=501","hammer_recording_import_requests set state='pending'",
+    "hammer_recording_import_requests set workspace_id=gen_random_uuid()","hammer_recording_import_requests set verified_media_hash=null"]) {
+    await db.exec('begin;update tongs.'+change+';set local role authenticated;');
+    assert.equal((await select(b,third.canonical_recording.id)).reason,'recording_identity_mismatch');
+    assert.equal((await list()).current_id,third.canonical_recording.id);
+    await db.exec('rollback');
+  }
+  await db.exec('set role authenticated');
+  const restored=await select(b,third.canonical_recording.id);
+  assert.equal(restored.canonical_recording.id,secondId);
+  assert.equal(restored.canonical_recording.media_signature,null);
+  assert.equal((await select(c,secondId)).canonical_recording.id,third.canonical_recording.id);
+  assert.equal((await select(b,third.canonical_recording.id)).canonical_recording.id,secondId);
+  console.log('PASS sealed import round trip and six registry/receipt mismatch denials');
   console.log('PASS three retained takes, selection, replay, rollback, isolation, revision restore and source preservation');
 } catch(e) {console.error(e.message,e.where,e.detail);process.exitCode=1;}
 finally {await db.close();}

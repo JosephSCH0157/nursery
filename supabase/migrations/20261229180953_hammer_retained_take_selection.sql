@@ -83,8 +83,25 @@ begin
     where workspace_id=p_workspace_id and workpiece_id=p_workpiece_id
       and source_kind=chosen.source_kind and source_authority_id=chosen.source_authority_id
     order by (id=ep.canonical_recording_id) desc,created_at desc,id desc limit 1 for update;
+  -- Older sealed imports predate canonical signatures. Match Tongs' original
+  -- registration and committed receipt on every selection. Never backfill.
   if found and (target.status='failed' or target.media_path is distinct from chosen.media_path
-    or lower(target.media_signature) is distinct from lower(chosen.media_hash)) then
+    or chosen.media_hash is null or lower(chosen.media_hash) !~ '^[0-9a-f]{64}$'
+    or (lower(target.media_signature) is distinct from lower(chosen.media_hash)
+      and not exists (
+        select 1 from tongs.workpiece_files f
+        join tongs.hammer_recording_import_requests h
+          on h.workpiece_id=f.workpiece_id and h.media_path=f.path
+        where target.media_signature is null and target.status='sealed' and target.sealed_at is not null
+          and target.source_kind='hammer_import' and h.id=target.source_authority_id
+          and h.workspace_id=p_workspace_id and h.workpiece_id=p_workpiece_id and h.state='committed'
+          and f.path=target.media_path and f.storage_bucket='forge-workpieces'
+          and f.storage_key='workpieces/'||p_workpiece_id::text||'/'||f.path
+          and h.storage_bucket=f.storage_bucket and h.storage_key=f.storage_key
+          and f.hash_algo='sha256' and lower(f.hash_value)=lower(chosen.media_hash)
+          and h.verified_media_hash=lower(f.hash_value) and f.bytes between 1 and 9007199254740991
+          and f.bytes=target.media_bytes and f.bytes=h.verified_media_bytes and f.bytes=chosen.media_bytes
+      ))) then
     return jsonb_build_object('outcome','blocked','reason','recording_identity_mismatch');
   end if;
   if outcome='duplicate' then
