@@ -1,6 +1,6 @@
 # Hammer and Anvil ordered review package
 
-2026-12-29 • Inspection only • Apply held
+2026-12-29 • Two one-use stages under the targeted acceptance amendment
 
 Use DATABASE_OPERATIONS.md sections 3, 6 and 10. The code and SQL payload at
 5d32670c4c2a500e42a974534669cc54d2a493fc targets project wtvdjndyxegudufrompx.
@@ -23,19 +23,35 @@ That result ends at provider alignment. Never seed these fixtures into hosted H.
 
 ## Decision and stop conditions
 
-Review both exact stages together after genuine H upgrade evidence and an
-independently reviewed current-tail H/B1 catalog, ACL, RLS and execution
-contract are available for both privilege modes. Seek an existing qualified
-H468 predecessor first. No H444 restart, history fabrication or restore.
-The owner authorized both changes subject to these conditions. The review
+Joe authorized both exact hashes above after the sealed-import correction.
+The owner accepted the residual risk of conditions absent from a disposable
+reconstruction. Credit earlier historical and original Storage observations
+only for their established scopes. The hosted H468 lineage, dependency and
+protected data checks plus the Linux reconstruction replace fresh authentic
+execution for this pair alone. No H444 restart, history fabrication or restore.
+
+Generated run 01 preserved the rejection of an invalid implicit prep status.
+Run 02 at 4975fa86 passed the strict 17,145-object B1 predecessor, then 17,156
+entries at both successor stages in both privilege modes. The fixture supplied
+explicit idle state. All eight isolated containers were removed. Generated
+proof SHA-256 0155130872a9d91d4a40de733443902a52816c3fbb7911ae99e5bf964a3eaaed.
+The legacy sealed original matched the registered SHA-256, bytes, storage
+binding and committed import receipt. The correction never updates that media.
+The review
 must bind each version, digest, predecessor, candidate, project, distinct
 unconsumed change window, qualified recovery and exact operator authorization.
-No tokens have been issued. Dashboard evidence expires 24 hours after inspection.
+Dashboard evidence expires 24 hours after inspection.
 Recheck freshness per stage and never reuse a consumed approval reference.
 Database backup excludes Storage bodies. Whole-database recovery would affect
 unrelated transactions and requires separate owner authorization.
 
-Run the read-only inspection on the owner workstation with CLI 2.84.2.
+Use scripts/invoke-hammer-anvil-release.ps1 with CLI 2.84.2, -Candidate
+bound to independently reviewed HEAD, -Stage 469 then 470, and -Action
+Preflight before Apply. Only Apply accepts the exact owner decision for that
+stage through -Authorization. It preflights again and postverifies immediately.
+The token identifies the decision. It is not a credential. Preserve the
+independent review and receipts under operator-only custody. The earlier
+inspection script remains read-only and cannot confer approval.
 Keep all outputs under private custody. Each invocation retains a restricted
 migration-only CLI workdir with configuration and password-free link metadata.
 

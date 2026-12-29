@@ -888,6 +888,19 @@ their original execution sets and cannot accept this later scope implicitly.
 
 ## 6. Test an existing historical-database upgrade
 
+### Targeted Hammer 469 and Anvil 470 amendment (2026-12-29)
+
+The owner approved a bounded substitute for authentic execution of these two
+versions only. Use the dated [release package](HAMMER_ANVIL_469_470.md) and
+`scripts/invoke-hammer-anvil-release.ps1` with fixed Stage 469 or 470 and
+Preflight, Apply or PostVerify. Require independent review on the exact
+candidate, the two approved SQL digests, both generated privilege lanes,
+real predecessor verification, current recovery evidence, distinct one-use
+stage authorizations and automatic postflight. 470 requires the same
+candidate's verified 469 receipt. Never replay a consumed stage. Sections
+9–12 remain in force. This does not certify authentic H470 or authorize
+historical acquisition access, restoration, a general release or spending.
+
 The available read-only preflight is:
 
 ```powershell
