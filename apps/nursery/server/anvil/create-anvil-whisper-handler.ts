@@ -33,6 +33,9 @@ import {
 } from "../forge-ffmpeg-client";
 import {
   appendOpenAiOwnerCostEvent,
+  ANVIL_MINI_MODEL,
+  ANVIL_MINI_MAX_MS,
+  ANVIL_RESERVATION_CONTRACT,
   authorizeOpenAiOwnerCostAttempt,
   deriveOpenAiOwnerCostAttempt,
   deriveOpenAiOwnerCostIdentity,
@@ -798,7 +801,10 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
             p_runtime_environment: runtimeEnvironment,
             p_model: requestSttModel,
           });
-          const terms = allowance.data as { platform_budget_id?: unknown; account_budget_id?: unknown } | null;
+          const terms = allowance.data as { platform_budget_id?: unknown; account_budget_id?: unknown; reservation_contract?: unknown } | null;
+          if (requestSttModel === ANVIL_MINI_MODEL && (prompt || terms?.reservation_contract !== ANVIL_RESERVATION_CONTRACT)) {
+            throw new Error("Approved Anvil single-block allowance required.");
+          }
           const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
           if (allowance.error || typeof terms?.platform_budget_id !== "string" || !uuid.test(terms.platform_budget_id)
             || typeof terms.account_budget_id !== "string" || !uuid.test(terms.account_budget_id) || !userId) {
@@ -810,6 +816,9 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
           });
           if (normalized.audioBytes.length > MAX_AUDIO_BYTES) throw new Error("Normalized audio exceeds the request limit.");
           const durationMs = readPcmWavDurationMs(normalized.audioBytes);
+          if (requestSttModel === ANVIL_MINI_MODEL && durationMs > ANVIL_MINI_MAX_MS) {
+            throw new Error("Normalized audio exceeds the verified segment duration.");
+          }
           boundedAudio = new Blob([new Uint8Array(normalized.audioBytes)], { type: "audio/wav" });
           normalizing = false;
           await establishOpenAiOwnerCostOperation({
@@ -879,6 +888,7 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
             method: "POST",
             headers: upstreamHeaders,
             body: buildUpstreamForm(requestSttModel, boundedAudio, "chunk.wav", Boolean(language)),
+            redirect: "error",
             signal: request.signal,
           });
         } catch (error) {

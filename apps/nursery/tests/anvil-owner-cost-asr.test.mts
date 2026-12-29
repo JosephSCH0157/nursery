@@ -25,7 +25,7 @@ function createRecordingGate(options: { failTerminal?: boolean; denyAllowance?: 
       async rpc(name, args = {}) {
         calls.push({ name, args });
         if (name === "read_anvil_operating_allowance") {
-          return options.denyAllowance ? {data:null,error:{message:"approved allowance required"}} : {data:{platform_budget_id:"20000000-0000-4000-8000-000000000001",account_budget_id:"20000000-0000-4000-8000-000000000002"},error:null};
+          return options.denyAllowance ? {data:null,error:{message:"approved allowance required"}} : {data:{reservation_contract:"anvil-single-block-v1",platform_budget_id:"20000000-0000-4000-8000-000000000001",account_budget_id:"20000000-0000-4000-8000-000000000002"},error:null};
         }
         if (name === "read_financial_runtime_environment") {
           return { data: { financial_environment: "test" }, error: null };
@@ -105,6 +105,7 @@ function createHandler(gate: OwnerCostRpcGate, audioReady = true) {
 
 function mockAuthAndOpenAi(
   openAi: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
+  durationMs = 1000,
 ): () => void {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
@@ -117,11 +118,11 @@ function mockAuthAndOpenAi(
     }
     if (url === "https://ffmpeg.invalid/transcode/wav") {
       assert.equal(new Headers(init?.headers).get("authorization"), "Bearer synthetic-local-token");
-      const wav = Buffer.alloc(44 + 96000);
+      const wav = Buffer.alloc(44 + 96 * durationMs);
       wav.write("RIFF"); wav.writeUInt32LE(wav.length - 8,4); wav.write("WAVEfmt ",8);
       wav.writeUInt32LE(16,16); wav.writeUInt16LE(1,20); wav.writeUInt16LE(1,22);
       wav.writeUInt32LE(48000,24); wav.writeUInt32LE(96000,28); wav.writeUInt16LE(2,32); wav.writeUInt16LE(16,34);
-      wav.write("data",36); wav.writeUInt32LE(96000,40);
+      wav.write("data",36); wav.writeUInt32LE(wav.length - 44,40);
       return new Response(wav);
     }
     if (url === "https://api.openai.com/v1/audio/transcriptions") return openAi(input, init);
@@ -129,6 +130,28 @@ function mockAuthAndOpenAi(
   };
   return () => { globalThis.fetch = originalFetch; };
 }
+
+test("legacy admission, prompts and overlong normalized audio never reach dispatch", async () => {
+  for (const mode of ["legacy", "prompt", "overlong"]) {
+    const { gate, calls } = createRecordingGate();
+    if (mode === "legacy") gate.rpc = async () => ({data: {
+      platform_budget_id:"20000000-0000-4000-8000-000000000001", account_budget_id:"20000000-0000-4000-8000-000000000002"
+    }, error:null});
+    let attempts = 0;
+    const restore = mockAuthAndOpenAi(async () => { attempts++; throw Error("unexpected provider"); }, mode === "overlong" ? 2001 : 1000);
+    try {
+      const request = buildRequest();
+      const body = await request.formData();
+      if (mode === "prompt") body.set("prompt","unapproved");
+      const response = await createHandler(gate)(new Request(request.url, {
+        method:"POST", headers:{authorization:"Bearer test-access-token"}, body
+      }));
+      assert.equal(response.status,503);
+      assert.equal(attempts,0);
+      assert.ok(!calls.some(c => c.name === "establish_owner_cost_operation"));
+    } finally { restore(); }
+  }
+});
 
 test("missing authenticated audio processing is separate from admission", async () => {
   const { gate, calls } = createRecordingGate();
@@ -164,12 +187,16 @@ test("mini audio and text use distinct prices and partial usage stays unresolved
   assert.equal(priced.amountMicros, 355);
   assert.equal(priced.privateEvidence.provider_rate_revision_id, null);
   assert.match(String(priced.privateEvidence.rate_source), /gpt-4o-mini-transcribe$/);
-  for (const usage of [{ output_tokens: 10 }, { input_tokens: 20, audio_input_tokens: 10, output_tokens: 2 },
+  for (const usage of [{ output_tokens: 10 }, { audio_input_tokens: 10, output_tokens: 2 }, { input_tokens: 20, audio_input_tokens: 10, output_tokens: 2 },
     { audio_input_tokens: 50, output_tokens: -1 }, { audio_input_tokens: 3 }]) {
     assert.equal(value(usage).recognitionMode, "evidence_only");
     assert.equal(value(usage).privateEvidence.monetary_amount_unresolved, true);
   }
-  assert.equal(value({ audio_input_tokens: 16000, output_tokens: 2000 }).amountMicros, 58000);
+  const maximum = value({ input_tokens: 14000, audio_input_tokens: 14000, output_tokens: 2000 });
+  assert.equal(maximum.amountMicros, 52000);
+  assert.equal(maximum.privateEvidence.reservation_contract, "anvil-single-block-v1");
+  assert.equal(value({ input_tokens: 16000, audio_input_tokens: 16000, output_tokens: 2000 }).privateEvidence.reservation_contract, undefined);
+  assert.equal(value({ input_tokens: 20, audio_input_tokens: 20, output_tokens: 3, total_tokens: 24 }).recognitionMode, "evidence_only");
 });
 
 test("unpriced or usage-free evidence cannot independently become a financial amount", () => {
@@ -191,6 +218,11 @@ test("OpenAI ASR establishes owner cost before submission and journals calculate
   let providerCalls = 0;
   const restore = mockAuthAndOpenAi(async (_input, init) => {
     providerCalls += 1;
+    assert.equal(init?.redirect, "error");
+    const form = init?.body as FormData;
+    assert.equal(form.has("chunking_strategy"),false);
+    assert.equal(form.has("prompt"),false);
+    assert.equal(form.get("response_format"),"json");
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer forge-openai-key");
     return new Response(JSON.stringify({
       text: "forge-funded transcript",
@@ -351,7 +383,7 @@ test("recognized expense survives a user-visible post-provider failure", async (
   const { gate, calls } = createRecordingGate({ failTerminal: true });
   const restore = mockAuthAndOpenAi(async () => new Response(JSON.stringify({
     text: "provider succeeded",
-    usage: { input_token_details: { audio_tokens: 100 }, output_tokens: 10 },
+    usage: { input_token_details: { audio_tokens: 100, text_tokens: 0 }, output_tokens: 10 },
   }), {
     status: 200,
     headers: { "content-type": "application/json", "x-request-id": "req_terminal_failure" },

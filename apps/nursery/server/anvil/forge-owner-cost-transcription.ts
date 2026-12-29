@@ -68,6 +68,12 @@ export type OpenAiOwnerCostAttempt = {
   valuationKey: string;
 };
 
+export const ANVIL_RESERVATION_CONTRACT = "anvil-single-block-v1";
+export const ANVIL_MINI_MODEL = "gpt-4o-mini-transcribe";
+export const ANVIL_MINI_MAX_MS = 2000;
+const CONTEXT_TOKENS = 16000;
+const OUTPUT_TOKENS = 2000;
+
 export type OpenAiOwnerCostRate = {
   revisionId: string | null;
   source?: string;
@@ -233,11 +239,13 @@ function readOpenAiTranscriptionUsage(payload: unknown): OpenAiTranscriptionUsag
   };
   const duration = Number(root.duration ?? usage.duration_seconds);
   const audio = inputDetails.audio_tokens ?? usage.audio_input_tokens;
-  const text = inputDetails.text_tokens ?? usage.text_input_tokens ?? 0;
+  const text = inputDetails.text_tokens ?? usage.text_input_tokens ??
+    (usage.input_tokens === audio ? 0 : undefined);
   const output = usage.output_tokens ?? usage.completion_tokens;
   const complete = [audio, text, output].every(value => typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
     && bounded(audio) > 0
-    && (usage.input_tokens === undefined || usage.input_tokens === bounded(audio) + bounded(text));
+    && (usage.input_tokens === undefined || usage.input_tokens === bounded(audio) + bounded(text))
+    && (usage.total_tokens === undefined || usage.total_tokens === bounded(audio) + bounded(text) + bounded(output));
   return {
     audioInputTokens: bounded(audio),
     textInputTokens: bounded(text),
@@ -294,6 +302,7 @@ export async function establishOpenAiOwnerCostOperation(args: {
     p_owner_operating_budget_id: args.operatingAllowance.platformBudgetId,
     p_creation_evidence: {
       schema: "forge.anvil.owner-cost-operation.v1",
+      ...(args.model === ANVIL_MINI_MODEL ? { reservation_contract: ANVIL_RESERVATION_CONTRACT } : {}),
       provider: "openai",
       service: "audio_transcriptions",
       model: args.model,
@@ -423,6 +432,9 @@ export function calculateOpenAiOwnerCostValuation(model: string, payload: unknow
     privateEvidence: {
       schema: "forge.anvil.owner-cost-valuation.v1",
       provider_rate_revision_id: rate.revisionId,
+      ...(model === ANVIL_MINI_MODEL && usage.outputTokens <= OUTPUT_TOKENS &&
+        usage.audioInputTokens + usage.textInputTokens + usage.outputTokens <= CONTEXT_TOKENS
+        ? { reservation_contract: ANVIL_RESERVATION_CONTRACT } : {}),
       ...(rate.source ? { rate_source: rate.source, rate_checked_on: "2026-12-29" } : {}),
       provider_model_id: rate.providerModelId,
       audio_input_micros_per_million_tokens: Number(rate.audioInputMicrosPerMillionTokens),

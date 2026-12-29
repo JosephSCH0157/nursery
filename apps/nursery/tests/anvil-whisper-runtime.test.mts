@@ -23,7 +23,7 @@ function syntheticWav(): Buffer {
 function createOwnerCostGate(): OwnerCostRpcGate {
   return {
     async rpc(name) {
-      if(name === "read_anvil_operating_allowance")return{data:{platform_budget_id:"20000000-0000-4000-8000-000000000001",account_budget_id:"20000000-0000-4000-8000-000000000002"},error:null};
+      if(name === "read_anvil_operating_allowance")return{data:{reservation_contract:"anvil-single-block-v1",platform_budget_id:"20000000-0000-4000-8000-000000000001",account_budget_id:"20000000-0000-4000-8000-000000000002"},error:null};
       if (name === "read_financial_runtime_environment") {
         return { data: { financial_environment: "test" }, error: null };
       }

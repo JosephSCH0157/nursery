@@ -79,7 +79,7 @@ class MockMatrixBackend {
         return new Response(wav);
       }
       if (url.endsWith('/rest/v1/rpc/read_anvil_operating_allowance')) return jsonResponse(200,
-        {platform_budget_id:'20000000-0000-4000-8000-000000000001',account_budget_id:'20000000-0000-4000-8000-000000000002'});
+        {reservation_contract:"anvil-single-block-v1",platform_budget_id:'20000000-0000-4000-8000-000000000001',account_budget_id:'20000000-0000-4000-8000-000000000002'});
 
       if (url === "https://api.openai.com/v1/chat/completions") {
         this.chatCalls += 1;

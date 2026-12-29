@@ -120,5 +120,37 @@ try {
  const results=await Promise.all([race(operation(30)),race(operation(31,{u:other,ab:otherAccount}))]);
  assert.equal(results.filter(r=>r.code===0).length,1,JSON.stringify(results));
  assert.match(results.find(r=>r.code!==0).out,/allowance exhausted/);
+ // Upgrade the same isolated fixture only after the predecessor controls pass.
+ docker(psql,table('owner_cost_valuations')+fn('record_owner_cost_valuation'));
+ docker(psql,readFileSync('supabase/migrations/20261229193408_anvil_asr_reservation_settlement.sql','utf8'));
+ const pair=[id(51),id(52)];
+ const limits=(maximum,ceiling=52000,environment='test')=>pair.map((b,i)=>
+   approve(b,i?user:null,maximum,'active',environment).replace('"request_ceiling_micros":100','"request_ceiling_micros":'+ceiling)).join('');
+ const chunk=(n,opts={})=>operation(n,{pb:pair[0],ab:pair[1],...opts})
+   .replace('"verified_prompt_bytes":0','"verified_prompt_bytes":0,"reservation_contract":"anvil-single-block-v1"');
+ const usage=JSON.stringify({audio_input_tokens:100,text_input_tokens:0,output_tokens:10,provider_reported_usage:true});
+ const event=(n,state,code)=>`select tongs.append_owner_cost_attempt_event('${id(n+3000)}','${id(n+1000)}',3,'${state}','fixture','${usage}','{"http_status":${code}}',now());`;
+ const valuation=(n,amount)=>`select tongs.record_owner_cost_valuation('${id(n+4000)}','test-value-${n}','${id(n+1000)}','openai_asr',null,
+   'usage_calculated',${amount},'USD','journal_recognized',null,'${usage}','{"reservation_contract":"anvil-single-block-v1"}',now());`;
+ docker(psql,claims()+approve(platform,null,300,'paused')+approve(account,user,300,'paused')+pair.map(budget).join('')+
+   limits(1000000,51999)+denied(chunk(53))+limits(52350)+denied(chunk(54,{duration:2001}))+
+   denied(chunk(55).replace('"verified_prompt_bytes":0','"verified_prompt_bytes":1'))+
+   denied(chunk(56,{env:'live'}))+denied(chunk(57,{u:other})));
+ docker(psql,claims()+`begin;${limits(52350,52000,'live')}${chunk(58,{env:'live'})}${attempt(58)}${submit(58)}rollback;`);
+ // The platform and account overlap. A 20th full reservation would exceed $1.
+ docker(psql,claims()+'begin;'+limits(1000000)+Array.from({length:19},(_,i)=>chunk(100+i)).join('')+
+   denied(chunk(119))+'rollback;');
+ docker(psql,claims()+`begin;update tongs.owner_operating_budgets set period_end=now()-interval '1 second' where id='${pair[0]}';${denied(chunk(59))}rollback;`);
+ for (const [mode,code] of [['submission_unknown',0],['response_captured',200],['definitively_rejected',429]]) {
+   docker(psql,claims()+'begin;'+chunk(61)+attempt(61)+submit(61)+event(61,mode,code)+
+     (mode==='response_captured'?valuation(61,1):'')+denied(chunk(62))+'rollback;');
+ }
+ docker(psql,claims()+'begin;'+chunk(63)+attempt(63)+submit(63)+event(63,'definitively_rejected',400)+chunk(64)+'rollback;');
+ docker(psql,claims()+chunk(65,{duration:2000})+attempt(65)+submit(65)+denied(chunk(66))+
+   event(65,'response_captured',200)+denied(chunk(66))+valuation(65,350)+limits(52349)+denied(chunk(66))+limits(52350));
+ const competing=await Promise.all([race(chunk(67)),race(chunk(68))]);
+ assert.equal(competing.filter(r=>r.code===0).length,1,JSON.stringify(competing));
+ assert.match(competing.find(r=>r.code!==0).out,/allowance exhausted/);
+ console.log('PASS ASR settlement, 52000 reserved, 350 journaled, 51650 released, expiry, denial and concurrent reuse');
  console.log(JSON.stringify({originalUnapprovedAdmissionReproduced:true,originalReversedLegacySpendingReproduced:true,approvedMember:true,accountAndPlatformCaps:true,revocation:true,concurrentAdmission:true,refundAndDispute:true,testLiveParity:true,legacySpendingDenied:true,syntheticOnly:true}));
 } finally {if(created){assert.equal(JSON.parse(docker(['inspect',name]))[0].Config.Labels['forge.financial-enforcement'],'test');docker(['rm','-f',name]);}}
