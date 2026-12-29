@@ -5,6 +5,7 @@ type JsonRecord = Record<string, unknown>;
 export type HammerTakeAdoptionTarget = Readonly<{
   workspaceId: string;
   workpieceId: string;
+  selection?: { keepId: string; currentId: string | null };
 }>;
 
 export type HammerTakeAdoptionResult = Readonly<{
@@ -31,8 +32,8 @@ export async function adoptLatestKeptTakeForHammer(
   operationKey = `hammer-take-adopt:${crypto.randomUUID()}`,
 ): Promise<HammerTakeAdoptionResult> {
   const response = await tongsFetch(
-    `/tongs/workspaces/${encodeURIComponent(target.workspaceId)}/workpieces/${encodeURIComponent(target.workpieceId)}/hammer/canonical-recording/adopt-latest-take`,
-    { method: "POST", json: { operation_key: operationKey }, timeoutMs: 45_000 },
+    `/tongs/workspaces/${encodeURIComponent(target.workspaceId)}/workpieces/${encodeURIComponent(target.workpieceId)}/hammer/canonical-recording/${target.selection ? "retained-takes" : "adopt-latest-take"}`,
+    { method: "POST", json: { operation_key: operationKey, ...(target.selection ? { keep_id: target.selection.keepId, expected_current_id: target.selection.currentId } : {}) }, timeoutMs: 45_000 },
   );
   const payload = record(await readJson(response));
   const data = record(payload?.data);

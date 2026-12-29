@@ -16,6 +16,7 @@ function readStoredSpeed(): number {
   if (typeof localStorage === 'undefined') return AUTO_DEFAULT_SPEED;
   try {
     const raw = localStorage.getItem(AUTO_SPEED_KEY);
+    if (!raw) return AUTO_DEFAULT_SPEED;
     const n = Number(raw);
     if (Number.isFinite(n)) {
       return clampSpeed(n);
@@ -88,8 +89,7 @@ function initAutoControls(): void {
   const updateToggleLabel = () => {
     if (!toggleEl) return;
     const label = autoRunning ? 'On' : 'Off';
-    const speedSuffix = autoRunning ? ` (${currentSpeed.toFixed(1)} px/s)` : '';
-    toggleEl.textContent = `Auto-scroll: ${label}${speedSuffix}`;
+    toggleEl.textContent = 'Auto-scroll: ' + label;
   };
 
   const handleSpeedChange = (next: number) => {
@@ -120,6 +120,12 @@ function initAutoControls(): void {
   }
 
   const adjustSpeed = (delta: number) => {
+    const target = document.getElementById('wpmTarget') as HTMLInputElement | null;
+    if (target && (window as any).__tpStore?.get('scrollMode') === 'timed') {
+      target.value = String(Math.min(260, Math.max(60, Number(target.value) + delta * 5)));
+      target.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
     handleSpeedChange(currentSpeed + delta);
   };
 

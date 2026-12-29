@@ -44,6 +44,12 @@ jobs:
             --mount "type=bind,source=$PWD/apps/nursery/node_modules/hammer-audio-linux.test.mjs,target=/app/fixture.mjs,readonly" \
             --entrypoint node forge-ffmpeg-audio:ci /app/fixture.mjs
 
+      - name: Verify Anvil authenticated normalization and duration
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --memory 1g --pids-limit 256 \
+            --mount "type=bind,source=$PWD/apps/nursery/node_modules/anvil-normalization.test.mjs,target=/app/anvil-fixture.mjs,readonly" \
+            --entrypoint node forge-ffmpeg-audio:ci /app/anvil-fixture.mjs
+
   nursery-fast-gate:
     name: nursery:fast
     runs-on: ubuntu-latest

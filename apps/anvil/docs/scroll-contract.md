@@ -220,8 +220,8 @@ Current important ASR visual diagnostics include:
 
 ## 3) Allowed Flows by Mode
 
-- `timed`: timed engine drives movement when `scrollEnabled=true`.
-- `wpm`: wpm adapter/timed drive movement when `scrollEnabled=true`.
+- `timed`: the existing automatic motor follows the selected 60–260 WPM when live and enabled. Use the rendered script range height divided by its word count, including line wrapping and paragraph spacing. Display mirrors follow the normalized position. The 1,600-word Chromium fixture allows 5% projected duration error for frame scheduling and integer scroll rounding.
+- `wpm`: legacy preference for Timed. Manual maps to `step`.
 - `hybrid`: motor + ASR correction lane (no ASR-only commit assertions).
 - `hybrid`: speech presence is activity-driven; `noMatch`/low-sim does not imply silence.
 - `hybrid`: speech presence includes a short cadence-safe hold window after speech activity so brief between-word gaps do not drop to silence.

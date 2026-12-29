@@ -1,0 +1,102 @@
+// Disposable PostgreSQL contract test. No connection string or hosted execution.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
+import {resolve} from 'node:path';
+import {randomUUID} from 'node:crypto';
+const require = createRequire(resolve(process.env.FORGE_PGLITE_ROOT || '.', 'package.json'));
+const {PGlite} = require('@electric-sql/pglite');
+const db = new PGlite();
+const baseline = readFileSync('database/canonical-baseline-v1/supabase/migrations/20261021020814_canonical_baseline_v1.sql','utf8');
+const table = name => {
+  const i = baseline.indexOf('CREATE TABLE IF NOT EXISTS "tongs"."' + name + '" (');
+  assert.ok(i > 0);
+  return baseline.slice(i, baseline.indexOf('\n);',i)+3);
+};
+const migration = readFileSync('supabase/migrations/20261229180953_hammer_retained_take_selection.sql','utf8');
+const [user,other,workspace,episode,foreign] = Array.from({length:5},()=>randomUUID());
+const one = async (q,params=[]) => (await db.query(q,params)).rows[0];
+try {
+  await db.exec(`create schema tongs; create schema auth;
+    create role authenticated;create role anon;create role service_role;
+    grant usage on schema tongs to authenticated;
+    create function auth.uid() returns uuid language sql as $$select current_setting('test.actor')::uuid$$;
+    create function tongs.has_workspace_role(uuid,text) returns boolean language sql as $$
+      select auth.uid()='${user}' and $1='${workspace}' and $2='editor'$$;
+    create table tongs.episodes(id uuid primary key, workspace_id uuid, canonical_recording_id uuid, active_revision_id uuid, updated_at timestamptz);
+    insert into tongs.episodes values('${episode}','${workspace}');
+    ${['canonical_recordings','recording_revisions','hammer_workpiece_state','hammer_take_adoption_receipts'].map(table).join('\n')}
+    alter table tongs.canonical_recordings add primary key(id);
+    alter table tongs.recording_revisions add primary key(id);
+    alter table tongs.hammer_take_adoption_receipts add unique(workspace_id,operation_key);
+    create table tongs.hammer_preparation_attempts(workspace_id uuid,workpiece_id uuid,state text);
+    create table tongs.anvil_recording_completion_requests(id uuid,capture_authority_id uuid,media_verification_receipt_id uuid);
+    create table tongs.recording_media_verification_receipts(id uuid,duration_ms bigint);
+    create table tongs.current_workpiece_recorded_takes(workspace_id uuid, workpiece_id uuid, keep_id uuid primary key,
+      completion_id uuid, completed_at timestamptz, source_kind text, source_authority_id uuid,media_path text,media_hash text,
+      media_content_type text,media_bytes bigint,recording_session_id uuid,capture_session_id uuid,kept_at timestamptz);
+    insert into tongs.hammer_workpiece_state(workspace_id,workpiece_id,updated_by,prep_status) values('${workspace}','${episode}','${user}','idle');
+    create table assets(workpiece_id uuid, name text);
+    insert into assets select '${episode}',unnest(array['script','visual','intro','outro']);
+    set test.actor='${user}';`);
+  await db.exec(migration);
+  for (let i=1;i<=4;i++) {
+    const id=randomUUID();
+    await db.exec(`insert into tongs.recording_media_verification_receipts values('${id}',${i*10000});
+      insert into tongs.anvil_recording_completion_requests values('${id}',gen_random_uuid(),'${id}');
+      insert into tongs.current_workpiece_recorded_takes values('${i===4?foreign:workspace}','${episode}',gen_random_uuid(),
+        '${id}',now()+interval '${i} second','anvil_capture','${id}','take-${i}',repeat('${i}',64),'video/webm',500,gen_random_uuid(),gen_random_uuid());`);
+  }
+  const list=async()=> (await one('select tongs.list_hammer_retained_takes($1,$2) as data',[workspace,episode])).data;
+  const select=async(id,current,key=randomUUID())=>(await one('select tongs.select_hammer_retained_take($1,$2,$3,$4,$5) as data',[workspace,episode,id,current,key])).data;
+  const before=(await db.query('select * from tongs.current_workpiece_recorded_takes order by keep_id')).rows;
+  const foreignId=before.find(r=>r.workspace_id===foreign).keep_id;
+  await db.exec('set role authenticated');
+  const {takes}=await list();
+  assert.equal(takes.length,3);
+  const [a,b,c]=takes.map(t=>t.keep_id);
+  assert.equal(takes[1].duration_ms,20000);
+  assert.equal((await select(foreignId,null)).outcome,'blocked');
+  const first=await select(a,null);
+  const key=randomUUID();
+  const second=await select(b,first.canonical_recording.id,key);
+  assert.equal(second.canonical_recording.media_path,'take-2');
+  assert.equal((await select(b,first.canonical_recording.id,key)).outcome,'duplicate');
+  assert.equal((await select(c,null)).outcome,'conflict');
+  const secondId=second.canonical_recording.id;
+  await db.exec(`reset role;
+    update tongs.recording_revisions set history_path='history-2',revision_transcript_path='transcript-2',visual_timeline_path='timeline-2' where status='active';
+    update tongs.hammer_workpiece_state set edit_plan_artifact_path='edit-2',prep_status='prepared';
+    set role authenticated;`);
+  await db.exec(`begin;`);
+  await select(c,secondId);
+  await db.exec('rollback');
+  assert.equal((await list()).current_id,secondId);
+  const third=await select(c,secondId);
+  await db.exec('reset role');
+  assert.equal((await one("select history_path from tongs.recording_revisions where status='active'")).history_path,null);
+  assert.equal((await one("select edit_plan_artifact_path from tongs.hammer_workpiece_state")).edit_plan_artifact_path,null);
+  await db.exec(`update tongs.recording_revisions set history_path='history-3' where status='active';
+    update tongs.hammer_workpiece_state set edit_plan_artifact_path='edit-3';
+    set role authenticated; set test.actor='${other}';`);
+  assert.equal(await list(),null);
+  assert.equal((await select(b,third.canonical_recording.id)).outcome,'denied');
+  await db.exec(`set test.actor='${user}'`);
+  assert.equal((await select(b,third.canonical_recording.id)).canonical_recording.id,secondId);
+  assert.equal((await list()).takes[1].selected,true);
+  await db.exec('reset role');
+  assert.deepEqual(await one("select history_path,revision_transcript_path,visual_timeline_path from tongs.recording_revisions where status='active'"),
+    {history_path:'history-2',revision_transcript_path:'transcript-2',visual_timeline_path:'timeline-2'});
+  assert.equal((await one("select edit_plan_artifact_path from tongs.hammer_workpiece_state")).edit_plan_artifact_path,'edit-2');
+  await db.exec('set role authenticated');
+  const latest = async () => (await one('select tongs.adopt_latest_kept_take_for_hammer($1,$2,$3) as data',[workspace,episode,'latest-operation'])).data;
+  assert.equal((await latest()).canonical_recording.id,third.canonical_recording.id);
+  assert.equal((await latest()).outcome,'duplicate');
+  await db.exec('reset role');
+  assert.equal((await one("select history_path from tongs.recording_revisions where status='active'")).history_path,'history-3');
+  assert.equal((await one("select count(*)::int n from tongs.canonical_recordings")).n,3);
+  assert.equal((await one("select count(*)::int n from assets")).n,4);
+  assert.deepEqual((await db.query('select * from tongs.current_workpiece_recorded_takes order by keep_id')).rows,before);
+  console.log('PASS three retained takes, selection, replay, rollback, isolation, revision restore and source preservation');
+} catch(e) {console.error(e.message,e.where,e.detail);process.exitCode=1;}
+finally {await db.close();}

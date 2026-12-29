@@ -1140,7 +1140,8 @@ var CANONICAL_KEY = "scrollMode";
 var LEGACY_KEYS = ["tp_scroll_prefs_v1", "tp_scroll_mode_v1", "tp_scroll_mode"];
 function normalizeMode(mode) {
   const v = String(mode || "").toLowerCase();
-  if (v === "manual") return "step";
+  if (v === "manual" || v === "rehearsal") return "step";
+  if (v === "wpm") return "timed";
   const allowed = ["hybrid", "timed", "wpm", "asr", "step", "rehearsal"];
   return allowed.includes(v) ? v : null;
 }
@@ -1730,7 +1731,8 @@ function buildInitialState() {
         }
       }
       const migrated = readAndMigrateScrollMode();
-      const chosen = normalizeScrollMode((fromPrefs === "asr" ? null : fromPrefs) || migrated);
+      const preferred = normalizeScrollMode((fromPrefs === "asr" ? null : fromPrefs) || migrated);
+      const chosen = preferred === "wpm" ? "timed" : ["step", "timed"].includes(preferred) ? preferred : "step";
       try {
         localStorage.setItem(SCROLL_MODE_KEY, chosen);
       } catch {
@@ -1747,10 +1749,10 @@ function buildInitialState() {
     })(),
     wpmTarget: (() => {
       try {
-        const v = parseInt(localStorage.getItem(WPM_TARGET_KEY) || "");
-        return isFinite(v) && v >= 60 ? v : 180;
+        const v = Number(localStorage.getItem(WPM_TARGET_KEY) || localStorage.getItem("tp_baseline_wpm") || localStorage.getItem("tp_wpm_target"));
+        return Number.isFinite(v) && v > 0 ? Math.max(60, Math.min(260, Math.round(v))) : 150;
       } catch {
-        return 180;
+        return 150;
       }
     })(),
     wpmBasePx: (() => {
@@ -1870,7 +1872,8 @@ function sanitizeState(state2) {
   if (typeof state2["asr.engineExplicit"] !== "boolean") {
     state2["asr.engineExplicit"] = !!state2["asr.engineExplicit"];
   }
-  if (state2.scrollMode === "manual") {
+  if (state2.scrollMode === "wpm") state2.scrollMode = "timed";
+  if (state2.scrollMode === "manual" || state2.scrollMode === "rehearsal") {
     state2.scrollMode = "step";
   }
   if (!state2.asrProfiles || typeof state2.asrProfiles !== "object") {
@@ -1939,6 +1942,8 @@ function createAppStore(initial) {
       if (key === "overlay") {
         value = ALLOWED_OVERLAYS.has(value) ? value : "none";
       }
+      if (key === "scrollMode" && value === "wpm") value = "timed";
+      if (key === "wpmTarget") value = Math.min(260, Math.max(60, Math.round(Number(value) || 150)));
       const prev = state2[key];
       if (prev === value) return value;
       state2[key] = value;
@@ -3167,7 +3172,8 @@ var AsrTopbar = class {
         ready: "ready",
         listening: "listening",
         running: "listening",
-        error: "error"
+        error: "unavailable",
+        pending: "waiting for speech"
       };
       this.chip.textContent = `ASR: ${map[st] ?? st}`;
       if (st === "idle" || st === "error") this.running = false;

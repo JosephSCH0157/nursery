@@ -2,11 +2,11 @@
 type ScrollMode = 'timed' | 'wpm' | 'hybrid' | 'asr' | 'step' | 'rehearsal';
 
 const MODE_HELP_TEXT: Record<ScrollMode, string> = {
-  timed: 'Timed scroll runs at the px/s value above.',
+  timed: 'Timed scroll follows your selected words per minute.',
   wpm: 'WPM mode uses this target pace to drive auto-scroll.',
   hybrid: 'Hybrid keeps a WPM baseline while ASR can nudge ahead.',
   asr: 'ASR mode follows confirmed speech commits. Start speech sync to arm ASR.',
-  step: 'Step mode follows the manual step controls.',
+  step: 'Use the arrow controls or scroll manually.',
   rehearsal: 'Rehearsal is manual-only; auto-scroll is disabled.',
 };
 
@@ -21,7 +21,7 @@ function getBaseHelpText(helpText: HTMLElement | null): string {
 
 function findAutoControls(root: ParentNode) {
   const autoSpeed = root.querySelector<HTMLInputElement>('#autoSpeed');
-  const autoSpeedLabel = autoSpeed?.closest('label') as HTMLLabelElement | null;
+  const autoSpeedLabel = root.querySelector<HTMLElement>('#autoSpeedLabel') as HTMLLabelElement | null;
   const autoSpeedWrap = root.querySelector<HTMLElement>('#autoSpeedWrap');
   const autoToggle = root.querySelector<HTMLButtonElement>('#autoToggle');
   const autoRow = root.querySelector<HTMLElement>('#autoRow');
@@ -92,18 +92,10 @@ export function applyScrollModeUI(mode: ScrollMode, root: Document | HTMLElement
 
   switch (mode) {
     case 'timed':
-      // Baseline px/s UI
-      setRowVisibility(autoRow as HTMLElement | null, true);
-      setRowVisibility(autoSpeedWrap as HTMLElement | null, true);
-      setRowVisibility(wpmRow as HTMLElement | null, false);
-      setRowVisibility(matchAggroRow as HTMLElement | null, false);
-      setRowVisibility(motionSmoothRow as HTMLElement | null, true);
-      break;
     case 'wpm':
       setRowVisibility(autoRow as HTMLElement | null, true);
       if (autoSpeedLabel) autoSpeedLabel.textContent = 'Auto-scroll (WPM)';
       setRowVisibility(autoSpeedWrap as HTMLElement | null, false);
-      setRowVisibility(autoRow as HTMLElement | null, false);
       setRowVisibility(wpmRow as HTMLElement | null, true);
       setRowVisibility(matchAggroRow as HTMLElement | null, false);
       setRowVisibility(motionSmoothRow as HTMLElement | null, true);
@@ -185,7 +177,7 @@ export function initWpmBindings(root: Document | HTMLElement = document): void {
   if (!wpmInput || !store || typeof store.set !== 'function' || typeof store.get !== 'function') return;
 
   const updateFromStore = () => {
-    const wpm = Number(store.get('wpmTarget') ?? 150) || 150;
+    const wpm = Math.min(260, Math.max(60, Number(store.get('wpmTarget')) || 150));
     const pxPerWord = Number(store.get('pxPerWord') ?? 4) || 4;
     const pxPerSec = (wpm * pxPerWord) / 60;
     wpmInput.value = String(wpm);

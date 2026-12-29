@@ -70,10 +70,12 @@ describe('speed shortcut authoritative paths', () => {
   });
 
   test.each([
-    [60, 'ArrowUp', 60],
-    [1, 'ArrowDown', 1],
+    [260, 'ArrowUp', 260],
+    [60, 'ArrowDown', 60],
+    [120, 'ArrowUp', 145],
+    [120, 'ArrowDown', 95],
   ] as const)('Timed Shift boundary %i via %s keeps display and runtime at %i', (start, key, expected) => {
-    const input = document.getElementById('autoSpeed') as HTMLInputElement;
+    const input = document.getElementById('wpmTarget') as HTMLInputElement;
     input.value = String(start);
     input.dispatchEvent(new Event('change', { bubbles: true }));
 
@@ -81,7 +83,8 @@ describe('speed shortcut authoritative paths', () => {
     const runtime = (window as any).__shortcutTestAutoMotor.getState().speed;
     expect(event.defaultPrevented).toBe(true);
     expect(Number(input.value)).toBe(expected);
-    expect(runtime).toBe(expected);
+    expect((window as any).__tpStore.get('wpmTarget')).toBe(expected);
+    expect(runtime).toBeCloseTo(expected * 56 / 480, 5);
   });
 
   test.each([

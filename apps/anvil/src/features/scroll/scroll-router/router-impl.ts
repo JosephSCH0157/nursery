@@ -588,7 +588,10 @@ function persistProfilePatch(patch: DeepPartial<TpProfileV1>) {
 }
 
 function flushProfilePersister() {
-  profilePersister?.flush();
+  void profilePersister?.flush().catch(() => {
+    const notice = document.getElementById('paceSaveStatus');
+    if (notice) notice.textContent = 'Settings could not be saved. Check your sign-in and connection.';
+  });
 }
 try {
   if (typeof window !== 'undefined') {
@@ -1663,7 +1666,7 @@ function createAutoMotor() {
 
   function scheduleTick() {
     if (rafId != null) return;
-    lastTs = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
+    if (!lastTs) lastTs = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
     rafId = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(motorTick) : null;
   }
 
@@ -1734,6 +1737,7 @@ function createAutoMotor() {
 
   function stop() {
     setEnabled(false);
+    lastTs = 0;
     cancelTick();
   }
 
@@ -2910,7 +2914,7 @@ let lastUserWpmAt = 0;
   const WPM_USER_SOURCES = new Set(["slider-change", "slider-input", "sidebar"]);
 let liveSessionWpmLocked = false;
 let wpmSliderUserTouched = false;
-let suppressWpmUiEcho = false;
+
 let lastWpmIntent: { wpm: number; source?: string; at: number } | null = null;
 let userWpmLocked = false;
 
@@ -2971,22 +2975,9 @@ function noteWpmIntent(wpm: number, source?: string) {
   }
 }
 
-function scheduleWpmUiEventReset() {
-  if (typeof queueMicrotask === "function") {
-    queueMicrotask(() => {
-      suppressWpmUiEcho = false;
-    });
-  } else {
-    setTimeout(() => {
-      suppressWpmUiEcho = false;
-    }, 0);
-  }
-}
-
 function setSliderValueSilently(el: HTMLInputElement, value: string) {
-  suppressWpmUiEcho = true;
-  el.value = value;
-  scheduleWpmUiEventReset();
+  // Assigning value never fires input/change. Do not suppress a subsequent user event.
+  if (el.value !== value) el.value = value;
 }
 
 function isSliderWpmSource(source?: unknown) {
@@ -3493,23 +3484,10 @@ function installScrollRouter(opts) {
   }
   ensureOrchestratorForMode();
   
-  // Initialize WPM target input from localStorage
-  try {
-    const wpmTargetInput = document.getElementById('wpmTarget') as HTMLInputElement | null;
-      if (wpmTargetInput) {
-        const stored = localStorage.getItem('tp_baseline_wpm');
-        const parsed = stored != null ? Number(stored) : NaN;
-        if (Number.isFinite(parsed) && parsed > 0) {
-          setSliderValueSilently(wpmTargetInput, String(parsed));
-        } else if (stored != null) {
-          try {
-            localStorage.removeItem('tp_baseline_wpm');
-          } catch {}
-        }
-      }
-  } catch {
-  }
-  
+  // The store has already migrated local preferences and may have hydrated a newer profile.
+  const paceInput = document.getElementById('wpmTarget') as HTMLInputElement | null;
+  if (paceInput) setSliderValueSilently(paceInput, String(appStore.get('wpmTarget') || 150));
+
   let userEnabled = false;
   let userIntentOn = false;
   let dbGate = false;
@@ -5975,7 +5953,30 @@ function applyHybridVelocityCore(silence = hybridSilence) {
       return 21;
     }
   };
+  // Measure the reading span, excluding the viewer's leading/trailing padding.
+  // Never derive the pace from the remaining distance (pause/resume would drift).
+  const isTimed = () => ['timed', 'wpm'].includes(getScrollMode());
+  const timedRate = () => {
+    const target = Number(appStore.get('wpmTarget')) || 150;
+    const script = document.getElementById('script');
+    const words = script?.innerText?.trim().match(/\S+/g)?.length || 0;
+    if (!script || !words) return convertWpmToPxPerSec(target);
+    const range = document.createRange();
+    range.selectNodeContents(script);
+    const span = range.getBoundingClientRect().height;
+    return span > 0 ? target * span / (60 * words) : convertWpmToPxPerSec(target);
+  };
+  const refreshTimedRate = () => {
+    if (isTimed()) auto?.setSpeed?.(timedRate());
+  };
+  appStore.subscribe?.('wpmTarget', refreshTimedRate);
+  window.addEventListener('tp:typographyChanged', refreshTimedRate);
+  const readingSurface = document.getElementById('script');
+  if (readingSurface && typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(refreshTimedRate).observe(readingSurface);
+  }
   const getCurrentSpeed = () => {
+    if (isTimed()) return timedRate();
     try {
       const fromApi = auto?.getState?.().speed;
       if (typeof fromApi === "number" && Number.isFinite(fromApi)) {
@@ -5985,6 +5986,7 @@ function applyHybridVelocityCore(silence = hybridSilence) {
     return getStoredSpeed();
   };
   const setSpeed = (next) => {
+    if (isTimed()) { refreshTimedRate(); return timedRate(); }
     const clamped = Math.min(AUTO_MAX, Math.max(AUTO_MIN, Number(next) || 0));
     try { auto?.setSpeed?.(clamped); } catch {}
     try { localStorage.setItem("tp_auto_speed", String(clamped)); } catch {}
@@ -6168,7 +6170,7 @@ function applyHybridVelocityCore(silence = hybridSilence) {
       }
       clearHybridSilenceTimer();
       resetHybridSafetyState();
-      const requestedAutoPx = getLastKnownAutoSpeed();
+      const requestedAutoPx = isTimed() ? timedRate() : getLastKnownAutoSpeed();
       const autoPxPerSec = resolveAutoPxPerSec(requestedAutoPx);
       if (
         isDevMode() &&
@@ -6750,9 +6752,7 @@ function applyHybridVelocityCore(silence = hybridSilence) {
         });
       } catch {}
     }
-    if (state2.mode === "wpm") {
-      try { auto.setSpeed?.(pxs); } catch {}
-    }
+    refreshTimedRate();
   }
 
   function emitWpmIntent(wpm: number, source: WpmIntentSource, pxPerSec: number) {
@@ -6777,7 +6777,7 @@ function applyHybridVelocityCore(silence = hybridSilence) {
     label: 'slider-change' | 'slider-input' | 'hotkey',
     emitIntent: boolean,
   ) {
-    if (suppressWpmUiEcho) return;
+
     if (!Number.isFinite(val) || val <= 0) return;
     const slider = document.getElementById('wpmTarget') as HTMLInputElement | null;
     const min = Number(slider?.min);
@@ -6799,7 +6799,7 @@ function applyHybridVelocityCore(silence = hybridSilence) {
     applyWpmBaselinePx(pxs, label, bounded);
     persistProfilePatch({
       scroll: {
-        mode: state2.mode === 'hybrid' ? 'hybrid' : 'wpm',
+        mode: state2.mode === 'hybrid' ? 'hybrid' : 'timed',
         wpm: { value: bounded },
       },
     });
@@ -6891,7 +6891,7 @@ function applyHybridVelocityCore(silence = hybridSilence) {
       const t = e.target;
       if (t?.id === "wpmTarget") {
         try {
-          handleSidebarWpmChange(Number(t.value), 'slider-input');
+          if (Number(t.value) >= 60 && Number(t.value) <= 260) handleSidebarWpmChange(Number(t.value), 'slider-input');
         } catch {}
       }
     }, { capture: true });
@@ -7133,6 +7133,11 @@ function applyHybridVelocityCore(silence = hybridSilence) {
         const wantDown = e.key === "-" || e.code === "NumpadSubtract";
         if (!wantUp && !wantDown) return;
         e.preventDefault();
+        if (isTimed()) {
+          const delta = (wantUp ? 5 : -5) * (e.shiftKey ? 5 : 1);
+          applyUserWpmValue(Number(appStore.get('wpmTarget')) + delta, 'hotkey', true);
+          return;
+        }
         const step = wantUp ? AUTO_STEP_FINE : -AUTO_STEP_FINE;
         const delta = e.shiftKey ? step * AUTO_STEP_COARSE : step;
         const next = nudgeSpeed(delta);

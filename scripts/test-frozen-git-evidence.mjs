@@ -164,6 +164,7 @@ try {
     "supabase/migrations/20261211181514_daybreak_high_authority.sql",
     "supabase/migrations/20261211190213_daybreak_remaining_authority.sql",
     "supabase/migrations/20261211234322_brand_video_inspection_admission.sql",
+    "supabase/migrations/20261229180953_hammer_retained_take_selection.sql",
   ];
   assert.equal(published.successorFileCount, expectedSuccessorPaths.length);
   assert.deepEqual(

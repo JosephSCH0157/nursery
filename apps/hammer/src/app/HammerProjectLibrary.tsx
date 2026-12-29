@@ -11,6 +11,7 @@ import { loadWorkpieceRecordingCardThumbnailState } from "./hammerRecordingCardT
 import { loadWorkpieceMediaPreviewUrl } from "../lib/hammerSourceDeskMediaApi";
 import { intake, pickMediaFile } from "../lib/hammerIntakeRecordingApi";
 import { useNewTakeThenOpen as adoptNewTakeThenOpen } from "./hammerTakeAdoption";
+import { RetainedTakePicker } from "./RetainedTakePicker";
 import HammerWorkspaceSelection from "./HammerWorkspaceSelection";
 import DownloadRecordingButton from "./DownloadRecordingButton";
 import type { HammerShellWorkspaceOption, HammerWorkspaceResolutionState } from "./hammerShellContext";
@@ -265,13 +266,13 @@ export default function HammerProjectLibrary(props: HammerProjectLibraryProps): 
     }));
   }
 
-  async function handleUseNewTake(project: HammerRuntimeProjectCard): Promise<void> {
+  async function handleUseNewTake(project: HammerRuntimeProjectCard, selection?: { keepId: string; currentId: string | null }): Promise<void> {
     if (takeAdoptionBusyWorkpieceId) return;
     setTakeAdoptionError(null);
     setTakeAdoptionBusyWorkpieceId(project.workpieceId);
     try {
       await adoptNewTakeThenOpen({
-        target: { workspaceId: project.workspaceId, workpieceId: project.workpieceId },
+        target: { workspaceId: project.workspaceId, workpieceId: project.workpieceId, selection },
         open: (target, authority) => {
           const href = new URL(buildHammerCanonicalEditorHref(location.search, target), window.location.origin);
           href.searchParams.set("canonical_recording_id", authority.canonicalRecordingId);
@@ -468,6 +469,12 @@ export default function HammerProjectLibrary(props: HammerProjectLibraryProps): 
                     >
                       Open Episode
                     </button>
+                  ) : null}
+                  {project.recording.hasKeptTake || project.recording.hasCanonicalRecording ? (
+                    <RetainedTakePicker key={project.workspaceId + project.workpieceId}
+                      workspaceId={project.workspaceId} workpieceId={project.workpieceId}
+                      busy={takeAdoptionBusyWorkpieceId !== null}
+                      onSelect={(selection) => handleUseNewTake(project, selection)} />
                   ) : null}
                   {project.recording.hasNewerKeptTake ? (
                     <button

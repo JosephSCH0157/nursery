@@ -306,7 +306,10 @@ export function wireDisplayMirror() {
         if (!viewer || !window.sendToDisplay) return;
         const max = Math.max(0, viewer.scrollHeight - viewer.clientHeight);
         const ratio = max > 0 ? (viewer.scrollTop / max) : 0;
-        const cursorLine = computeAnchorLineIndex(viewer);
+        // Timed motion is continuous. A line anchor would make the display
+        // jump once per paragraph instead of following the reading pace.
+        const timed = (window as any).__tpStore?.get?.('scrollMode') === 'timed';
+        const cursorLine = timed ? undefined : computeAnchorLineIndex(viewer);
         window.sendToDisplay({
           type: 'scroll',
           ratio,

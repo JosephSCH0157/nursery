@@ -390,6 +390,7 @@ export function resolveAnvilWhisperRuntimeConfig(): AnvilWhisperRuntimeConfig {
       serviceTokenEnvNames: [
         "ANVIL_FORGE_FFMPEG_SERVICE_TOKEN_CURRENT",
         "FORGE_FFMPEG_NETLIFY_SERVICE_TOKEN_CURRENT",
+        "FORGE_FFMPEG_NETLIFY_SERVICE_TOKEN_NEXT",
       ],
       callerId: "netlify",
     }),
@@ -784,6 +785,11 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
           source_sha256: sourceSha256,
           language: language ?? null,
         }));
+        if (!ffmpegClient) {
+          return jsonResponse(503, { ok: false, text: "", code: "audio_processing_unavailable",
+            error: "Audio processing is unavailable. Try again later." });
+        }
+        let normalizing = false;
         let boundedAudio: Blob;
         try {
           const allowance = await ownerCostGate.rpc("read_anvil_operating_allowance", {
@@ -795,15 +801,17 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
           const terms = allowance.data as { platform_budget_id?: unknown; account_budget_id?: unknown } | null;
           const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
           if (allowance.error || typeof terms?.platform_budget_id !== "string" || !uuid.test(terms.platform_budget_id)
-            || typeof terms.account_budget_id !== "string" || !uuid.test(terms.account_budget_id) || !userId || !ffmpegClient) {
+            || typeof terms.account_budget_id !== "string" || !uuid.test(terms.account_budget_id) || !userId) {
             throw new Error("Approved Anvil operating allowances and verified audio are required.");
           }
+          normalizing = true;
           const normalized = await transcodeToWavWithForgeFfmpeg({
             client: ffmpegClient, sourceBytes: Buffer.from(sourceBytes), sourceFilename: uploadFileName, contentType: mimeType,
           });
           if (normalized.audioBytes.length > MAX_AUDIO_BYTES) throw new Error("Normalized audio exceeds the request limit.");
           const durationMs = readPcmWavDurationMs(normalized.audioBytes);
           boundedAudio = new Blob([new Uint8Array(normalized.audioBytes)], { type: "audio/wav" });
+          normalizing = false;
           await establishOpenAiOwnerCostOperation({
             gate: ownerCostGate,
             identity,
@@ -832,6 +840,14 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
           }
         } catch (error) {
           const message = error instanceof Error ? error.message : "Owner-cost establishment failed.";
+          if (normalizing) return jsonResponse(503, { ok: false, text: "",
+            code: "audio_processing_unavailable", error: "Audio processing is unavailable. Try again later." });
+          if (/workspace authority|membership/i.test(message)) return jsonResponse(403, { ok: false, text: "",
+            code: "recognition_unavailable", error: "Open an episode you can edit to use recognition." });
+          if (/allowance exhausted/i.test(message)) return jsonResponse(503, { ok: false, text: "",
+            code: "recognition_limit_reached", error: "The recognition usage limit has been reached." });
+          if (/allowance|approved Anvil/i.test(message)) return jsonResponse(503, { ok: false, text: "",
+            code: "recognition_unavailable", error: "Recognition is currently unavailable for this account." });
           const conflict = /conflict|duplicate|23505/i.test(message);
           console.error("[anvil-whisper] owner-cost establishment failed", error);
           return jsonResponse(conflict ? 409 : 503, {
@@ -948,18 +964,17 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
             ? "OpenAI rejected oversized request headers."
             : modelUnavailable
               ? "ASR2 model unavailable for selected provider"
-              : readUpstreamErrorMessage(detail) ?? "OpenAI rejected the transcription request.";
+              : "The recognition service rejected the request.";
           return jsonResponse(upstream.status >= 400 && upstream.status <= 599 ? upstream.status : 502, {
             ok: false,
             text: "",
             error: responseError,
             code: responseCode,
-            detail: truncateForDetail(detail) ?? undefined,
             provider: "openai",
             model_id: requestSttModel,
             asr_lane: asrLane ?? null,
             upstream_status: upstream.status,
-            upstream_message: readUpstreamErrorMessage(detail),
+            upstream_message: null,
             upstream_url: "https://api.openai.com/v1/audio/transcriptions",
             model: requestSttModel,
             provider_request_id: providerRequestId,
@@ -1023,14 +1038,13 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
           return jsonResponse(upstream.status >= 400 && upstream.status <= 599 ? upstream.status : 502, {
             ok: false,
             text: "",
-            error: readUpstreamErrorMessage(detail) ?? "OpenAI transcription failed after submission.",
+            error: "The recognition service is temporarily unavailable.",
             code: "openai_provider_failed",
-            detail: truncateForDetail(detail) ?? undefined,
             provider: "openai",
             model_id: requestSttModel,
             asr_lane: asrLane ?? null,
             upstream_status: upstream.status,
-            upstream_message: readUpstreamErrorMessage(detail),
+            upstream_message: null,
             upstream_url: "https://api.openai.com/v1/audio/transcriptions",
             model: requestSttModel,
             provider_request_id: providerRequestId,
@@ -1666,8 +1680,7 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
         request.signal.removeEventListener("abort", onAborted);
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Unknown error";
-      return jsonResponse(500, { ok: false, text: "", error: message });
+      return jsonResponse(500, { ok: false, text: "", code: "recognition_service_error", error: "The recognition service is temporarily unavailable." });
     }
   };
 }

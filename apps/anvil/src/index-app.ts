@@ -371,7 +371,6 @@ import './ui/script-editor';
 import { installAsrScrollBridge } from './scroll/asr-bridge';
 import type { ScrollMode as BrainMode } from './scroll/scroll-brain';
 import { getScrollBrain } from './scroll/brain-access';
-import { installWpmSpeedBridge } from './scroll/wpm-bridge';
 type UiScrollMode = 'off' | 'auto' | 'asr' | 'step' | 'rehearsal' | 'wpm' | 'hybrid' | 'timed';
 
 const SCROLL_MODE_SELECT_ID = 'scrollMode';
@@ -518,7 +517,9 @@ let lastAsrReadyState: boolean | null = null;
 
 function normalizeUiScrollMode(mode: string | null | undefined): UiScrollMode {
   const raw = String(mode || '').trim().toLowerCase();
-  if (raw === 'manual') return 'step';
+  if (raw === 'wpm' || raw === 'auto') return 'timed';
+  if (raw === 'hybrid' || raw === 'off') return 'step';
+  if (raw === 'manual' || raw === 'rehearsal') return 'step';
   return (ALLOWED_SCROLL_MODES.includes(raw as UiScrollMode) ? (raw as UiScrollMode) : 'hybrid');
 }
 
@@ -563,7 +564,7 @@ function setModeStatusLabel(mode: UiScrollMode): void {
       label = 'ASR';
       break;
     case 'step':
-      label = 'Step';
+      label = 'Manual';
       break;
     case 'rehearsal':
       label = 'Rehearsal';
@@ -1512,25 +1513,6 @@ function onDomReady(fn: () => void): void {
         try { bindStaticDom(); } catch (e) { try { console.warn('[index] bindStaticDom failed', e); } catch {} }
         try { initDisplayPairingPanel(); } catch (e) { try { console.warn('[index] initDisplayPairingPanel failed', e); } catch {} }
 				const brain = getScrollBrain();
-				installWpmSpeedBridge({
-					api: {
-						setBaseSpeedPx: (px: number) => {
-              try {
-                if (typeof brain.setBaseSpeedPx === 'function') return brain.setBaseSpeedPx(px);
-                if (typeof brain.setTargetSpeed === 'function') return brain.setTargetSpeed(px);
-              } catch {}
-            },
-						onManualSpeedAdjust: (delta: number) => {
-              try {
-                if (typeof brain.onManualSpeedAdjust === 'function') return brain.onManualSpeedAdjust(delta);
-                if (typeof brain.setTargetSpeed === 'function') {
-                  const cur = brain.getCurrentSpeedPx?.() ?? 0;
-                  return brain.setTargetSpeed(cur + delta);
-                }
-              } catch {}
-            },
-					},
-				});
 				installAsrScrollBridge({
 					onSpeechSample: (sample) => {
             try { brain.onSpeechSample?.(sample as any); } catch {}

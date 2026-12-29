@@ -27,13 +27,13 @@ function formatMode(mode: ScrollMode, calmEnabled = false): string {
     case 'timed':
       return 'Timed';
     case 'wpm':
-      return 'WPM';
+      return 'Timed';
     case 'asr':
       return calmEnabled ? 'ASR • Calm' : 'ASR';
     case 'hybrid':
       return 'Hybrid';
     case 'step':
-      return 'Step';
+      return 'Manual';
     case 'rehearsal':
       return 'Rehearsal';
     case 'auto':

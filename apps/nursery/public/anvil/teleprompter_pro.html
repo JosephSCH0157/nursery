@@ -458,13 +458,11 @@
       <span class="mode-pill" id="scrollModeStatus">Priority Control</span>
     </div>
     <label class="sr-only" for="scrollMode">Scroll Mode</label>
+    <div id="asrFeedback" role="status" hidden></div>
     <select id="scrollMode" aria-label="Scroll Mode" aria-describedby="scrollModeHelpText" aria-live="polite">
       <option value="timed">Timed</option>
-      <option value="wpm">WPM</option>
-      <option value="hybrid">Hybrid</option>
       <option value="asr">ASR</option>
-      <option value="step">Step</option>
-      <option value="rehearsal">Rehearsal</option>
+      <option value="step">Manual</option>
     </select>
     <script>
       // DEV SAFETY (REMOVE AFTER REPAIR)
@@ -487,7 +485,7 @@
         } catch (e) {}
       })();
     </script>
-      <p class="mode-hint" id="scrollModeHelpText">Hybrid follows speech automatically. Switch anytime to lock in manual, ASR, or rehearsal modes.</p>
+      <p class="mode-hint" id="scrollModeHelpText">Choose Timed, ASR or Manual scrolling.</p>
       <p class="mode-hint" id="scrollModeInlineHint" aria-live="polite" hidden>ASR is disabled until Mic is ready.</p>
   </section>
   <div class="row">
@@ -563,20 +561,16 @@
     </div>
   </div>
   <div class="row" id="autoRow" data-role="auto-row" aria-hidden="false">
-    <div id="autoSpeedWrap">
-      <label>Auto-scroll (px/s)
-        <input id="autoSpeed" type="number" min="0" max="300" step="0.5" value="21"/>
-      </label>
-    </div>
+
     <button id="autoDec" class="chip" title="-1 (Shift: -5)">-</button>
     <button id="autoInc" class="chip" title="+1 (Shift: +5)">+</button>
     <button id="autoToggle">Auto-scroll: Off</button>
   </div>
   <div class="row visually-hidden" id="wpmRow" aria-hidden="true">
+    <span id="paceSaveStatus" role="status"></span>
     <label>Target WPM
       <input id="wpmTarget" type="number" min="60" max="260" step="5" value="150"/>
     </label>
-    <span class="chip" id="wpmPx">... px/s</span>
   </div>
   <div class="row visually-hidden" id="stepControlsRow" aria-hidden="true">
     <button id="stepPrevBtn" class="chip" type="button" title="Previous step">Step ↑</button>

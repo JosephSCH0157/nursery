@@ -23,6 +23,7 @@ import {
   resolveActiveScroller,
 } from '../scroll/scroller';
 import { ensureSpeechGlobals, isSpeechBackendAllowed } from '../speech/backend-guard';
+import { recognitionFailure } from './asr/recognition-feedback';
 import { createWhisperBridgeRecognizer } from '../speech/engines/whisper-bridge';
 import { getActiveAsrProfile } from '../asr/active-profile';
 import { prepareMatcherInput } from '../speech/matcher-input';
@@ -3372,6 +3373,33 @@ function _beginCountdownThen(sec: number, cb: () => Promise<void> | void, source
   });
 }
 
+function announceListening() {
+  setListeningUi(true);
+  try { window.HUD?.bus?.emit?.('speech:toggle', true); } catch {}
+  try { window.speechOn = true; } catch {}
+  try { window.dispatchEvent(new CustomEvent('tp:speech-state', { detail: { running: true } })); } catch {}
+  emitHudSnapshot('speech-running:true', { force: true });
+}
+
+function recognitionFeedback(message = '', retry = false) {
+  const panel = document.getElementById('asrFeedback');
+  if (!panel) return;
+  panel.hidden = !message;
+  panel.textContent = message;
+  if (retry) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Retry recognition';
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        if (!await startSpeechBackendForSession({ reason: 'creator-retry' })) button.disabled = false;
+      } catch { button.disabled = false; }
+    };
+    panel.append(' ', button);
+  }
+}
+
 function emitAsrState(state: string, reason?: string): void {
   currentAsrState = state || 'idle';
   const payload = { state, reason };
@@ -5020,6 +5048,7 @@ function attachWebSpeechLifecycle(sr: SpeechRecognition, opts: WebSpeechLifecycl
       scheduleRecognizerLifecycleRestart('onerror', { abortFirst: false });
       return;
     }
+    recognitionFeedback(recognitionFailure(code), true);
     emitAsrState('idle', `recognition-error:${code}`);
   };
 }
@@ -5096,24 +5125,28 @@ async function startBackendForSession(mode: string, reason?: string): Promise<bo
       });
       await whisperRecognizer.start();
       rec = whisperRecognizer as unknown as RecognizerLike;
+      recognitionFeedback('Waiting for recognized speech…');
+      let hasSpeech = false;
+      const confirmed = () => {
+        if (hasSpeech || rec !== (whisperRecognizer as unknown as RecognizerLike)) return;
+        hasSpeech = true;
+        recognitionFeedback();
+        setSpeechRunningActual(true, 'whisper-confirmed');
+        announceListening();
+        emitAsrState('listening', 'whisper-confirmed');
+      };
+      whisperRecognizer.on('final', confirmed);
+      whisperRecognizer.on('partial', confirmed);
       try { whisperRecognizer.on('final', (t: unknown) => routeRecognizerTranscript(t, true)); } catch {}
       try { whisperRecognizer.on('partial', (t: unknown) => routeRecognizerTranscript(t, false)); } catch {}
       try {
         whisperRecognizer.on('error', (detail: unknown) => {
           const row = (detail && typeof detail === 'object') ? (detail as Record<string, unknown>) : {};
-          const summary = {
-            source: row.source ?? 'openai-whisper-bridge',
-            message: row.message ?? null,
-            code: row.code ?? null,
-            provider: row.provider ?? null,
-            modelId: row.modelId ?? null,
-            asrLane: row.asrLane ?? null,
-            upstreamStatus: row.upstreamStatus ?? null,
-            upstreamMessage: row.upstreamMessage ?? null,
-            upstreamUrl: row.upstreamUrl ?? null,
-            modelUrl: row.modelUrl ?? null,
-          };
-          try { console.warn('[speech] whisper bridge error', JSON.stringify(summary)); } catch { console.warn('[speech] whisper bridge error', summary); }
+          if (rec !== (whisperRecognizer as unknown as RecognizerLike)) return;
+          const reason = recognitionFailure(String(row.code || row.message || ''), Number(row.upstreamStatus || 0));
+          stopSpeechBackendForSession('recognition-unavailable');
+          emitAsrState('error', reason);
+          recognitionFeedback(reason, true);
         });
       } catch {}
       try { window.__tpEmitSpeech = (t: unknown, final?: boolean) => routeRecognizerTranscript(t, !!final); } catch {}
@@ -5128,30 +5161,22 @@ async function startBackendForSession(mode: string, reason?: string): Promise<bo
       lastStartedSpeechEngine = 'whisper';
       currentActualSpeechEngine = 'whisper';
       currentFallbackReason = '';
-      setSpeechRunningActual(true, 'whisper-start');
+      setSpeechRunningActual(false, 'whisper-pending');
+      setListeningUi(false);
+      emitAsrState('pending', 'awaiting-recognition');
+      const chip = document.getElementById('speechStatus');
+      if (chip) chip.textContent = 'Speech: waiting for recognition';
       emitAsrRuntimeStatus('backend-attached:whisper');
       emitAsrHeartbeat('recognizer-attached:whisper', { force: true });
       return true;
     } catch (error) {
-      try { console.warn('[ASR] whisper bridge failed to start', error); } catch {}
-      emitAiActivity({
-        active: false,
-        provider: 'browser',
-        engine: 'webspeech',
-        phase: 'off',
-        source: 'speech-loader-whisper-fallback',
-        timestamp: Date.now(),
-        message: 'Whisper bridge unavailable; using browser speech instead.',
-        requestsInFlight: 0,
-        queueDepth: 0,
-      });
-      currentActualSpeechEngine = 'webspeech';
-      currentFallbackReason = 'whisper-start-failed';
-      emitAsrRuntimeStatus('backend-fallback:whisper');
-      emitAsrState('idle', 'recognizer-start-failed:whisper');
+      const reason = recognitionFailure(String(error || 'microphone'));
       setActiveRecognizer(null);
       setSpeechRunningActual(false, 'whisper-start-failed');
       rec = null;
+      emitAsrState('error', reason);
+      recognitionFeedback(reason, true);
+      return false;
     }
   }
 
@@ -5387,12 +5412,7 @@ export async function startSpeechBackendForSession(info?: { reason?: string; mod
     startAsrHeartbeat();
     running = true;
     rememberMode(mode);
-    try { document.body.classList.add('listening'); } catch {}
-    try { window.HUD?.bus?.emit?.('speech:toggle', true); } catch {}
-    try { window.speechOn = true; } catch {}
-    setListeningUi(true);
-    try { window.dispatchEvent(new CustomEvent('tp:speech-state', { detail: { running: true } })); } catch {}
-    emitHudSnapshot('speech-running:true', { force: true });
+
 
     if (shouldLogLevel(2)) {
       try {
@@ -5428,6 +5448,7 @@ export async function startSpeechBackendForSession(info?: { reason?: string; mod
       }
       const startedEngine = String(lastStartedSpeechEngine || (getTpSpeechStoreSnapshot() as any)?.engine || '').toLowerCase();
       if (startedEngine !== 'whisper') {
+        announceListening();
         try {
           const activeProfile = getActiveAsrProfile();
           await window.__tpMic?.requestMic?.({
@@ -5457,6 +5478,7 @@ export async function startSpeechBackendForSession(info?: { reason?: string; mod
 }
 
 export function stopSpeechBackendForSession(reason?: string): void {
+  recognitionFeedback();
   resetAsrDriverCreateBlockedDiagnostics();
   suppressRecognizerAutoRestart = true;
   suppressAsrStallAutoRestart(`stop:${String(reason || 'unspecified')}`);

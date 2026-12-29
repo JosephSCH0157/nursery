@@ -32,6 +32,14 @@ This policy update makes no implementation or hosted-enforcement claim and
 does not resolve the investigation's confirmed Anvil admission defects or other
 financial certification gaps.
 
+## Creator scroll modes
+
+Timed uses the profile's wpmTarget (60–260, default 150) and the rendered
+script's measured reading distance. The existing router owns the motor.
+Manual uses step controls. Legacy WPM maps to Timed and rehearsal to Manual.
+Hybrid remains an internal compatibility mode. ASR stays commit-driven.
+Changing pace or recognition availability never changes recording intent.
+
 ## 0) Golden Rules
 
 1. **SSOT beats convenience.** "UI mode" and "engine mode" are not the same thing.

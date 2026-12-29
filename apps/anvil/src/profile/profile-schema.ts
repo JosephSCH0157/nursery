@@ -181,8 +181,8 @@ export function defaultProfileV1(): TpProfileV1 {
       },
     },
     scroll: {
-      mode: "wpm",
-      wpm: { value: 140, min: 60, max: 260, wplHint: 8 },
+      mode: "timed",
+      wpm: { value: 150, min: 60, max: 260, wplHint: 8 },
       timed: { pxPerSec: 40, minPxPerSec: 5, maxPxPerSec: 220 },
       hybrid: {
         ctrlEnabled: true,
@@ -259,14 +259,10 @@ export function coerceProfile(input: AnyProfile | null | undefined): TpProfileV1
     h.intensity = clamp01(num(h.intensity, 0.35));
   }
 
-  p.scroll.wpm.min = clamp(num(p.scroll.wpm.min, 60), 10, 600);
-  p.scroll.wpm.max = clamp(num(p.scroll.wpm.max, 260), 10, 600);
-  if (p.scroll.wpm.min > p.scroll.wpm.max) {
-    const tmp = p.scroll.wpm.min;
-    p.scroll.wpm.min = p.scroll.wpm.max;
-    p.scroll.wpm.max = tmp;
-  }
-  p.scroll.wpm.value = clamp(num(p.scroll.wpm.value, 140), p.scroll.wpm.min, p.scroll.wpm.max);
+  if (p.scroll.mode === 'wpm') p.scroll.mode = 'timed';
+  p.scroll.wpm.min = 60;
+  p.scroll.wpm.max = 260;
+  p.scroll.wpm.value = clamp(num(p.scroll.wpm.value, 150), 60, 260);
   p.scroll.wpm.wplHint = clamp(num(p.scroll.wpm.wplHint, 8), 3, 30);
 
   p.scroll.timed.minPxPerSec = clamp(num(p.scroll.timed.minPxPerSec, 5), 0.1, 2000);

@@ -90,9 +90,9 @@ function buildRequest(): Request {
   });
 }
 
-function createHandler(gate: OwnerCostRpcGate) {
+function createHandler(gate: OwnerCostRpcGate, audioReady = true) {
   return createAnvilWhisperHandler({
-    ffmpegClient: {baseUrl:"https://ffmpeg.invalid",callerId:"netlify",serviceToken:"synthetic-local-token",timeoutMs:1000,maxAttempts:1,retryDelayMs:0},
+    ffmpegClient: !audioReady ? null : {baseUrl:"https://ffmpeg.invalid",callerId:"netlify",serviceToken:"synthetic-local-token",timeoutMs:1000,maxAttempts:1,retryDelayMs:0},
     apiKey: "forge-openai-key",
     sttModel: "gpt-4o-mini-transcribe",
     supabaseUrl: "https://runtime-test.supabase.co",
@@ -116,6 +116,7 @@ function mockAuthAndOpenAi(
       });
     }
     if (url === "https://ffmpeg.invalid/transcode/wav") {
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer synthetic-local-token");
       const wav = Buffer.alloc(44 + 96000);
       wav.write("RIFF"); wav.writeUInt32LE(wav.length - 8,4); wav.write("WAVEfmt ",8);
       wav.writeUInt32LE(16,16); wav.writeUInt16LE(1,20); wav.writeUInt16LE(1,22);
@@ -128,6 +129,34 @@ function mockAuthAndOpenAi(
   };
   return () => { globalThis.fetch = originalFetch; };
 }
+
+test("missing authenticated audio processing is separate from admission", async () => {
+  const { gate, calls } = createRecordingGate();
+  const restore = mockAuthAndOpenAi(async () => { throw Error("unexpected provider"); });
+  try {
+    const response = await createHandler(gate, false)(buildRequest());
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).code, "audio_processing_unavailable");
+    assert.equal(calls.length, 0);
+  } finally { restore(); }
+});
+
+test("exhaustion is safe to display and blocks provider dispatch", async () => {
+  const { gate } = createRecordingGate();
+  const original = gate.rpc;
+  gate.rpc = async (name, args) => name === "establish_owner_cost_operation"
+    ? {data:null,error:{message:"Anvil operating allowance exhausted: private ledger evidence"}}
+    : original(name,args);
+  let attempts = 0;
+  const restore = mockAuthAndOpenAi(async () => { attempts++; throw Error("unexpected provider"); });
+  try {
+    const response = await createHandler(gate)(buildRequest());
+    const payload = await response.json();
+    assert.equal(payload.code, "recognition_limit_reached");
+    assert.equal(attempts, 0);
+    assert.doesNotMatch(JSON.stringify(payload), /private ledger/);
+  } finally { restore(); }
+});
 
 test("unpriced or usage-free evidence cannot independently become a financial amount", () => {
   const missingUsage = calculateOpenAiOwnerCostValuation("gpt-4o-mini-transcribe", { text: "no usage" });
@@ -170,6 +199,9 @@ test("OpenAI ASR establishes owner cost before submission and journals calculate
     assert.equal(payload.billable_tokens, undefined);
     assert.equal(providerCalls, 1);
 
+    assert.equal(calls[0].args.p_model, "gpt-4o-mini-transcribe");
+    assert.equal(calls[0].args.p_user_id, TEST_USER_ID);
+    assert.equal((calls[1].args.p_creation_evidence as Record<string, unknown>).verified_duration_ms, 1000);
     const names = calls.map((call) => call.name);
     assert.deepEqual(names, [
       "read_anvil_operating_allowance",

@@ -608,7 +608,8 @@ function buildInitialState(): AppStoreState {
         try { localStorage.setItem('tp_asr_boot_fallback', '1'); } catch {}
       }
       const migrated = readAndMigrateScrollMode();
-      const chosen = normalizeScrollMode((fromPrefs === 'asr' ? null : fromPrefs) || migrated);
+      const preferred = normalizeScrollMode((fromPrefs === 'asr' ? null : fromPrefs) || migrated);
+      const chosen = preferred === 'wpm' ? 'timed' : ['step', 'timed'].includes(preferred) ? preferred : 'step';
       try { localStorage.setItem(SCROLL_MODE_KEY, chosen); } catch {}
       return chosen;
     })(),
@@ -622,10 +623,10 @@ function buildInitialState(): AppStoreState {
     })(),
     wpmTarget: (() => {
       try {
-        const v = parseInt(localStorage.getItem(WPM_TARGET_KEY) || '');
-        return isFinite(v) && v >= 60 ? v : 180;
+        const v = Number(localStorage.getItem(WPM_TARGET_KEY) || localStorage.getItem('tp_baseline_wpm') || localStorage.getItem('tp_wpm_target'));
+        return Number.isFinite(v) && v > 0 ? Math.max(60, Math.min(260, Math.round(v))) : 150;
       } catch {
-        return 180;
+        return 150;
       }
     })(),
     wpmBasePx: (() => {
@@ -746,7 +747,8 @@ function sanitizeState(state: AppStoreState): AppStoreState {
   if (typeof state['asr.engineExplicit'] !== 'boolean') {
     state['asr.engineExplicit'] = !!state['asr.engineExplicit'];
   }
-  if (state.scrollMode === 'manual') {
+  if (state.scrollMode === 'wpm') state.scrollMode = 'timed';
+  if (state.scrollMode === 'manual' || state.scrollMode === 'rehearsal') {
     state.scrollMode = 'step';
   }
   if (!state.asrProfiles || typeof state.asrProfiles !== 'object') {
@@ -817,6 +819,8 @@ export function createAppStore(initial?: Partial<AppStoreState>): AppStore {
       if (key === 'overlay') {
         value = (ALLOWED_OVERLAYS.has(value as AppStoreState['overlay']) ? value : 'none') as AppStoreState[K];
       }
+      if (key === 'scrollMode' && value === 'wpm') value = 'timed' as AppStoreState[K];
+      if (key === 'wpmTarget') value = Math.min(260, Math.max(60, Math.round(Number(value) || 150))) as AppStoreState[K];
       const prev = state[key];
       if (prev === value) return value;
       state[key] = value;

@@ -3632,6 +3632,10 @@ export type TongsCommitApiService = {
     input: EnsureHammerCanonicalRecordingRequest,
     options?: { userAccessToken?: string | null; userId?: string | null; trustedJobId?: string },
   ): Promise<CanonicalRecordingRecord>;
+  retainedHammerTakes?(
+    workspaceId: string, workpieceId: string, token: string,
+    selection?: { keepId: string; expectedId: string | null; key: string },
+  ): Promise<Record<string, unknown>>;
   adoptLatestKeptTakeForHammer(
     workspaceId: string,
     workpieceId: string,
@@ -12253,6 +12257,28 @@ export class TongsCommitService {
         },
       );
     }
+  }
+
+  async retainedHammerTakes(
+    workspaceId: string, workpieceId: string, token: string,
+    selection?: { keepId: string; expectedId: string | null; key: string },
+  ): Promise<Record<string, unknown>> {
+    if (!token || !this.userClientFactory) throw new HttpError(401, "auth_required", "Sign in to select a recording.");
+    await this.assertWorkspaceRoleFromAccessToken(workspaceId, "editor", token);
+    await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
+    const authority = this.userClientFactory(token).schema("tongs") as unknown as UntypedTongsSchemaClient;
+    const result = await authority.rpc(selection ? "select_hammer_retained_take" : "list_hammer_retained_takes", {
+      p_workspace_id: workspaceId, p_workpiece_id: workpieceId,
+      ...(selection ? { p_keep_id: selection.keepId, p_expected_current_id: selection.expectedId,
+        p_operation_key: selection.key } : {}),
+    });
+    if (result.error || !isRecord(result.data)) {
+      throw new HttpError(503, "recordings_unavailable", "Recordings are unavailable. Refresh before retrying.");
+    }
+    if (selection && !["adopted", "already_current", "duplicate"].includes(String(result.data.outcome))) {
+      throw new HttpError(409, "recording_changed", "The recording selection changed. Refresh the list and try again.");
+    }
+    return result.data;
   }
 
   async adoptLatestKeptTakeForHammer(
@@ -43611,6 +43637,24 @@ export function createTongsCommitApiHandlerWithService(
           { userAccessToken },
         );
         return jsonResponse(200, { ok: true, data: { result } });
+      }
+
+      if (parts.length === 8 && parts[0] === "tongs" && parts[1] === "workspaces" &&
+          parts[3] === "workpieces" && parts[5] === "hammer" &&
+          parts[6] === "canonical-recording" && parts[7] === "retained-takes") {
+        if (request.method !== "GET") requireMethod(request, "POST");
+        const token = requireUserAccessTokenHeader(request);
+        const body = request.method === "POST" ? await parseJsonBody(request) : null;
+        if (!service.retainedHammerTakes) throw new HttpError(503, "recordings_unavailable", "Recordings unavailable.");
+        const data = await service.retainedHammerTakes(
+          normalizeUuid(parts[2], "workspace_id"), normalizeUuid(parts[4], "workpiece_id"), token,
+          body ? {
+            keepId: normalizeUuid(body.keep_id, "keep_id"),
+            expectedId: body.expected_current_id === null ? null : normalizeUuid(body.expected_current_id, "expected_current_id"),
+            key: normalizeNonEmptyString(body.operation_key, "operation_key"),
+          } : undefined,
+        );
+        return jsonResponse(200, { ok: true, data });
       }
 
       if (

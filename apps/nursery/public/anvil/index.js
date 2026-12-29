@@ -22217,7 +22217,8 @@ var init_audit = __esm({
 // src/features/scroll/scroll-prefs.ts
 function normalizeMode(mode) {
   const v = String(mode || "").toLowerCase();
-  if (v === "manual") return "step";
+  if (v === "manual" || v === "rehearsal") return "step";
+  if (v === "wpm") return "timed";
   const allowed = ["hybrid", "timed", "wpm", "asr", "step", "rehearsal"];
   return allowed.includes(v) ? v : null;
 }
@@ -22750,7 +22751,8 @@ function buildInitialState() {
         }
       }
       const migrated = readAndMigrateScrollMode();
-      const chosen = normalizeScrollMode((fromPrefs === "asr" ? null : fromPrefs) || migrated);
+      const preferred = normalizeScrollMode((fromPrefs === "asr" ? null : fromPrefs) || migrated);
+      const chosen = preferred === "wpm" ? "timed" : ["step", "timed"].includes(preferred) ? preferred : "step";
       try {
         localStorage.setItem(SCROLL_MODE_KEY, chosen);
       } catch {
@@ -22767,10 +22769,10 @@ function buildInitialState() {
     })(),
     wpmTarget: (() => {
       try {
-        const v = parseInt(localStorage.getItem(WPM_TARGET_KEY) || "");
-        return isFinite(v) && v >= 60 ? v : 180;
+        const v = Number(localStorage.getItem(WPM_TARGET_KEY) || localStorage.getItem("tp_baseline_wpm") || localStorage.getItem("tp_wpm_target"));
+        return Number.isFinite(v) && v > 0 ? Math.max(60, Math.min(260, Math.round(v))) : 150;
       } catch {
-        return 180;
+        return 150;
       }
     })(),
     wpmBasePx: (() => {
@@ -22890,7 +22892,8 @@ function sanitizeState(state9) {
   if (typeof state9["asr.engineExplicit"] !== "boolean") {
     state9["asr.engineExplicit"] = !!state9["asr.engineExplicit"];
   }
-  if (state9.scrollMode === "manual") {
+  if (state9.scrollMode === "wpm") state9.scrollMode = "timed";
+  if (state9.scrollMode === "manual" || state9.scrollMode === "rehearsal") {
     state9.scrollMode = "step";
   }
   if (!state9.asrProfiles || typeof state9.asrProfiles !== "object") {
@@ -22959,6 +22962,8 @@ function createAppStore(initial) {
       if (key === "overlay") {
         value = ALLOWED_OVERLAYS.has(value) ? value : "none";
       }
+      if (key === "scrollMode" && value === "wpm") value = "timed";
+      if (key === "wpmTarget") value = Math.min(260, Math.max(60, Math.round(Number(value) || 150)));
       const prev2 = state9[key];
       if (prev2 === value) return value;
       state9[key] = value;
@@ -23219,8 +23224,8 @@ function defaultProfileV1() {
       }
     },
     scroll: {
-      mode: "wpm",
-      wpm: { value: 140, min: 60, max: 260, wplHint: 8 },
+      mode: "timed",
+      wpm: { value: 150, min: 60, max: 260, wplHint: 8 },
       timed: { pxPerSec: 40, minPxPerSec: 5, maxPxPerSec: 220 },
       hybrid: {
         ctrlEnabled: true,
@@ -23273,47 +23278,43 @@ function coerceProfile(input) {
     defaultProfileV1(),
     migrated
   );
-  const clamp12 = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const clamp014 = (v) => clamp12(v, 0, 1);
+  const clamp11 = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const clamp014 = (v) => clamp11(v, 0, 1);
   for (const role of ["main", "display"]) {
     const t = p.ui.windows[role].typography;
-    t.fontSizePx = clamp12(num(t.fontSizePx, 56), 18, 140);
-    t.lineHeight = clamp12(num(t.lineHeight, 1.4), 1, 2.4);
-    t.letterSpacingEm = clamp12(num(t.letterSpacingEm, 0), -0.1, 0.2);
-    t.maxLineWidthPx = t.maxLineWidthPx == null ? null : clamp12(num(t.maxLineWidthPx, 600), 240, 2e3);
+    t.fontSizePx = clamp11(num(t.fontSizePx, 56), 18, 140);
+    t.lineHeight = clamp11(num(t.lineHeight, 1.4), 1, 2.4);
+    t.letterSpacingEm = clamp11(num(t.letterSpacingEm, 0), -0.1, 0.2);
+    t.maxLineWidthPx = t.maxLineWidthPx == null ? null : clamp11(num(t.maxLineWidthPx, 600), 240, 2e3);
     const l = p.ui.windows[role].layout;
     l.markerY = clamp014(num(l.markerY, 0.33));
-    l.paddingTopPx = clamp12(num(l.paddingTopPx, 16), 0, 200);
-    l.paddingBottomPx = clamp12(num(l.paddingBottomPx, 16), 0, 200);
+    l.paddingTopPx = clamp11(num(l.paddingTopPx, 16), 0, 200);
+    l.paddingBottomPx = clamp11(num(l.paddingBottomPx, 16), 0, 200);
     const h = p.ui.windows[role].highlight;
     h.intensity = clamp014(num(h.intensity, 0.35));
   }
-  p.scroll.wpm.min = clamp12(num(p.scroll.wpm.min, 60), 10, 600);
-  p.scroll.wpm.max = clamp12(num(p.scroll.wpm.max, 260), 10, 600);
-  if (p.scroll.wpm.min > p.scroll.wpm.max) {
-    const tmp = p.scroll.wpm.min;
-    p.scroll.wpm.min = p.scroll.wpm.max;
-    p.scroll.wpm.max = tmp;
-  }
-  p.scroll.wpm.value = clamp12(num(p.scroll.wpm.value, 140), p.scroll.wpm.min, p.scroll.wpm.max);
-  p.scroll.wpm.wplHint = clamp12(num(p.scroll.wpm.wplHint, 8), 3, 30);
-  p.scroll.timed.minPxPerSec = clamp12(num(p.scroll.timed.minPxPerSec, 5), 0.1, 2e3);
-  p.scroll.timed.maxPxPerSec = clamp12(num(p.scroll.timed.maxPxPerSec, 220), 0.1, 2e3);
+  if (p.scroll.mode === "wpm") p.scroll.mode = "timed";
+  p.scroll.wpm.min = 60;
+  p.scroll.wpm.max = 260;
+  p.scroll.wpm.value = clamp11(num(p.scroll.wpm.value, 150), 60, 260);
+  p.scroll.wpm.wplHint = clamp11(num(p.scroll.wpm.wplHint, 8), 3, 30);
+  p.scroll.timed.minPxPerSec = clamp11(num(p.scroll.timed.minPxPerSec, 5), 0.1, 2e3);
+  p.scroll.timed.maxPxPerSec = clamp11(num(p.scroll.timed.maxPxPerSec, 220), 0.1, 2e3);
   if (p.scroll.timed.minPxPerSec > p.scroll.timed.maxPxPerSec) {
     const tmp = p.scroll.timed.minPxPerSec;
     p.scroll.timed.minPxPerSec = p.scroll.timed.maxPxPerSec;
     p.scroll.timed.maxPxPerSec = tmp;
   }
-  p.scroll.timed.pxPerSec = clamp12(num(p.scroll.timed.pxPerSec, 40), p.scroll.timed.minPxPerSec, p.scroll.timed.maxPxPerSec);
-  p.scroll.hybrid.sensitivity = clamp12(num(p.scroll.hybrid.sensitivity, 1), 0.25, 3);
-  p.scroll.hybrid.assistMax = clamp12(num(p.scroll.hybrid.assistMax, 1.25), 1, 3);
-  p.scroll.hybrid.brakeMin = clamp12(num(p.scroll.hybrid.brakeMin, 0.65), 0.1, 1);
+  p.scroll.timed.pxPerSec = clamp11(num(p.scroll.timed.pxPerSec, 40), p.scroll.timed.minPxPerSec, p.scroll.timed.maxPxPerSec);
+  p.scroll.hybrid.sensitivity = clamp11(num(p.scroll.hybrid.sensitivity, 1), 0.25, 3);
+  p.scroll.hybrid.assistMax = clamp11(num(p.scroll.hybrid.assistMax, 1.25), 1, 3);
+  p.scroll.hybrid.brakeMin = clamp11(num(p.scroll.hybrid.brakeMin, 0.65), 0.1, 1);
   p.scroll.hybrid.confMin = clamp014(num(p.scroll.hybrid.confMin, 0.25));
   p.asr.tuning.confidenceFloor = clamp014(num(p.asr.tuning.confidenceFloor, 0.25));
-  p.asr.tuning.lagCompMs = clamp12(num(p.asr.tuning.lagCompMs, 150), 0, 2e3);
-  p.asr.tuning.winBackLines = clamp12(num(p.asr.tuning.winBackLines, 3), 0, 80);
-  p.asr.tuning.winAheadLines = clamp12(num(p.asr.tuning.winAheadLines, 6), 0, 120);
-  p.dev.hybridLogThrottleMs = clamp12(num(p.dev.hybridLogThrottleMs, 500), 0, 5e3);
+  p.asr.tuning.lagCompMs = clamp11(num(p.asr.tuning.lagCompMs, 150), 0, 2e3);
+  p.asr.tuning.winBackLines = clamp11(num(p.asr.tuning.winBackLines, 3), 0, 80);
+  p.asr.tuning.winAheadLines = clamp11(num(p.asr.tuning.winAheadLines, 6), 0, 120);
+  p.dev.hybridLogThrottleMs = clamp11(num(p.dev.hybridLogThrottleMs, 500), 0, 5e3);
   p.workflow.hasSeenWelcome = Boolean(p.workflow.hasSeenWelcome);
   return p;
 }
@@ -23449,7 +23450,13 @@ function createProfilePersister(store3, options) {
   };
   const scheduleFlush = () => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => void flush2(), delayMs);
+    timer = setTimeout(() => {
+      void flush2().catch(() => {
+        if (typeof document === "undefined") return;
+        const notice = document.getElementById("paceSaveStatus");
+        if (notice) notice.textContent = "Settings could not be saved. Check your sign-in and connection.";
+      });
+    }, delayMs);
   };
   const flush2 = async () => {
     if (!pending) return;
@@ -24234,7 +24241,10 @@ function persistProfilePatch(patch) {
   profilePersister?.persist(patch);
 }
 function flushProfilePersister() {
-  profilePersister?.flush();
+  void profilePersister?.flush().catch(() => {
+    const notice = document.getElementById("paceSaveStatus");
+    if (notice) notice.textContent = "Settings could not be saved. Check your sign-in and connection.";
+  });
 }
 function warnScrollWrite(payload) {
   if (scrollWriteWarned) return;
@@ -25118,7 +25128,7 @@ function createAutoMotor() {
   }
   function scheduleTick() {
     if (rafId2 != null) return;
-    lastTs = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
+    if (!lastTs) lastTs = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
     rafId2 = typeof requestAnimationFrame === "function" ? requestAnimationFrame(motorTick) : null;
   }
   function motorTick(ts) {
@@ -25187,6 +25197,7 @@ function createAutoMotor() {
   }
   function stop3() {
     setEnabled2(false);
+    lastTs = 0;
     cancelTick();
   }
   function start2() {
@@ -26054,21 +26065,8 @@ function noteWpmIntent(wpm, source) {
     }
   }
 }
-function scheduleWpmUiEventReset() {
-  if (typeof queueMicrotask === "function") {
-    queueMicrotask(() => {
-      suppressWpmUiEcho = false;
-    });
-  } else {
-    setTimeout(() => {
-      suppressWpmUiEcho = false;
-    }, 0);
-  }
-}
 function setSliderValueSilently(el, value) {
-  suppressWpmUiEcho = true;
-  el.value = value;
-  scheduleWpmUiEventReset();
+  if (el.value !== value) el.value = value;
 }
 function isSliderWpmSource(source) {
   return typeof source === "string" && WPM_USER_SOURCES.has(source);
@@ -26573,22 +26571,8 @@ function installScrollRouter(opts) {
     }
   }
   ensureOrchestratorForMode();
-  try {
-    const wpmTargetInput = document.getElementById("wpmTarget");
-    if (wpmTargetInput) {
-      const stored = localStorage.getItem("tp_baseline_wpm");
-      const parsed = stored != null ? Number(stored) : NaN;
-      if (Number.isFinite(parsed) && parsed > 0) {
-        setSliderValueSilently(wpmTargetInput, String(parsed));
-      } else if (stored != null) {
-        try {
-          localStorage.removeItem("tp_baseline_wpm");
-        } catch {
-        }
-      }
-    }
-  } catch {
-  }
+  const paceInput = document.getElementById("wpmTarget");
+  if (paceInput) setSliderValueSilently(paceInput, String(appStoreSingleton.get("wpmTarget") || 150));
   let userEnabled = false;
   let userIntentOn = false;
   let dbGate = false;
@@ -28963,7 +28947,28 @@ function installScrollRouter(opts) {
       return 21;
     }
   };
+  const isTimed = () => ["timed", "wpm"].includes(getScrollMode2());
+  const timedRate = () => {
+    const target = Number(appStoreSingleton.get("wpmTarget")) || 150;
+    const script = document.getElementById("script");
+    const words = script?.innerText?.trim().match(/\S+/g)?.length || 0;
+    if (!script || !words) return convertWpmToPxPerSec(target);
+    const range = document.createRange();
+    range.selectNodeContents(script);
+    const span = range.getBoundingClientRect().height;
+    return span > 0 ? target * span / (60 * words) : convertWpmToPxPerSec(target);
+  };
+  const refreshTimedRate = () => {
+    if (isTimed()) auto?.setSpeed?.(timedRate());
+  };
+  appStoreSingleton.subscribe?.("wpmTarget", refreshTimedRate);
+  window.addEventListener("tp:typographyChanged", refreshTimedRate);
+  const readingSurface = document.getElementById("script");
+  if (readingSurface && typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(refreshTimedRate).observe(readingSurface);
+  }
   const getCurrentSpeed = () => {
+    if (isTimed()) return timedRate();
     try {
       const fromApi = auto?.getState?.().speed;
       if (typeof fromApi === "number" && Number.isFinite(fromApi)) {
@@ -28974,6 +28979,10 @@ function installScrollRouter(opts) {
     return getStoredSpeed();
   };
   const setSpeed = (next) => {
+    if (isTimed()) {
+      refreshTimedRate();
+      return timedRate();
+    }
     const clamped = Math.min(AUTO_MAX, Math.max(AUTO_MIN, Number(next) || 0));
     try {
       auto?.setSpeed?.(clamped);
@@ -29181,7 +29190,7 @@ function installScrollRouter(opts) {
         }
         clearHybridSilenceTimer();
         resetHybridSafetyState();
-        const requestedAutoPx = getLastKnownAutoSpeed();
+        const requestedAutoPx = isTimed() ? timedRate() : getLastKnownAutoSpeed();
         const autoPxPerSec = resolveAutoPxPerSec(requestedAutoPx);
         if (isDevMode2() && (!Number.isFinite(requestedAutoPx ?? NaN) || (requestedAutoPx ?? 0) <= 0)) {
           try {
@@ -29758,12 +29767,7 @@ function installScrollRouter(opts) {
       } catch {
       }
     }
-    if (state22.mode === "wpm") {
-      try {
-        auto.setSpeed?.(pxs);
-      } catch {
-      }
-    }
+    refreshTimedRate();
   }
   function emitWpmIntent(wpm, source, pxPerSec) {
     if (!Number.isFinite(wpm) || wpm <= 0) return;
@@ -29784,7 +29788,6 @@ function installScrollRouter(opts) {
     }
   }
   function applyUserWpmValue(val, label, emitIntent) {
-    if (suppressWpmUiEcho) return;
     if (!Number.isFinite(val) || val <= 0) return;
     const slider = document.getElementById("wpmTarget");
     const min = Number(slider?.min);
@@ -29810,7 +29813,7 @@ function installScrollRouter(opts) {
     applyWpmBaselinePx(pxs, label, bounded);
     persistProfilePatch({
       scroll: {
-        mode: state22.mode === "hybrid" ? "hybrid" : "wpm",
+        mode: state22.mode === "hybrid" ? "hybrid" : "timed",
         wpm: { value: bounded }
       }
     });
@@ -29893,7 +29896,7 @@ function installScrollRouter(opts) {
       const t = e.target;
       if (t?.id === "wpmTarget") {
         try {
-          handleSidebarWpmChange(Number(t.value), "slider-input");
+          if (Number(t.value) >= 60 && Number(t.value) <= 260) handleSidebarWpmChange(Number(t.value), "slider-input");
         } catch {
         }
       }
@@ -30155,6 +30158,11 @@ function installScrollRouter(opts) {
         const wantDown = e.key === "-" || e.code === "NumpadSubtract";
         if (!wantUp && !wantDown) return;
         e.preventDefault();
+        if (isTimed()) {
+          const delta2 = (wantUp ? 5 : -5) * (e.shiftKey ? 5 : 1);
+          applyUserWpmValue(Number(appStoreSingleton.get("wpmTarget")) + delta2, "hotkey", true);
+          return;
+        }
         const step = wantUp ? AUTO_STEP_FINE2 : -AUTO_STEP_FINE2;
         const delta = e.shiftKey ? step * AUTO_STEP_COARSE2 : step;
         const next = nudgeSpeed(delta);
@@ -30173,7 +30181,7 @@ function installScrollRouter(opts) {
   } catch {
   }
 }
-var isDevMode2, diagVerboseRuntimeProofEmitted, ASR_COMPLETION_GATE_KEY, asrCompletionGateBypassLogged, viewerRole, ROUTER_STAMP, scrollRouterInstalled, scrollRouterInstallCount, AUTO_INTENT_WIRE_STAMP, __AUTO_INTENT_WIRE_SENTINEL, autoIntentListenerWired, autoIntentProcessor, pendingAutoIntentDetail, scrollerEl, auto, scrollIntentListenerWired, legacyAsrIntentLaneBlockedLogged, ASR_INTENT_DEBOUNCE_MS, ASR_INTENT_STABLE_MS, ASR_INTENT_FIRST_STABLE_MS, ASR_INTENT_WARMUP_MS, ASR_INTENT_MIN_CONF, ASR_TELEMETRY_MAX_REJECTS, ASR_TELEMETRY_WINDOW_MS, ASR_MATCH_WINDOW_MS, ASR_MATCH_MAX, asrIntentLiveSince, committedBlockIdx, lastCommitAt, lastCandidate, stableSince, asrMotorConflictLogged, scrollWriteWarned, guardHandlerErrorLogged, hybridScrollGraceListenerInstalled, hybridModeMismatchLogged, recentAsrMatches, asrBlockLineCacheRef, asrBlockLineCache, hybridSilence, offScriptSinceMs, offScriptDurationMs, hybridSilence2, HYBRID_CTRL_DEBUG_THROTTLE_MS, lastHybridCtrlDebugTs, HYBRID_TRUTH_THROTTLE_MS, lastHybridTruthAt, HYBRID_OFFSCRIPT_HUD_THROTTLE_MS, lastHybridOffScriptHudAt, profileStore, profilePersister, nowMs, KNOWN_SCROLL_MODES, hybridProgrammaticScrollUntilMs, tpLastWriter, HYBRID_LOG_THROTTLE_MS, HYBRID_VERBOSE_FLAG, HYBRID_TRACE_FLAG, lastHybridScaleLogAt, lastHybridPaceLogAt, lastHybridBrakeLogAt, lastHybridVelocityLogAt, HYBRID_MOTOR_LOG_THROTTLE_MS, lastHybridMotorVelocityLogAt, lastHybridMotorVelocitySignature, lastHybridBrakeSignature, lastHybridVelocitySignature, isHybridVerboseDevMode, hybridTraceLastAt, hybridTraceLastSig, KEY, state2, subs2, getUiPrefs, onUiPrefs, LS_KEY, LEGACY_LS_KEYS, DEFAULTS, state22, viewer, scrollWriter, smokeAutoMovementScheduled, hybridMotor, HYBRID_SILENCE_SOFT_MS, HYBRID_PAUSE_SILENCE_SOFT_MS, HYBRID_SILENCE_HARD_STOP_MS, LIVE_GRACE_MS, HYBRID_SPEECH_PRESENT_HOLD_MS, HYBRID_HARD_NOMATCH_OFFSCRIPT_GRACE_MS, OFFSCRIPT_MILD, OFFSCRIPT_DEEP, RECOVERY_SCALE, HYBRID_ON_SCRIPT_SIM, HYBRID_OFFSCRIPT_MILD_SIM, HYBRID_GRACE_DURATION_MS, OFFSCRIPT_SCALE, SILENCE_SCALE, PAUSE_DRIFT_SCALE, PAUSE_LOOKAHEAD_LINES, HYBRID_PAUSE_TOKENS, GRACE_MIN_SCALE, HYBRID_BASELINE_FLOOR_PXPS, HYBRID_WPM_CAL_MULT_DEFAULT, HYBRID_WPM_CAL_MULT_MIN, HYBRID_WPM_CAL_MULT_MAX, HYBRID_ASSIST_CAP_FRAC, HYBRID_EVENT_TTL_MIN, HYBRID_EVENT_TTL_MAX, HYBRID_BRAKE_DEFAULT_TTL, HYBRID_ASSIST_DEFAULT_TTL, HYBRID_ASSIST_MAX_BOOST, OFFSCRIPT_EVIDENCE_THRESHOLD, OFFSCRIPT_EVIDENCE_RESET_MS, OFFSCRIPT_DECAY_T1_MS, OFFSCRIPT_DECAY_T2_MS, OFFSCRIPT_DECAY_T3_MS, OFFSCRIPT_DECAY_T4_MS, OFFSCRIPT_DECAY_CRAWL, HYBRID_OFFSCRIPT_SPEECH_FLOOR_MULT, ON_SCRIPT_LOCK_HOLD_MS, PAUSE_ASSIST_TAIL_MS, IGNORED_ASR_PURSUIT_LOG_THROTTLE_MS, MANUAL_SCROLL_LOG_THROTTLE_MS, PROGRAMMATIC_WRITER_GRACE_MS, PROGRAMMATIC_WRITER_LOG_THROTTLE_MS, HYBRID_CTRL_LOG_THROTTLE_MS, HYBRID_CTRL_CONF_MIN, HYBRID_CTRL_ANCHOR_RECENCY_MS, HYBRID_CTRL_ENABLED, HYBRID_CTRL_KP, HYBRID_CTRL_ASSIST_MAX, HYBRID_CTRL_BRAKE_MIN, HYBRID_CTRL_MIN_MULT, HYBRID_CTRL_SILENCE_SHORT_MS, HYBRID_CTRL_SILENCE_LONG_MS, HYBRID_CTRL_SILENCE_SHORT_CAP, HYBRID_CTRL_SILENCE_LONG_CAP, HYBRID_CTRL_LINE_PX_DEFAULT, HYBRID_CTRL_DRIFT_WEAK_PX, HYBRID_CTRL_MIN_PXPS, HYBRID_CTRL_OFFSCRIPT_SIM_THRESHOLD, HYBRID_CTRL_OFFSCRIPT_LINE_DELTA, HYBRID_CTRL_OFFSCRIPT_PENALTY, HYBRID_CTRL_LINE_ERROR_RANGE, HYBRID_CTRL_LINE_CURVE_EXP, HYBRID_CTRL_LINE_POS_MULT_DELTA, HYBRID_CTRL_LINE_NEG_MULT_DELTA, HYBRID_CTRL_LINE_MAX_MULT, HYBRID_CTRL_LINE_MIN_MULT, HYBRID_CTRL_LINE_SMOOTH_TAU_MS, HYBRID_CTRL_LINE_RATE_LIMIT_PER_SEC, HYBRID_CTRL_LINE_RATE_LIMIT_BEHIND_MULT, HYBRID_ON_TARGET_PX, HYBRID_CTRL_ON_TARGET_STABLE_PX, HYBRID_CTRL_ON_TARGET_MULT_MIN, HYBRID_CTRL_ON_TARGET_MULT_MAX, HYBRID_CTRL_ON_TARGET_VELOCITY_EPS, HYBRID_CTRL_MODE_DEADBAND_LINES, HYBRID_CTRL_BASE_MAX_MULT, HYBRID_CTRL_AGGRO_MAX_MULT, HYBRID_CTRL_DYNAMIC_MAX_MULT, HYBRID_CTRL_DYNAMIC_MAX_MULT_AGGRO, HYBRID_CTRL_DYNAMIC_MAX_ABS_MIN_PXPS, HYBRID_CTRL_DYNAMIC_MAX_ABS_MIN_PXPS_AGGRO, HYBRID_CTRL_CTRL_MULT_MAX, HYBRID_CTRL_REACTIVE_MULT_MAX, HYBRID_CTRL_POLICY_MULT_MIN, HYBRID_CTRL_POLICY_MULT_MAX, HYBRID_CTRL_PRECLAMP_SCALE_MAX, HYBRID_REACTIVE_BEHIND_BASE, HYBRID_REACTIVE_BEHIND_ACC_THRESHOLD, HYBRID_REACTIVE_BEHIND_ACC_BONUS, HYBRID_CTRL_ASSIST_BEHIND_BOOST_FRAC, HYBRID_ON_TARGET_LINES, HYBRID_MULT_DEBUG_THROTTLE_MS, HYBRID_POLICY_LOG_THROTTLE_MS, HYBRID_ONSCRIPT_SIM_MIN, HYBRID_CTRL_PARAM_ENABLED, HYBRID_CTRL_DEV_OVERRIDE_PHASES_MS, HYBRID_CTRL_DEV_OVERRIDE_MULTS, HYBRID_CTRL_DEV_OVERRIDE_DURATION_MS, hybridCtrlDevOverrideStart, hybridCtrlDevOverrideDone, lastHybridMultDebugAt, lastHybridGateFingerprint, lastAsrMatch, hybridLastMatch, hybridMatchSeen, hybridLastNoMatch, hybridMatcherSource, hybridMatcherSourceDetail, lastHybridMatcherProbeAt, HYBRID_HARD_NOMATCH_SIM_MIN, HYBRID_MATCHER_PROBE_THROTTLE_MS, HYBRID_BLOCKS_NOT_READY_HOLD_MS, hybridBasePxps, hybridScale, hybridBrakeState, hybridAssistState, pauseAssistTailBoost, pauseAssistTailUntil, lastIgnoredAsrPursuitLogAt, hybridVelocityRefreshRaf, hybridTargetHintState, speechActive, hybridCommitBoostUntilMs, hybridLastGoodTargetTop, hybridWantedRunning, liveGraceWindowEndsAt, lastManualScrollBrakeLogAt, lastProgrammaticWriterStamp, lastProgrammaticWriterLogAt, lastHybridCtrlLogAt, hybridCtrl, hybridSessionPhase, sliderTouchedThisSession, offScriptEvidence, lastOffScriptEvidenceTs, offScriptStreak, onScriptStreak, lastGoodMatchAtMs, hybridGraceUntil, WPM_USER_DEDUPE_MS, lastUserWpmPx, lastUserWpmAt, WPM_USER_SOURCES, liveSessionWpmLocked, wpmSliderUserTouched, suppressWpmUiEcho, lastWpmIntent, userWpmLocked, isHybridBypass, creepRaf, creepLast, enabledNow, activeMotorBrain, speaking, gateTimer;
+var isDevMode2, diagVerboseRuntimeProofEmitted, ASR_COMPLETION_GATE_KEY, asrCompletionGateBypassLogged, viewerRole, ROUTER_STAMP, scrollRouterInstalled, scrollRouterInstallCount, AUTO_INTENT_WIRE_STAMP, __AUTO_INTENT_WIRE_SENTINEL, autoIntentListenerWired, autoIntentProcessor, pendingAutoIntentDetail, scrollerEl, auto, scrollIntentListenerWired, legacyAsrIntentLaneBlockedLogged, ASR_INTENT_DEBOUNCE_MS, ASR_INTENT_STABLE_MS, ASR_INTENT_FIRST_STABLE_MS, ASR_INTENT_WARMUP_MS, ASR_INTENT_MIN_CONF, ASR_TELEMETRY_MAX_REJECTS, ASR_TELEMETRY_WINDOW_MS, ASR_MATCH_WINDOW_MS, ASR_MATCH_MAX, asrIntentLiveSince, committedBlockIdx, lastCommitAt, lastCandidate, stableSince, asrMotorConflictLogged, scrollWriteWarned, guardHandlerErrorLogged, hybridScrollGraceListenerInstalled, hybridModeMismatchLogged, recentAsrMatches, asrBlockLineCacheRef, asrBlockLineCache, hybridSilence, offScriptSinceMs, offScriptDurationMs, hybridSilence2, HYBRID_CTRL_DEBUG_THROTTLE_MS, lastHybridCtrlDebugTs, HYBRID_TRUTH_THROTTLE_MS, lastHybridTruthAt, HYBRID_OFFSCRIPT_HUD_THROTTLE_MS, lastHybridOffScriptHudAt, profileStore, profilePersister, nowMs, KNOWN_SCROLL_MODES, hybridProgrammaticScrollUntilMs, tpLastWriter, HYBRID_LOG_THROTTLE_MS, HYBRID_VERBOSE_FLAG, HYBRID_TRACE_FLAG, lastHybridScaleLogAt, lastHybridPaceLogAt, lastHybridBrakeLogAt, lastHybridVelocityLogAt, HYBRID_MOTOR_LOG_THROTTLE_MS, lastHybridMotorVelocityLogAt, lastHybridMotorVelocitySignature, lastHybridBrakeSignature, lastHybridVelocitySignature, isHybridVerboseDevMode, hybridTraceLastAt, hybridTraceLastSig, KEY, state2, subs2, getUiPrefs, onUiPrefs, LS_KEY, LEGACY_LS_KEYS, DEFAULTS, state22, viewer, scrollWriter, smokeAutoMovementScheduled, hybridMotor, HYBRID_SILENCE_SOFT_MS, HYBRID_PAUSE_SILENCE_SOFT_MS, HYBRID_SILENCE_HARD_STOP_MS, LIVE_GRACE_MS, HYBRID_SPEECH_PRESENT_HOLD_MS, HYBRID_HARD_NOMATCH_OFFSCRIPT_GRACE_MS, OFFSCRIPT_MILD, OFFSCRIPT_DEEP, RECOVERY_SCALE, HYBRID_ON_SCRIPT_SIM, HYBRID_OFFSCRIPT_MILD_SIM, HYBRID_GRACE_DURATION_MS, OFFSCRIPT_SCALE, SILENCE_SCALE, PAUSE_DRIFT_SCALE, PAUSE_LOOKAHEAD_LINES, HYBRID_PAUSE_TOKENS, GRACE_MIN_SCALE, HYBRID_BASELINE_FLOOR_PXPS, HYBRID_WPM_CAL_MULT_DEFAULT, HYBRID_WPM_CAL_MULT_MIN, HYBRID_WPM_CAL_MULT_MAX, HYBRID_ASSIST_CAP_FRAC, HYBRID_EVENT_TTL_MIN, HYBRID_EVENT_TTL_MAX, HYBRID_BRAKE_DEFAULT_TTL, HYBRID_ASSIST_DEFAULT_TTL, HYBRID_ASSIST_MAX_BOOST, OFFSCRIPT_EVIDENCE_THRESHOLD, OFFSCRIPT_EVIDENCE_RESET_MS, OFFSCRIPT_DECAY_T1_MS, OFFSCRIPT_DECAY_T2_MS, OFFSCRIPT_DECAY_T3_MS, OFFSCRIPT_DECAY_T4_MS, OFFSCRIPT_DECAY_CRAWL, HYBRID_OFFSCRIPT_SPEECH_FLOOR_MULT, ON_SCRIPT_LOCK_HOLD_MS, PAUSE_ASSIST_TAIL_MS, IGNORED_ASR_PURSUIT_LOG_THROTTLE_MS, MANUAL_SCROLL_LOG_THROTTLE_MS, PROGRAMMATIC_WRITER_GRACE_MS, PROGRAMMATIC_WRITER_LOG_THROTTLE_MS, HYBRID_CTRL_LOG_THROTTLE_MS, HYBRID_CTRL_CONF_MIN, HYBRID_CTRL_ANCHOR_RECENCY_MS, HYBRID_CTRL_ENABLED, HYBRID_CTRL_KP, HYBRID_CTRL_ASSIST_MAX, HYBRID_CTRL_BRAKE_MIN, HYBRID_CTRL_MIN_MULT, HYBRID_CTRL_SILENCE_SHORT_MS, HYBRID_CTRL_SILENCE_LONG_MS, HYBRID_CTRL_SILENCE_SHORT_CAP, HYBRID_CTRL_SILENCE_LONG_CAP, HYBRID_CTRL_LINE_PX_DEFAULT, HYBRID_CTRL_DRIFT_WEAK_PX, HYBRID_CTRL_MIN_PXPS, HYBRID_CTRL_OFFSCRIPT_SIM_THRESHOLD, HYBRID_CTRL_OFFSCRIPT_LINE_DELTA, HYBRID_CTRL_OFFSCRIPT_PENALTY, HYBRID_CTRL_LINE_ERROR_RANGE, HYBRID_CTRL_LINE_CURVE_EXP, HYBRID_CTRL_LINE_POS_MULT_DELTA, HYBRID_CTRL_LINE_NEG_MULT_DELTA, HYBRID_CTRL_LINE_MAX_MULT, HYBRID_CTRL_LINE_MIN_MULT, HYBRID_CTRL_LINE_SMOOTH_TAU_MS, HYBRID_CTRL_LINE_RATE_LIMIT_PER_SEC, HYBRID_CTRL_LINE_RATE_LIMIT_BEHIND_MULT, HYBRID_ON_TARGET_PX, HYBRID_CTRL_ON_TARGET_STABLE_PX, HYBRID_CTRL_ON_TARGET_MULT_MIN, HYBRID_CTRL_ON_TARGET_MULT_MAX, HYBRID_CTRL_ON_TARGET_VELOCITY_EPS, HYBRID_CTRL_MODE_DEADBAND_LINES, HYBRID_CTRL_BASE_MAX_MULT, HYBRID_CTRL_AGGRO_MAX_MULT, HYBRID_CTRL_DYNAMIC_MAX_MULT, HYBRID_CTRL_DYNAMIC_MAX_MULT_AGGRO, HYBRID_CTRL_DYNAMIC_MAX_ABS_MIN_PXPS, HYBRID_CTRL_DYNAMIC_MAX_ABS_MIN_PXPS_AGGRO, HYBRID_CTRL_CTRL_MULT_MAX, HYBRID_CTRL_REACTIVE_MULT_MAX, HYBRID_CTRL_POLICY_MULT_MIN, HYBRID_CTRL_POLICY_MULT_MAX, HYBRID_CTRL_PRECLAMP_SCALE_MAX, HYBRID_REACTIVE_BEHIND_BASE, HYBRID_REACTIVE_BEHIND_ACC_THRESHOLD, HYBRID_REACTIVE_BEHIND_ACC_BONUS, HYBRID_CTRL_ASSIST_BEHIND_BOOST_FRAC, HYBRID_ON_TARGET_LINES, HYBRID_MULT_DEBUG_THROTTLE_MS, HYBRID_POLICY_LOG_THROTTLE_MS, HYBRID_ONSCRIPT_SIM_MIN, HYBRID_CTRL_PARAM_ENABLED, HYBRID_CTRL_DEV_OVERRIDE_PHASES_MS, HYBRID_CTRL_DEV_OVERRIDE_MULTS, HYBRID_CTRL_DEV_OVERRIDE_DURATION_MS, hybridCtrlDevOverrideStart, hybridCtrlDevOverrideDone, lastHybridMultDebugAt, lastHybridGateFingerprint, lastAsrMatch, hybridLastMatch, hybridMatchSeen, hybridLastNoMatch, hybridMatcherSource, hybridMatcherSourceDetail, lastHybridMatcherProbeAt, HYBRID_HARD_NOMATCH_SIM_MIN, HYBRID_MATCHER_PROBE_THROTTLE_MS, HYBRID_BLOCKS_NOT_READY_HOLD_MS, hybridBasePxps, hybridScale, hybridBrakeState, hybridAssistState, pauseAssistTailBoost, pauseAssistTailUntil, lastIgnoredAsrPursuitLogAt, hybridVelocityRefreshRaf, hybridTargetHintState, speechActive, hybridCommitBoostUntilMs, hybridLastGoodTargetTop, hybridWantedRunning, liveGraceWindowEndsAt, lastManualScrollBrakeLogAt, lastProgrammaticWriterStamp, lastProgrammaticWriterLogAt, lastHybridCtrlLogAt, hybridCtrl, hybridSessionPhase, sliderTouchedThisSession, offScriptEvidence, lastOffScriptEvidenceTs, offScriptStreak, onScriptStreak, lastGoodMatchAtMs, hybridGraceUntil, WPM_USER_DEDUPE_MS, lastUserWpmPx, lastUserWpmAt, WPM_USER_SOURCES, liveSessionWpmLocked, wpmSliderUserTouched, lastWpmIntent, userWpmLocked, isHybridBypass, creepRaf, creepLast, enabledNow, activeMotorBrain, speaking, gateTimer;
 var init_router_impl = __esm({
   "src/features/scroll/scroll-router/router-impl.ts"() {
     "use strict";
@@ -30627,7 +30635,6 @@ var init_router_impl = __esm({
     WPM_USER_SOURCES = /* @__PURE__ */ new Set(["slider-change", "slider-input", "sidebar"]);
     liveSessionWpmLocked = false;
     wpmSliderUserTouched = false;
-    suppressWpmUiEcho = false;
     lastWpmIntent = null;
     userWpmLocked = false;
     isHybridBypass = () => {
@@ -77557,6 +77564,26 @@ var init_backend_guard = __esm({
   }
 });
 
+// src/features/asr/recognition-feedback.ts
+function recognitionFailure(code, status2 = 0) {
+  if (/audio_processing|unsupported.audio/.test(code)) return "Audio processing is unavailable. Try again later.";
+  if (/limit_reached/.test(code)) return "The recognition usage limit has been reached.";
+  if (/funding_context|recognition_unavailable|owner_cost/.test(code) || status2 === 403)
+    return "Recognition is currently unavailable for this account.";
+  if (/provider|model_unavailable/.test(code)) return "The recognition service is temporarily unavailable.";
+  if (/auth/i.test(code) || status2 === 401) return "Sign in again to use recognition.";
+  if (/mic|audio-capture|not-allowed|NotAllowed|NotFound|NotReadable|recorder/i.test(code))
+    return "Check your selected microphone and allow microphone access.";
+  if (/network|fetch|connection|submission_unknown|timeout/i.test(code) || !status2 && !code)
+    return "Check your connection to the recognition service.";
+  return "The recognition service is temporarily unavailable.";
+}
+var init_recognition_feedback = __esm({
+  "src/features/asr/recognition-feedback.ts"() {
+    "use strict";
+  }
+});
+
 // src/forge/tongs-user-auth.ts
 function readString2(value) {
   if (typeof value !== "string") return null;
@@ -81734,16 +81761,6 @@ function resolveRequestedEngineForLane(baseEngine, lane) {
   if (lane === ASR_LANE_ASR2) return "whisper";
   return String(baseEngine || "whisper").trim().toLowerCase() || "whisper";
 }
-function emitAiActivity(detail) {
-  try {
-    window.__tpAiActivity = detail;
-  } catch {
-  }
-  try {
-    window.dispatchEvent(new CustomEvent("tp:ai:activity", { detail }));
-  } catch {
-  }
-}
 function emitAsrRuntimeStatus(reason) {
   if (typeof window === "undefined") return;
   const speechStoreState = getTpSpeechStoreSnapshot();
@@ -84115,6 +84132,42 @@ function setListeningUi(listening) {
   } catch {
   }
 }
+function announceListening() {
+  setListeningUi(true);
+  try {
+    window.HUD?.bus?.emit?.("speech:toggle", true);
+  } catch {
+  }
+  try {
+    window.speechOn = true;
+  } catch {
+  }
+  try {
+    window.dispatchEvent(new CustomEvent("tp:speech-state", { detail: { running: true } }));
+  } catch {
+  }
+  emitHudSnapshot("speech-running:true", { force: true });
+}
+function recognitionFeedback(message = "", retry2 = false) {
+  const panel = document.getElementById("asrFeedback");
+  if (!panel) return;
+  panel.hidden = !message;
+  panel.textContent = message;
+  if (retry2) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Retry recognition";
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        if (!await startSpeechBackendForSession({ reason: "creator-retry" })) button.disabled = false;
+      } catch {
+        button.disabled = false;
+      }
+    };
+    panel.append(" ", button);
+  }
+}
 function emitAsrState(state9, reason) {
   currentAsrState = state9 || "idle";
   const payload = { state: state9, reason };
@@ -85608,6 +85661,7 @@ function attachWebSpeechLifecycle(sr, opts = {}) {
       scheduleRecognizerLifecycleRestart("onerror", { abortFirst: false });
       return;
     }
+    recognitionFeedback(recognitionFailure(code), true);
     emitAsrState("idle", `recognition-error:${code}`);
   };
 }
@@ -85698,6 +85752,18 @@ async function startBackendForSession(mode, reason) {
       });
       await whisperRecognizer.start();
       rec = whisperRecognizer;
+      recognitionFeedback("Waiting for recognized speech\u2026");
+      let hasSpeech = false;
+      const confirmed = () => {
+        if (hasSpeech || rec !== whisperRecognizer) return;
+        hasSpeech = true;
+        recognitionFeedback();
+        setSpeechRunningActual(true, "whisper-confirmed");
+        announceListening();
+        emitAsrState("listening", "whisper-confirmed");
+      };
+      whisperRecognizer.on("final", confirmed);
+      whisperRecognizer.on("partial", confirmed);
       try {
         whisperRecognizer.on("final", (t) => routeRecognizerTranscript(t, true));
       } catch {
@@ -85709,23 +85775,11 @@ async function startBackendForSession(mode, reason) {
       try {
         whisperRecognizer.on("error", (detail) => {
           const row = detail && typeof detail === "object" ? detail : {};
-          const summary = {
-            source: row.source ?? "openai-whisper-bridge",
-            message: row.message ?? null,
-            code: row.code ?? null,
-            provider: row.provider ?? null,
-            modelId: row.modelId ?? null,
-            asrLane: row.asrLane ?? null,
-            upstreamStatus: row.upstreamStatus ?? null,
-            upstreamMessage: row.upstreamMessage ?? null,
-            upstreamUrl: row.upstreamUrl ?? null,
-            modelUrl: row.modelUrl ?? null
-          };
-          try {
-            console.warn("[speech] whisper bridge error", JSON.stringify(summary));
-          } catch {
-            console.warn("[speech] whisper bridge error", summary);
-          }
+          if (rec !== whisperRecognizer) return;
+          const reason2 = recognitionFailure(String(row.code || row.message || ""), Number(row.upstreamStatus || 0));
+          stopSpeechBackendForSession("recognition-unavailable");
+          emitAsrState("error", reason2);
+          recognitionFeedback(reason2, true);
         });
       } catch {
       }
@@ -85744,33 +85798,22 @@ async function startBackendForSession(mode, reason) {
       lastStartedSpeechEngine = "whisper";
       currentActualSpeechEngine = "whisper";
       currentFallbackReason = "";
-      setSpeechRunningActual(true, "whisper-start");
+      setSpeechRunningActual(false, "whisper-pending");
+      setListeningUi(false);
+      emitAsrState("pending", "awaiting-recognition");
+      const chip = document.getElementById("speechStatus");
+      if (chip) chip.textContent = "Speech: waiting for recognition";
       emitAsrRuntimeStatus("backend-attached:whisper");
       emitAsrHeartbeat("recognizer-attached:whisper", { force: true });
       return true;
     } catch (error) {
-      try {
-        console.warn("[ASR] whisper bridge failed to start", error);
-      } catch {
-      }
-      emitAiActivity({
-        active: false,
-        provider: "browser",
-        engine: "webspeech",
-        phase: "off",
-        source: "speech-loader-whisper-fallback",
-        timestamp: Date.now(),
-        message: "Whisper bridge unavailable; using browser speech instead.",
-        requestsInFlight: 0,
-        queueDepth: 0
-      });
-      currentActualSpeechEngine = "webspeech";
-      currentFallbackReason = "whisper-start-failed";
-      emitAsrRuntimeStatus("backend-fallback:whisper");
-      emitAsrState("idle", "recognizer-start-failed:whisper");
+      const reason2 = recognitionFailure(String(error || "microphone"));
       setActiveRecognizer(null);
       setSpeechRunningActual(false, "whisper-start-failed");
       rec = null;
+      emitAsrState("error", reason2);
+      recognitionFeedback(reason2, true);
+      return false;
     }
   }
   try {
@@ -86041,24 +86084,6 @@ async function startSpeechBackendForSession(info) {
     startAsrHeartbeat();
     running = true;
     rememberMode(mode);
-    try {
-      document.body.classList.add("listening");
-    } catch {
-    }
-    try {
-      window.HUD?.bus?.emit?.("speech:toggle", true);
-    } catch {
-    }
-    try {
-      window.speechOn = true;
-    } catch {
-    }
-    setListeningUi(true);
-    try {
-      window.dispatchEvent(new CustomEvent("tp:speech-state", { detail: { running: true } }));
-    } catch {
-    }
-    emitHudSnapshot("speech-running:true", { force: true });
     if (shouldLogLevel(2)) {
       try {
         console.debug("[ASR] willStartRecognizer", {
@@ -86096,6 +86121,7 @@ async function startSpeechBackendForSession(info) {
       }
       const startedEngine = String(lastStartedSpeechEngine || getTpSpeechStoreSnapshot()?.engine || "").toLowerCase();
       if (startedEngine !== "whisper") {
+        announceListening();
         try {
           const activeProfile = getActiveAsrProfile();
           await window.__tpMic?.requestMic?.({
@@ -86124,6 +86150,7 @@ async function startSpeechBackendForSession(info) {
   }
 }
 function stopSpeechBackendForSession(reason) {
+  recognitionFeedback();
   resetAsrDriverCreateBlockedDiagnostics();
   suppressRecognizerAutoRestart = true;
   suppressAsrStallAutoRestart(`stop:${String(reason || "unspecified")}`);
@@ -86319,6 +86346,7 @@ var init_speech_loader = __esm({
     init_asr_block_store();
     init_scroller();
     init_backend_guard();
+    init_recognition_feedback();
     init_whisper_bridge();
     init_active_profile();
     init_matcher_input();
@@ -93104,16 +93132,16 @@ function onTypography(fn) {
   return () => subs5.delete(fn);
 }
 function clampTypography(t) {
-  const clamp12 = (n, min, max) => Math.min(max, Math.max(min, n));
+  const clamp11 = (n, min, max) => Math.min(max, Math.max(min, n));
   return {
     ...t,
-    fontSizePx: clamp12(t.fontSizePx, 24, 120),
-    lineHeight: clamp12(t.lineHeight, 1.2, 1.8),
-    weight: clamp12(t.weight, 300, 900),
-    letterSpacingEm: clamp12(t.letterSpacingEm, -0.03, 0.15),
-    wordSpacingEm: clamp12(t.wordSpacingEm, 0, 0.4),
-    maxLineWidthCh: clamp12(t.maxLineWidthCh, 24, 90),
-    dimOthers: clamp12(t.dimOthers, 0, 0.7)
+    fontSizePx: clamp11(t.fontSizePx, 24, 120),
+    lineHeight: clamp11(t.lineHeight, 1.2, 1.8),
+    weight: clamp11(t.weight, 300, 900),
+    letterSpacingEm: clamp11(t.letterSpacingEm, -0.03, 0.15),
+    wordSpacingEm: clamp11(t.wordSpacingEm, 0, 0.4),
+    maxLineWidthCh: clamp11(t.maxLineWidthCh, 24, 90),
+    dimOthers: clamp11(t.dimOthers, 0, 0.7)
   };
 }
 var KEY4, META_KEY, DISPLAYS, state6, meta, subs5;
@@ -98336,7 +98364,7 @@ function getBaseHelpText(helpText) {
 }
 function findAutoControls(root) {
   const autoSpeed = root.querySelector("#autoSpeed");
-  const autoSpeedLabel = autoSpeed?.closest("label");
+  const autoSpeedLabel = root.querySelector("#autoSpeedLabel");
   const autoSpeedWrap = root.querySelector("#autoSpeedWrap");
   const autoToggle = root.querySelector("#autoToggle");
   const autoRow = root.querySelector("#autoRow");
@@ -98401,17 +98429,10 @@ function applyScrollModeUI(mode, root = document) {
   setHelp(MODE_HELP_TEXT[mode] ?? MODE_HELP_TEXT.hybrid ?? defaultHelpText);
   switch (mode) {
     case "timed":
-      setRowVisibility(autoRow, true);
-      setRowVisibility(autoSpeedWrap, true);
-      setRowVisibility(wpmRow, false);
-      setRowVisibility(matchAggroRow, false);
-      setRowVisibility(motionSmoothRow, true);
-      break;
     case "wpm":
       setRowVisibility(autoRow, true);
       if (autoSpeedLabel) autoSpeedLabel.textContent = "Auto-scroll (WPM)";
       setRowVisibility(autoSpeedWrap, false);
-      setRowVisibility(autoRow, false);
       setRowVisibility(wpmRow, true);
       setRowVisibility(matchAggroRow, false);
       setRowVisibility(motionSmoothRow, true);
@@ -98485,7 +98506,7 @@ function initWpmBindings(root = document) {
   const wpmPxChip = root.querySelector("#wpmPx");
   if (!wpmInput || !store3 || typeof store3.set !== "function" || typeof store3.get !== "function") return;
   const updateFromStore = () => {
-    const wpm = Number(store3.get("wpmTarget") ?? 150) || 150;
+    const wpm = Math.min(260, Math.max(60, Number(store3.get("wpmTarget")) || 150));
     const pxPerWord = Number(store3.get("pxPerWord") ?? 4) || 4;
     const pxPerSec = wpm * pxPerWord / 60;
     wpmInput.value = String(wpm);
@@ -98510,11 +98531,11 @@ var init_scrollMode = __esm({
   "src/ui/scrollMode.ts"() {
     "use strict";
     MODE_HELP_TEXT = {
-      timed: "Timed scroll runs at the px/s value above.",
+      timed: "Timed scroll follows your selected words per minute.",
       wpm: "WPM mode uses this target pace to drive auto-scroll.",
       hybrid: "Hybrid keeps a WPM baseline while ASR can nudge ahead.",
       asr: "ASR mode follows confirmed speech commits. Start speech sync to arm ASR.",
-      step: "Step mode follows the manual step controls.",
+      step: "Use the arrow controls or scroll manually.",
       rehearsal: "Rehearsal is manual-only; auto-scroll is disabled."
     };
     lastEmittedWpm = Number.NaN;
@@ -99765,7 +99786,7 @@ function initScrollStripHud(opts) {
   let stallOkVisibleUntil = 0;
   let stallOkHideTimer = null;
   const STALL_OK_LINGER_MS = 1200;
-  const clamp12 = (n, min, max) => Math.min(max, Math.max(min, n));
+  const clamp11 = (n, min, max) => Math.min(max, Math.max(min, n));
   const applyOffset = () => {
     if (!inner) return;
     inner.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
@@ -99843,8 +99864,8 @@ function initScrollStripHud(opts) {
           moved = true;
         }
         if (!moved) return;
-        offsetX = clamp12(baseX + dx, minX, maxX);
-        offsetY = clamp12(baseY + dy, minY, maxY);
+        offsetX = clamp11(baseX + dx, minX, maxX);
+        offsetY = clamp11(baseY + dy, minY, maxY);
         applyOffset();
       };
       const onUp = () => {
@@ -106383,174 +106404,6 @@ var init_asr_bridge = __esm({
   }
 });
 
-// src/scroll/wpmSpeed.ts
-function clamp9(value, min, max) {
-  return Math.min(max, Math.max(min, value));
-}
-function resolveTypographyNumber(value, fallback) {
-  const n = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(n)) return fallback;
-  return n;
-}
-function wpmToPxPerSec(targetWpm, display = "main") {
-  if (!Number.isFinite(targetWpm) || targetWpm <= 0) return 0;
-  const typo = getTypography(display);
-  const fontSize = resolveTypographyNumber(
-    typo?.fontSizePx ?? typo?.fontSize,
-    32
-  );
-  const lineHeight = resolveTypographyNumber(
-    typo?.lineHeight,
-    1.4
-  );
-  const maxCh = resolveTypographyNumber(
-    typo?.maxLineWidthCh ?? typo?.maxCh,
-    80
-  );
-  const wordsPerLine = Math.max(1, maxCh / 5);
-  const pxPerLine = fontSize * lineHeight;
-  const linesPerMinute = targetWpm / wordsPerLine;
-  const pxPerMinute = linesPerMinute * pxPerLine;
-  const pxPerSec = pxPerMinute / 60 * WPM_PXPS_MULTIPLIER;
-  return clamp9(pxPerSec, 0, 2e3);
-}
-var WPM_PXPS_MULTIPLIER;
-var init_wpmSpeed = __esm({
-  "src/scroll/wpmSpeed.ts"() {
-    "use strict";
-    init_typographyStore();
-    WPM_PXPS_MULTIPLIER = 3.5;
-  }
-});
-
-// src/scroll/wpm-bridge.ts
-function readStoredWpm() {
-  const keys = ["tp_baseline_wpm", "tp_wpm_target"];
-  for (const key of keys) {
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) continue;
-      const val = parseInt(raw, 10);
-      if (Number.isFinite(val) && val > 0) {
-        return val;
-      }
-    } catch {
-    }
-  }
-  return null;
-}
-function persistWpm(wpm) {
-  try {
-    localStorage.setItem("tp_baseline_wpm", String(wpm));
-  } catch {
-  }
-  try {
-    localStorage.setItem("tp_wpm_target", String(wpm));
-  } catch {
-  }
-}
-function clampWpm(wpm) {
-  if (!Number.isFinite(wpm)) return 0;
-  return Math.max(0, Math.min(400, Math.round(wpm)));
-}
-function bindInput(input, api) {
-  if (wiredInputs.has(input)) return;
-  const apply = () => {
-    const wpm = clampWpm(parseInt(input.value, 10));
-    const pxPerSec = wpmToPxPerSec(wpm, "main");
-    if (!Number.isFinite(pxPerSec) || pxPerSec <= 0) return;
-    api.setBaseSpeedPx(pxPerSec);
-    if (wpm > 0) persistWpm(wpm);
-    try {
-      if (typeof window !== "undefined") {
-        const detail = { wpm, pxPerSec, source: "sidebar" };
-        window.dispatchEvent(new CustomEvent("tp:wpm:change", { detail }));
-      }
-    } catch {
-    }
-  };
-  input.addEventListener("input", apply, { passive: true });
-  if (typeof window !== "undefined") {
-    window.addEventListener("tp:typographyChanged", apply);
-  }
-  try {
-    if (input.value) {
-      apply();
-    } else {
-      const stored = readStoredWpm();
-      if (stored && stored > 0) {
-        input.value = String(stored);
-        apply();
-      }
-    }
-  } catch {
-  }
-  wiredInputs.add(input);
-}
-function tryWireInputs(ids, api) {
-  if (typeof document === "undefined") return;
-  ids.forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) bindInput(el, api);
-  });
-}
-function seedFromStorage(api) {
-  const stored = readStoredWpm();
-  if (!stored || stored <= 0) return;
-  const pxPerSec = wpmToPxPerSec(stored, "main");
-  if (!Number.isFinite(pxPerSec) || pxPerSec <= 0) return;
-  api.setBaseSpeedPx(pxPerSec);
-}
-function installWpmSpeedBridge(options) {
-  if (bridgeInstalled) return;
-  bridgeInstalled = true;
-  const {
-    api,
-    mainInputId = DEFAULT_MAIN_ID,
-    settingsInputId = DEFAULT_SETTINGS_ID
-  } = options;
-  const inputIds = [mainInputId, settingsInputId];
-  seedFromStorage(api);
-  const schedule = () => {
-    tryWireInputs(inputIds, api);
-  };
-  if (typeof document !== "undefined") {
-    if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", () => schedule(), { once: true });
-    } else {
-      schedule();
-    }
-    const observer = new MutationObserver(() => {
-      tryWireInputs(inputIds, api);
-      const haveMain = document.getElementById(mainInputId);
-      const haveSettings = document.getElementById(settingsInputId);
-      if (haveMain && haveSettings) {
-        try {
-          observer.disconnect();
-        } catch {
-        }
-      }
-    });
-    try {
-      observer.observe(document.body, { childList: true, subtree: true });
-    } catch {
-    }
-    window.addEventListener("tp:settings:open", schedule, { passive: true });
-    document.addEventListener("tp:feature:init", schedule, { capture: true });
-  }
-}
-var DEFAULT_MAIN_ID, DEFAULT_SETTINGS_ID, wiredInputs, bridgeInstalled;
-var init_wpm_bridge = __esm({
-  "src/scroll/wpm-bridge.ts"() {
-    "use strict";
-    init_wpmSpeed();
-    DEFAULT_MAIN_ID = "wpmTarget";
-    DEFAULT_SETTINGS_ID = "settingsWpmTarget";
-    wiredInputs = /* @__PURE__ */ new WeakSet();
-    bridgeInstalled = false;
-  }
-});
-
 // src/asr/v2/prompts.ts
 function openAsrSettings() {
   try {
@@ -106638,6 +106491,7 @@ function readStoredSpeed2() {
   if (typeof localStorage === "undefined") return AUTO_DEFAULT_SPEED;
   try {
     const raw = localStorage.getItem(AUTO_SPEED_KEY);
+    if (!raw) return AUTO_DEFAULT_SPEED;
     const n = Number(raw);
     if (Number.isFinite(n)) {
       return clampSpeed2(n);
@@ -106699,8 +106553,7 @@ function initAutoControls() {
   const updateToggleLabel = () => {
     if (!toggleEl) return;
     const label = autoRunning ? "On" : "Off";
-    const speedSuffix = autoRunning ? ` (${currentSpeed.toFixed(1)} px/s)` : "";
-    toggleEl.textContent = `Auto-scroll: ${label}${speedSuffix}`;
+    toggleEl.textContent = "Auto-scroll: " + label;
   };
   const handleSpeedChange = (next) => {
     const clamped = clampSpeed2(next);
@@ -106728,6 +106581,12 @@ function initAutoControls() {
     );
   }
   const adjustSpeed = (delta) => {
+    const target = document.getElementById("wpmTarget");
+    if (target && window.__tpStore?.get("scrollMode") === "timed") {
+      target.value = String(Math.min(260, Math.max(60, Number(target.value) + delta * 5)));
+      target.dispatchEvent(new Event("change", { bubbles: true }));
+      return;
+    }
     handleSpeedChange(currentSpeed + delta);
   };
   window.addEventListener(AUTO_SPEED_ADJUST_EVENT, (ev) => {
@@ -108036,7 +107895,8 @@ var init_topbar_asr = __esm({
             ready: "ready",
             listening: "listening",
             running: "listening",
-            error: "error"
+            error: "unavailable",
+            pending: "waiting for speech"
           };
           this.chip.textContent = `ASR: ${map[st] ?? st}`;
           if (st === "idle" || st === "error") this.running = false;
@@ -109653,7 +109513,7 @@ var init_mic_permissions = __esm({
 });
 
 // src/ui/camera-drag.ts
-function clamp10(v, min, max) {
+function clamp9(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 function loadPos2() {
@@ -109701,8 +109561,8 @@ function initCamDraggable() {
     const rect = el.getBoundingClientRect();
     const maxLeft = vw - rect.width - 8;
     const maxTop = vh - rect.height - 8;
-    const x = clamp10(pageX - startX + origLeft, 8, maxLeft);
-    const y = clamp10(pageY - startY + origTop, 8, maxTop);
+    const x = clamp9(pageX - startX + origLeft, 8, maxLeft);
+    const y = clamp9(pageY - startY + origTop, 8, maxTop);
     return { x, y };
   };
   const onPointerDown = (ev) => {
@@ -110441,7 +110301,7 @@ var init_step_visibility = __esm({
 });
 
 // src/ui/typography.ts
-function clamp11(v, lo, hi) {
+function clamp10(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 function readStore2() {
@@ -110464,13 +110324,13 @@ function getCurrentPreset() {
   const size = typeof preset.fontSizePx === "number" ? preset.fontSizePx : DEFAULT_SIZE;
   const lh = typeof preset.lineHeight === "number" ? preset.lineHeight : DEFAULT_LINE_HEIGHT;
   return {
-    fontSizePx: clamp11(size, MIN_SIZE, MAX_SIZE),
+    fontSizePx: clamp10(size, MIN_SIZE, MAX_SIZE),
     lineHeight: lh || DEFAULT_LINE_HEIGHT
   };
 }
 function applyTypographyVars(fontSizePx, lineHeight) {
   const root = document.documentElement;
-  const size = clamp11(fontSizePx || DEFAULT_SIZE, MIN_SIZE, MAX_SIZE);
+  const size = clamp10(fontSizePx || DEFAULT_SIZE, MIN_SIZE, MAX_SIZE);
   const lh = lineHeight || DEFAULT_LINE_HEIGHT;
   root.style.setProperty("--tp-font-size", `${size}px`);
   root.style.setProperty("--tp-line-height", String(lh));
@@ -110505,7 +110365,7 @@ function initGlobalWheelZoom() {
           const root = document.documentElement;
           const cs = window.getComputedStyle(root);
           const curPx = parseFloat(cs.getPropertyValue("--tp-font-size")) || DEFAULT_SIZE;
-          const next = clamp11(curPx + (e.deltaY < 0 ? 2 : -2), MIN_SIZE, MAX_SIZE);
+          const next = clamp10(curPx + (e.deltaY < 0 ? 2 : -2), MIN_SIZE, MAX_SIZE);
           const lh = parseFloat(cs.getPropertyValue("--tp-line-height")) || DEFAULT_LINE_HEIGHT;
           applyTypographyVars(next, lh);
         } catch {
@@ -110538,7 +110398,7 @@ function wireLocalWheelTargets() {
           const root = document.documentElement;
           const cs = window.getComputedStyle(root);
           const curPx = parseFloat(cs.getPropertyValue("--tp-font-size")) || DEFAULT_SIZE;
-          const next = clamp11(curPx + (e.deltaY < 0 ? 2 : -2), MIN_SIZE, MAX_SIZE);
+          const next = clamp10(curPx + (e.deltaY < 0 ? 2 : -2), MIN_SIZE, MAX_SIZE);
           const lh = parseFloat(cs.getPropertyValue("--tp-line-height")) || DEFAULT_LINE_HEIGHT;
           applyTypographyVars(next, lh);
         } catch {
@@ -112394,7 +112254,8 @@ function wireDisplayMirror() {
         if (!viewer2 || !window.sendToDisplay) return;
         const max = Math.max(0, viewer2.scrollHeight - viewer2.clientHeight);
         const ratio = max > 0 ? viewer2.scrollTop / max : 0;
-        const cursorLine = computeAnchorLineIndex2(viewer2);
+        const timed = window.__tpStore?.get?.("scrollMode") === "timed";
+        const cursorLine = timed ? void 0 : computeAnchorLineIndex2(viewer2);
         window.sendToDisplay({
           type: "scroll",
           ratio,
@@ -112896,11 +112757,11 @@ function installDbMeter() {
       } else if (hostTop) {
         topFill = hostTop.querySelector("i");
       }
-      const clamp12 = (v, a, b) => Math.max(a, Math.min(b, v));
+      const clamp11 = (v, a, b) => Math.max(a, Math.min(b, v));
       const render = (db = NaN, peak = NaN) => {
         try {
           const val = Number.isFinite(peak) ? peak : Number.isFinite(db) ? db : -60;
-          const pct = (clamp12(val, -60, 0) + 60) / 60;
+          const pct = (clamp11(val, -60, 0) + 60) / 60;
           if (topFill) topFill.style.transform = `scaleX(${pct})`;
         } catch {
         }
@@ -114647,13 +114508,13 @@ function formatMode(mode, calmEnabled = false) {
     case "timed":
       return "Timed";
     case "wpm":
-      return "WPM";
+      return "Timed";
     case "asr":
       return calmEnabled ? "ASR \u2022 Calm" : "ASR";
     case "hybrid":
       return "Hybrid";
     case "step":
-      return "Step";
+      return "Manual";
     case "rehearsal":
       return "Rehearsal";
     case "auto":
@@ -119867,7 +119728,9 @@ function devLog(...args) {
 }
 function normalizeUiScrollMode(mode) {
   const raw = String(mode || "").trim().toLowerCase();
-  if (raw === "manual") return "step";
+  if (raw === "wpm" || raw === "auto") return "timed";
+  if (raw === "hybrid" || raw === "off") return "step";
+  if (raw === "manual" || raw === "rehearsal") return "step";
   return ALLOWED_SCROLL_MODES.includes(raw) ? raw : "hybrid";
 }
 function getSafeFallbackMode() {
@@ -119908,7 +119771,7 @@ function setModeStatusLabel(mode) {
       label = "ASR";
       break;
     case "step":
-      label = "Step";
+      label = "Manual";
       break;
     case "rehearsal":
       label = "Rehearsal";
@@ -121688,7 +121551,6 @@ var init_index_app = __esm({
     init_script_editor();
     init_asr_bridge();
     init_brain_access();
-    init_wpm_bridge();
     init_prompts();
     init_autoscroll2();
     init_display_sync();
@@ -121990,27 +121852,6 @@ var init_index_app = __esm({
           }
         }
         const brain = getScrollBrain();
-        installWpmSpeedBridge({
-          api: {
-            setBaseSpeedPx: (px) => {
-              try {
-                if (typeof brain.setBaseSpeedPx === "function") return brain.setBaseSpeedPx(px);
-                if (typeof brain.setTargetSpeed === "function") return brain.setTargetSpeed(px);
-              } catch {
-              }
-            },
-            onManualSpeedAdjust: (delta) => {
-              try {
-                if (typeof brain.onManualSpeedAdjust === "function") return brain.onManualSpeedAdjust(delta);
-                if (typeof brain.setTargetSpeed === "function") {
-                  const cur = brain.getCurrentSpeedPx?.() ?? 0;
-                  return brain.setTargetSpeed(cur + delta);
-                }
-              } catch {
-              }
-            }
-          }
-        });
         installAsrScrollBridge({
           onSpeechSample: (sample) => {
             try {

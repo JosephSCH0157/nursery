@@ -243,6 +243,7 @@ export function buildHammerCanonicalEditorHref(
   const params = new URLSearchParams(baseSearch);
   params.set("workspace_id", target.workspaceId);
   params.set("workpiece_id", target.workpieceId);
+  for (const key of ["canonical_recording_id", "recording_revision_id", "revision_id"]) params.delete(key);
   params.delete("hammer_stub");
   params.delete("output");
   const nextSearch = params.toString();
@@ -456,7 +457,7 @@ export function projectHammerRecordingTruth(
     hasNewerKeptTake: Boolean(truth.canonicalRecording && truth.latestKeptTake) && !canonicalMatchesLatest,
     mediaPath: truth.canonicalRecording?.mediaPath ?? truth.latestKeptTakePath,
     mediaKind: inferRecordingKindFromTruth(truth),
-    mediaDurationMs: truth.canonicalRecording?.durationMs ?? truth.latestKeptTake?.durationMs ?? null,
+    mediaDurationMs: truth.canonicalRecording ? truth.canonicalRecording.durationMs : truth.latestKeptTake?.durationMs ?? null,
     keptTakePath: truth.latestKeptTakePath,
     keptTakeKind: truth.latestKeptTake
       ? (inferKeptTakeMediaKind(truth.latestKeptTake) as "recording_video" | "recording_audio")
@@ -498,7 +499,7 @@ export function buildHammerLaunchContextFromRecordingTruth(args: {
   workspaceMapping: WorkspaceMediaMapping | null;
 }): HammerLaunchContext | null {
   const canonical = args.recordingTruth.canonicalRecording;
-  const keptTake = args.recordingTruth.latestKeptTake;
+  const keptTake = canonical ? null : args.recordingTruth.latestKeptTake;
   if (!canonical && (!args.recordingTruth.hasKeptTake || !keptTake)) {
     return null;
   }

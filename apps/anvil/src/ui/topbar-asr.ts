@@ -28,7 +28,8 @@ export class AsrTopbar {
         ready: 'ready',
         listening: 'listening',
         running: 'listening',
-        error: 'error',
+        error: 'unavailable',
+        pending: 'waiting for speech',
       };
       this.chip.textContent = `ASR: ${map[st] ?? st}`;
       if (st === 'idle' || st === 'error') this.running = false;

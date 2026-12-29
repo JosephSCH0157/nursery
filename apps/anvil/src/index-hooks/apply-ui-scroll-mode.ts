@@ -38,7 +38,8 @@ function resolveCompatAsrMode(): LegacyAsrModeCompat | null {
 
 export function normalizeUiScrollMode(mode: string | null | undefined): UiScrollMode {
   const value = String(mode || '').trim().toLowerCase() as UiScrollMode;
-  if (String(mode || '').toLowerCase() === 'manual') return 'hybrid';
+  if (value === 'wpm') return 'timed';
+  if (String(mode).toLowerCase() === 'manual' || value === 'rehearsal') return 'step';
   return (ALLOWED_SCROLL_MODES.includes(value) ? value : 'hybrid');
 }
 

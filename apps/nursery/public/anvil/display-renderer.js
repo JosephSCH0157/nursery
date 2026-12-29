@@ -1942,7 +1942,8 @@ var CANONICAL_KEY = "scrollMode";
 var LEGACY_KEYS = ["tp_scroll_prefs_v1", "tp_scroll_mode_v1", "tp_scroll_mode"];
 function normalizeMode(mode) {
   const v = String(mode || "").toLowerCase();
-  if (v === "manual") return "step";
+  if (v === "manual" || v === "rehearsal") return "step";
+  if (v === "wpm") return "timed";
   const allowed = ["hybrid", "timed", "wpm", "asr", "step", "rehearsal"];
   return allowed.includes(v) ? v : null;
 }
@@ -2532,7 +2533,8 @@ function buildInitialState() {
         }
       }
       const migrated = readAndMigrateScrollMode();
-      const chosen = normalizeScrollMode((fromPrefs === "asr" ? null : fromPrefs) || migrated);
+      const preferred = normalizeScrollMode((fromPrefs === "asr" ? null : fromPrefs) || migrated);
+      const chosen = preferred === "wpm" ? "timed" : ["step", "timed"].includes(preferred) ? preferred : "step";
       try {
         localStorage.setItem(SCROLL_MODE_KEY, chosen);
       } catch {
@@ -2549,10 +2551,10 @@ function buildInitialState() {
     })(),
     wpmTarget: (() => {
       try {
-        const v = parseInt(localStorage.getItem(WPM_TARGET_KEY) || "");
-        return isFinite(v) && v >= 60 ? v : 180;
+        const v = Number(localStorage.getItem(WPM_TARGET_KEY) || localStorage.getItem("tp_baseline_wpm") || localStorage.getItem("tp_wpm_target"));
+        return Number.isFinite(v) && v > 0 ? Math.max(60, Math.min(260, Math.round(v))) : 150;
       } catch {
-        return 180;
+        return 150;
       }
     })(),
     wpmBasePx: (() => {
@@ -2672,7 +2674,8 @@ function sanitizeState(state3) {
   if (typeof state3["asr.engineExplicit"] !== "boolean") {
     state3["asr.engineExplicit"] = !!state3["asr.engineExplicit"];
   }
-  if (state3.scrollMode === "manual") {
+  if (state3.scrollMode === "wpm") state3.scrollMode = "timed";
+  if (state3.scrollMode === "manual" || state3.scrollMode === "rehearsal") {
     state3.scrollMode = "step";
   }
   if (!state3.asrProfiles || typeof state3.asrProfiles !== "object") {
@@ -2741,6 +2744,8 @@ function createAppStore(initial) {
       if (key === "overlay") {
         value = ALLOWED_OVERLAYS.has(value) ? value : "none";
       }
+      if (key === "scrollMode" && value === "wpm") value = "timed";
+      if (key === "wpmTarget") value = Math.min(260, Math.max(60, Math.round(Number(value) || 150)));
       const prev = state3[key];
       if (prev === value) return value;
       state3[key] = value;
@@ -2902,8 +2907,8 @@ function defaultProfileV1() {
       }
     },
     scroll: {
-      mode: "wpm",
-      wpm: { value: 140, min: 60, max: 260, wplHint: 8 },
+      mode: "timed",
+      wpm: { value: 150, min: 60, max: 260, wplHint: 8 },
       timed: { pxPerSec: 40, minPxPerSec: 5, maxPxPerSec: 220 },
       hybrid: {
         ctrlEnabled: true,
@@ -2971,14 +2976,10 @@ function coerceProfile(input) {
     const h = p.ui.windows[role].highlight;
     h.intensity = clamp012(num(h.intensity, 0.35));
   }
-  p.scroll.wpm.min = clamp3(num(p.scroll.wpm.min, 60), 10, 600);
-  p.scroll.wpm.max = clamp3(num(p.scroll.wpm.max, 260), 10, 600);
-  if (p.scroll.wpm.min > p.scroll.wpm.max) {
-    const tmp = p.scroll.wpm.min;
-    p.scroll.wpm.min = p.scroll.wpm.max;
-    p.scroll.wpm.max = tmp;
-  }
-  p.scroll.wpm.value = clamp3(num(p.scroll.wpm.value, 140), p.scroll.wpm.min, p.scroll.wpm.max);
+  if (p.scroll.mode === "wpm") p.scroll.mode = "timed";
+  p.scroll.wpm.min = 60;
+  p.scroll.wpm.max = 260;
+  p.scroll.wpm.value = clamp3(num(p.scroll.wpm.value, 150), 60, 260);
   p.scroll.wpm.wplHint = clamp3(num(p.scroll.wpm.wplHint, 8), 3, 30);
   p.scroll.timed.minPxPerSec = clamp3(num(p.scroll.timed.minPxPerSec, 5), 0.1, 2e3);
   p.scroll.timed.maxPxPerSec = clamp3(num(p.scroll.timed.maxPxPerSec, 220), 0.1, 2e3);
@@ -3120,7 +3121,13 @@ function createProfilePersister(store2, options) {
   };
   const scheduleFlush = () => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => void flush2(), delayMs);
+    timer = setTimeout(() => {
+      void flush2().catch(() => {
+        if (typeof document === "undefined") return;
+        const notice = document.getElementById("paceSaveStatus");
+        if (notice) notice.textContent = "Settings could not be saved. Check your sign-in and connection.";
+      });
+    }, delayMs);
   };
   const flush2 = async () => {
     if (!pending) return;
@@ -23575,7 +23582,10 @@ function persistProfilePatch(patch) {
   profilePersister?.persist(patch);
 }
 function flushProfilePersister() {
-  profilePersister?.flush();
+  void profilePersister?.flush().catch(() => {
+    const notice = document.getElementById("paceSaveStatus");
+    if (notice) notice.textContent = "Settings could not be saved. Check your sign-in and connection.";
+  });
 }
 try {
   if (typeof window !== "undefined") {
@@ -24450,7 +24460,7 @@ function createAutoMotor() {
   }
   function scheduleTick() {
     if (rafId2 != null) return;
-    lastTs = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
+    if (!lastTs) lastTs = typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
     rafId2 = typeof requestAnimationFrame === "function" ? requestAnimationFrame(motorTick) : null;
   }
   function motorTick(ts) {
@@ -24519,6 +24529,7 @@ function createAutoMotor() {
   }
   function stop2() {
     setEnabled(false);
+    lastTs = 0;
     cancelTick();
   }
   function start() {
@@ -25610,7 +25621,6 @@ var lastUserWpmAt = 0;
 var WPM_USER_SOURCES = /* @__PURE__ */ new Set(["slider-change", "slider-input", "sidebar"]);
 var liveSessionWpmLocked = false;
 var wpmSliderUserTouched = false;
-var suppressWpmUiEcho = false;
 var lastWpmIntent = null;
 var userWpmLocked = false;
 function setHybridBrake(factor, ttlMs, reason = null) {
@@ -25667,21 +25677,8 @@ function noteWpmIntent(wpm, source) {
     }
   }
 }
-function scheduleWpmUiEventReset() {
-  if (typeof queueMicrotask === "function") {
-    queueMicrotask(() => {
-      suppressWpmUiEcho = false;
-    });
-  } else {
-    setTimeout(() => {
-      suppressWpmUiEcho = false;
-    }, 0);
-  }
-}
 function setSliderValueSilently(el, value) {
-  suppressWpmUiEcho = true;
-  el.value = value;
-  scheduleWpmUiEventReset();
+  if (el.value !== value) el.value = value;
 }
 function isSliderWpmSource(source) {
   return typeof source === "string" && WPM_USER_SOURCES.has(source);
@@ -26199,22 +26196,8 @@ function installScrollRouter(opts) {
     }
   }
   ensureOrchestratorForMode();
-  try {
-    const wpmTargetInput = document.getElementById("wpmTarget");
-    if (wpmTargetInput) {
-      const stored = localStorage.getItem("tp_baseline_wpm");
-      const parsed = stored != null ? Number(stored) : NaN;
-      if (Number.isFinite(parsed) && parsed > 0) {
-        setSliderValueSilently(wpmTargetInput, String(parsed));
-      } else if (stored != null) {
-        try {
-          localStorage.removeItem("tp_baseline_wpm");
-        } catch {
-        }
-      }
-    }
-  } catch {
-  }
+  const paceInput = document.getElementById("wpmTarget");
+  if (paceInput) setSliderValueSilently(paceInput, String(appStoreSingleton.get("wpmTarget") || 150));
   let userEnabled = false;
   let userIntentOn = false;
   let dbGate = false;
@@ -28589,7 +28572,28 @@ function installScrollRouter(opts) {
       return 21;
     }
   };
+  const isTimed = () => ["timed", "wpm"].includes(getScrollMode2());
+  const timedRate = () => {
+    const target = Number(appStoreSingleton.get("wpmTarget")) || 150;
+    const script = document.getElementById("script");
+    const words = script?.innerText?.trim().match(/\S+/g)?.length || 0;
+    if (!script || !words) return convertWpmToPxPerSec(target);
+    const range = document.createRange();
+    range.selectNodeContents(script);
+    const span = range.getBoundingClientRect().height;
+    return span > 0 ? target * span / (60 * words) : convertWpmToPxPerSec(target);
+  };
+  const refreshTimedRate = () => {
+    if (isTimed()) auto?.setSpeed?.(timedRate());
+  };
+  appStoreSingleton.subscribe?.("wpmTarget", refreshTimedRate);
+  window.addEventListener("tp:typographyChanged", refreshTimedRate);
+  const readingSurface = document.getElementById("script");
+  if (readingSurface && typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(refreshTimedRate).observe(readingSurface);
+  }
   const getCurrentSpeed = () => {
+    if (isTimed()) return timedRate();
     try {
       const fromApi = auto?.getState?.().speed;
       if (typeof fromApi === "number" && Number.isFinite(fromApi)) {
@@ -28600,6 +28604,10 @@ function installScrollRouter(opts) {
     return getStoredSpeed();
   };
   const setSpeed = (next) => {
+    if (isTimed()) {
+      refreshTimedRate();
+      return timedRate();
+    }
     const clamped = Math.min(AUTO_MAX, Math.max(AUTO_MIN, Number(next) || 0));
     try {
       auto?.setSpeed?.(clamped);
@@ -28807,7 +28815,7 @@ function installScrollRouter(opts) {
         }
         clearHybridSilenceTimer();
         resetHybridSafetyState();
-        const requestedAutoPx = getLastKnownAutoSpeed();
+        const requestedAutoPx = isTimed() ? timedRate() : getLastKnownAutoSpeed();
         const autoPxPerSec = resolveAutoPxPerSec(requestedAutoPx);
         if (isDevMode2() && (!Number.isFinite(requestedAutoPx ?? NaN) || (requestedAutoPx ?? 0) <= 0)) {
           try {
@@ -29384,12 +29392,7 @@ function installScrollRouter(opts) {
       } catch {
       }
     }
-    if (state22.mode === "wpm") {
-      try {
-        auto.setSpeed?.(pxs);
-      } catch {
-      }
-    }
+    refreshTimedRate();
   }
   function emitWpmIntent(wpm, source, pxPerSec) {
     if (!Number.isFinite(wpm) || wpm <= 0) return;
@@ -29410,7 +29413,6 @@ function installScrollRouter(opts) {
     }
   }
   function applyUserWpmValue(val, label, emitIntent) {
-    if (suppressWpmUiEcho) return;
     if (!Number.isFinite(val) || val <= 0) return;
     const slider = document.getElementById("wpmTarget");
     const min = Number(slider?.min);
@@ -29436,7 +29438,7 @@ function installScrollRouter(opts) {
     applyWpmBaselinePx(pxs, label, bounded);
     persistProfilePatch({
       scroll: {
-        mode: state22.mode === "hybrid" ? "hybrid" : "wpm",
+        mode: state22.mode === "hybrid" ? "hybrid" : "timed",
         wpm: { value: bounded }
       }
     });
@@ -29519,7 +29521,7 @@ function installScrollRouter(opts) {
       const t = e.target;
       if (t?.id === "wpmTarget") {
         try {
-          handleSidebarWpmChange(Number(t.value), "slider-input");
+          if (Number(t.value) >= 60 && Number(t.value) <= 260) handleSidebarWpmChange(Number(t.value), "slider-input");
         } catch {
         }
       }
@@ -29781,6 +29783,11 @@ function installScrollRouter(opts) {
         const wantDown = e.key === "-" || e.code === "NumpadSubtract";
         if (!wantUp && !wantDown) return;
         e.preventDefault();
+        if (isTimed()) {
+          const delta2 = (wantUp ? 5 : -5) * (e.shiftKey ? 5 : 1);
+          applyUserWpmValue(Number(appStoreSingleton.get("wpmTarget")) + delta2, "hotkey", true);
+          return;
+        }
         const step = wantUp ? AUTO_STEP_FINE : -AUTO_STEP_FINE;
         const delta = e.shiftKey ? step * AUTO_STEP_COARSE : step;
         const next = nudgeSpeed(delta);

@@ -43,7 +43,13 @@ export function createProfilePersister(
 
   const scheduleFlush = () => {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => void flush(), delayMs);
+    timer = setTimeout(() => {
+      void flush().catch(() => {
+        if (typeof document === 'undefined') return;
+        const notice = document.getElementById('paceSaveStatus');
+        if (notice) notice.textContent = 'Settings could not be saved. Check your sign-in and connection.';
+      });
+    }, delayMs);
   };
 
   const flush = async (): Promise<void> => {

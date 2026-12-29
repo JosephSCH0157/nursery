@@ -1073,7 +1073,21 @@ function HammerWorkspaceShellWithContext(
     if (!historyEpochPending && !unsaved) return;
     const protect = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
     window.addEventListener("beforeunload", protect);
-    return () => window.removeEventListener("beforeunload", protect);
+    const guardLibrary = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const anchor = event.target instanceof Element ? event.target.closest("a") : null;
+      if (!anchor || anchor.target === "_blank" || anchor.origin !== location.origin ||
+          !/^\/app\/hammer\/?$/.test(anchor.pathname)) return;
+      if (!window.confirm("This take has unsaved edits. Leave the editor and lose those changes?")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    document.addEventListener("click", guardLibrary, true);
+    return () => {
+      document.removeEventListener("click", guardLibrary, true);
+      window.removeEventListener("beforeunload", protect);
+    };
   }, [historyEpochPending, unsaved]);
   const previewRestriction = unsaved ? "Unsaved changes. Check the history notice."
     : historyEpochPending && !epochState?.pending ? "History transition in progress."

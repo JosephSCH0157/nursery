@@ -9,7 +9,7 @@ function mountModeUi(): HTMLElement {
     <div id="autoSpeedWrap"></div>
     <label>Auto-scroll <input id="autoSpeed" /></label>
     <button id="autoToggle"></button>
-    <div id="wpmRow"></div>
+    <div id="wpmRow"><label>Target WPM<input id="wpmTarget" /></label></div>
     <div id="stepControlsRow"></div>
     <p id="scrollModeHelpText">Hybrid follows speech automatically.</p>
   `;
@@ -28,19 +28,23 @@ describe('scroll mode help text', () => {
     expect(help).toBeTruthy();
 
     applyScrollModeUI('timed', root);
-    expect(help?.textContent).toBe('Timed scroll runs at the px/s value above.');
+    expect(help?.textContent).toBe('Timed scroll follows your selected words per minute.');
 
     applyScrollModeUI('asr', root);
     expect(help?.textContent).toBe('ASR mode follows confirmed speech commits. Start speech sync to arm ASR.');
   });
 
   test.each([
-    ['timed', 'autoRow', 'wpmRow'],
-    ['wpm', 'wpmRow', 'autoRow'],
+    ['timed', 'autoRow', 'autoSpeedWrap'],
+    ['timed', 'wpmRow', 'autoSpeedWrap'],
+    ['wpm', 'wpmRow', 'autoSpeedWrap'],
     ['hybrid', 'wpmRow', 'autoRow'],
   ] as const)('%s exposes its speed controls', (mode, visibleId, hiddenId) => {
     const root = mountModeUi();
+    const input = root.querySelector('#wpmTarget');
+    applyScrollModeUI('step', root);
     applyScrollModeUI(mode, root);
+    expect(root.querySelector('#wpmTarget')).toBe(input);
     const visible = root.querySelector<HTMLElement>(`#${visibleId}`);
     const hidden = root.querySelector<HTMLElement>(`#${hiddenId}`);
     expect(visible?.classList.contains('visually-hidden')).toBe(false);
