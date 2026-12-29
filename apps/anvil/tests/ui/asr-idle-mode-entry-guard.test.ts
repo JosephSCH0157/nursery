@@ -77,6 +77,8 @@ describe('ASR idle mode-entry guard', () => {
   });
 
   test('mode-enter-asr during idle emits ASR_MODE_ENTRY_GUARD runtime_arm_blocked_idle', async () => {
+    // The one-time proof is emitted on the first audited write, including setup.
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const { appStore } = await import('../../src/state/app-store');
     const { initSession, setSessionPhase } = await import('../../src/state/session');
     const { installScrollRouter } = await import('../../src/features/scroll/scroll-router/router-impl');
@@ -86,16 +88,16 @@ describe('ASR idle mode-entry guard', () => {
     (window as any).__tpStore = appStore;
     appStore.set('scrollMode', 'hybrid' as any);
 
-    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const viewer = document.getElementById('viewer') as HTMLElement;
 
     installScrollRouter({ hostEl: viewer });
+    const beforeEntry = warnSpy.mock.calls.length;
     appStore.set('scrollMode', 'asr' as any);
     appStore.set('scrollMode', 'hybrid' as any);
     appStore.set('scrollMode', 'asr' as any);
 
     expect(
-      warnSpy.mock.calls.some((call) =>
+      warnSpy.mock.calls.slice(beforeEntry).some((call) =>
         call[0] === '[ASR_MODE_ENTRY_GUARD]' && call[1]?.action === 'runtime_arm_blocked_idle'),
     ).toBe(true);
     expect(
