@@ -172,6 +172,7 @@ type AiActivityPayload = {
 const DEFAULT_ROUTE = "/api/anvil/asr/whisper";
 const DEFAULT_SEGMENT_MS = 1000;
 const MAX_WINDOW_WORDS = 56;
+const MAX_PENDING_SPEECH_CHUNKS = 2;
 const MAX_PROMPT_CHARS = 1200;
 const MAX_PROMPT_LOOKAHEAD = 6;
 const MAX_PROMPT_LOOKBEHIND = 1;
@@ -1539,7 +1540,21 @@ class WhisperBridgeRecognizer {
         captureWindowStartedAtMs > 0 ? captureWindowStartedAtMs : null,
         enqueueTs,
       );
+      // Only the live recognizer sheds stale work. The take recorder owns its
+      // own stream and must never wait on transcription.
+      if (this.queue.length >= MAX_PENDING_SPEECH_CHUNKS) {
+        const stale = this.queue.shift()!;
+        this.requestCaptureEvidenceBySeq.delete(stale.seq);
+        this.logChunkLifecycle("dropped", stale.blob, {
+          seq: stale.seq, reason: "speech-backpressure", requestInvalid: false,
+          queueDepthBefore: queueBefore, queueDepthAfter: this.queue.length,
+        });
+      }
       this.requestCaptureEvidenceBySeq.set(this.seq, captureEvidence);
+      if (this.requestCaptureEvidenceBySeq.size > MAX_WINDOW_WORDS + MAX_PENDING_SPEECH_CHUNKS + 1) {
+        const oldest = this.requestCaptureEvidenceBySeq.keys().next().value;
+        if (oldest !== undefined) this.requestCaptureEvidenceBySeq.delete(oldest);
+      }
       this.queue.push({
         blob,
         seq: this.seq,

@@ -79276,7 +79276,7 @@ function readResponseError(payload, status2) {
 function createWhisperBridgeRecognizer(options = {}) {
   return new WhisperBridgeRecognizer(options);
 }
-var WhisperBridgeHttpError, WhisperBridgeAuthError, DEFAULT_ROUTE, DEFAULT_SEGMENT_MS, MAX_WINDOW_WORDS, MAX_PROMPT_CHARS, MAX_PROMPT_LOOKAHEAD, MAX_PROMPT_LOOKBEHIND, MAX_OVERLAP_WORDS, RESET_WINDOW_IDLE_MS, SOURCE, MIN_CHUNK_SIZE_BYTES, MAX_CONSECUTIVE_UNSUPPORTED_AUDIO_ERRORS, WhisperBridgeRecognizer;
+var WhisperBridgeHttpError, WhisperBridgeAuthError, DEFAULT_ROUTE, DEFAULT_SEGMENT_MS, MAX_WINDOW_WORDS, MAX_PENDING_SPEECH_CHUNKS, MAX_PROMPT_CHARS, MAX_PROMPT_LOOKAHEAD, MAX_PROMPT_LOOKBEHIND, MAX_OVERLAP_WORDS, RESET_WINDOW_IDLE_MS, SOURCE, MIN_CHUNK_SIZE_BYTES, MAX_CONSECUTIVE_UNSUPPORTED_AUDIO_ERRORS, WhisperBridgeRecognizer;
 var init_whisper_bridge = __esm({
   "src/speech/engines/whisper-bridge.ts"() {
     "use strict";
@@ -79308,6 +79308,7 @@ var init_whisper_bridge = __esm({
     DEFAULT_ROUTE = "/api/anvil/asr/whisper";
     DEFAULT_SEGMENT_MS = 1e3;
     MAX_WINDOW_WORDS = 56;
+    MAX_PENDING_SPEECH_CHUNKS = 2;
     MAX_PROMPT_CHARS = 1200;
     MAX_PROMPT_LOOKAHEAD = 6;
     MAX_PROMPT_LOOKBEHIND = 1;
@@ -80221,7 +80222,22 @@ var init_whisper_bridge = __esm({
             captureWindowStartedAtMs > 0 ? captureWindowStartedAtMs : null,
             enqueueTs
           );
+          if (this.queue.length >= MAX_PENDING_SPEECH_CHUNKS) {
+            const stale = this.queue.shift();
+            this.requestCaptureEvidenceBySeq.delete(stale.seq);
+            this.logChunkLifecycle("dropped", stale.blob, {
+              seq: stale.seq,
+              reason: "speech-backpressure",
+              requestInvalid: false,
+              queueDepthBefore: queueBefore,
+              queueDepthAfter: this.queue.length
+            });
+          }
           this.requestCaptureEvidenceBySeq.set(this.seq, captureEvidence);
+          if (this.requestCaptureEvidenceBySeq.size > MAX_WINDOW_WORDS + MAX_PENDING_SPEECH_CHUNKS + 1) {
+            const oldest = this.requestCaptureEvidenceBySeq.keys().next().value;
+            if (oldest !== void 0) this.requestCaptureEvidenceBySeq.delete(oldest);
+          }
           this.queue.push({
             blob,
             seq: this.seq,

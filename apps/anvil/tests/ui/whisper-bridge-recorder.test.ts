@@ -246,6 +246,37 @@ describe('whisper bridge recorder segmentation', () => {
     expect(recorderInstances[1]?.stop).toHaveBeenCalledTimes(1);
   });
 
+  test('bounds the speech backlog and resumes with the latest two chunks without resubmitting', async () => {
+    jest.doMock('../../src/forge/supabaseClient', () => ({
+      supabase: { auth: { getSession: async () => ({data:{session:{access_token:'test-access-token'}},error:null}) } },
+    }));
+    const instances = installMockRecorder();
+    (window as any).__tpMic = {requestMic: async () => new MockMediaStream([new MockTrack()])};
+    const sent: string[] = [];
+    let release!: () => void;
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    (globalThis as any).fetch = jest.fn(async (_url: string, init: RequestInit) => {
+      sent.push(String((init.body as FormData).get('request_seq')));
+      if (sent.length === 1) await blocked;
+      return createMockJsonResponse(200,{ok:true,text:'fresh speech'});
+    });
+    const { createWhisperBridgeRecognizer } = await import('../../src/speech/engines/whisper-bridge');
+    const recognizer = createWhisperBridgeRecognizer({endpointingMs:100});
+    await recognizer.start();
+    try {
+      for(let i=1;i<=12;i++){
+        instances[0]?.ondataavailable?.({
+          data:new Blob([new Uint8Array(4096)],{type:'audio/webm'}),timecode:i*700,
+        } as BlobEvent);
+        await flushMicrotasks();
+      }
+      expect(sent).toEqual(['1']);
+      release();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(sent).toEqual(['1','11','12']);
+    } finally { release(); await recognizer.stop(); }
+  });
+
   test('drops unsupported-audio chunks without latching the ASR session and continues with later segments', async () => {
     jest.doMock('../../src/forge/supabaseClient', () => ({
       supabase: {

@@ -12,25 +12,31 @@ const RUNTIME_CONTRACT=JSON.parse(await fsPromises.readFile(new URL('./runtime-c
 
 const PORT = readPositiveInteger(process.env.PORT) ?? 8080;
 const HOST = process.env.HOST?.trim() || "0.0.0.0";
+// A separate worker process reserves its capacity exclusively for short audio.
+const ASR_ONLY = process.env.FORGE_FFMPEG_ASR_ONLY === "1";
+function transcodeLimit(name, general, dedicated) {
+  const configured = readPositiveInteger(process.env[name]);
+  return ASR_ONLY ? Math.min(configured ?? dedicated, dedicated) : configured ?? general;
+}
 const MAX_INPUT_BYTES = readPositiveInteger(process.env.MAX_INPUT_BYTES) ?? 64 * 1024 * 1024;
-const MAX_TRANSCODE_INPUT_BYTES = readPositiveInteger(process.env.MAX_TRANSCODE_INPUT_BYTES) ?? MAX_INPUT_BYTES;
+const MAX_TRANSCODE_INPUT_BYTES = transcodeLimit("MAX_TRANSCODE_INPUT_BYTES", MAX_INPUT_BYTES, 512 * 1024);
 const MAX_PROBE_INPUT_BYTES = readPositiveInteger(process.env.MAX_PROBE_INPUT_BYTES) ?? MAX_INPUT_BYTES;
 const MAX_POSTER_INPUT_BYTES = readPositiveInteger(process.env.MAX_POSTER_INPUT_BYTES) ?? MAX_INPUT_BYTES;
 const MAX_BACKGROUND_EFFECT_INPUT_BYTES = readPositiveInteger(process.env.MAX_BACKGROUND_EFFECT_INPUT_BYTES) ?? MAX_INPUT_BYTES;
-const MAX_TRANSCODE_OUTPUT_BYTES = readPositiveInteger(process.env.MAX_TRANSCODE_OUTPUT_BYTES) ?? 512 * 1024 * 1024;
+const MAX_TRANSCODE_OUTPUT_BYTES = transcodeLimit("MAX_TRANSCODE_OUTPUT_BYTES", 512 * 1024 * 1024, 192 * 1024);
 const MAX_BACKGROUND_EFFECT_OUTPUT_BYTES = readPositiveInteger(process.env.MAX_BACKGROUND_EFFECT_OUTPUT_BYTES) ?? 1024 * 1024 * 1024;
 const MAX_POSTER_OUTPUT_BYTES = readPositiveInteger(process.env.MAX_POSTER_OUTPUT_BYTES) ?? 10 * 1024 * 1024;
-const MAX_TRANSCODE_DURATION_MS = readPositiveInteger(process.env.MAX_TRANSCODE_DURATION_MS) ?? 4 * 60 * 60_000;
+const MAX_TRANSCODE_DURATION_MS = transcodeLimit("MAX_TRANSCODE_DURATION_MS", 4 * 60 * 60_000, 2000);
 const MAX_PROBE_DURATION_MS = readPositiveInteger(process.env.MAX_PROBE_DURATION_MS) ?? 4 * 60 * 60_000;
 const MAX_POSTER_DURATION_MS = readPositiveInteger(process.env.MAX_POSTER_DURATION_MS) ?? 10 * 60_000;
 const MAX_BACKGROUND_EFFECT_DURATION_MS = readPositiveInteger(process.env.MAX_BACKGROUND_EFFECT_DURATION_MS) ?? 2 * 60 * 60_000;
-const FFMPEG_TIMEOUT_MS = readPositiveInteger(process.env.FFMPEG_TIMEOUT_MS) ?? 120_000;
+const FFMPEG_TIMEOUT_MS = transcodeLimit("FFMPEG_TIMEOUT_MS", 120_000, 10_000);
 const BACKGROUND_EFFECT_TIMEOUT_MS = readPositiveInteger(process.env.BACKGROUND_EFFECT_TIMEOUT_MS) ?? 30 * 60_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 
 const PROTECTED_ROUTE_CONFIG = new Map([
   ["GET /ffmpeg/version", { concurrency: 2, requestsPerWindow: readPositiveInteger(process.env.MAX_VERSION_REQUESTS_PER_MINUTE) ?? 20 }],
-  ["POST /transcode/wav", { concurrency: readPositiveInteger(process.env.MAX_CONCURRENT_TRANSCODES) ?? 2, requestsPerWindow: readPositiveInteger(process.env.MAX_TRANSCODE_REQUESTS_PER_MINUTE) ?? 30 }],
+  ["POST /transcode/wav", { concurrency: transcodeLimit("MAX_CONCURRENT_TRANSCODES", 2, 1), requestsPerWindow: transcodeLimit("MAX_TRANSCODE_REQUESTS_PER_MINUTE", 30, 110) }],
   ["POST /probe/media", { concurrency: readPositiveInteger(process.env.MAX_CONCURRENT_PROBES) ?? 4, requestsPerWindow: readPositiveInteger(process.env.MAX_PROBE_REQUESTS_PER_MINUTE) ?? 60 }],
   ["POST /render/studio-rack", { concurrency: 1, requestsPerWindow: 12 }],
   ["GET /render/studio-rack", { concurrency: 2, requestsPerWindow: 60 }],
@@ -618,6 +624,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (ASR_ONLY && !(method === "POST" && url.pathname === "/transcode/wav")) {
+      return sendJson(res, 404, {ok:false,error:{message:"Route unavailable."}});
+    }
     if (method === "GET" && url.pathname === "/ffmpeg/version") {
       await runProtectedRoute(req, res, "GET /ffmpeg/version", handleFfmpegVersion);
       return;
