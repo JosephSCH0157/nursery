@@ -4,8 +4,8 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync,readdirSync,lstatSync} from 'node:fs';
 import {join} from 'node:path';
 
-export const repositorySnapshotPath='docs/database/certification/storage-repository-snapshot-20261229-asr.json';
-export const repositorySnapshotSha256='05111aa67cec0affa27246cdcd3f793fa12116c39cf73ed91564664db028ab13';
+export const repositorySnapshotPath='docs/database/certification/storage-repository-snapshot-20261229-sealed.json';
+export const repositorySnapshotSha256='87331fdeb9a31a618e576bb1acdf9261a6d186432b9fc779b04d6e71089f1f34';
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 const git=(root,...args)=>execFileSync('git',['-C',root,...args],{env:{...process.env,GIT_OPTIONAL_LOCKS:'0'},maxBuffer:100*1024*1024});
 

@@ -1310,7 +1310,7 @@ export function verifyFrozenEvidence({
       ["daybreak-high-authority", "20261211181514", "supabase/migrations/20261211181514_daybreak_high_authority.sql", "bfb1db0f40e73c29c6a395753a26e1468149180491915c9e9cf79d64fbb53ae5"],
       ["daybreak-remaining-authority", "20261211190213", "supabase/migrations/20261211190213_daybreak_remaining_authority.sql", "3a371d4fdf6deaeb2a21276e4272ce95fa67b401e14c09796b3eed2b664075b8"],
       ["brand-video-inspection-admission", "20261211234322", "supabase/migrations/20261211234322_brand_video_inspection_admission.sql", "a561a6fcdd3b005d0ec645d285d4fc2764e785fe1145a04f510666cf5d81bd6c"],
-      ["hammer-retained-take-selection", "20261229180953", "supabase/migrations/20261229180953_hammer_retained_take_selection.sql", "7190a0474e485aef26ff1902b3baba9a8ae224ecc9679371c0e89e8bb73b0579"],
+      ["hammer-retained-take-selection", "20261229180953", "supabase/migrations/20261229180953_hammer_retained_take_selection.sql", "192e92da76432bd347fd364cbdb716ce3e1885b263de81f5c25641c04651aece"],
       ["anvil-asr-reservation-settlement", "20261229193408", "supabase/migrations/20261229193408_anvil_asr_reservation_settlement.sql", "eef141d9b28d586993e5cb0e87862c94db0770c5bbacfcfd4e12ab033d25c2d4"],
     ].map(([gate, version, path, sha256]) => ({ gate, contract: { sharedTailAddition: { version, path, sha256 } } })),
   ];

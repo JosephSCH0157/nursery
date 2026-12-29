@@ -14,6 +14,7 @@ import {deriveNativeInactiveRouteInsert,NATIVE_INACTIVE_ROUTE_SOURCE} from './li
 import {buildSyntheticNativeIdentitySeed,buildFiniteSyntheticCapacitySeed} from './lib/h444-er1-native-execution.mjs';
 import {currentQuenchCiContractSql} from './lib/quench-current-ci-contract.mjs';
 import {runProductionQuenchFixture} from './lib/production-certification-quench.mjs';
+import {exerciseHammerAnvil} from './lib/hammer-anvil-linux.mjs';
 import {catalogLoRoleAdmissionSql,validateCatalogLoRoleAdmission,catalogLoDenialSql,validateCatalogLoDenials,catalogLoCleanupSql,validateCatalogLoCleanup,catalogLoSnapshotJsonSql} from './lib/production-certification-catalog-lo.mjs';
 import {
  databaseSha,databaseQuote as quote,readDatabaseSources,readDatabaseMigrationPlan,verifyPublicDatabaseCli,
@@ -310,11 +311,15 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     };
     await runStorageFixture({sql,http,record,identity,operationId,lane});
     await runProductionQuenchFixture({sql,record,operationId,lane,target});
+    proof.hammerAnvil=await exerciseHammerAnvil({sql,install,migrate,normalCapture,plan,ids:identity.ids,
+      financialSql:NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL});
     await metrics('completed');proof.status='GENERATED_VERIFIED';
    }catch(e){proof.status='FAILED';proof.reason=sanitize(e.message);throw e;}
    finally{await cleanup();proof.finishedAt=iso();assert.ok(created.every(r=>removed.has(r.id)),'exact_owned_cleanup_unverified');}
   }
   result.catalogConvergence=verifyGeneratedCatalogConvergence(result.lanes[0].catalogRows,result.lanes[1].catalogRows);
+  assert.deepEqual(result.lanes[0].hammerAnvil,result.lanes[1].hammerAnvil,'identical_56_57_commitments_and_behavior');
+  result.successorVersions=plan.successors.map(row=>row.version);
   assertSource();
   const finalPlan=readDatabaseMigrationPlan(root);assert.equal(databaseSha(JSON.stringify(finalPlan)),databaseSha(JSON.stringify(plan)),'reviewed_migration_and_configuration_drift');
   assert.equal(git('status','--porcelain=v1'),'','final_source_checkout_must_be_clean');

@@ -3,12 +3,12 @@
 2026-12-29 • Inspection only • Apply held
 
 Use DATABASE_OPERATIONS.md sections 3, 6 and 10. The code and SQL payload at
-139ced889945745984fdcdad8a35c402839d90a8 targets project wtvdjndyxegudufrompx.
+5d32670c4c2a500e42a974534669cc54d2a493fc targets project wtvdjndyxegudufrompx.
 The review must also bind the final tooling commit. No general executor is supplied.
 
 | Installed predecessor | Sole next migration | Git and checkout SHA-256 |
 | --- | --- | --- |
-| historical-v1 468 through 20261211234322 | 20261229180953_hammer_retained_take_selection.sql | 7190a0474e485aef26ff1902b3baba9a8ae224ecc9679371c0e89e8bb73b0579 |
+| historical-v1 468 through 20261211234322 | 20261229180953_hammer_retained_take_selection.sql | 192e92da76432bd347fd364cbdb716ce3e1885b263de81f5c25641c04651aece |
 | verified 469 through 20261229180953 | 20261229193408_anvil_asr_reservation_settlement.sql | eef141d9b28d586993e5cb0e87862c94db0770c5bbacfcfd4e12ab033d25c2d4 |
 
 Hammer depends on existing episode, retained take, verification, adoption,

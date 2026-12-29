@@ -123,6 +123,8 @@ export function currentNonSpendingFinancialFixture(source,policyReference){
   assertionSha256:databaseSha(text.slice(text.indexOf(assertionStart))),assertionsUnchanged:true,originalFixtureChanged:false};
 }
 export const DATABASE_SOURCE_PATHS=Object.freeze([
+ 'supabase/migrations/20261229180953_hammer_retained_take_selection.sql',
+ 'supabase/migrations/20261229193408_anvil_asr_reservation_settlement.sql',
  'scripts/lib/production-certification-database.mjs','scripts/run-production-certification-database.mjs',
  'scripts/test-production-certification-database.mjs',
  'scripts/test-production-certification-catalog-lo.mjs',
@@ -158,11 +160,16 @@ export function readDatabaseMigrationPlan(root){
  const pinned=readPinned(root);
  const git=path=>execFileSync('git',['-C',root,'show','HEAD:'+path],{maxBuffer:16*1024**2,env:{...process.env,GIT_OPTIONAL_LOCKS:'0'}});
  const baseline='database/canonical-baseline-v1/supabase/migrations/20261021020814_canonical_baseline_v1.sql';
- const all=[{path:baseline,version:'20261021020814',sha256:pinned.contract.templatesAndFixtures[baseline]},
+ const full=[{path:baseline,version:'20261021020814',sha256:pinned.contract.templatesAndFixtures[baseline]},
   ...pinned.repositoryMigrations.filter(f=>f.version>='20261022000000')].map(row=>{
    const bytes=git(row.path);assert.equal(databaseSha(bytes),row.sha256,'reviewed_migration_bytes');
    return {...row,name:basename(row.path),base64:bytes.toString('base64')};
   });
+ const all=full.slice(0,55),successors=full.slice(55);
+ assert.deepEqual(successors.map(f=>[f.name,f.sha256]),[
+  ['20261229180953_hammer_retained_take_selection.sql','192e92da76432bd347fd364cbdb716ce3e1885b263de81f5c25641c04651aece'],
+  ['20261229193408_anvil_asr_reservation_settlement.sql','eef141d9b28d586993e5cb0e87862c94db0770c5bbacfcfd4e12ab033d25c2d4'],
+ ],'only_reviewed_hammer_anvil_successors');
  assert.equal(all.length,55,'reviewed_B1_tail_membership');assert.equal(all.at(-1).version,DATABASE_TAIL_HEAD);
  assert.deepEqual(all.filter(r=>r.version<=DATABASE_PREFIX_HEAD).map(r=>r.version),NATIVE_LUNA_PREFIX_VERSIONS);
  const configPath='database/canonical-baseline-v1/supabase/config.toml',configBytes=git(configPath);
@@ -172,7 +179,7 @@ export function readDatabaseMigrationPlan(root){
  // This documented disposable-only projection prevents CLI remote/TLS fallback.
  const config=canonicalConfig.replace(/^port = 55322$/m,'port = 5432');
  const checkpoint26=all.filter(r=>r.version<=DATABASE_CHECKPOINT_HEAD);assert.equal(checkpoint26.length,26);assert.equal(checkpoint26.at(-1).version,DATABASE_CHECKPOINT_HEAD);
- return {lineage:'baseline-v1',all,prefix:all.filter(r=>r.version<=DATABASE_PREFIX_HEAD),checkpoint26,config,
+ return {lineage:'baseline-v1',all,successors,prefix:all.filter(r=>r.version<=DATABASE_PREFIX_HEAD),checkpoint26,config,
   canonicalConfigurationSha256:databaseSha(configBytes),localConfigurationSha256:databaseSha(config),
   projection:'db.port 55322 -> 5432 only; task namespace loopback; SSL disabled explicitly',
   versions:all.map(r=>r.version),head:DATABASE_TAIL_HEAD};
