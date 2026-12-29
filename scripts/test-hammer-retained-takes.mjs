@@ -1,12 +1,38 @@
 // Disposable PostgreSQL contract test. No connection string or hosted execution.
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
-const require = createRequire(resolve(process.env.FORGE_PGLITE_ROOT || '.', 'package.json'));
-const {PGlite} = require('@electric-sql/pglite');
-const db = new PGlite();
+// --native always creates a private, socket-only cluster. Never use a supplied database.
+async function openFixture() {
+  if (!process.argv.includes('--native')) {
+    const require = createRequire(resolve(process.env.FORGE_PGLITE_ROOT || '.', 'package.json'));
+    return new (require('@electric-sql/pglite').PGlite)();
+  }
+  assert.equal(process.platform,'linux');
+  const {Client} = createRequire(resolve(process.env.FORGE_PG_ROOT || '.', 'package.json'))('pg');
+  const dir = mkdtempSync('/tmp/forge-hammer-');
+  const data = dir + '/data';
+  const client = new Client({host:dir,port:5432,user:'postgres',database:'postgres',ssl:false});
+  let started = false;
+  async function close() {
+    try { await client.end(); } finally {
+      if (started) execFileSync('pg_ctl',['-D',data,'-m','fast','-w','stop']);
+      rmSync(dir,{recursive:true,force:true});
+    }
+  }
+  try {
+    execFileSync('initdb',['-D',data,'-U','postgres','--auth-local=trust','--auth-host=reject','--no-locale','-E','UTF8']);
+    execFileSync('pg_ctl',['-D',data,'-l',dir+'/log','-o',`-k ${dir} -h '' -p 5432`,'-w','start']);
+    started = true;
+    await client.connect();
+    const query = client.query.bind(client);
+    console.log((await query('show server_version')).rows[0]);
+    return {query,exec:query,close};
+  } catch (error) { await close(); throw error; }
+}
 const baseline = readFileSync('database/canonical-baseline-v1/supabase/migrations/20261021020814_canonical_baseline_v1.sql','utf8');
 const table = name => {
   const i = baseline.indexOf('CREATE TABLE IF NOT EXISTS "tongs"."' + name + '" (');
@@ -16,6 +42,7 @@ const table = name => {
 const migration = readFileSync('supabase/migrations/20261229180953_hammer_retained_take_selection.sql','utf8');
 const [user,other,workspace,episode,foreign] = Array.from({length:5},()=>randomUUID());
 const one = async (q,params=[]) => (await db.query(q,params)).rows[0];
+const db = await openFixture();
 try {
   await db.exec(`create schema tongs; create schema auth;
     create role authenticated;create role anon;create role service_role;

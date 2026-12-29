@@ -158,6 +158,20 @@ test("exhaustion is safe to display and blocks provider dispatch", async () => {
   } finally { restore(); }
 });
 
+test("mini audio and text use distinct prices and partial usage stays unresolved", () => {
+  const value = (usage: object) => calculateOpenAiOwnerCostValuation("gpt-4o-mini-transcribe", { usage });
+  const priced = value({ input_tokens: 104, input_tokens_details: { audio_tokens: 100, text_tokens: 4 }, output_tokens: 10 });
+  assert.equal(priced.amountMicros, 355);
+  assert.equal(priced.privateEvidence.provider_rate_revision_id, null);
+  assert.match(String(priced.privateEvidence.rate_source), /gpt-4o-mini-transcribe$/);
+  for (const usage of [{ output_tokens: 10 }, { input_tokens: 20, audio_input_tokens: 10, output_tokens: 2 },
+    { audio_input_tokens: 50, output_tokens: -1 }, { audio_input_tokens: 3 }]) {
+    assert.equal(value(usage).recognitionMode, "evidence_only");
+    assert.equal(value(usage).privateEvidence.monetary_amount_unresolved, true);
+  }
+  assert.equal(value({ audio_input_tokens: 16000, output_tokens: 2000 }).amountMicros, 58000);
+});
+
 test("unpriced or usage-free evidence cannot independently become a financial amount", () => {
   const missingUsage = calculateOpenAiOwnerCostValuation("gpt-4o-mini-transcribe", { text: "no usage" });
   assert.equal(missingUsage.basis, "estimated");
@@ -224,7 +238,7 @@ test("OpenAI ASR establishes owner cost before submission and journals calculate
     const valuation = calls.find((call) => call.name === "record_owner_cost_valuation")!.args;
     assert.equal(valuation.p_valuation_basis, "usage_calculated");
     assert.equal(valuation.p_recognition_mode, "journal_recognized");
-    assert.equal(valuation.p_amount_micros, 175);
+    assert.equal(valuation.p_amount_micros, 350);
     assert.equal((valuation.p_private_valuation_evidence as Record<string, unknown>).calculated_not_provider_actual, true);
   } finally {
     restore();
@@ -348,7 +362,7 @@ test("recognized expense survives a user-visible post-provider failure", async (
     assert.equal((await response.json()).code, "owner_cost_terminalization_failed");
     const valuation = calls.find((call) => call.name === "record_owner_cost_valuation")!.args;
     assert.equal(valuation.p_recognition_mode, "journal_recognized");
-    assert.equal(valuation.p_amount_micros, 175);
+    assert.equal(valuation.p_amount_micros, 350);
     const responseCapturedIndex = calls.findIndex((call) => call.args.p_lifecycle_state === "response_captured");
     const valuationIndex = calls.findIndex((call) => call.name === "record_owner_cost_valuation");
     assert(responseCapturedIndex >= 0 && valuationIndex > responseCapturedIndex);

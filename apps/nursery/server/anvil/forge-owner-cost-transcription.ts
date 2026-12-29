@@ -69,7 +69,8 @@ export type OpenAiOwnerCostAttempt = {
 };
 
 export type OpenAiOwnerCostRate = {
-  revisionId: string;
+  revisionId: string | null;
+  source?: string;
   providerModelId: string;
   audioInputMicrosPerMillionTokens: bigint;
   textInputMicrosPerMillionTokens: bigint;
@@ -82,13 +83,17 @@ type OpenAiTranscriptionUsage = {
   outputTokens: number;
   durationSeconds: number | null;
   providerReported: boolean;
+  complete: boolean;
 };
 
 const OPENAI_TRANSCRIPTION_RATES: Record<string, OpenAiOwnerCostRate> = {
   "gpt-4o-mini-transcribe": {
-    revisionId: "4a000000-0000-4000-8000-000000000001",
+    // The historical catalog revision prices audio like text. Do not attribute
+    // this corrected owner-cost calculation to that immutable revision.
+    revisionId: null,
+    source: "https://developers.openai.com/api/docs/models/gpt-4o-mini-transcribe",
     providerModelId: "gpt-4o-mini-transcribe",
-    audioInputMicrosPerMillionTokens: 1_250_000n,
+    audioInputMicrosPerMillionTokens: 3_000_000n,
     textInputMicrosPerMillionTokens: 1_250_000n,
     outputMicrosPerMillionTokens: 5_000_000n,
   },
@@ -227,12 +232,19 @@ function readOpenAiTranscriptionUsage(payload: unknown): OpenAiTranscriptionUsag
     return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
   };
   const duration = Number(root.duration ?? usage.duration_seconds);
+  const audio = inputDetails.audio_tokens ?? usage.audio_input_tokens;
+  const text = inputDetails.text_tokens ?? usage.text_input_tokens ?? 0;
+  const output = usage.output_tokens ?? usage.completion_tokens;
+  const complete = [audio, text, output].every(value => typeof value === "number" && Number.isSafeInteger(value) && value >= 0)
+    && bounded(audio) > 0
+    && (usage.input_tokens === undefined || usage.input_tokens === bounded(audio) + bounded(text));
   return {
-    audioInputTokens: bounded(inputDetails.audio_tokens ?? usage.audio_input_tokens),
-    textInputTokens: bounded(inputDetails.text_tokens ?? usage.text_input_tokens),
-    outputTokens: bounded(usage.output_tokens ?? usage.completion_tokens),
+    audioInputTokens: bounded(audio),
+    textInputTokens: bounded(text),
+    outputTokens: bounded(output),
     durationSeconds: Number.isFinite(duration) && duration >= 0 ? duration : null,
     providerReported: Object.keys(usage).length > 0,
+    complete,
   };
 }
 
@@ -384,7 +396,7 @@ export function calculateOpenAiOwnerCostValuation(model: string, payload: unknow
   const usage = readOpenAiTranscriptionUsage(payload);
   const normalizedUsage = normalizeOpenAiOwnerCostUsage(payload);
   const rate = resolveOpenAiOwnerCostRate(model);
-  if (!rate || !usage.providerReported) {
+  if (!rate || !usage.complete) {
     return {
       amountMicros: 0,
       basis: "estimated",
@@ -393,7 +405,7 @@ export function calculateOpenAiOwnerCostValuation(model: string, payload: unknow
       privateEvidence: {
         schema: "forge.anvil.owner-cost-valuation.v1",
         monetary_amount_unresolved: true,
-        reason: rate ? "provider_usage_missing" : "provider_rate_missing",
+        reason: !rate ? "provider_rate_missing" : usage.providerReported ? "provider_usage_incomplete" : "provider_usage_missing",
         provider_reported_cost: false,
       },
     };
@@ -411,6 +423,7 @@ export function calculateOpenAiOwnerCostValuation(model: string, payload: unknow
     privateEvidence: {
       schema: "forge.anvil.owner-cost-valuation.v1",
       provider_rate_revision_id: rate.revisionId,
+      ...(rate.source ? { rate_source: rate.source, rate_checked_on: "2026-12-29" } : {}),
       provider_model_id: rate.providerModelId,
       audio_input_micros_per_million_tokens: Number(rate.audioInputMicrosPerMillionTokens),
       text_input_micros_per_million_tokens: Number(rate.textInputMicrosPerMillionTokens),
