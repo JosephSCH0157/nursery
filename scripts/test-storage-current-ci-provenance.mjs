@@ -6,10 +6,10 @@ const root=process.cwd();
 const pinned=readPinned(root);
 const versions=['20261021020814',...pinned.repositoryMigrations.filter(file=>file.version>='20261022000000').map(file=>file.version)];
 const valid={lineage:'baseline-v1',head:versions.at(-1),versions};
-test('current CI requires the exact approved 468-source/55-baseline inventory',()=>{
- assert.equal(versions.length,55);
- assert.equal(valid.head,'20261211234322');
- assert.deepEqual(validateRepositoryStorageCiProvenance(root,valid),{scope:'current-repository',head:valid.head,baselineVersionCount:55,repositoryMigrationCount:468});
+test('current CI requires the exact approved 469-source/56-baseline inventory',()=>{
+ assert.equal(versions.length,56);
+ assert.equal(valid.head,'20261229180953');
+ assert.deepEqual(validateRepositoryStorageCiProvenance(root,valid),{scope:'current-repository',head:valid.head,baselineVersionCount:56,repositoryMigrationCount:469});
 });
 for(const [name,changed] of [
  ['historical marker',{...valid,lineage:'historical-v1'}],

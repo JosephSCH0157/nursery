@@ -4,8 +4,8 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync,readdirSync,lstatSync} from 'node:fs';
 import {join} from 'node:path';
 
-export const repositorySnapshotPath='docs/database/certification/storage-repository-snapshot-20261213.json';
-export const repositorySnapshotSha256='1c51c8718a7df0053b99113d1266887981494a42f521c8d6e04f819b97ccad80';
+export const repositorySnapshotPath='docs/database/certification/storage-repository-snapshot-20261229.json';
+export const repositorySnapshotSha256='0242aa116d7fd29ef0f43b5d7bd6d7551a1a0693c7e71cfab841b492a0c5f37c';
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 const git=(root,...args)=>execFileSync('git',['-C',root,...args],{env:{...process.env,GIT_OPTIONAL_LOCKS:'0'},maxBuffer:100*1024*1024});
 
@@ -14,9 +14,9 @@ export function validateRepositorySnapshot(bytes){
   assert.equal(sha256(canonical),repositorySnapshotSha256,'Unreviewed Storage repository snapshot');
   const document=JSON.parse(canonical);
   assert.equal(document.schema,'forge.storage-repository-snapshot.v1');
-  assert.equal(document.migrationCount,468);
+  assert.equal(document.migrationCount,469);
   assert.equal(document.legacyMigrationCount,450);
-  assert.equal(document.additionalMigrations.length,18);
+  assert.equal(document.additionalMigrations.length,19);
   for(const file of document.additionalMigrations){
     assert.match(file.version,/^\d{14}$/);
     assert.ok(file.version>='20261022000000','Only shared forward-tail additions may be reconciled');

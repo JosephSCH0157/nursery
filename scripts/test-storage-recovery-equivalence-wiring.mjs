@@ -15,9 +15,9 @@ test('ER-1 preparation binds current source while leaving all execution authorit
   assert.equal(p.acceptedSource.bodyCount, 475);
   assert.equal(p.acceptedSource.bodyBytes, 447475);
   assert.match(p.acceptedSource.basis, /NOT_NEW_AUTHENTIC_INSPECTION/);
-  assert.equal(p.lineage.historicalCount, 468);
-  assert.equal(p.lineage.baselineCount, 55);
-  assert.equal(p.lineage.head, '20261211234322');
+  assert.equal(p.lineage.historicalCount, 469);
+  assert.equal(p.lineage.baselineCount, 56);
+  assert.equal(p.lineage.head, '20261229180953');
   assert.equal(p.lineage.cliVersion, '2.84.2');
   assert.equal(p.lineage.draftIsInSharedTail, false);
   assert.equal(p.files.length, RECOVERY_PREPARATION_FILES.length);
@@ -150,6 +150,14 @@ test('exact-route validators and effective six-control implementation retain ori
         '    if ((input.composition_v2 || input.render_jobs) && input.expected_revision_updated_at)',
       );
       assert.ok(expected === render, 'Render job guards must leave every other byte unchanged');
+      // Only the retained-takes interface, service method and route were added.
+      const selection = normalized(execFileSync('git', ['show',
+        'f5d18cbd53be678c2fb273f68e0049195bc9eb89:' + path],
+        {maxBuffer: 8 * 1024 * 1024, env: {...process.env, GIT_OPTIONAL_LOCKS: '0'}}));
+      const lines = selection.split('\n');
+      for (const [start, count] of [[43642,18],[12262,22],[3635,4]]) lines.splice(start-1,count);
+      assert.ok(lines.join('\n') === render, 'Take selection must leave every prior byte unchanged');
+      expected = selection;
     }
     assert.ok(normalized(readFileSync(path)) === expected, path);
   }
