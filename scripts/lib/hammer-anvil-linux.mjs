@@ -51,6 +51,7 @@ export async function exerciseHammerAnvil({sql,install,migrate,normalCapture,pla
    where has_table_privilege(x,oid,'select,insert,update,delete,truncate,references,trigger'))
   from pg_class where oid='tongs.hammer_parked_revisions'::regclass;`),'t');
  await sql(hammerFixture(ids),{label:'real-roles-retained-imports-and-allowance-denials'});
+ await sql(settlementFixture(ids),{label:'real-roles-generated-ambiguous-and-journaled-settlement'});
  assert.equal(await sql(financialSql),finance,'fixture rollback');
  return results;
 }
@@ -66,8 +67,8 @@ function hammerFixture({workspace:w,workpiece:p,actor:u,otherActor:o}){
  select id,'${w}','${p}',id,h,'committed',path,'fixture.webm',h,500,'video/webm',h,500,'video/webm',
  'forge-workpieces','workpieces/${p}/'||path,'fixture','${u}',now()+i*interval '1 second'
  from (select i,gen_random_uuid() id,repeat(i::text,64) h,'recordings/imports/generated/'||repeat(i::text,64)||'.webm' path from generate_series(1,3)i) s;
- insert into tongs.hammer_workpiece_state(workspace_id,workpiece_id,updated_by)
- values('${w}','${p}','${u}') on conflict do nothing;
+ insert into tongs.hammer_workpiece_state(workspace_id,workpiece_id,updated_by,prep_status)
+ values('${w}','${p}','${u}','idle') on conflict do nothing;
  set local role authenticated;
  set local request.jwt.claims='{"role":"authenticated","sub":"${o}"}';
  do $test$
@@ -111,6 +112,69 @@ function hammerFixture({workspace:w,workpiece:p,actor:u,otherActor:o}){
  exception when insufficient_privilege then
  if sqlerrm <> 'approved platform and account Anvil allowances required' then raise; end if;
  end;
+ end $test$;
+ rollback;`;
+}
+
+// Generated identities from this isolated runner only. No real service keys.
+function settlementFixture({workspace:w,workpiece:p,actor:u,operator}){
+ return `begin;
+ set local statement_timeout='20s';
+ set local lock_timeout='2s';
+ do $test$
+ declare platform uuid:=gen_random_uuid();account uuid:=gen_random_uuid();
+ begin
+ perform set_config('fixture.platform',platform::text,true);
+ perform set_config('fixture.account',account::text,true);
+ insert into tongs.owner_operating_budgets(id,environment,provider,route,sku,currency,period_start,period_end,created_by)
+ select b,'development','openai','anvil.realtime_transcription','gpt-4o-mini-transcribe','USD',now()-interval '1 minute',now()+interval '1 hour','${operator}'
+ from unnest(array[platform,account]) b;
+ end $test$;
+ set local role authenticated;
+ set local request.jwt.claims='{"role":"authenticated","sub":"${operator}"}';
+ do $test$
+ declare b uuid;
+ begin
+ foreach b in array array[current_setting('fixture.platform')::uuid,current_setting('fixture.account')::uuid] loop
+ perform tongs.revise_anvil_operating_allowance(b,'active',52350,
+  jsonb_build_object('financial_environment','test','beneficiary_user_id',case when b=current_setting('fixture.account')::uuid then '${u}' end,
+   'request_ceiling_micros',52000,'maximum_duration_ms',2000,'maximum_prompt_bytes',0),'generated fixture only');
+ end loop;
+ end $test$;
+ reset role;
+ set local role service_role;
+ set local request.jwt.claims='{"role":"service_role"}';
+ do $test$
+ declare platform uuid:=current_setting('fixture.platform')::uuid;account uuid:=current_setting('fixture.account')::uuid;
+ op uuid:=gen_random_uuid();attempt uuid:=gen_random_uuid();
+ evidence jsonb:=jsonb_build_object('model','gpt-4o-mini-transcribe','operating_user_id','${u}','account_operating_budget_id',account,
+  'verified_duration_ms',1000,'verified_prompt_bytes',0,'reservation_contract','anvil-single-block-v1');
+ usage_json jsonb:='{"audio_input_tokens":100,"text_input_tokens":0,"output_tokens":10,"provider_reported_usage":true}';
+ begin
+ perform tongs.read_anvil_operating_allowance('${u}','test','development','gpt-4o-mini-transcribe');
+ perform tongs.establish_owner_cost_operation(op,'synthetic-operation-'||op,repeat('a',64),'test','development','anvil','openai_asr_chunk',
+  '${w}','${p}',null,null,null,platform,evidence,now());
+ perform tongs.authorize_owner_cost_provider_attempt(attempt,op,1,'synthetic-attempt-'||attempt,repeat('c',64),'openai','audio_transcriptions','gpt-4o-mini-transcribe','gpt-4o-mini-transcribe',repeat('d',64),'{}',now());
+ perform tongs.append_owner_cost_attempt_event(gen_random_uuid(),attempt,2,'submitted',null,'{}','{}',now());
+ begin
+  perform tongs.append_owner_cost_attempt_event(gen_random_uuid(),attempt,3,'submission_unknown','synthetic',usage_json,'{}',now());
+  begin
+   perform tongs.establish_owner_cost_operation(gen_random_uuid(),'synthetic-unknown-blocked',repeat('b',64),'test','development','anvil','openai_asr_chunk',
+    '${w}','${p}',null,null,null,platform,evidence,now());
+   raise exception 'ambiguous hold released';
+  exception when insufficient_privilege then if sqlerrm <> 'Anvil operating allowance exhausted' then raise;end if; end;
+  raise exception sqlstate 'P0098';
+ exception when sqlstate 'P0098' then null;end;
+ perform tongs.append_owner_cost_attempt_event(gen_random_uuid(),attempt,3,'response_captured','synthetic',usage_json,'{"http_status":200}',now());
+ begin
+  perform tongs.establish_owner_cost_operation(gen_random_uuid(),'synthetic-unjournaled-blocked',repeat('e',64),'test','development','anvil','openai_asr_chunk',
+   '${w}','${p}',null,null,null,platform,evidence,now());
+  raise exception 'unjournaled hold released';
+ exception when insufficient_privilege then if sqlerrm <> 'Anvil operating allowance exhausted' then raise;end if;end;
+ perform tongs.record_owner_cost_valuation(gen_random_uuid(),'synthetic-valuation-'||attempt,attempt,'openai_asr',null,
+  'usage_calculated',350,'USD','journal_recognized',null,usage_json,'{"reservation_contract":"anvil-single-block-v1"}',now());
+ perform tongs.establish_owner_cost_operation(gen_random_uuid(),'synthetic-new-admission',repeat('f',64),'test','development','anvil','openai_asr_chunk',
+  '${w}','${p}',null,null,null,platform,evidence,now());
  end $test$;
  rollback;`;
 }
