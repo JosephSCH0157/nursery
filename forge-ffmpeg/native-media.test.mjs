@@ -69,6 +69,16 @@ test('actual protected routes preserve media and reject inert indirection before
     const audio=await send('/transcode/wav',media);assert.equal(audio.status,200,await audio.clone().text());
     const wav=Buffer.from(await audio.arrayBuffer());assert.equal(wav.subarray(8,12).toString(),'WAVE');
     // Canonical media inspection remains video-only; do not weaken it for WAV.
+    const audioOnly=await send('/transcode/wav',wav);
+    assert.equal(audioOnly.status,200,await audioOnly.clone().text());
+    await audioOnly.arrayBuffer();
+    const live=spawnSync('/usr/bin/ffmpeg',['-v','error','-f','lavfi','-i','sine=frequency=440:duration=1','-c:a','libopus','-f','webm','pipe:1'],{timeout:15000});
+    assert.equal(live.status,0,live.stderr.toString());
+    const normalized=await send('/transcode/wav',live.stdout);
+    assert.equal(normalized.status,200,await normalized.clone().text());
+    const pcm=Buffer.from(await normalized.arrayBuffer());
+    assert.equal(pcm.readUInt32LE(24),48000);
+    assert.equal(pcm.readUInt32LE(pcm.indexOf('data')+4),96000);
     const waveProbe=await send('/probe/media',wav,'control.mp4');assert.equal(waveProbe.status,500);
     const poster=await send('/derive/poster',media);assert.equal(poster.status,200,await poster.clone().text());assert.equal((await poster.arrayBuffer()).byteLength>0,true);
     const webmFile=path.join(dir,'control.webm');

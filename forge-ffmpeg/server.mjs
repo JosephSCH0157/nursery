@@ -107,13 +107,42 @@ async function stageMediaInput(bytes,directory,stem,options) {
   await fsPromises.writeFile(filePath,bytes,{mode:0o600});
   return {...type,path:filePath};
 }
-async function inspectMediaFile(input, withColor = false) {
+async function probeStreams(input) {
   const result = await runCommand(
     "ffprobe",
     ["-v", "error", ...mediaInputArgs(input), "-show_streams", "-show_format", "-of", "json", input.path],
     Math.min(FFMPEG_TIMEOUT_MS, 30_000),
   );
-  const data = JSON.parse(result.stdout);
+  return JSON.parse(result.stdout);
+}
+
+async function inspectAudioForTranscode(input) {
+  const data = await probeStreams(input);
+  const audio = data.streams?.find(stream => stream.codec_type === "audio");
+  const invalid = () => Object.assign(new Error("Audio duration could not be verified."), { statusCode: 422 });
+  if (!audio) throw invalid();
+  const seconds = Number(data.format?.duration ?? audio.duration);
+  if (Number.isFinite(seconds) && seconds > 0) return { duration_ms: Math.ceil(seconds * 1000) };
+  // MediaRecorder streams WebM without a final container duration. Count decoded
+  // samples under the same sandbox, timeout and stdout cap as the initial probe.
+  const rate = Number(audio.sample_rate);
+  if (input.format !== "matroska" || !Number.isSafeInteger(rate) || rate <= 0) throw invalid();
+  const result = await runCommand("ffprobe", [
+    "-v", "error", ...mediaInputArgs(input), "-select_streams", "a:0",
+    "-show_frames", "-show_entries", "frame=nb_samples", "-of", "json", input.path,
+  ], Math.min(FFMPEG_TIMEOUT_MS, 30_000));
+  const frames = JSON.parse(result.stdout).frames;
+  if (!Array.isArray(frames) || !frames.length) throw invalid();
+  let samples = 0;
+  for (const frame of frames) {
+    if (!Number.isSafeInteger(frame.nb_samples) || frame.nb_samples <= 0) throw invalid();
+    samples += frame.nb_samples;
+  }
+  return { duration_ms: Math.ceil(samples * 1000 / rate) };
+}
+
+async function inspectMediaFile(input, withColor = false) {
+  const data = await probeStreams(input);
   const inspection = parseFfprobeMedia(data);
   if (!withColor) return inspection;
   const stream = data.streams.find(s => s.codec_type === "video");
@@ -459,19 +488,22 @@ async function handleTranscodeWav(req, res) {
       const input=await stageMediaInput(inputBuffer,tempDir,'input');
       const inputPath=input.path;
       const outputPath = path.join(tempDir, "output.wav");
-      const sourceInspection = await inspectMediaFile(input);
+      const sourceInspection = await inspectAudioForTranscode(input);
       assertDurationWithinLimit(sourceInspection, MAX_TRANSCODE_DURATION_MS, "WAV transcode");
       await runCommand("ffmpeg", [
         "-hide_banner",
         "-loglevel", "error",
         "-y",
         ...mediaInputArgs(input), "-i", inputPath,
+        "-map", "0:a:0",
         "-vn",
         "-acodec", "pcm_s16le",
         "-ar", "48000",
         "-ac", "1",
         outputPath,
       ], FFMPEG_TIMEOUT_MS);
+      assertDurationWithinLimit(await inspectAudioForTranscode({path: outputPath, format: "wav"}),
+        MAX_TRANSCODE_DURATION_MS, "Normalized WAV");
       const bytes = await fsPromises.readFile(outputPath);
       assertOutputWithinLimit(bytes, MAX_TRANSCODE_OUTPUT_BYTES, "WAV transcode");
       return { bytes };
