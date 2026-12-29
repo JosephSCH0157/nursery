@@ -64,6 +64,7 @@ import { deriveHearthMediaWorkflow } from "../lib/hearth-media-workflow-view-mod
 import { subscribeToForgeUserAccessToken } from "../lib/tongs-fetch";
 import type { HearthPreflightAuthority } from "../lib/hearth-research-preflight-authority";
 import { useVisualSelectionHydration } from "../hooks/visuals/useVisualSelectionHydration";
+import { workspaceSwitchBlockReason } from "./hearth-shell/workspace-switch";
 import { resolveWorkpieceId, resolveWorkspaceId } from "../lib/sources-repo";
 import {
   hasHearthDraftChangedSinceApproval,
@@ -936,6 +937,7 @@ function resolveAiSttMimeType(): string | null {
 const HearthDraftScriptHeader = lazy(() => import("../views/modes/HearthDraftScriptHeader"));
 
 export default function HearthShell({
+  onWorkspaceSwitchState,
   onEpisodeReadModelChange,
   onEpisodeContextLoadingChange,
 }: HearthShellProps = {}) {
@@ -4279,6 +4281,19 @@ export default function HearthShell({
     appendApprovalMarker,
     refreshReadyScripts,
   });
+  const workspaceSwitchBlock = workspaceSwitchBlockReason({
+    conflict: !!draftConflictState,
+    busy: isSaving || isSavingRevision || isAiProcessing || isImageMapReanchorSaving
+      || isThumbnailConceptSaving || isThumbnailUploading || scriptPublication.busy || isApprovingScript || isForging
+      || isMediaMapBusy || isBrollBusy || isReferenceClipBusy,
+    unsaved: hasAnyUnsavedTab,
+    visualSaveFailed: [mediaMapSaveState, imageMapSaveState, brollSaveState, referenceClipSaveState].includes("error"),
+    chatDraft,
+  });
+  useEffect(() => {
+    onWorkspaceSwitchState?.({ workspaceId, blocked: workspaceSwitchBlock });
+  }, [onWorkspaceSwitchState, workspaceId, workspaceSwitchBlock]);
+
   approveScriptActionRef.current = onApproveScript;
   useHearthBrollCoreCommands({
     operationAuthority,
@@ -5322,6 +5337,7 @@ export default function HearthShell({
     workspaceId,
     setWorkspaceId,
     workspaceStorageKeys: WORKSPACE_STORAGE_KEYS,
+    blocked: !!workspaceSwitchBlock,
   });
 
   useHearthWorkspaceResetLifecycle({

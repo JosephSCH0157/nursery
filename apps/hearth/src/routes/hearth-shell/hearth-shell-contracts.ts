@@ -108,6 +108,7 @@ export type ChatAttachmentUi = {
 };
 
 export type HearthShellProps = {
+  onWorkspaceSwitchState?: (state: { workspaceId: string | null; blocked: string | null }) => void;
   onEpisodeReadModelChange?: (readModel: EpisodeWorkspaceReadModel | null) => void;
   onEpisodeContextLoadingChange?: (episodeId: string | null) => void;
 };

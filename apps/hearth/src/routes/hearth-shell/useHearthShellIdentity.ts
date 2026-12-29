@@ -78,9 +78,10 @@ export function useHearthWorkspaceIdentitySync(args: {
   workspaceId: string | null;
   setWorkspaceId: Dispatch<SetStateAction<string | null>>;
   workspaceStorageKeys: ReadonlySet<string>;
+  blocked: boolean;
 }): void {
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || args.blocked) return;
     const refreshWorkspaceFromGlobalState = () => {
       const nextWorkspaceId = resolveWorkspaceId();
       if (!nextWorkspaceId || nextWorkspaceId === args.workspaceId) return;
@@ -101,7 +102,7 @@ export function useHearthWorkspaceIdentitySync(args: {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("forge:workspace-changed", onWorkspaceChanged as EventListener);
     };
-  }, [args.setWorkspaceId, args.workspaceId, args.workspaceStorageKeys]);
+  }, [args.blocked, args.setWorkspaceId, args.workspaceId, args.workspaceStorageKeys]);
 }
 
 export function createHearthIdentityResetKey(

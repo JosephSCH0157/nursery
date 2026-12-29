@@ -112,6 +112,20 @@
   font-size: 16px;
 }
 
+.hearth-standalone__workspace {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  font-size: 12px;
+}
+
+.hearth-standalone__workspace .appshell-workspace-select {
+  min-width: 0;
+  max-width: min(260px, 100%);
+}
+
 .hearth-standalone__status-row {
   display: flex;
   align-items: center;

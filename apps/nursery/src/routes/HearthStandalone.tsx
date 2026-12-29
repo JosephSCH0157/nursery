@@ -7,6 +7,7 @@ import {
   type HearthAiRuntimeStatus,
 } from "@hearth/lib/ai-runtime-status";
 import { ForgeNav } from "../nav/ForgeNav";
+import { HearthWorkspaceSelect } from "./HearthWorkspaceSelect";
 import { FORGE_NAV_ACTION_AI_CONTROLS, forgeNavTree } from "../nav/forgeNavTree";
 import {
   resolveCanonicalSupabaseAccessToken,
@@ -172,7 +173,9 @@ export default function HearthStandalone() {
     sessionLoading: loading,
     localOnly: storeKind === "local",
   });
-  const workspaceId = routeContext.workspaceId;
+  // Hearth may resolve or correct the workspace without a React Router navigation.
+  const [switchState, setSwitchState] = useState<{ workspaceId: string | null; blocked: string | null } | null>(null);
+  const workspaceId = switchState ? switchState.workspaceId : routeContext.workspaceId;
 
   // Hydrate the global EpisodeWorkspaceContext from URL params so the
   // EpisodeWorkspaceShell header can show episode identity while in Hearth.
@@ -187,13 +190,13 @@ export default function HearthStandalone() {
         if (!item.to || !item.to.startsWith("/app")) return item;
         const nextTo = buildForgeRouteHref(item.to, {
           search: location.search,
-          workspaceId: routeContext.workspaceId,
+          workspaceId,
           workpieceId: routeContext.workpieceId,
         });
         warnMissingWorkspaceParamInDev({
           source: `HearthStandalone:${section.id}:${item.id}`,
           href: nextTo,
-          workspaceId: routeContext.workspaceId,
+          workspaceId,
         });
         return {
           ...item,
@@ -201,7 +204,7 @@ export default function HearthStandalone() {
         };
       }),
     })),
-    [location.search, routeContext.workspaceId, routeContext.workpieceId],
+    [location.search, workspaceId, routeContext.workpieceId],
   );
 
   const loginHref = useMemo(() => {
@@ -345,6 +348,14 @@ export default function HearthStandalone() {
           ☰
         </button>
         <strong className="hearth-standalone__title">Hearth</strong>
+        {session && !loading && (
+          <HearthWorkspaceSelect
+            key={session.user.id + ":" + workspaceId}
+            workspaceId={workspaceId}
+            blocked={switchState ? switchState.blocked : "Opening Hearth…"}
+            search={location.search}
+          />
+        )}
 
         <div className="hearth-standalone__status-row">
           <span className="hearth-standalone__pill hearth-standalone__pill--credits">
@@ -412,6 +423,7 @@ export default function HearthStandalone() {
 
       <main className="hearth-standalone__main">
         <HearthShell
+          onWorkspaceSwitchState={setSwitchState}
           onEpisodeContextLoadingChange={setEpisodeLoadingId}
           onEpisodeReadModelChange={setEpisodeReadModel}
         />

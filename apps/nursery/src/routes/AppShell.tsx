@@ -1,3 +1,5 @@
+import { WorkspaceSelect } from "../components/WorkspaceSelect";
+import { loadActiveWorkspaceId, saveActiveWorkspaceId } from "../lib/workspaces/activeWorkspace";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Session as SupabaseSession } from "@supabase/supabase-js";
@@ -23,8 +25,6 @@ const AiControlsPanel = lazy(async () => {
 });
 
 const WORKSPACE_CACHE_KEY = "forge_workspaces_cache_v1";
-const ACTIVE_WORKSPACE_KEY = "forge_workspace_id_v1";
-const LEGACY_BARSTOCK_WORKSPACE_KEY = "barstock_workspace_id";
 const WORKSPACE_REQUIRED_APP_SEGMENTS = new Set([
   "anvil",
   "hearth",
@@ -70,21 +70,6 @@ function saveWorkspaceCache(workspaces: Workspace[]) {
   } catch {
     // ignore
   }
-}
-
-function loadActiveWorkspaceId(): string | null {
-  return localStorage.getItem(ACTIVE_WORKSPACE_KEY)
-    ?? localStorage.getItem(LEGACY_BARSTOCK_WORKSPACE_KEY);
-}
-
-function saveActiveWorkspaceId(id: string | null) {
-  if (id) {
-    localStorage.setItem(ACTIVE_WORKSPACE_KEY, id);
-    localStorage.setItem(LEGACY_BARSTOCK_WORKSPACE_KEY, id);
-    return;
-  }
-  localStorage.removeItem(ACTIVE_WORKSPACE_KEY);
-  localStorage.removeItem(LEGACY_BARSTOCK_WORKSPACE_KEY);
 }
 
 function getErrorMessage(error: unknown, fallback: string): string {
@@ -837,10 +822,6 @@ export default function AppShell() {
   );
   const inTrialMode = !session;
   const visibleWorkspaces = session ? workspaces : trialWorkspaces;
-  const groupedVisibleWorkspaces = useMemo(
-    () => groupWorkspacesBySource(visibleWorkspaces),
-    [visibleWorkspaces],
-  );
   const groupedSessionWorkspaces = useMemo(
     () => groupWorkspacesBySource(workspaces),
     [workspaces],
@@ -989,51 +970,15 @@ export default function AppShell() {
             <span className="appshell-workspace-label">Workspace</span>
             <div className="appshell-workspace-stack">
               <div className="appshell-workspace-controls">
-                <select
-                  aria-label="Workspace"
+                <WorkspaceSelect
+                  workspaces={visibleWorkspaces}
                   value={workspaceValue}
                   disabled={workspaceSelectDisabled}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (v === "__create__") {
-                      openCreateWorkspace();
-                      return;
-                    }
-                    selectWorkspace(v || null);
-                  }}
-                  className="appshell-workspace-select"
-                >
-                  <option value="" disabled>
-                    {loadingWorkspaces
-                      ? "Loading..."
-                      : session
-                        ? "Select workspace"
-                        : "Trial workspace (read-only cloud)"}
-                  </option>
-                  {session ? (
-                    <>
-                      {groupedVisibleWorkspaces.personal.length ? (
-                        <optgroup label="Personal">
-                          {groupedVisibleWorkspaces.personal.map((w) => (
-                            <option key={w.id} value={w.id}>{workspaceSelectOptionLabel(w)}</option>
-                          ))}
-                        </optgroup>
-                      ) : null}
-                      {groupedVisibleWorkspaces.shared.length ? (
-                        <optgroup label="Shared with You">
-                          {groupedVisibleWorkspaces.shared.map((w) => (
-                            <option key={w.id} value={w.id}>{workspaceSelectOptionLabel(w)}</option>
-                          ))}
-                        </optgroup>
-                      ) : null}
-                    </>
-                  ) : (
-                    visibleWorkspaces.map((w) => (
-                      <option key={w.id} value={w.id}>{workspaceSelectOptionLabel(w)}</option>
-                    ))
-                  )}
-                  {session ? <option value="__create__">+ Create workspace...</option> : null}
-                </select>
+                  placeholder={loadingWorkspaces ? "Loading..." : session ? "Select workspace" : "Trial workspace (read-only cloud)"}
+                  trial={!session}
+                  onSelect={selectWorkspace}
+                  onCreate={session ? openCreateWorkspace : undefined}
+                />
                 <button
                   type="button"
                   onClick={openRenameWorkspace}
