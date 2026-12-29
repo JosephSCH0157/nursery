@@ -9,7 +9,7 @@ async function readMemberships() {
   return listMyWorkspaces();
 }
 
-export function hearthWorkspaceHref(id: string, search: string) {
+function hearthWorkspaceHref(id: string, search: string) {
   // A new workspace cannot inherit an episode, intake, draft or return link.
   const current = new URLSearchParams(search);
   const options = new URLSearchParams();
@@ -29,10 +29,17 @@ export function HearthWorkspaceSelect({ workspaceId, search, blocked }: Props) {
   const [retry, setRetry] = useState(0);
   const [showBlock, setShowBlock] = useState(false);
 
+  // Cancel a pending switch immediately if an edit starts during verification.
+  // Clearing the block later must never resume that old request.
+  if (blocked && pending) {
+    setPending(null);
+    setShowBlock(true);
+  } else if (!blocked && showBlock) {
+    setShowBlock(false);
+  }
+
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError("");
     void readMemberships().then(rows => {
       if (!active) return;
       setWorkspaces(rows);
@@ -48,13 +55,7 @@ export function HearthWorkspaceSelect({ workspaceId, search, blocked }: Props) {
   }, [workspaceId, retry]);
 
   useEffect(() => {
-    if (!blocked) setShowBlock(false);
     if (!pending) return;
-    if (blocked) {
-      setShowBlock(true);
-      setPending(null);
-      return;
-    }
     let active = true;
     void readMemberships().then(rows => {
       if (!active) return;
@@ -73,7 +74,7 @@ export function HearthWorkspaceSelect({ workspaceId, search, blocked }: Props) {
       if (active) setPending(null);
     });
     return () => { active = false; };
-  }, [pending, blocked, search]);
+  }, [pending, search]);
 
   const current = workspaces.find(row => row.id === workspaceId);
   return (
@@ -91,7 +92,11 @@ export function HearthWorkspaceSelect({ workspaceId, search, blocked }: Props) {
         }}
       />
       <span role="status">{error || (pending ? "Checking access…" : showBlock ? blocked : null)}</span>
-      {error && <button type="button" onClick={() => setRetry(n => n + 1)}>Retry</button>}
+      {error && <button type="button" onClick={() => {
+        setLoading(true);
+        setError("");
+        setRetry(n => n + 1);
+      }}>Retry</button>}
     </div>
   );
 }
