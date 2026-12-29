@@ -1,6 +1,56 @@
 # Hammer and Anvil ordered review package
 
-2026-12-29 • Two one-use stages under the targeted acceptance amendment
+2026-12-29 • Both one-use stages completed under the targeted acceptance amendment
+
+## Final verification
+
+Both authorizations are consumed. Do not rerun the application steps below.
+Independent review covered the Linux procedure and application mechanisms.
+The reviewed application commit was `7d963842ec349c8b0ccfea32e93a60457ff04e3e`.
+Each CLI 2.84.2 dry run identified only the authorized successor. Recovery
+qualification and hosted preconditions passed before each application.
+469 passed post-verification before 470 proceeded. Hosted history finished at
+20261229193408. The digest of 18 protected tables stayed identical through
+both stages, including 16 canonical recordings and 17 revisions. The subsequent
+approved Test activation and disposable checks changed operational data.
+
+The two Linux privilege modes agreed. 469 added 11 catalog entries and
+changed two. 470 changed only the two allowance functions. Isolated checks
+covered tenant restrictions, editorial history, overlapping budget contention,
+replays, ambiguous submissions, expiration and settlement. The reconstruction
+cannot establish every historical production condition. Recovery evidence
+and application receipts remain private. No restore or H444 rerun occurred.
+
+### Operational results
+
+* Hosted Hammer retained two disposable imports. Selecting the older take,
+  repeating an acknowledged switch as a lost-response retry, rejecting stale
+  expectations and denying an unrelated workspace all passed. Separate edit
+  signatures, history markers and recipe references survived A/B/A/B/A and
+  reload. Anonymous execution was denied by grants. These were authenticated
+  fixture checks, without rendering edited media or changing creator assets.
+* An initial verification-client header error returned 401 before admission.
+  With Anvil's multipart authentication, the Linux worker normalized 1,580
+  and 1,520 ms of synthesized speech. Both provider calls returned 200 and
+  exact text. Each reported 15 audio input, zero text input and seven output
+  tokens. Each journaled USD 0.000080. Reapplying the installed admission
+  calculation to hosted evidence showed 104,000 micros reserved, 160 settled,
+  103,840 released, no unsettled exposure and no other consumption across
+  the overlapping limits. See [allowance and expiry](../billing/BILLING_CURRENT.md).
+* Both recognized lines matched at 0.880. The automated replay used the
+  production matcher and scroll driver, advancing from 0 to 1 to 2 and
+  holding through 1.5 seconds of silence after each line. All 24 tests in
+  nine focused suites passed. This separates provider verification from
+  driver replay. Live microphone capture, natural pacing and final recording
+  save remain part of owner physical acceptance.
+* The active Florida Oranges script opened through the signed-in Forge
+  handoff on localhost:5173. Timed, ASR and Manual were available. The
+  recorder remained disarmed. Both same-title episodes retained their sealed
+  canonical recordings. Neither had a current retained-take row, so these
+  legacy recordings were not demonstrated as selectable takes. No selection
+  or media change was made on either episode.
+
+## Original stage scope
 
 Use DATABASE_OPERATIONS.md sections 3, 6 and 10. The code and SQL payload at
 5d32670c4c2a500e42a974534669cc54d2a493fc targets project wtvdjndyxegudufrompx.
@@ -89,7 +139,7 @@ most two waiting speech chunks and drops older unsent speech under overload.
 Recording is independent. These measurements exclude provider latency.
 
 The disposable settlement test reserved 52,000 micros, journaled 350 and
-released 51,650. No provider charge occurred. Keep activation held through
-installation and verification. Recheck model pricing and bounds at activation.
+released 51,650. No provider charge occurred in that isolated test.
+Activation followed hosted verification and the pricing and bounds check.
 Only the approved owner Test/development overlapping $1 lifetime limit for
 24 hours is in scope, with zero prompt, no renewal and no customer credits.

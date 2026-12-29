@@ -2,7 +2,18 @@
 
 Status: **Current operational record**
 
-Record reviewed: **2026-11-01 (America/New_York)**
+Anvil update **2026-12-29** · Earlier financial review **2026-11-01 (America/New_York)**
+
+### Anvil owner Development/Test allowance, 2026-12-29
+
+The platform and owner limits overlap for a single USD 1.00 cap from
+2026-12-29 23:33:24.141 UTC through 2026-12-30 23:33:24.141 UTC, with no
+renewal. Only gpt-4o-mini-transcribe is admitted, at most 2 seconds and
+zero prompt bytes per request. Each admission requires 52,000 micros of
+available capacity. Two verified requests journaled 160 micros total and
+released 103,840 micros. Both limits showed USD 0.999840 remaining at
+verification. No Live activation, subscription or customer credit change.
+See the [verification report](../database/HAMMER_ANVIL_469_470.md).
 
 This record reports verified operational financial state. It does not define
 the financial system; canonical architecture is in

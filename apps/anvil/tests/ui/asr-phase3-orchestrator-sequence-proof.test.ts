@@ -2,6 +2,7 @@
 
 import { createAsrScrollDriver } from '../../src/features/asr/asr-scroll-driver';
 import { installAsrLogBuffer } from '../../src/features/asr/asr-log-buffer';
+import { matchBatch, normTokens } from '../../src/speech/matcher';
 
 function bootstrapLiveAsrRuntime(): void {
   (window as any).__tpAsrRuntimeStatus = {
@@ -119,6 +120,33 @@ describe('ASR Phase 3 orchestrator sequence proof', () => {
     delete (window as any).__clearAsrLog;
     delete (window as any).__getAsrLogSummary;
     delete (window as any).__asrLogBufferInstalled;
+  });
+
+  test('replays two transcribed clips through matching and holds the cursor during silence', async () => {
+    const nodes = Array.from(document.querySelectorAll('#script .line'));
+    nodes[1].textContent = 'Bright stars shine tonight';
+    nodes[2].textContent = 'Green trees grow tall';
+    const lines = nodes.map(node => node.textContent || '');
+    const driver = createAsrScrollDriver({ runKey: 'clip-replay', runGeneration: 1 });
+    try {
+      bootstrapLiveAsrRuntime();
+      driver.setLastLineIndex(0);
+      for (const [i, text] of ['Bright stars shine tonight.', 'Green trees grow tall.'].entries()) {
+        const currentIdx = driver.getLastLineIndex();
+        const match = matchBatch(normTokens(text), [], [], lines, {
+          MATCH_WINDOW_AHEAD: 3, MATCH_WINDOW_BACK: 1, SIM_THRESHOLD: 0.65, MAX_JUMP_AHEAD_WORDS: 10,
+        }, currentIdx);
+        expect(match.bestIdx).toBe(i + 1);
+        expect(match.bestSim).toBeGreaterThanOrEqual(0.65);
+        driver.ingest(text, true, { currentIdx, matchId: 'clip-' + i, match });
+        await jest.advanceTimersByTimeAsync(320);
+        expect(driver.getLastLineIndex()).toBe(i + 1);
+        await jest.advanceTimersByTimeAsync(1500);
+        expect(driver.getLastLineIndex()).toBe(i + 1);
+      }
+    } finally {
+      driver.dispose();
+    }
   });
 
   test('repeats the Phase 3 proof trail predictably for three adjacent commits', async () => {

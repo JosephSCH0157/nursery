@@ -2,7 +2,15 @@
 
 Status: **Current operational record**
 
-Record reviewed: **2026-12-10 15:07:23 EST (America/New_York)**
+Deployment review **2026-12-10 15:07:23 EST (America/New_York)**
+
+### Hosted database update, 2026-12-29
+
+The [ordered Hammer and Anvil stages](../database/HAMMER_ANVIL_469_470.md)
+advanced historical-v1 from 468 to 470. Both post-verifications passed.
+Application verification ran on localhost. The production release hold
+remains in force. No Netlify deployment, build reactivation or Live financial
+activation occurred as part of this change.
 
 This record reports verified production deployment state. Deployment policy is
 defined by [`../../AGENTS.md`](../../AGENTS.md#production-deployment-policy-canonical);
