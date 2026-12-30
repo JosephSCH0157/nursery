@@ -17,13 +17,13 @@ test('all proposed offers preserve the 10% reserve and require actual terms',()=
 });
 
 test('late evidence and replay leave the new reporting counters untouched',()=>{
- const cost={occurred:'2026-01-01T00:00Z',stage:'record',evidence:{attempt:'a',component:'asr',revision:1,
+ const cost={occurred:'2026-01-01T00:00Z',stage:'record',evidence:{environment:'test',attempt:'a',component:'asr',revision:1,
   recognition:'journal_recognized',currency:'USD',micros:350}};
  const revision={...cost,observed:'2026-03-01T00:00Z',evidence:{...cost.evidence,revision:2,micros:300}};
  const stages=['script','record','edit','render','publish'].map(source_key=>({source_key,occurred:'2026-02-01T00:00Z',
-  evidence:{processing_ms:10,transfer_bytes:5}}));
+  evidence:{environment:'test',processing_ms:10,transfer_bytes:5}}));
  const result=baseline([cost,revision,cost,revision,...stages,{...revision,classification:'fixture'}],
- [{phase:'beta',effective_at:'2026-02-01T00:00Z'}]);
+ [{phase:'beta',effective_at:'2026-02-01T00:00Z'}],'test');
  assert.equal(result['pre-beta'].expenseMicros,300);
  assert.equal(result.beta.expenseMicros,0);assert.equal(result.beta.processingMs,50);
  assert.equal(result.beta.transferBytes,25);assert.equal(result.commercial.events,0);
@@ -49,7 +49,7 @@ test('delivery sink rechecks management access and suppresses duplicate messages
 import {previewBeta,recordingReview} from './lib/anvil-customer-accounting.mjs';
 test('a reporting preview preserves real opening exposure, occupancy and history',()=>{
  const opening={storageBytes:52784,outstandingMicros:52000,reservedUnits:48000,creditUnits:22};
- const result=previewBeta({rows:[{source_key:'one',occurred:'2026-12-01T00:00Z',evidence:{usage_units:12}}],
+ const result=previewBeta({environment:'test',rows:[{source_key:'one',occurred:'2026-12-01T00:00Z',evidence:{environment:'test',usage_units:12}}],
   opening,effectiveAt:'2026-12-15T00:00Z'});
  assert.equal(result.after.beta.events,0);
  assert.deepEqual(result.opening,opening);
@@ -64,4 +64,24 @@ test('unfinished recording generations stay counted through retry, save and revi
  assert.equal(review.occupiedBytes,52784);assert.deepEqual(review.review,['two']);
  assert.deepEqual(recordingReview(previous,[first,{...second,version:'c'}]).changed,['two']);
  assert.deepEqual(recordingReview(previous,[first,{...second,disposition:'retained'}]).protected,['one','two']);
+});
+
+test('later estimates cannot erase recognized charges or mix environments',()=>{
+ const row={occurred:'2026-01-01T00:00Z',evidence:{environment:'test',attempt:'a',component:'asr',
+  revision:1,recognition:'journal_recognized',currency:'USD',micros:350}};
+ const rows=[row,{...row,evidence:{...row.evidence,revision:2,micros:300,recognition:'evidence_only'}},
+   {...row,evidence:{...row.evidence,environment:'live',micros:800}}];
+ assert.equal(baseline(rows,[],'test')['pre-beta'].expenseMicros,350);
+ assert.equal(baseline(rows,[],'live')['pre-beta'].expenseMicros,800);
+ assert.throws(()=>baseline(rows,[]));
+});
+test('daily cost and usage evidence must cover the entire interval exactly once',()=>{
+ const scope={project:'p',key:'x',model:'m',line:'asr',start:0,end:172800};
+ const days=[86400,0].map(start_time=>({project_id:'p',api_key_id:'x',line_item:'asr',model:'m',
+  request_count:2,amount_micros:3,evidence:{operation_kind:'audio_transcriptions',duration_seconds:4,
+    start_time,end_time:start_time+86400}}));
+ const compare=costBuckets=>reconcile({costBuckets,usageBuckets:days},scope,{micros:6,requests:4,seconds:8}).status;
+ assert.equal(compare(days),'aggregate match');
+ assert.equal(compare(days.slice(1)),'missing evidence');
+ assert.equal(compare([...days,days[0]]),'missing evidence');
 });

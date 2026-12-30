@@ -33,6 +33,7 @@ export class RecognitionLease {
   private ticket?: string;
   private timer?: number;
   private done = false;
+  private onLost?: () => void;
   private lastUpdate = 0;
   private cancel?: () => void;
   constructor(private workspace: string) {}
@@ -46,8 +47,11 @@ export class RecognitionLease {
   }
 
   async start(onLost: () => void) {
+    this.onLost = onLost;
     const { data, error } = await supabase.schema("tongs").rpc("read_my_anvil_usage", {p_workspace:this.workspace});
     const usage = data as Usage | null;
+    // The pre-472 server path still requires database-confirmed owner authority.
+    if (error?.code === "PGRST202" && !this.done) return;
     if (error || !usage || this.done) throw Error("Recognition unavailable");
     if (usage.owner) return;
     if (usage.remaining_ms <= 0) throw Error("No recognition time remains");
@@ -101,8 +105,8 @@ export class RecognitionLease {
     for (const delay of [0, 500, 2000]) {
       if (delay) await new Promise(resolve => window.setTimeout(resolve, delay));
       try {
-        const {error} = await supabase.schema("tongs").rpc("ack_anvil_result", {p_operation: operation});
-        if (!error) {
+        const {data,error} = await supabase.schema("tongs").rpc("ack_anvil_result", {p_operation: operation});
+        if (!error && data === true) {
           if (Date.now() - this.lastUpdate > 15000) {
             this.lastUpdate = Date.now();
             window.dispatchEvent(new Event("tp:recognition-usage"));
@@ -111,6 +115,7 @@ export class RecognitionLease {
         }
       } catch { /* A lost response can be retried with the same receipt. */ }
     }
+    if (!this.done) this.onLost?.();
   }
 
   stop() {

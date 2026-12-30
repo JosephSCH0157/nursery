@@ -43,9 +43,17 @@ describe('Anvil session availability',()=>{
   expect(rpc.mock.calls.map(([name])=>name)).toEqual(['read_my_anvil_usage','read_my_anvil_usage']);
  });
  test('a retry uses the same delivery receipt',async()=>{
-  rpc.mockResolvedValueOnce({error:{message:'network'}});reply(null);
+  rpc.mockResolvedValueOnce({error:{message:'network'}});reply(true);
   const pending=new RecognitionLease('w').acknowledge('original');
   await jest.advanceTimersByTimeAsync(500);await pending;
   expect(rpc.mock.calls).toEqual(Array(2).fill(['ack_anvil_result',{p_operation:'original'}]));
+ });
+ test('repeated unconfirmed delivery pauses recognition without claiming a charge',async()=>{
+  reply(usage);reply({state:'active',ticket:'t'});reply(false);reply(false);reply(false);reply({state:'full'});
+  const lease=new RecognitionLease('w'),lost=jest.fn();
+  await lease.start(lost);
+  const pending=lease.acknowledge('operation');
+  await jest.advanceTimersByTimeAsync(2500);await pending;
+  expect(lost).toHaveBeenCalledTimes(1);lease.stop();
  });
 });

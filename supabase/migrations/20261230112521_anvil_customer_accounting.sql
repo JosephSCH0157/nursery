@@ -235,6 +235,9 @@ begin
  for r in
   select s.*,t.id tid,t.granted_ms,t.ceiling_micros from tongs.subscription_service_periods s
   join tongs.subscription_refresh_commits c on c.token=s.source_refresh_token
+    and c.subscription_id=s.subscription_id and c.stripe_mode=s.stripe_mode
+    and c.service_period=s.evidence and c.snapshot->>'user_id'=s.user_id::text
+    and c.snapshot->>'item_id'=s.item_id and c.snapshot->>'status'='active'
   join lateral (select * from tongs.anvil_terms
     where mode=s.stripe_mode and plan=s.item_id and cadence=c.snapshot->>'interval'
       and effective_at<=s.period_start order by effective_at desc limit 1) t on true
@@ -243,6 +246,7 @@ begin
     and (s.evidence->>'amount_paid')::bigint>0
   order by s.period_start,s.invoice_id
  loop
+  if r.period_start>clock_timestamp() and r.evidence->>'billing_reason'='subscription_update' then continue; end if;
   if first_at is null then
    if r.evidence->>'billing_reason'='subscription_update' then continue; end if;
    first_at:=r.period_start; customer:=r.user_id;
@@ -261,6 +265,7 @@ begin
   terms=excluded.terms,invoice=excluded.invoice,granted=excluded.granted,ceiling=excluded.ceiling
  where anvil_periods.payer=excluded.payer and anvil_periods.starts=excluded.starts
  and excluded.granted>=anvil_periods.granted;
+ if not found then raise exception 'Conflicting Anvil service period evidence'; end if;
 end $$;
 create function tongs._anvil_paid() returns trigger language plpgsql security definer set search_path=pg_catalog as $$
 begin
@@ -273,7 +278,7 @@ create trigger anvil_paid after insert on tongs.subscription_service_periods for
 
 create function tongs._anvil_access(u uuid,w uuid,e uuid,m text) returns uuid
 language plpgsql security definer set search_path=pg_catalog as $$
-declare ids uuid[]; stale uuid;
+declare ids uuid[]; stale uuid; due record;
 begin
  if m is distinct from tongs._current_financial_environment() or u is null or
     not exists(select 1 from tongs.account_admissions where user_id=u and effective_state='admitted' for share)
@@ -283,13 +288,25 @@ begin
  then raise exception 'Anvil workspace authority required' using errcode='42501'; end if;
  if tongs._platform_owner_entitled(u) then return null; end if;
  perform 1 from tongs.anvil_sponsors where workspace=w and mode=m for share;
+ -- A future-dated paid upgrade may mature without a second webhook.
+ for due in select distinct p.subscription,p.ends from tongs.anvil_periods p
+  join tongs.workspaces ws on ws.created_by=p.payer and ws.id=w
+  join tongs.subscription_service_periods s on s.stripe_mode=p.mode and s.subscription_id=p.subscription
+   and s.period_end=p.ends and s.period_start<=clock_timestamp()
+  join tongs.anvil_terms t on t.id=p.terms
+  where p.mode=m and p.ends>clock_timestamp() and s.evidence->>'billing_reason'='subscription_update'
+   and s.item_id<>t.plan and s.period_start>=(select period_start from tongs.subscription_service_periods
+    where stripe_mode=m and invoice_id=p.invoice)
+  order by p.subscription,p.ends loop
+  perform tongs._anvil_provision(m,due.subscription,due.ends);
+ end loop;
  select array_agg(p.id) into ids from tongs.anvil_periods p join tongs.anvil_terms t on t.id=p.terms
  join tongs.workspaces ws on ws.id=w and ws.created_by=p.payer
  left join tongs.anvil_sponsors s on s.workspace=w and s.mode=m
  where p.mode=m and p.starts<=clock_timestamp() and p.ends>clock_timestamp()
  and ((s.subscription=p.subscription and t.plan='studio')
     or (s.subscription is null and t.plan<>'studio' and p.payer=u))
- and exists(select 1 from tongs.account_admissions where user_id=p.payer and effective_state='admitted')
+ and exists(select 1 from tongs.account_admissions where user_id=p.payer and effective_state='admitted' for share)
  and not exists(select 1 from tongs.subscription_cycle_receipts r
     join tongs.subscription_cycle_adjustments a on a.receipt_id=r.id
     where r.stripe_mode=m and r.stripe_subscription_id=p.subscription
@@ -567,7 +584,7 @@ create trigger anvil_terminal after insert on tongs.owner_cost_attempt_events fo
 
 -- Provider success alone does not prove delivery to the active Anvil run.
 -- A receipt can only settle its original hold and cannot grant new access.
-create function tongs.ack_anvil_result(p_operation uuid) returns void
+create function tongs.ack_anvil_result(p_operation uuid) returns boolean
 language plpgsql security definer set search_path=pg_catalog as $$
 begin
  if exists(select 1 from tongs.anvil_holds h join tongs.owner_cost_provider_attempts a on a.operation_id=h.operation
@@ -576,6 +593,7 @@ begin
    and h.created>clock_timestamp()-interval '15 minutes' and e.lifecycle_state='succeeded') then
   perform tongs._anvil_finish(p_operation,true);
  end if;
+ return exists(select 1 from tongs.anvil_holds where operation=p_operation and actor=auth.uid() and state='used');
 end $$;
 alter function tongs.ack_anvil_result(uuid) owner to postgres;
 revoke all on function tongs.ack_anvil_result(uuid) from public,anon,authenticated,service_role;
@@ -626,7 +644,7 @@ begin
  pid:=tongs._anvil_access(u,p_workspace,null,m);
  if pid is null then return jsonb_build_object('state','owner'); end if;
  if p_action in ('join','wait','accept','renew') and not exists(
-  select 1 from tongs.anvil_periods where id=pid and used<granted)
+  select 1 from tongs.anvil_periods where id=pid and used+case when p_action='renew' then 0 else held end<granted)
  then return jsonb_build_object('state','exhausted'); end if;
  select * into cap from tongs.anvil_capacity where mode=m for update;
  if not found then return jsonb_build_object('state','unavailable'); end if;
@@ -645,7 +663,8 @@ begin
  elsif p_action in ('join','wait') then
    if cap.slots>(select count(*) from tongs.anvil_sessions where mode=m and state<>'waiting') then
     insert into tongs.anvil_sessions(mode,actor,workspace,state,expires)
-    values(m,u,p_workspace,'active',ts+interval '90 seconds') returning * into s;
+    values(m,u,p_workspace,case when p_action='wait' then 'offered' else 'active' end,
+      ts+case when p_action='wait' then interval '60 seconds' else interval '90 seconds' end) returning * into s;
    elsif p_action='wait' and cap.queue_limit>(select count(*) from tongs.anvil_sessions where mode=m and state='waiting') then
     insert into tongs.anvil_sessions(mode,actor,workspace,state,expires)
     values(m,u,p_workspace,'waiting',ts+interval '10 minutes') returning * into s;
@@ -659,6 +678,8 @@ end $$;
 create table tongs.anvil_reporting_boundaries(
  phase text primary key check(phase in ('beta','commercial')), effective_at timestamptz unique not null,
  owner_decision text not null check(length(owner_decision)>0));
+create trigger immutable_anvil_reporting_boundaries before update or delete on tongs.anvil_reporting_boundaries
+ for each row execute function tongs._reject_accounting_mutation();
 create table tongs.anvil_observations(
  source_key text primary key, occurred timestamptz not null, observed timestamptz not null default clock_timestamp(),
  workspace uuid, project uuid, actor uuid, stage text not null, operation uuid, evidence jsonb not null,
@@ -687,7 +708,10 @@ begin
  elsif new.state in ('used','released') then
   insert into tongs.anvil_observations(source_key,occurred,workspace,project,actor,stage,operation,evidence,classification)
   values('duration:'||new.operation,new.created,new.workspace,new.project,new.actor,'recognition',new.operation,
-   jsonb_build_object('pool',new.pool,'state',new.state,'usage_units',case when new.state='used' then new.units else 0 end,
+    jsonb_build_object('pool',new.pool,'state',new.state,'usage_units',case when new.state='used' then new.units else 0 end,
+    'delivery_unconfirmed',new.state='released' and exists(
+       select from tongs.owner_cost_provider_attempts a join tongs.owner_cost_attempt_events x using(attempt_id)
+       where a.operation_id=new.operation and x.lifecycle_state='succeeded'),
     'environment',(select mode from tongs.anvil_periods where id=new.pool)),'observed');
  end if;
  return new;
@@ -736,17 +760,19 @@ begin
  project_id:=(j->>'workpiece_id')::uuid;
  w:=(j->>'workspace_id')::uuid;
  actor_id:=(j->>'created_by')::uuid;
- detail:=jsonb_strip_nulls(jsonb_build_object('revision',j->'revision','state',j->'state',
+ detail:=jsonb_strip_nulls(jsonb_build_object('environment',tongs._current_financial_environment(),
+   'revision',j->'revision','state',j->'state',
    'file_bytes',j->'bytes','tool',j->'written_by_tool','action',j->'mutation_kind',
    'started',j->'created_at','updated',j->'updated_at'));
  if tg_table_name='owner_cost_valuations' then
-  select o.operation_id,o.workspace_id,o.workpiece_id,o.anvil_operating_user_id,o.created_at,
+  select o.operation_id,o.workspace_id,o.workpiece_id,o.anvil_operating_user_id,coalesce(n.occurred,o.created_at),
     jsonb_build_object('environment',o.financial_environment,'runtime',o.runtime_environment,'tool',o.originating_tool,
      'session',o.recording_session_id,'capture',o.anvil_capture_execution_id,'component',new.cost_component,
      'revision',new.revision,'micros',new.amount_micros,'currency',new.currency,'basis',new.valuation_basis,
      'recognition',new.recognition_mode,'attempt',new.attempt_id,'journal',new.journal_event_id)
   into strict op,w,project_id,actor_id,at_time,detail from tongs.owner_cost_provider_attempts a
-  join tongs.owner_cost_operations o on o.operation_id=a.operation_id where a.attempt_id=new.attempt_id;
+  join tongs.owner_cost_operations o on o.operation_id=a.operation_id
+  left join tongs.anvil_observations n on n.source_key='normalize:'||o.operation_id where a.attempt_id=new.attempt_id;
  elsif tg_table_name='scripts' then
   actor_id:=new.owner_user_id; detail:=detail||jsonb_build_object('script',new.id);
  elsif tg_table_name='workpiece_files' then

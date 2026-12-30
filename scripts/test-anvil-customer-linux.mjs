@@ -7,6 +7,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
 import {nativeAuthMigrationScript} from './lib/h444-er1-native-auth-bootstrap.mjs';
 import {databaseContainerArgs,verifyDatabaseContainer,databaseSha,databaseJwt,
+  DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,nativeGeneratedNormalCatalogCapture,
   DATABASE_RESTRICT_DEFAULTS_SQL,DATABASE_INSTALL_FILES,DATABASE_NORMAL_CLI,
   DATABASE_TOOL_CHUNK_WRITER,publicDatabaseToolChunks,verifyPublicDatabaseCli} from './lib/production-certification-database.mjs';
 
@@ -27,7 +28,7 @@ const files=[base,...names.filter(n=>n>='20261022000000'),name].map(n=>{
  return {name:n,base64:bytes.toString('base64'),sha256:databaseSha(bytes)};
 });
 assert.equal(files.length,59);
-assert.equal(files.at(-1).sha256,'052ccb3e9aedd67025093224c349d6425127920f33fc78c6a1bc8532766dfcf8');
+assert.equal(files.at(-1).sha256,'3cab45953851cab1f1dbd2d38b2394b6726fe4c46f8575e93fb54009000d2b1f');
 assert.equal(files.at(-2).sha256,'79513527a8ba8f11afba3c593ca73db3916193155a449e5b714b9c6523b77ce8');
 const config=run('git',['show',predecessor+':'+b1+'config.toml']).toString().replace(/^port = 55322$/m,'port = 5432');
 const cli=verifyPublicDatabaseCli(process.cwd());
@@ -36,6 +37,9 @@ assert.equal(docker(['info','--format','{{.OSType}}']),'linux');
 assert.match(docker(['context','inspect','--format','{{.Endpoints.docker.Host}}']),/^(npipe:|unix:)/);
 assert.ok(!process.env.DOCKER_HOST);
 console.log('baseline-v1',name,files.at(-1).sha256);
+const capture=sql=>nativeGeneratedNormalCatalogCapture(JSON.parse(Buffer.from(
+ sql(DATABASE_CATALOG_ROLE_COMMITMENTS_SQL).replaceAll('\n',''),'base64'))).catalog;
+let agreed;
 for(const lane of ['permissive','restrictive']){
  const operationId=randomUUID(),owned=[];
  let db;
@@ -82,18 +86,38 @@ for(const lane of ['permissive','restrictive']){
   sql("set forge.provider_alignment_fixture='disposable-baseline-v1';\n"+run('git',['show',predecessor+':supabase/tests/fixtures/canonical_luna_provider_alignment_authority.sql']));
   js(DATABASE_INSTALL_FILES,{config,files:files.slice(0,-1)});
   js(DATABASE_NORMAL_CLI,{password});
-  assert.equal(sql("select count(*) from supabase_migrations.schema_migrations"),'58');
+  const versions=()=>sql('select version from supabase_migrations.schema_migrations order by version').split('\n');
+  assert.deepEqual(versions(),files.slice(0,-1).map(f=>f.name.slice(0,14)));
+  const before=capture(sql);
+  const surface=()=>sql("set search_path=pg_catalog;"+readFileSync('scripts/lib/anvil-472-surface.sql','utf8'));
+  console.log('predecessor',surface());
+  assert.equal(before.objectCount,17175);
+  assert.equal(before.contractSha256,'f984373a8405c97bbfb82464ab6dd055f28aae816fe45c369b7b261acf4ae09c');
   assert.match(sql('select row_to_json(x) from forge_meta.database_lineage x'),/baseline-v1/);
   js(DATABASE_INSTALL_FILES,{config,files:files.slice(-1)});
   js(DATABASE_NORMAL_CLI,{password});
-  assert.equal(sql("select count(*) from supabase_migrations.schema_migrations"),'59');
+  assert.deepEqual(versions(),files.map(f=>f.name.slice(0,14)));
+  const after=capture(sql);
+  console.log('successor',surface());
+  const old=new Map(before.entries.map(r=>[r.category+'|'+r.identity,r.sha256]));
+  const changes=after.entries.filter(r=>{
+   const k=r.category+'|'+r.identity, hash=old.get(k);old.delete(k);return hash!==r.sha256;
+  });
+  assert.equal(old.size,0);
+  console.log('catalog',lane,after.objectCount,after.contractSha256,changes.length,databaseSha(JSON.stringify(changes)));
+  assert.equal(after.objectCount,17367);
+  assert.equal(after.contractSha256,'d6686e4b54b99c0dd0a8222c6bfed5ea9f26373665e1b6e2032c3c0200e7003c');
+  assert.equal(changes.length,209);
+  assert.equal(databaseSha(JSON.stringify(changes)),'e6a13f70202edc555b32cd0a23718cd8ddbdbf04599065fcf7584cdd52ca0101');
+  if(agreed)assert.deepEqual(after.entries,agreed);
+  agreed=after.entries;
   console.log(lane,'migrated');
   await exercise(sql,pg); await races(sql,pg);
  }catch(e){
   console.error((e.stderr?.toString()||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
   process.exitCode=1;break;
  }finally{
-  for(const {verify,id} of owned){verify();docker(['rm','-f',id]);}
+  for(const {verify,id} of owned){verify();docker(['rm','-f',id]);assert.equal(docker(['ps','-a','--no-trunc','--filter','id='+id,'--format','{{.ID}}']),'');}
  }
 }
 import {buildSyntheticNativeIdentitySeed,buildFiniteSyntheticCapacitySeed} from './lib/h444-er1-native-execution.mjs';
@@ -115,7 +139,20 @@ async function races(sql,pg){
  const seedId=randomUUID(),seed=buildSyntheticNativeIdentitySeed(seedId);
  sql(seed.sql); sql(buildFiniteSyntheticCapacitySeed(seedId,{environmentProfile:'canonical-baseline-test-seed-v1'}).sql); sql(hammerFixture(seed.ids));
  const {actor:a,otherActor:b,workspace:w,workpiece:e,operator:admin}=seed.ids;
- const budget=randomUUID(),token=randomUUID();
+ const budget=randomUUID();
+ const service=`begin; set local role service_role;set local request.jwt.claims='{"role":"service_role"}';`;
+ function paid(sub,user,plan,interval,invoice,start,end,reason='subscription_cycle',baseStart=start){
+  const customer=user===a?'cus_er1_synthetic':'cus_personal';
+  const snapshot={id:sub,user_id:user,customer_id:customer,purchase_type:'subscription',item_id:plan,interval,
+    status:'active',price_id:'price_'+plan,period_start:baseStart,period_end:end};
+  const period={invoice_id:invoice,subscription_id:sub,customer_id:customer,stripe_mode:'test',status:'paid',
+    billing_reason:reason,item_id:plan,price_id:snapshot.price_id,price_amount:100,quantity:1,amount_paid:100,
+    amount_remaining:0,period_start:start,period_end:end,trial_overlap:false};
+  const t=sql(service+`select tongs.begin_subscription_refresh('${sub}',false,'evt_${invoice}')->>'token';commit`);
+  const commit=service+`select tongs.commit_subscription_refresh('${sub}',false,'${t}','${JSON.stringify(snapshot)}','${JSON.stringify(period)}');commit`;
+  assert.equal(JSON.parse(sql(commit)).replay,false);assert.equal(JSON.parse(sql(commit)).replay,true);
+ }
+ const now=Date.now(),iso=offset=>new Date(now+offset).toISOString();
  const auth=(u,query)=>sql(`begin;set local role authenticated;set local request.jwt.claims='{"role":"authenticated","sub":"${u}"}';${query};commit`);
  sql(`insert into tongs.workspace_members(workspace_id,user_id,role,created_by) values('${w}','${b}','editor','${a}');
  insert into tongs.legacy_account_admission_cohort(user_id) values('${a}'),('${b}') on conflict do nothing;
@@ -127,10 +164,8 @@ async function races(sql,pg){
  insert into tongs.anvil_terms(mode,plan,cadence,effective_at,granted_ms,budget,ceiling_micros)
  values('test','studio','quarterly',now()-interval '1 day',1000,'${budget}',1000000);
  insert into tongs.anvil_sponsors values('${w}','test','sub_studio');
- insert into tongs.subscription_refresh_commits values('${token}','test','sub_studio',1,'evt','{"interval":"quarterly"}',null,now());
- insert into tongs.subscription_service_periods values('test','invoice','${a}','sub_studio','subscription','studio',
- now()-interval '1 minute',now()+interval '1 hour','{"status":"paid","amount_paid":100,"billing_reason":"subscription_cycle"}','${token}');
  insert into tongs.anvil_capacity values('test',2,1);`);
+ paid('sub_studio',a,'studio','quarterly','invoice',iso(-60000),iso(3600000));
  auth(admin,`select tongs.revise_anvil_operating_allowance('${budget}','active',1000000,
  '{"financial_environment":"test","request_ceiling_micros":52000,"maximum_duration_ms":2000,"maximum_prompt_bytes":0}','isolated fixture')`);
  let pool=sql('select id from tongs.anvil_periods');
@@ -140,7 +175,9 @@ async function races(sql,pg){
  assert.doesNotMatch(auth(a,'select tongs.read_my_customer_funding()'),/wholesale/i);
  assert.equal(usage(b).remaining_ms,1000);
  sql("update tongs.anvil_capacity set slots=1");
- const firstTicket=session(a,'join').ticket;
+ const immediate=session(a,'wait');
+ assert.equal(immediate.state,'offered');
+ const firstTicket=session(a,'accept',immediate.ticket).ticket;
  assert.equal(session(b,'join').state,'full');
  const queued=session(b,'wait');
  assert.equal(queued.state,'waiting');
@@ -152,7 +189,6 @@ async function races(sql,pg){
  assert.equal(usage(b).remaining_ms,1000);
  sql("update tongs.anvil_capacity set slots=2");
  const tickets={[a]:session(a,'join').ticket,[b]:queued.ticket};
- const service=`begin; set local role service_role;set local request.jwt.claims='{"role":"service_role"}';`;
  const lookup=(user,env)=>`select tongs.read_anvil_operating_allowance('${user}','${env}','development',
    'gpt-4o-mini-transcribe','${w}','${e}')->>'funding_basis';`;
  assert.equal(sql(service+lookup(b,'test')+'commit;'),'subscription');
@@ -198,11 +234,12 @@ async function races(sql,pg){
  assert.equal(both.length,2);
  assert.equal(usage(b).remaining_ms,0);
  const evidence='{"audio_input_tokens":100,"text_input_tokens":0,"output_tokens":10,"provider_reported_usage":true}';
- for(const {id} of both)sql(service+`
+ const succeed=({id})=>sql(service+`
   select tongs.append_owner_cost_attempt_event(gen_random_uuid(),'${id}',3,'response_captured','synthetic','${evidence}','{"http_status":200}',now());
   select tongs.record_owner_cost_valuation(gen_random_uuid(),'synthetic-valuation-${id}','${id}','openai_asr',null,
   'usage_calculated',350,'USD','journal_recognized',null,'${evidence}','{"reservation_contract":"anvil-single-block-v1"}',now());
   select tongs.append_owner_cost_attempt_event(gen_random_uuid(),'${id}',4,'succeeded','synthetic','${evidence}','{}',now());commit;`);
+ both.forEach(succeed);
  assert.equal(usage(a).used_ms,0);
  for(const row of both){
   const ack="select tongs.ack_anvil_result('"+row.op+"')";
@@ -231,10 +268,7 @@ async function races(sql,pg){
  assert.equal(inventory,'review,unmatched|52784|52784');
  assert.equal(sql("select count(*) from tongs.anvil_reporting_boundaries"),'0');
  assert.equal(sql("select count(*) from tongs.anvil_holds where state='used'"),'2');
- sql(`insert into tongs.subscription_service_periods
-  select stripe_mode,'renewal',user_id,subscription_id,purchase_type,item_id,period_end,period_end+interval '3 months',evidence,source_refresh_token
-  from tongs.subscription_service_periods where invoice_id='invoice';
-  select tongs._anvil_provision('test','sub_studio',max(ends)) from tongs.anvil_periods;`);
+ paid('sub_studio',a,'studio','quarterly','renewal',iso(3600000),iso(90*86400000));
  assert.equal(sql("select count(*) from tongs.anvil_periods where used=0 and held=0 and granted=48000"),'1');
  assert.equal(usage(b).remaining_ms,0);
  assert.equal(sql("select count(*) from tongs.anvil_periods"),'2');
@@ -247,7 +281,8 @@ async function races(sql,pg){
  assert.throws(()=>sql(stale.query),err=>/Anvil allowance changed/.test(err.stderr.toString()));
  pool=sql("select id from tongs.anvil_periods where used=0");
  assert.deepEqual(await compete([attempt(a,500,both[0].rev)]),[null]);
- const [late]=await compete([attempt(b,350)]);
+ const [late,delivered]=await compete([attempt(b,350),attempt(a,450)]);
+ succeed(delivered);
  assert.ok(late);
  const second=sql("select id from tongs.anvil_periods where used=0");
  sql(`update tongs.anvil_periods set ends=clock_timestamp() where id='${second}';
@@ -255,8 +290,11 @@ async function races(sql,pg){
  select mode,subscription,payer,ends,now()+interval '5 days',terms,'third',granted,ceiling from tongs.anvil_periods where id='${second}'`);
  sql(service+`select tongs.append_owner_cost_attempt_event(gen_random_uuid(),'${late.id}',3,'submission_unknown','synthetic','{}','{}',now());commit`);
  assert.equal(usage(a).remaining_ms,1000);
+ assert.equal(sql("select sum(held) from tongs.anvil_periods"),'21600');
+ for(let i=0;i<2;i++)assert.equal(auth(a,`select tongs.ack_anvil_result('${delivered.op}')`),'t');
  assert.equal(sql("select sum(held) from tongs.anvil_periods"),'0');
- assert.equal(sql("select sum(used) from tongs.anvil_periods"),'48000');
+ assert.equal(usage(a).remaining_ms,1000);
+ assert.equal(sql("select sum(used) from tongs.anvil_periods"),'69600');
  // Current paid individual offer, independent of the shared pool.
  const personal=randomUUID(),org=randomUUID(),personalToken=randomUUID();
  sql(`insert into tongs.orgs(id,name,created_by) values('${org}','Independent','${b}');
@@ -264,11 +302,9 @@ async function races(sql,pg){
  insert into tongs.anvil_terms(mode,plan,cadence,effective_at,granted_ms,budget,ceiling_micros)
  values('test','creator','monthly',now()-interval '2 days',6000,'${budget}',500000),
  ('test','pro','monthly',now()-interval '2 days',12000,'${budget}',1000000);
- insert into tongs.subscription_refresh_commits values('${personalToken}','test','sub_personal',1,'evt_private','{"interval":"monthly"}',null,now());
- insert into tongs.subscription_service_periods values('test','paid','${b}','sub_personal','subscription','creator',
- now()-interval '1 day',now()+interval '1 day','{"status":"paid","amount_paid":100,"billing_reason":"subscription_cycle"}','${personalToken}'),
- ('test','upgrade','${b}','sub_personal','subscription','pro',now(),now()+interval '1 day',
- '{"status":"paid","amount_paid":50,"billing_reason":"subscription_update"}','${personalToken}');`);
+ `);
+ paid('sub_personal',b,'creator','monthly','paid',iso(-86400000),iso(86400000));
+ paid('sub_personal',b,'pro','monthly','upgrade',iso(0),iso(86400000),'subscription_update',iso(-86400000));
  const individual=()=>JSON.parse(auth(b,`select tongs.read_my_anvil_usage('${personal}')`));
  assert.equal(individual().remaining_ms,9000);
  assert.throws(()=>auth(a,`select tongs.read_my_anvil_usage('${personal}')`));

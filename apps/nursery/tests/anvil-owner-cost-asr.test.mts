@@ -453,3 +453,22 @@ test("48 one-frame silent PCM segments consume exactly one millisecond",()=>{
   wav.writeUInt16LE(16,34);wav.write("data",36);wav.writeUInt32LE(2,40);
   assert.equal(readPcmDurationUnits(wav),1);
 });
+
+test("only a verified platform owner can cross the pre-472 schema window",async()=>{
+ for(const owner of [true,false]){
+  const {gate}=createRecordingGate({platformOwner:owner});
+  const original=gate.rpc;
+  gate.rpc=async(name,args)=>name==='read_anvil_operating_allowance' && args && 'p_workspace' in args
+    ? {data:null,error:{code:'PGRST202',message:'function missing'}}:original(name,args);
+  let sends=0;
+  const restore=mockAuthAndOpenAi(async()=>{
+   sends++;
+   return Response.json({text:'owner',usage:{input_token_details:{audio_tokens:100,text_tokens:0},output_tokens:10}});
+  });
+  try{
+   const response=await createHandler(gate)(buildRequest());
+   assert.equal(response.status,owner?200:503);
+   assert.equal(sends,owner?1:0);
+  }finally{restore();}
+ }
+});

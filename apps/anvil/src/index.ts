@@ -1,9 +1,38 @@
 import { hasSupabaseConfig, supabase } from './forge/supabaseClient';
+import { resolveActiveWorkspaceId as recognitionWorkspace } from './forge/workpiece-context';
 import './scroll/adapter';
 import './features/scroll/scroll-router';
 import { bootTrace } from './boot/boot-trace';
 
 const IRON_MINE_URL = 'https://discord.com/channels/1457026850407841834/1457026850407841837';
+
+// Use the main entry point's client. The separately bundled ASR hook must
+// not initialize another Supabase auth client or refresh timer.
+let usageRequest = 0;
+async function refreshRecognitionUsage() {
+  const request = ++usageRequest;
+  const host = document.querySelector('.asr-topbar');
+  if (!host) return;
+  const balance = host.querySelector<HTMLElement>('[data-recognition-balance]') ?? document.createElement('span');
+  balance.dataset.recognitionBalance = 'true';
+  balance.className = 'text-xs';
+  if (!balance.isConnected) host.appendChild(balance);
+  const workspace = recognitionWorkspace();
+  balance.textContent = balance.title = '';
+  if (!workspace || !hasSupabaseConfig) return;
+  try {
+    const { data, error } = await supabase.schema('tongs').rpc('read_my_anvil_usage', {p_workspace: workspace});
+    if (request !== usageRequest || workspace !== recognitionWorkspace() || error || !data || data.owner) return;
+    const minutes = (ms: number) => (ms / 60000).toLocaleString(undefined, {maximumFractionDigits: 2});
+    balance.textContent = minutes(data.remaining_ms) + ' min left' +
+      (data.notice ? ' · Studio ' + data.notice + '% used' : '');
+    balance.title = minutes(data.used_ms) + ' of ' + minutes(data.included_ms) +
+      ' min used · resets ' + new Date(data.reset_at).toLocaleDateString();
+  } catch { /* Usage availability never controls recording. */ }
+}
+window.addEventListener('focus', refreshRecognitionUsage);
+window.addEventListener('tp:recognition-usage', refreshRecognitionUsage);
+void refreshRecognitionUsage();
 
 bootTrace('index.ts:module-eval:start');
 bootTrace('index.ts:static-imports:done', { scrollAdapter: true, scrollRouter: true });

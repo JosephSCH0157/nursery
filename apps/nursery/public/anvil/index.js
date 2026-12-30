@@ -20021,6 +20021,118 @@ var init_supabaseClient = __esm({
   }
 });
 
+// src/forge/workpiece-context.ts
+function readString(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length ? trimmed : null;
+}
+function normalizeUuid(value) {
+  const str = readString(value);
+  if (!str) return null;
+  return UUID_RE.test(str) ? str.toLowerCase() : null;
+}
+function readLocalStorage(key) {
+  try {
+    return readString(window.localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+}
+function writeLocalStorage(key, value) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+  }
+}
+function getQueryParam(...keys) {
+  try {
+    const q3 = new URLSearchParams(window.location.search || "");
+    for (const key of keys) {
+      const value = readString(q3.get(key));
+      if (value) return value;
+    }
+  } catch {
+  }
+  return null;
+}
+function resolveWorkspaceId() {
+  const fromQuery = normalizeUuid(getQueryParam("workspace_id", "workspaceId", "workspace"));
+  if (fromQuery) return fromQuery;
+  const w3 = window;
+  const fromWindow = normalizeUuid(
+    w3.__forgeWorkspaceId ?? w3.__tpWorkspaceId ?? w3.__forgeWorkspace ?? w3.__tpWorkspace
+  );
+  if (fromWindow) return fromWindow;
+  for (const key of WORKSPACE_STORAGE_KEYS) {
+    const value = normalizeUuid(readLocalStorage(key));
+    if (value) return value;
+  }
+  return null;
+}
+function resolveDirectWorkpieceId() {
+  const fromQuery = normalizeUuid(
+    getQueryParam("workpiece_id", "workpieceId", "workpiece", "cradle_id", "cradleId")
+  );
+  if (fromQuery) return fromQuery;
+  const w3 = window;
+  const fromWindow = normalizeUuid(
+    w3.__forgeWorkpieceId ?? w3.__tpWorkpieceId ?? w3.__forgeCradleId ?? w3.__tpCradleId
+  );
+  if (fromWindow) return fromWindow;
+  for (const key of WORKPIECE_STORAGE_KEYS) {
+    const value = normalizeUuid(readLocalStorage(key));
+    if (value) return value;
+  }
+  return null;
+}
+function loadCachedWorkpiece(workspaceId) {
+  if (!workspaceId) return null;
+  return normalizeUuid(readLocalStorage(`${WORKSPACE_WORKPIECE_PREFIX}${workspaceId}`));
+}
+function parseReadyScriptWorkpieceId(scriptId) {
+  const id = readString(scriptId);
+  if (!id) return null;
+  if (!id.toLowerCase().startsWith("ready:")) return null;
+  const rest = id.slice("ready:".length);
+  const separator = rest.indexOf(":");
+  if (separator <= 0) return null;
+  return normalizeUuid(rest.slice(0, separator));
+}
+function persistActiveWorkpieceFromScriptId(scriptId) {
+  const workpieceId = parseReadyScriptWorkpieceId(scriptId);
+  if (!workpieceId) return null;
+  writeLocalStorage(ACTIVE_WORKPIECE_KEY, workpieceId);
+  const workspaceId = resolveWorkspaceId();
+  if (workspaceId) {
+    writeLocalStorage(`${WORKSPACE_WORKPIECE_PREFIX}${workspaceId}`, workpieceId);
+  }
+  return workpieceId;
+}
+function resolveActiveWorkpieceId() {
+  const direct = resolveDirectWorkpieceId();
+  if (direct) return direct;
+  return loadCachedWorkpiece(resolveWorkspaceId());
+}
+function resolveActiveWorkspaceId() {
+  return resolveWorkspaceId();
+}
+var UUID_RE, WORKSPACE_STORAGE_KEYS, WORKPIECE_STORAGE_KEYS, ACTIVE_WORKPIECE_KEY, WORKSPACE_WORKPIECE_PREFIX;
+var init_workpiece_context = __esm({
+  "src/forge/workpiece-context.ts"() {
+    "use strict";
+    UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    WORKSPACE_STORAGE_KEYS = ["forge_workspace_id_v1", "barstock_workspace_id"];
+    WORKPIECE_STORAGE_KEYS = [
+      "forge_active_workpiece_id_v1",
+      "forge_workpiece_id_v1",
+      "tp_workpiece_id"
+    ];
+    ACTIVE_WORKPIECE_KEY = "forge_active_workpiece_id_v1";
+    WORKSPACE_WORKPIECE_PREFIX = "forge_anvil_recording_workpiece_v1:";
+  }
+});
+
 // src/scroll/scroller.ts
 function shouldLogScrollWrite() {
   if (typeof window === "undefined") return false;
@@ -32405,7 +32517,7 @@ var init_script_doc = __esm({
 });
 
 // src/forge/nursery-mounts.ts
-function readString(value) {
+function readString2(value) {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed.length ? trimmed : null;
@@ -32423,19 +32535,19 @@ function readRegistry() {
 function getActiveWorkspaceId(registry3) {
   for (const key of ACTIVE_WORKSPACE_KEYS) {
     try {
-      const value = readString(localStorage.getItem(key));
+      const value = readString2(localStorage.getItem(key));
       if (value) return value;
     } catch {
     }
   }
-  return readString(registry3?.workspaceId) ?? "default";
+  return readString2(registry3?.workspaceId) ?? "default";
 }
 function getMountEntry(registry3, role) {
   const mounts = Array.isArray(registry3?.mounts) ? registry3?.mounts : [];
   for (const mount of mounts) {
     if (!mount || typeof mount !== "object") continue;
     const entry = mount;
-    if (readString(entry.role) === role) return entry;
+    if (readString2(entry.role) === role) return entry;
   }
   return null;
 }
@@ -32443,12 +32555,12 @@ function buildFallbackVaultKey(workspaceId, role, side = "local") {
   return `mount:${workspaceId ?? "default"}:${role}:${side}`;
 }
 function pickVaultAndHint(role, workspaceId, entry) {
-  const localVaultKey = readString(entry?.local?.vaultKey);
-  const localHint = readString(entry?.local?.hint) ?? void 0;
-  const mirrorVaultKey = readString(entry?.mirror?.vaultKey);
-  const mirrorHint = readString(entry?.mirror?.hint) ?? void 0;
+  const localVaultKey = readString2(entry?.local?.vaultKey);
+  const localHint = readString2(entry?.local?.hint) ?? void 0;
+  const mirrorVaultKey = readString2(entry?.mirror?.vaultKey);
+  const mirrorHint = readString2(entry?.mirror?.hint) ?? void 0;
   const mirrorEnabled = entry?.mirror?.enabled === true;
-  const target = readString(entry?.target);
+  const target = readString2(entry?.target);
   if (role === "recordings" && target === "tongs_cloud") {
     if (!mirrorEnabled) {
       return { localPersistenceExpected: false };
@@ -32503,9 +32615,9 @@ async function getHandleFromVault(key) {
 function getForgeHubOrigin() {
   try {
     const w3 = window;
-    const fromEnv = readString(w3.FORGE_HUB_ORIGIN);
+    const fromEnv = readString2(w3.FORGE_HUB_ORIGIN);
     if (fromEnv) return fromEnv;
-    const fromForgeConfig = readString(w3.__forgeAppOrigin);
+    const fromForgeConfig = readString2(w3.__forgeAppOrigin);
     if (fromForgeConfig) return fromForgeConfig;
   } catch {
   }
@@ -77585,7 +77697,7 @@ var init_recognition_feedback = __esm({
 });
 
 // src/forge/tongs-user-auth.ts
-function readString2(value) {
+function readString3(value) {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed.length ? trimmed : null;
@@ -77603,11 +77715,11 @@ function decodeJwtPayload(token) {
   }
 }
 function isUsableForgeUserAccessToken(token, nowMs3 = Date.now()) {
-  const value = readString2(token);
+  const value = readString3(token);
   if (!value) return false;
   const payload = decodeJwtPayload(value);
   if (!payload) return false;
-  const subject = readString2(payload.sub);
+  const subject = readString3(payload.sub);
   const expiresAt2 = payload.exp;
   return Boolean(subject) && typeof expiresAt2 === "number" && Number.isFinite(expiresAt2) && expiresAt2 > Math.floor(nowMs3 / 1e3) + TOKEN_EXPIRY_SKEW_SECONDS;
 }
@@ -77705,115 +77817,141 @@ var init_active_profile = __esm({
   }
 });
 
-// src/forge/workpiece-context.ts
-function readString3(value) {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed.length ? trimmed : null;
-}
-function normalizeUuid(value) {
-  const str = readString3(value);
-  if (!str) return null;
-  return UUID_RE.test(str) ? str.toLowerCase() : null;
-}
-function readLocalStorage(key) {
-  try {
-    return readString3(window.localStorage.getItem(key));
-  } catch {
-    return null;
+// src/speech/engines/recognition-lease.ts
+function banner(message, action) {
+  let panel = document.getElementById("forge-recognition-status");
+  if (!panel) {
+    panel = document.createElement("aside");
+    panel.id = "forge-recognition-status";
+    panel.setAttribute("role", "status");
+    panel.style.cssText = "position:fixed;bottom:6px;right:8px;z-index:10000;background:#182632;color:white;padding:6px 10px;border-radius:6px;font:14px system-ui;max-width:32ch";
+    (document.querySelector(".asr-topbar") ?? document.body).append(panel);
+    if (panel.parentElement !== document.body) panel.style.position = "static";
+  }
+  panel.textContent = message;
+  if (action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = action[0];
+    button.onclick = () => {
+      button.disabled = true;
+      action[1]();
+    };
+    panel.append(" ", button);
   }
 }
-function writeLocalStorage(key, value) {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-  }
+function recognitionPaused() {
+  banner("Recognition paused. Recording can continue. Choose Timed or Manual to continue scrolling.");
 }
-function getQueryParam(...keys) {
-  try {
-    const q3 = new URLSearchParams(window.location.search || "");
-    for (const key of keys) {
-      const value = readString3(q3.get(key));
-      if (value) return value;
-    }
-  } catch {
-  }
-  return null;
-}
-function resolveWorkspaceId() {
-  const fromQuery = normalizeUuid(getQueryParam("workspace_id", "workspaceId", "workspace"));
-  if (fromQuery) return fromQuery;
-  const w3 = window;
-  const fromWindow = normalizeUuid(
-    w3.__forgeWorkspaceId ?? w3.__tpWorkspaceId ?? w3.__forgeWorkspace ?? w3.__tpWorkspace
-  );
-  if (fromWindow) return fromWindow;
-  for (const key of WORKSPACE_STORAGE_KEYS) {
-    const value = normalizeUuid(readLocalStorage(key));
-    if (value) return value;
-  }
-  return null;
-}
-function resolveDirectWorkpieceId() {
-  const fromQuery = normalizeUuid(
-    getQueryParam("workpiece_id", "workpieceId", "workpiece", "cradle_id", "cradleId")
-  );
-  if (fromQuery) return fromQuery;
-  const w3 = window;
-  const fromWindow = normalizeUuid(
-    w3.__forgeWorkpieceId ?? w3.__tpWorkpieceId ?? w3.__forgeCradleId ?? w3.__tpCradleId
-  );
-  if (fromWindow) return fromWindow;
-  for (const key of WORKPIECE_STORAGE_KEYS) {
-    const value = normalizeUuid(readLocalStorage(key));
-    if (value) return value;
-  }
-  return null;
-}
-function loadCachedWorkpiece(workspaceId) {
-  if (!workspaceId) return null;
-  return normalizeUuid(readLocalStorage(`${WORKSPACE_WORKPIECE_PREFIX}${workspaceId}`));
-}
-function parseReadyScriptWorkpieceId(scriptId) {
-  const id = readString3(scriptId);
-  if (!id) return null;
-  if (!id.toLowerCase().startsWith("ready:")) return null;
-  const rest = id.slice("ready:".length);
-  const separator = rest.indexOf(":");
-  if (separator <= 0) return null;
-  return normalizeUuid(rest.slice(0, separator));
-}
-function persistActiveWorkpieceFromScriptId(scriptId) {
-  const workpieceId = parseReadyScriptWorkpieceId(scriptId);
-  if (!workpieceId) return null;
-  writeLocalStorage(ACTIVE_WORKPIECE_KEY, workpieceId);
-  const workspaceId = resolveWorkspaceId();
-  if (workspaceId) {
-    writeLocalStorage(`${WORKSPACE_WORKPIECE_PREFIX}${workspaceId}`, workpieceId);
-  }
-  return workpieceId;
-}
-function resolveActiveWorkpieceId() {
-  const direct = resolveDirectWorkpieceId();
-  if (direct) return direct;
-  return loadCachedWorkpiece(resolveWorkspaceId());
-}
-function resolveActiveWorkspaceId() {
-  return resolveWorkspaceId();
-}
-var UUID_RE, WORKSPACE_STORAGE_KEYS, WORKPIECE_STORAGE_KEYS, ACTIVE_WORKPIECE_KEY, WORKSPACE_WORKPIECE_PREFIX;
-var init_workpiece_context = __esm({
-  "src/forge/workpiece-context.ts"() {
+var RecognitionLease;
+var init_recognition_lease = __esm({
+  "src/speech/engines/recognition-lease.ts"() {
     "use strict";
-    UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    WORKSPACE_STORAGE_KEYS = ["forge_workspace_id_v1", "barstock_workspace_id"];
-    WORKPIECE_STORAGE_KEYS = [
-      "forge_active_workpiece_id_v1",
-      "forge_workpiece_id_v1",
-      "tp_workpiece_id"
-    ];
-    ACTIVE_WORKPIECE_KEY = "forge_active_workpiece_id_v1";
-    WORKSPACE_WORKPIECE_PREFIX = "forge_anvil_recording_workpiece_v1:";
+    init_supabaseClient();
+    RecognitionLease = class {
+      constructor(workspace) {
+        this.workspace = workspace;
+      }
+      ticket;
+      timer;
+      done = false;
+      onLost;
+      lastUpdate = 0;
+      cancel;
+      async call(action) {
+        const { data, error } = await supabase.schema("tongs").rpc("anvil_session", {
+          p_workspace: this.workspace,
+          p_action: action,
+          p_ticket: this.ticket ?? null
+        });
+        if (error || !data) throw Error("Recognition unavailable");
+        return data;
+      }
+      async start(onLost) {
+        this.onLost = onLost;
+        const { data, error } = await supabase.schema("tongs").rpc("read_my_anvil_usage", { p_workspace: this.workspace });
+        const usage = data;
+        if (error?.code === "PGRST202" && !this.done) return;
+        if (error || !usage || this.done) throw Error("Recognition unavailable");
+        if (usage.owner) return;
+        if (usage.remaining_ms <= 0) throw Error("No recognition time remains");
+        let offer = await this.call("join");
+        if (this.done) {
+          this.ticket = offer.ticket;
+          if (this.ticket) await this.call("leave");
+          return;
+        }
+        if (offer.state === "full") {
+          await this.confirm("Recognition is busy.", "Wait for a slot", 6e4);
+          offer = await this.call("wait");
+        }
+        this.ticket = offer.ticket;
+        if (this.done && this.ticket) await this.call("leave");
+        if (!this.ticket || this.done) throw Error("No slot available");
+        while (!this.done && offer.state === "waiting") {
+          banner("Waiting for recognition. No minutes used.", ["Leave queue", () => this.stop()]);
+          await new Promise((resolve) => window.setTimeout(resolve, 2e3));
+          if (this.done) throw Error("Queue cancelled");
+          offer = await this.call("poll");
+        }
+        if (offer.state === "offered") {
+          await this.confirm("Recognition is available.", "Accept", Date.parse(offer.expires) - Date.now());
+          offer = await this.call("accept");
+        }
+        if (this.done || offer.state !== "active") throw Error("Slot expired");
+        document.getElementById("forge-recognition-status")?.remove();
+        window.dispatchEvent(new Event("tp:recognition-usage"));
+        this.timer = window.setInterval(async () => {
+          try {
+            const result = await this.call("renew");
+            if (result.state !== "active") throw Error();
+          } catch {
+            if (!this.done) onLost();
+          }
+        }, 3e4);
+      }
+      confirm(text, label, ms) {
+        return new Promise((resolve, reject) => {
+          const timeout = window.setTimeout(() => reject(Error("Offer expired")), Math.max(0, ms));
+          this.cancel = () => {
+            window.clearTimeout(timeout);
+            reject(Error("Cancelled"));
+          };
+          banner(text, [label, () => {
+            window.clearTimeout(timeout);
+            resolve();
+          }]);
+        });
+      }
+      attach(form) {
+        if (this.ticket) form.set("anvil_session_ticket", this.ticket);
+      }
+      async acknowledge(operation) {
+        for (const delay of [0, 500, 2e3]) {
+          if (delay) await new Promise((resolve) => window.setTimeout(resolve, delay));
+          try {
+            const { data, error } = await supabase.schema("tongs").rpc("ack_anvil_result", { p_operation: operation });
+            if (!error && data === true) {
+              if (Date.now() - this.lastUpdate > 15e3) {
+                this.lastUpdate = Date.now();
+                window.dispatchEvent(new Event("tp:recognition-usage"));
+              }
+              return;
+            }
+          } catch {
+          }
+        }
+        if (!this.done) this.onLost?.();
+      }
+      stop() {
+        if (this.done) return;
+        this.done = true;
+        this.cancel?.();
+        window.clearInterval(this.timer);
+        if (this.ticket) void this.call("leave").catch(() => void 0);
+        document.getElementById("forge-recognition-status")?.remove();
+      }
+    };
   }
 });
 
@@ -79287,6 +79425,7 @@ var init_whisper_bridge = __esm({
     init_active_profile();
     init_recorderRegistry();
     init_workpiece_context();
+    init_recognition_lease();
     init_workpiece_commit();
     WhisperBridgeHttpError = class extends Error {
       status;
@@ -79318,6 +79457,7 @@ var init_whisper_bridge = __esm({
     MIN_CHUNK_SIZE_BYTES = 2048;
     MAX_CONSECUTIVE_UNSUPPORTED_AUDIO_ERRORS = 3;
     WhisperBridgeRecognizer = class {
+      lease;
       listeners = /* @__PURE__ */ new Map();
       route;
       lang;
@@ -79885,13 +80025,39 @@ var init_whisper_bridge = __esm({
         dispatchAiActivity(detail);
       }
       async start() {
-        if (this.running) return;
+        if (this.running || this.lease) return;
         if (typeof MediaRecorder === "undefined") {
           throw new Error("MediaRecorder not available");
         }
         if (typeof window.__tpMic?.requestMic !== "function") {
           throw new Error("Microphone API not available");
         }
+        const workspace = resolveActiveWorkspaceId();
+        if (workspace) {
+          const lease = this.lease = new RecognitionLease(workspace);
+          try {
+            await lease.start(() => {
+              this.stop();
+              recognitionPaused();
+            });
+          } catch {
+            if (this.lease === lease) {
+              this.stop();
+              recognitionPaused();
+            }
+            return;
+          }
+          if (this.lease !== lease) return;
+        }
+        const activeLease = this.lease;
+        try {
+          await this.startRecognitionCapture(activeLease);
+        } catch (error) {
+          if (activeLease && this.lease === activeLease) this.stop();
+          throw error;
+        }
+      }
+      async startRecognitionCapture(activeLease) {
         this.zeroByteChunkStreak = 0;
         this.switchedToRawCapture = false;
         this.flowProbeLogged = false;
@@ -79929,6 +80095,7 @@ var init_whisper_bridge = __esm({
           capture: activeProfile?.capture || null,
           preferRawForAsr
         });
+        if (activeLease !== this.lease) return;
         {
           const runMeta = this.readRunMeta();
           try {
@@ -79967,6 +80134,10 @@ var init_whisper_bridge = __esm({
         this.logTrackState("capture-start", captureStream);
         const flowSource = preferRawForAsr ? "raw-capture" : "processed-capture";
         const flow = await this.probeAudioFlow(captureStream, flowSource);
+        if (activeLease !== this.lease) {
+          captureStream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         if (!preferRawForAsr && flow && flow.rms === 0 && flow.peak === 0) {
           const switched = await this.switchToRawCaptureStream("probe_zero_energy");
           if (switched && this.recorderStream) {
@@ -79975,6 +80146,10 @@ var init_whisper_bridge = __esm({
         }
         this.recorderStream = captureStream;
         await this.startCaptureAnalyser(captureStream);
+        if (activeLease !== this.lease) {
+          captureStream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         const mimeType = chooseMimeType();
         this.recorderMimeType = mimeType;
         this.transcriptWindow = [];
@@ -80001,6 +80176,8 @@ var init_whisper_bridge = __esm({
         this.emit("start", { source: SOURCE, timestamp: nowTs() });
       }
       stop() {
+        this.lease?.stop();
+        this.lease = void 0;
         if (!this.recorder && !this.running) return;
         this.running = false;
         this.generation += 1;
@@ -80505,6 +80682,8 @@ var init_whisper_bridge = __esm({
               this.consecutiveUnsupportedAudioErrors = 0;
               this.logRecoveredChunkViaServerFallback(payload, next.seq);
               this.handleTranscript(payload, next.seq);
+              const receipt = payload.recognition_receipt;
+              if (receipt) void this.lease?.acknowledge(receipt);
             } catch (error) {
               const staleDropReason = this.getStaleDropReason(requestGeneration);
               if (staleDropReason || this.isAbortError(error)) {
@@ -80728,6 +80907,7 @@ var init_whisper_bridge = __esm({
         const promptLength = 0;
         form.set("asr_lane", this.asrLane);
         form.set("request_seq", String(seq));
+        this.lease?.attach(form);
         form.set("user_access_token", accessToken);
         const workspaceId = resolveActiveWorkspaceId();
         const workpieceId = resolveActiveWorkpieceId();
@@ -80841,6 +81021,10 @@ var init_whisper_bridge = __esm({
           }
         }
         if (!response.ok || payload.ok === false) {
+          if (payload.code === "recognition_limit_reached" || payload.code === "recognition_unavailable") {
+            this.stop();
+            recognitionPaused();
+          }
           if (shouldLogLevel(1)) {
             try {
               console.warn("[whisper-bridge] request failed", {
@@ -107904,6 +108088,7 @@ var init_topbar_asr = __esm({
         this.chip.textContent = "ASR: off";
         wrap.appendChild(this.chip);
         host.appendChild(wrap);
+        window.dispatchEvent(new Event("tp:recognition-usage"));
         const renderState = (rawState) => {
           const st = String(rawState || "").toLowerCase();
           const map = {
@@ -113408,15 +113593,15 @@ function ensureEmptyBanner() {
     const viewer2 = document.getElementById("viewer");
     if (!scriptEl || !viewer2) return;
     const anyLines = !!scriptEl.querySelector(".line");
-    const banner = viewer2.querySelector(".empty-msg");
-    if (!anyLines && !banner) {
+    const banner2 = viewer2.querySelector(".empty-msg");
+    if (!anyLines && !banner2) {
       const el = document.createElement("div");
       el.className = "empty-msg";
       el.textContent = "Paste text in the editor to begin\u2026";
       viewer2.appendChild(el);
     }
-    if (anyLines && banner) {
-      banner.remove();
+    if (anyLines && banner2) {
+      banner2.remove();
     }
   } catch {
   }
@@ -122148,10 +122333,35 @@ var init_index_app = __esm({
 
 // src/index.ts
 init_supabaseClient();
+init_workpiece_context();
 init_adapter();
 init_scroll_router();
 init_boot_trace();
 var IRON_MINE_URL = "https://discord.com/channels/1457026850407841834/1457026850407841837";
+var usageRequest = 0;
+async function refreshRecognitionUsage() {
+  const request = ++usageRequest;
+  const host = document.querySelector(".asr-topbar");
+  if (!host) return;
+  const balance = host.querySelector("[data-recognition-balance]") ?? document.createElement("span");
+  balance.dataset.recognitionBalance = "true";
+  balance.className = "text-xs";
+  if (!balance.isConnected) host.appendChild(balance);
+  const workspace = resolveActiveWorkspaceId();
+  balance.textContent = balance.title = "";
+  if (!workspace || !hasSupabaseConfig) return;
+  try {
+    const { data, error } = await supabase.schema("tongs").rpc("read_my_anvil_usage", { p_workspace: workspace });
+    if (request !== usageRequest || workspace !== resolveActiveWorkspaceId() || error || !data || data.owner) return;
+    const minutes = (ms) => (ms / 6e4).toLocaleString(void 0, { maximumFractionDigits: 2 });
+    balance.textContent = minutes(data.remaining_ms) + " min left" + (data.notice ? " \xB7 Studio " + data.notice + "% used" : "");
+    balance.title = minutes(data.used_ms) + " of " + minutes(data.included_ms) + " min used \xB7 resets " + new Date(data.reset_at).toLocaleDateString();
+  } catch {
+  }
+}
+window.addEventListener("focus", refreshRecognitionUsage);
+window.addEventListener("tp:recognition-usage", refreshRecognitionUsage);
+void refreshRecognitionUsage();
 bootTrace("index.ts:module-eval:start");
 bootTrace("index.ts:static-imports:done", { scrollAdapter: true, scrollRouter: true });
 try {

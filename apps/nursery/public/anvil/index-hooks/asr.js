@@ -3165,6 +3165,7 @@ var AsrTopbar = class {
     this.chip.textContent = "ASR: off";
     wrap.appendChild(this.chip);
     host.appendChild(wrap);
+    window.dispatchEvent(new Event("tp:recognition-usage"));
     const renderState = (rawState) => {
       const st = String(rawState || "").toLowerCase();
       const map = {

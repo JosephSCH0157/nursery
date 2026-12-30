@@ -797,14 +797,23 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
         let deliveryReceipt: string | undefined;
         let workerMs: number;
         try {
-          const allowance = await ownerCostGate.rpc("read_anvil_operating_allowance", {
-            p_workspace: attribution.workspaceId,
-            p_project: attribution.workpieceId,
+          const scope = {
             p_user_id: userId,
             p_financial_environment: financialEnvironment,
             p_runtime_environment: runtimeEnvironment,
             p_model: requestSttModel,
+          };
+          let allowance = await ownerCostGate.rpc("read_anvil_operating_allowance", {
+            ...scope, p_workspace: attribution.workspaceId, p_project: attribution.workpieceId,
           });
+          // During the held migration window 471 exposes only the four-argument
+          // RPC. Only a database-confirmed platform owner may use that contract.
+          if (allowance.error?.code === "PGRST202") {
+            const previous = await ownerCostGate.rpc("read_anvil_operating_allowance", scope);
+            if (!previous.error && (previous.data as {funding_basis?: string} | null)?.funding_basis === "platform_owner") {
+              allowance = previous;
+            }
+          }
           const terms = allowance.data as { platform_budget_id?: unknown; account_budget_id?: unknown; funding_basis?: unknown; reservation_contract?: unknown; period_id?: unknown } | null;
           if (requestSttModel === ANVIL_MINI_MODEL && (prompt || terms?.reservation_contract !== ANVIL_RESERVATION_CONTRACT)) {
             throw new Error("Approved Anvil single-block allowance required.");

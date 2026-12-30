@@ -17,13 +17,24 @@ export function offer({priceCents,minutes,feesMicros,asrMicrosPerMinute=3000,cre
 
 // Delayed invoice evidence belongs to original operating time. A revision
 // supersedes the preceding estimate for reporting only.
-export function baseline(rows,boundaries=[]) {
+export function baseline(rows,boundaries=[],environment) {
+ assert.ok(['test','live'].includes(environment),'explicit financial environment required');
+ const phases=['beta','commercial'];
+ let last=-Infinity;
+ for(const [i,b] of boundaries.entries()){
+  const time=Date.parse(b.effective_at);
+  assert.ok(b.phase===phases[i]&&Number.isFinite(time)&&time>last,'invalid phase order');
+  last=time;
+ }
  const result=Object.fromEntries(['pre-beta','beta','commercial'].map(s=>[s,
    {expenseMicros:0,usageUnits:0,transferBytes:0,processingMs:0,events:0}]));
  const latest=new Map();
  for(const row of rows){
   if(row.classification==='fixture')continue;
   const r=row.evidence;
+  assert.ok(['test','live'].includes(r.environment),'missing financial environment');
+  if(r.environment!==environment)continue;
+  if(r.attempt && r.recognition!=='journal_recognized')continue;
   const key=r.attempt?JSON.stringify([r.attempt,r.component]):row.source_key;
   assert.ok(key);
   const previous=latest.get(key);
@@ -51,11 +62,19 @@ export function baseline(rows,boundaries=[]) {
 // supplier line-item scope avoids attributing unrelated model costs to ASR.
 export function reconcile(evidence,scope,internal){
  const matches=b=>b.project_id===scope.project && b.api_key_id===scope.key &&
-   b.evidence.start_time===scope.start && b.evidence.end_time===scope.end;
+   b.evidence.start_time>=scope.start && b.evidence.end_time<=scope.end;
  assert.ok(scope.project && scope.key && scope.model && scope.line && scope.start<scope.end);
  const costs=evidence.costBuckets.filter(b=>matches(b)&&b.line_item===scope.line);
  const usage=evidence.usageBuckets.filter(b=>matches(b)&&b.model===scope.model&&b.evidence.operation_kind==='audio_transcriptions');
- if(!costs.length||!usage.length)return {status:'missing evidence'};
+ const complete=rows=>{
+  let cursor=scope.start;
+  for(const {evidence:e} of rows.sort((a,b)=>a.evidence.start_time-b.evidence.start_time)){
+   if(e.start_time!==cursor||e.end_time<=cursor)return false;
+   cursor=e.end_time;
+  }
+  return cursor===scope.end;
+ };
+ if(!complete(costs)||!complete(usage))return {status:'missing evidence',operatorReview:true};
  const sum=(rows,get)=>rows.reduce((v,b)=>amount(v+amount(get(b))),0);
  const delta={micros:sum(costs,b=>b.amount_micros)-amount(internal.micros),
    requests:sum(usage,b=>b.request_count)-amount(internal.requests),
@@ -79,11 +98,11 @@ export function notificationSink(events,canManage){
 
 // Return an operator preview only. The caller must supply canonical opening
 // balances. Counters can start at zero while real exposure stays intact.
-export function previewBeta({rows,effectiveAt,opening,boundaries=[]}){
+export function previewBeta({rows,effectiveAt,opening,boundaries=[],environment}){
  assert.equal(boundaries.length,0,'a reporting transition already exists');
  assert.ok(Number.isFinite(Date.parse(effectiveAt)));
  for(const key of ['storageBytes','outstandingMicros','reservedUnits','creditUnits'])amount(opening[key]);
- const before=baseline(rows),after=baseline(rows,[{phase:'beta',effective_at:effectiveAt}]);
+ const before=baseline(rows,[],environment),after=baseline(rows,[{phase:'beta',effective_at:effectiveAt}],environment);
  return {before,after,opening:structuredClone(opening),effectiveAt,previewOnly:true};
 }
 
