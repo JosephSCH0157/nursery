@@ -44,7 +44,11 @@ test('history, surface, protected rows and post-activation drift all stop the st
   switch($column){
    'version' {1..($expected-[int]($case -eq 'history'))|ForEach-Object {@{version=$_}}}
    'protected' {@{protected=if($case -eq 'protected'){'b'*64}else{'a'*64}}}
-   'surface' {@{surface=if($case -eq 'surface'){'x'}elseif($expected -eq 471){'0f6787e59921387d560bea61a537d4cff49537e2aed5b6cb2606e71077f1419d'}else{'4fb09b15766d6e0f6d58d6f346d3fbd4bf4fc1b58113b0519cd392cfe22e2825'}}}
+   'surface' {@{surface=if($case -eq 'surface'){'x'}
+       elseif($case -eq 'inactiveBaseline'){'0f6787e59921387d560bea61a537d4cff49537e2aed5b6cb2606e71077f1419d'}
+       elseif($expected -eq 471){'6afb685073a3b121a17cfa1b15bb73fb74adc917b64c1401d7bb46b3328c7114'}
+       elseif($case -eq 'lostPolicies'){'4fb09b15766d6e0f6d58d6f346d3fbd4bf4fc1b58113b0519cd392cfe22e2825'}
+       else{'138b762f164d68bf2744129b2c23c725036c1227a19b8fd130a198885b89271b'}}}
    'ok' {@{ok='1'}}
    'inactive' {@{inactive=[int]($case -ne 'active')}}
    default {throw 'unknown projection'}
@@ -53,7 +57,7 @@ test('history, surface, protected rows and post-activation drift all stop the st
  function Invoke-ForgeSupabaseCli {return 'offline'}
  function Assert-ForgeSupabaseDryRunPlan {return $true}
  ${fn.replaceAll('$PSScriptRoot','scripts')}
- foreach($case in 'history','protected','surface','active','good'){
+ foreach($case in 'history','protected','surface','inactiveBaseline','lostPolicies','active','good'){
   $failed=$false
   try {Test-Anvil472State 471 $true; Test-Anvil472State 472 $false}
   catch {if($_.Exception.Message -notmatch 'Unexpected hosted|Protected state|Accounting dependency|Unexpected exposure'){throw};$failed=$true}

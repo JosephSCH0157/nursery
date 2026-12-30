@@ -39,3 +39,16 @@ This decision leaves all financial activation, spending, backfills, outbound del
 4. Only after approval, invoke the named entry with `-Stage 472 -Candidate <reviewed HEAD> -Action Preflight`. Require managed credentials, pinned CLI and project, historical marker, every prior version, exact dependency projection, owner/Test controls, protected row digest including Storage metadata, no waiting locks and precisely one file in the dry run. Review the private preflight receipt. Resolve any differences before proceeding. The receipt is exclusive and valid for one hour.
 5. In the same window use the same entry and identity with `-Action Apply -Authorization APPLY-ANVIL-472-5af0f120`. It repeats checks and revalidates staged files before exclusively claiming the window. The migration changes RPCs, grants and observation triggers immediately. No terms, sponsors, periods, sessions, capacity, reporting boundary or allowance is seeded.
 6. Automatic postflight requires exact history through 472, successor projection including functions, ACLs, RLS and triggers, unchanged protected data, owner/Test controls, no wholesale column access and all nine new tables empty. Preserve the verified receipt. If dispatch or verification is uncertain, freeze further writes and use only the read-only `-Action PostVerify` to reconcile a consumed window. Never replay or repair history. A forward correction requires a separate decision. No restoration, H444 reopening or general release.
+
+## Linked fingerprint reconciliation · 2026-12-30
+
+The original entry stopped before dispatch. The canonical inventory now pins exactly 472. The linked predecessor had 1,269 projected entries compared with 1,254 in B1. Of those, 1,253 entries matched byte for byte. The only function difference was eight carriage returns in the body of `has_workspace_role(uuid,text[])`. After CRLF normalization the complete function definition matched. All fifteen additional policies were `forge_account_admission_required_v1`, restrictive for ALL on authenticated with both USING and WITH CHECK enforcing `tongs.current_request_is_admitted()`. Test mode and the admitted platform owner were verified separately.
+
+The [offline projection](../../scripts/lib/anvil-472-historical-projection.sql) replaces only the final SELECT of the isolated surface query. It models these exact additions and the historical body encoding in memory. It never runs against the hosted project. Both generated lanes reproduced the observed linked digest before 472 and agreed on the predicted digest after 472.
+
+| Linked state | Required unmodified query SHA-256 |
+| --- | --- |
+| 471 | `6afb685073a3b121a17cfa1b15bb73fb74adc917b64c1401d7bb46b3328c7114` |
+| 472 | `138b762f164d68bf2744129b2c23c725036c1227a19b8fd130a198885b89271b` |
+
+The hosted query itself is unchanged. Both pins require the admission policies to remain in place. The B1 proof, SQL and application are unchanged. The revised mechanism requires independent review and exact owner binding before use.

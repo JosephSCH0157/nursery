@@ -69,7 +69,7 @@ function Test-Anvil472State([int]$expected,[bool]$dryRun) {
   $digest=(Read-InspectionRows $sql 'protected').protected
   if ($digest -cnotmatch '^[a-f0-9]{64}$' -or ($ExpectedProtectedSha256 -and $ExpectedProtectedSha256 -cne $digest)) { throw 'Protected state changed. Stop for reconciliation.' }
   $surface="set search_path=pg_catalog;"+(Get-Content -Raw "$PSScriptRoot/lib/anvil-472-surface.sql")
-  $pin=if($expected -eq 471){'0f6787e59921387d560bea61a537d4cff49537e2aed5b6cb2606e71077f1419d'}else{'4fb09b15766d6e0f6d58d6f346d3fbd4bf4fc1b58113b0519cd392cfe22e2825'}
+  $pin=if($expected -eq 471){'6afb685073a3b121a17cfa1b15bb73fb74adc917b64c1401d7bb46b3328c7114'}else{'138b762f164d68bf2744129b2c23c725036c1227a19b8fd130a198885b89271b'}
   if ((Read-InspectionRows $surface 'surface').surface -cne $pin){throw 'Accounting dependency, grant or policy drift.'}
   $control=@'
 select (tongs._platform_owner_entitled('42c3de1d-bd24-41fe-abd9-640f17518b2c')
