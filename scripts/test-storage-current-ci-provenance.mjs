@@ -18,10 +18,10 @@ test('current admission changes only the 471 body pin and rejects drift',()=>{
  assert.throws(()=>currentAdmissionSql(root,{...pinned,blobs}),assert.AssertionError);
  assert.throws(()=>currentAdmissionSql(root,{...pinned,repositoryMigrations:pinned.repositoryMigrations.slice(0,-1)}),assert.AssertionError);
 });
-test('current CI requires the exact approved 471-source/58-baseline inventory',()=>{
- assert.equal(versions.length,58);
- assert.equal(valid.head,'20261230022736');
- assert.deepEqual(validateRepositoryStorageCiProvenance(root,valid),{scope:'current-repository',head:valid.head,baselineVersionCount:58,repositoryMigrationCount:471});
+test('current CI requires the exact approved 472-source/59-baseline inventory',()=>{
+ assert.equal(versions.length,59);
+ assert.equal(valid.head,'20261230112521');
+ assert.deepEqual(validateRepositoryStorageCiProvenance(root,valid),{scope:'current-repository',head:valid.head,baselineVersionCount:59,repositoryMigrationCount:472});
 });
 for(const [name,changed] of [
  ['historical marker',{...valid,lineage:'historical-v1'}],

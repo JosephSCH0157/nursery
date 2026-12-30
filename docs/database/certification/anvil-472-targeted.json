@@ -1,0 +1,30 @@
+{
+  "source": "15a49ae56b1dc10bd4c09d42aa8266399ba738f7",
+  "predecessor": "384ab3e8c56384144b5c0083f7582a04d37df024",
+  "migration": "5af0f120021f4f045575d0bd9c523167d8befa7d6a57b6c1966d8f365a5c4c22",
+  "lanes": [
+    {
+      "lane": "permissive",
+      "pre": "0f6787e59921387d560bea61a537d4cff49537e2aed5b6cb2606e71077f1419d",
+      "post": "4fb09b15766d6e0f6d58d6f346d3fbd4bf4fc1b58113b0519cd392cfe22e2825",
+      "prior": "f984373a8405c97bbfb82464ab6dd055f28aae816fe45c369b7b261acf4ae09c",
+      "catalog": "b2b98844dcb985d3d85eab68b728e97e9afe5e85891f1a35dd4161137c04b930",
+      "delta": "fd19f6e021aae16968a2a04f11c69a8bee4dd690462590177289d0246424a3d6",
+      "changes": 209,
+      "count": 17367,
+      "removedVerified": 4
+    },
+    {
+      "lane": "restrictive",
+      "pre": "0f6787e59921387d560bea61a537d4cff49537e2aed5b6cb2606e71077f1419d",
+      "post": "4fb09b15766d6e0f6d58d6f346d3fbd4bf4fc1b58113b0519cd392cfe22e2825",
+      "prior": "f984373a8405c97bbfb82464ab6dd055f28aae816fe45c369b7b261acf4ae09c",
+      "catalog": "b2b98844dcb985d3d85eab68b728e97e9afe5e85891f1a35dd4161137c04b930",
+      "delta": "fd19f6e021aae16968a2a04f11c69a8bee4dd690462590177289d0246424a3d6",
+      "changes": 209,
+      "count": 17367,
+      "removedVerified": 4
+    }
+  ],
+  "completedAt": "2026-12-30T15:31:14.189Z"
+}

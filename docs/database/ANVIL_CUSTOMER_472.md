@@ -1,0 +1,41 @@
+# Anvil customer accounting · 472 only
+
+**HOLD.** Prepared for a single owner decision. No hosted state was read or changed for this review. This document records a proposed exception to Database Operations §§3 and 6 confined to the identity below. It grants no authority.
+
+| Binding | Value |
+| --- | --- |
+| Project | `wtvdjndyxegudufrompx` |
+| Installed lineage required | historical-v1, exact 471 entries through `20261230022736` |
+| Only pending file | [20261230112521_anvil_customer_accounting.sql](../../supabase/migrations/20261230112521_anvil_customer_accounting.sql) |
+| SHA-256 | `5af0f120021f4f045575d0bd9c523167d8befa7d6a57b6c1966d8f365a5c4c22` |
+| One use | `APPLY-ANVIL-472-5af0f120` |
+| Tested implementation | `15a49ae56b1dc10bd4c09d42aa8266399ba738f7` |
+| Release candidate | Exact clean codex/development HEAD identified in the accompanying report and recorded in both receipts |
+| Procedure | [PowerShell entry](../../scripts/invoke-anvil-472-release.ps1), [prefix](../../scripts/prepare-anvil-472-prefix.mjs), [gate](../../scripts/verify-anvil-472-release.mjs) |
+
+## Single proposed decision
+
+> I approve the identified release commit, the exact SHA-256 above, and the 472-only targeted amendment. I accept that a disposable reconstruction can differ from historical production. I authorize fresh recovery qualification, hosted preflight, one application of APPLY-ANVIL-472-5af0f120 on wtvdjndyxegudufrompx and mandatory post-verification only if all checks pass. Joe retains recovery and restore authority. A full restore could roll back unrelated transactions and backups exclude Storage bodies. No restore is authorized. Stop on any unexplained discrepancy or uncertain dispatch.
+
+This decision leaves all financial activation, spending, backfills, outbound delivery, Beta transitions, deployments and the production hold unchanged. No historical acquisition material is needed. Never use an earlier stage's authorization.
+
+## Independent review of the seven phases
+
+| Phase | Evidence and disposition |
+| --- | --- |
+| 1. Policy and unit economics | Separate Henry and Anvil budgets. Model 360 / 1,200 / 2,400 monthly minutes and triple at quarterly renewal. Founder benefits match. [Cost worksheet](../billing/ANVIL_CUSTOMER_ACCOUNTING_CANDIDATE.md) shows remaining cost headroom, not an established 10% margin. No approved commercial terms. |
+| 2. Wholesale confidentiality | Funding and Hammer projections restrict fields. Direct grants, RPC execution and RLS tested in both modes. Hosted PostgREST behavior remains to be checked separately. |
+| 3. Admission and dispatch | Recheck workspace role, payer, project, current Test/Live scope, paid evidence, session and budget. Preserve the admitted owner's independent route. The pre-472 server fallback is confined to a verified owner. |
+| 4. Lifecycle and usage | Fenced refresh, duplicate invoices, upgrades, renewal and expiration tested. Concurrent members reserve shared duration before dispatch. Acknowledged usable results settle once. Unknown outcomes preserve supplier exposure. Usage appears in Subscriptions and Anvil. In-app thresholds are 75/90/100. Email eligibility at 90/100 is exercised with an offline sink. Actual transport and monitoring remain outstanding. |
+| 5. Storage | Durable abandoned objects remain counted. Unfinished saves and uncertain generations require review. No deletion or occupancy reset. |
+| 6. Financial verification and reporting | Two authenticated SQL identities and independent browser recorder tests. Reporting separates environments and attributes late charges to the original period. No Beta switch. Review genuine invoices manually before external Beta and automate matching before launch. Observe genuine productions as available, without an episode-count condition. |
+| 7. Capacity and continuity | Bounded queue, explicit confirmation within 60 seconds, no audio queued. Synthetic capture continued through exhaustion. Linux worker conversions showed loss with two synchronized streams. No admission limit established. Measure representative loads with proposed 25% headroom before recommending a limit. External Beta remains Joe's decision. |
+
+## Evidence and operating sequence
+
+1. Review the [paired results](certification/anvil-472-targeted.json) and [runner](../../scripts/test-anvil-customer-linux.mjs) against the tested implementation. CLI 2.84.2, B1 with 58 installed versions before and 59 after. Both lanes require identical full catalog entries, 17,175 before and 17,367 after, 209 new or changed entries, zero removals, successful functional checks and four verified container removals per lane. These checks establish generated B1 behavior. They cannot establish the actual hosted predecessor or reproduce every historical condition.
+2. Use a quiet window with writes quiesced. Confirm application compatibility with narrowed customer responses and the existing owner route. Use an owner-only directory under `.git/forge-private-evidence/anvil-472`. Never commit private receipts. The common identity fields are candidate, projectRef, version, migrationSha256 and window, all strings. An independent reviewer must issue `independent-<candidate>.json` with identity, reviewer `/root/linux_review`, reviewedAt, verdict `APPROVED_472_ONLY` and the canonical proofSha256. Record the actual owner decision in `<window>-owner.json` with identity, owner Joe, approvedAt and decision `APPROVE_TARGETED_472_ONLY`. The decision is valid for 24 hours. Never synthesize approval.
+3. Qualify new dashboard evidence under the existing v1 recovery policy. Preserve dashboard.png, recovery.json and custody.json. Bind the recovery approval reference to the window followed by a colon and the complete migration hash. Both recovery roles are Joe. The inspection must be within 24 hours, backup within 48 hours. Custody records observedAt matching verified_at, imageSha256, storageBodiesExcluded true and restoreAuthorized false.
+4. Only after approval, invoke the named entry with `-Stage 472 -Candidate <reviewed HEAD> -Action Preflight`. Require managed credentials, pinned CLI and project, historical marker, every prior version, exact dependency projection, owner/Test controls, protected row digest including Storage metadata, no waiting locks and precisely one file in the dry run. Review the private preflight receipt. Resolve any differences before proceeding. The receipt is exclusive and valid for one hour.
+5. In the same window use the same entry and identity with `-Action Apply -Authorization APPLY-ANVIL-472-5af0f120`. It repeats checks and revalidates staged files before exclusively claiming the window. The migration changes RPCs, grants and observation triggers immediately. No terms, sponsors, periods, sessions, capacity, reporting boundary or allowance is seeded.
+6. Automatic postflight requires exact history through 472, successor projection including functions, ACLs, RLS and triggers, unchanged protected data, owner/Test controls, no wholesale column access and all nine new tables empty. Preserve the verified receipt. If dispatch or verification is uncertain, freeze further writes and use only the read-only `-Action PostVerify` to reconcile a consumed window. Never replay or repair history. A forward correction requires a separate decision. No restoration, H444 reopening or general release.

@@ -10,7 +10,10 @@ export function currentAdmissionSql(root, pinned) {
   const {contract} = readAdmissionSuccessor(root);
   const frozen = readFileSync(join(root, contract.executionContract));
   assert.equal(digest(frozen), contract.executionContractSha256);
-  const migration = pinned.repositoryMigrations.at(-1);
+  const candidate = pinned.repositoryMigrations.at(-1);
+  assert.equal(candidate.version, '20261230112521');
+  assert.equal(digest(pinned.blobs.get(candidate.path)), '5af0f120021f4f045575d0bd9c523167d8befa7d6a57b6c1966d8f365a5c4c22');
+  const migration = pinned.repositoryMigrations.at(-2);
   assert.equal(migration.version, '20261230022736');
   const source = pinned.blobs.get(migration.path);
   assert.equal(digest(source), '79513527a8ba8f11afba3c593ca73db3916193155a449e5b714b9c6523b77ce8');
