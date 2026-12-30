@@ -248,6 +248,13 @@ test("Netlify whisper function matches direct handler output", async () => {
   assert.deepEqual(deployedJson, directJson);
 });
 
+test("Netlify rejects missing or unknown runtime before paid dispatch", async () => {
+  for (const context of [undefined, "unknown"]) {
+    const result = await anvilWhisperFunction(new Request("https://example.invalid/anvil", { method:"POST" }), {deploy:{context}});
+    assert.equal(result.status, 503);
+  }
+});
+
 test("createAnvilWhisperHandler does not hide a second paid OpenAI submission behind FFmpeg fallback", async () => {
   const ffmpegServer = await startForgeFfmpegStub({
     responseBody: syntheticWav(),
