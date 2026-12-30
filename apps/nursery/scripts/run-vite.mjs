@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import childProcess from "node:child_process";
+import { configureAnvilWorker } from "./anvil-dev-worker.mjs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -34,4 +35,5 @@ if (process.platform === "win32") {
 }
 
 const viteCliPath = path.join(path.dirname(vitePackageJsonPath), "bin", "vite.js");
+await configureAnvilWorker();
 await import(pathToFileURL(viteCliPath).href);

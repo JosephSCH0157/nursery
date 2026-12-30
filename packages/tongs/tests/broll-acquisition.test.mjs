@@ -68,6 +68,25 @@ test("Tongs derives MediaRecorder-style WebM duration from streamed packet times
   }finally{await rm(dir,{recursive:true,force:true});}
 });
 
+test("audio-only browser WebM requires real audio packets and rejects mixed video", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "forge-webm-audio-"));
+  try {
+    const path = join(dir, "recording.webm");
+    await run("ffmpeg", ["-v","error","-f","lavfi","-i","sine=frequency=880:duration=1","-c:a","libopus","-f","webm","-live","1","-y",path]);
+    const bytes = new Uint8Array(await readFile(path));
+    const audio = await inspectBrollMedia(bytes, "audio");
+    assert.equal(audio.mimeType, "audio/webm");
+    assert.equal(audio.hasAudioStream, true);
+    assert.equal(audio.hasVideoStream, false);
+    assert.ok(audio.durationMs >= 900 && audio.durationMs < 1200);
+    await assert.rejects(() => inspectBrollMedia(bytes, "video"), /metadata_invalid/);
+    await assert.rejects(() => inspectBrollMedia(bytes.slice(0, 8), "audio"));
+    await run("ffmpeg", ["-v","error","-f","lavfi","-i","color=s=64x64:d=1","-f","lavfi","-i","sine=duration=1","-c:v","libvpx-vp9","-c:a","libopus","-y",path]);
+    const mixed = new Uint8Array(await readFile(path));
+    await assert.rejects(() => inspectBrollMedia(mixed, "audio"), /metadata_invalid/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test("Tongs rejects unreadable WebM even when its signature bytes are present",async()=>{
   await assert.rejects(
     ()=>inspectBrollMedia(new Uint8Array([0x1a,0x45,0xdf,0xa3,0x00,0x00]),"video"),

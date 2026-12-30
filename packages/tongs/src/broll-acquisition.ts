@@ -81,7 +81,11 @@ async function withTempMedia<T>(bytes: Uint8Array, extension: string, budget:Nat
 export async function inspectBrollMedia(bytes: Uint8Array, expected: "video" | "poster" | "audio", signal?:AbortSignal): Promise<VerifiedBrollMedia> {
   if (!bytes.length || bytes.length > MAX_BROLL_BYTES) throw new Error("broll_media_size_invalid");
   const mimeType = detectMime(bytes);
-  const effectiveMime = expected === "audio" && mimeType === "video/mp4" ? "audio/mp4" : mimeType;
+  // Browser recordings use the same EBML signature for audio and video.
+  // Treat the requested type as provisional until the bounded stream probe.
+  const audioWebm = expected === "audio" && mimeType === "video/webm";
+  const effectiveMime = audioWebm ? "audio/webm"
+    : expected === "audio" && mimeType === "video/mp4" ? "audio/mp4" : mimeType;
   if (!effectiveMime || (expected === "video" ? !effectiveMime.startsWith("video/") : expected === "audio" ? !effectiveMime.startsWith("audio/") : !effectiveMime.startsWith("image/"))) throw new Error("broll_media_signature_invalid");
   if (expected === "poster") {
     if (bytes.byteLength > MAX_REFERENCE_IMAGE_BYTES) throw new Error("reference_image_size_limit");
@@ -95,16 +99,20 @@ export async function inspectBrollMedia(bytes: Uint8Array, expected: "video" | "
     : effectiveMime === "audio/wav" ? "wav" : effectiveMime === "audio/mpeg" ? "mp3" : "webm";
   const budget=nativeBudget(signal);
   return await withTempMedia(bytes, extension,budget, async (path) => {
-    const output = await runBoundedNative("ffprobe", ["-v", "error", "-max_alloc","134217728","-protocol_whitelist","file,pipe","-show_entries", "stream=codec_type,width,height:format=duration", "-of", "json", path],budget);
-    const parsed = JSON.parse(output) as { streams?: Array<{ codec_type?: string; width?: number; height?: number }>; format?: { duration?: string } };
+    const output = await runBoundedNative("ffprobe", ["-v", "error", "-max_alloc","134217728","-protocol_whitelist","file,pipe","-show_entries", "stream=codec_type,codec_name,width,height:format=duration,format_name", "-of", "json", path],budget);
+    const parsed = JSON.parse(output) as { streams?: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number }>; format?: { duration?: string; format_name?: string } };
     const streams = parsed.streams ?? [];
     const videoStream = streams.find((stream) => stream.codec_type === "video");
     const hasAudioStream = streams.some((stream) => stream.codec_type === "audio");
     const hasVideoStream = Boolean(videoStream);
+    if (audioWebm && (!parsed.format?.format_name?.split(",").includes("webm") ||
+      !hasAudioStream || streams.some(s => s.codec_type !== "audio" || !["opus", "vorbis"].includes(s.codec_name ?? "")))) {
+      throw new Error("broll_timed_media_metadata_invalid");
+    }
     const containerDurationSeconds = Number(parsed.format?.duration ?? 0);
     const durationMs = Number.isFinite(containerDurationSeconds) && containerDurationSeconds > 0
       ? Math.round(containerDurationSeconds * 1000)
-      : effectiveMime === "video/webm"
+      : effectiveMime === "video/webm" || audioWebm
         ? await derivePacketDurationMs(path,budget)
         : 0;
     if (!Number.isFinite(durationMs) || durationMs <= 0

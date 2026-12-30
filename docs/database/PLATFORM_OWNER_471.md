@@ -5,6 +5,35 @@ The implementation is 6468ef853df3034d131d4b9ab335418d7f05bd78.
 [Business policy](../billing/FORGE_FINANCIAL_ARCHITECTURE.md) section 3.0
 governs ordinary owner use. Production release remains held.
 
+## Ordinary localhost follow-up, 2026-12-30 UTC
+
+The earlier 5173 limitation below was resolved. The normal Nursery Vite
+launcher on this checkout uses a dedicated authenticated Linux ASR worker
+when the untracked `.git/forge-anvil-asr-image` contains the approved
+local image ID. This checkout pins the same image as the verified 5174
+process. Run `pnpm dev` with the Docker engine available. The launcher
+checks Linux availability, never pulls an image, binds only to loopback
+and passes a fresh worker credential over stdin. The worker exits on EOF.
+No credential was added to the repository or browser configuration. Builds,
+CI, disposable browser certification and alternate ports skip this launch.
+
+Through localhost:5173, a temporary browser harness used generated speech,
+Chrome MediaRecorder and the authenticated Forge application modules. ASR
+recognized “Fresh Florida oranges.” The Test journal balanced 78 micros of
+Forge expense against clearing, releasing 51,922 of 52,000 reserved micros.
+The commercial plan was canceled, the owner Storage receipt had no plan
+limit, and no personal ASR budget or customer credit debit was used.
+
+A blank target failed recording admission and an untagged script failed
+validation. The tagged synthetic line passed Hearth publication, approval
+and readiness. The first audio WebM upload was rejected at completion by
+the video-only signature classification. After correcting the bounded
+probe, a fresh 26,392-byte take passed canonical verification at 1,613 ms,
+completion and keep. Hammer selected that keep ID and reopened the saved
+edit signature after reload. The disposable hosted records were retained.
+The temporary browser harness was removed. This exercise did not use
+the owner's microphone, camera, existing recordings or Live billing.
+
 ## Verified transition, 2026-12-30 UTC
 
 Joe authorized the exact migration, account transition and nonrenewing
