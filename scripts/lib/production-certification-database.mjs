@@ -166,7 +166,12 @@ export function readDatabaseMigrationPlan(root){
    const bytes=git(row.path);assert.equal(databaseSha(bytes),row.sha256,'reviewed_migration_bytes');
    return {...row,name:basename(row.path),base64:bytes.toString('base64')};
   });
- const all=full.slice(0,55),successors=full.slice(55);
+ // The existing executable successor sequence ends at owner 471. Check
+ // the separately certified 472 bytes without passing them to that runner.
+ const all=full.slice(0,55),successors=full.slice(55,58);
+ assert.deepEqual(full.slice(58).map(f=>[f.name,f.sha256]),[
+  ['20261230112521_anvil_customer_accounting.sql','5af0f120021f4f045575d0bd9c523167d8befa7d6a57b6c1966d8f365a5c4c22'],
+ ],'exact_separately_certified_anvil_accounting');
  assert.deepEqual(successors.map(f=>[f.name,f.sha256]),[
   ['20261229180953_hammer_retained_take_selection.sql','192e92da76432bd347fd364cbdb716ce3e1885b263de81f5c25641c04651aece'],
   ['20261229193408_anvil_asr_reservation_settlement.sql','eef141d9b28d586993e5cb0e87862c94db0770c5bbacfcfd4e12ab033d25c2d4'],

@@ -61,6 +61,9 @@ async function contract(lane,candidate) {
         sha256:'eef141d9b28d586993e5cb0e87862c94db0770c5bbacfcfd4e12ab033d25c2d4'},
       {path:'supabase/migrations/20261230022736_canonical_platform_owner_entitlements.sql',bytes:46304,
         sha256:'79513527a8ba8f11afba3c593ca73db3916193155a449e5b714b9c6523b77ce8'},
+      // Current inventory only. The generated execution scope stays unchanged.
+      {path:'supabase/migrations/20261230112521_anvil_customer_accounting.sql',bytes:55462,
+        sha256:'5af0f120021f4f045575d0bd9c523167d8befa7d6a57b6c1966d8f365a5c4c22'},
     ]);
     const sources = db.readDatabaseSources(root);
     return {

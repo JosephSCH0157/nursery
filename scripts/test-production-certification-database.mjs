@@ -39,6 +39,7 @@ function inspection(options=expected){
 }
 test('fixed selector proves frozen B1 plus shared tail, exact24 prefix and31 pending',()=>{
  const plan=readDatabaseMigrationPlan(process.cwd());assert.equal(plan.all.length,55);assert.equal(plan.prefix.length,24);
+ assert.deepEqual(plan.successors.map(row=>row.version),['20261229180953','20261229193408','20261230022736']);
  assert.equal(plan.all.filter(r=>!plan.prefix.includes(r)).length,31);assert.equal(plan.lineage,'baseline-v1');
  assert.ok(plan.all.every(r=>r.version==='20261021020814'||r.version>='20261022000000'));
  assert.equal(plan.config.match(/^port = 5432$/gm)?.length,1);assert.equal(plan.canonicalConfigurationSha256,'855f55f7c2bf89aa84b80a0d6712fac47064bb9520eaca822df66895fdd64ad5');
