@@ -78,11 +78,29 @@ export async function exerciseHammerAnvil({sql,install,migrate,normalCapture,pla
    not exists(select from unnest(array['anon','authenticated','service_role']) x
    where has_table_privilege(x,oid,'select,insert,update,delete,truncate,references,trigger'))
    from pg_class where oid='tongs.platform_owner_budget_scopes'::regclass;`),'t');
- await sql(settlementFixture(ids,true),{label:'471-generated-owner-storage-and-platform-only-settlement'});
+ const owner={...ids,actor:ids.otherActor,otherActor:ids.actor,workspace:ids.unresolvedWorkspace,workpiece:ids.newOperation};
+ await sql(ownerSeed(owner),{label:'471-isolated-unsubscribed-owner'});
+ await sql(settlementFixture(owner,true),{label:'471-generated-owner-storage-and-platform-only-settlement'});
  assert.equal(await sql(financialSql),finance,'fixture rollback');
  return results;
 }
 
+function ownerSeed({workspace:w,workpiece:p,actor:u,operator,profile:org}){
+ return `begin;
+ insert into tongs.orgs(id,name,created_by) values('${org}','Generated owner only','${u}');
+ insert into tongs.workspaces(id,name,created_by,org_id) values('${w}','Generated owner only','${u}','${org}');
+ insert into tongs.workspace_members(workspace_id,user_id,role,created_by) values('${w}','${u}','owner','${u}');
+ insert into tongs.episodes(id,workspace_id,label,created_by) values('${p}','${w}','Generated owner only','${u}');
+ do $test$ begin
+ insert into tongs.legacy_account_admission_cohort(user_id) values('${u}') on conflict do nothing;
+ insert into tongs.account_admission_events(user_id,revision,operation_id,event_type,origin_kind,origin_legacy_user_id,reason)
+ select '${u}',1,gen_random_uuid(),'grant','legacy','${u}','synthetic isolated owner'
+ where not exists(select 1 from tongs.account_admissions where user_id='${u}');
+ insert into tongs.account_authority_classifications(user_id,account_class,revision,reason,configured_by)
+ values('${u}','owner',1,'synthetic isolated owner','${operator}');
+ end $test$;
+ commit;`;
+}
 function hammerFixture({workspace:w,workpiece:p,actor:u,otherActor:o}){
  return `begin;
  set local statement_timeout='15s';
@@ -152,12 +170,7 @@ function settlementFixture({workspace:w,workpiece:p,actor:u,operator},owner=fals
  declare platform uuid:=gen_random_uuid();account uuid:=gen_random_uuid();
  begin
  ${owner?`
- insert into tongs.legacy_account_admission_cohort(user_id) values('${u}') on conflict do nothing;
- insert into tongs.account_admission_events(user_id,revision,operation_id,event_type,origin_kind,origin_legacy_user_id,reason)
- select '${u}',1,gen_random_uuid(),'grant','legacy','${u}','synthetic isolated owner'
- where not exists(select 1 from tongs.account_admissions where user_id='${u}');
- insert into tongs.account_authority_classifications(user_id,account_class,revision,reason,configured_by)
- values('${u}','owner',1,'synthetic isolated owner','${operator}');
+ -- Identity was created in this lane only, independent of the paid fixture.
  if not tongs._platform_owner_entitled('${u}') or
   tongs._storage_capacity_entitlement('${u}')->>'term' is distinct from 'forge.owner-storage.v1'
   or exists(select from tongs.billing_subscriptions where user_id='${u}' and status='active')

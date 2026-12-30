@@ -313,6 +313,12 @@ export async function runGeneratedDatabaseCertification({root=process.cwd(),exec
     await runProductionQuenchFixture({sql,record,operationId,lane,target});
     proof.hammerAnvil=await exerciseHammerAnvil({sql,install,migrate,normalCapture,plan,ids:identity.ids,
       financialSql:NATIVE_LUNA_FINANCIAL_FINGERPRINT_SQL});
+    const id=identity.ids;
+    const owner={...id,actor:id.otherActor,otherActor:id.actor,workspace:id.unresolvedWorkspace,workpiece:id.newOperation};
+    await runStorageFixture({sql,http,record,identity:{ids:owner},operationId,lane});
+    assert.equal(await sql(`select tongs._platform_owner_entitled('${owner.actor}') and
+      not exists(select from tongs.billing_subscriptions where user_id='${owner.actor}');`),'t');
+    proof.ownerStorageWithoutSubscription=true;
     await metrics('completed');proof.status='GENERATED_VERIFIED';
    }catch(e){proof.status='FAILED';proof.reason=sanitize(e.message);throw e;}
    finally{await cleanup();proof.finishedAt=iso();assert.ok(created.every(r=>removed.has(r.id)),'exact_owned_cleanup_unverified');}
