@@ -909,6 +909,19 @@ The available read-only preflight is:
 
 Record its lineage result, hosted history range/digest, migration list, and dry-run order.
 
+### Targeted platform owner 471 (2026-12-30)
+
+The owner accepted the [471-only amendment](PLATFORM_OWNER_471.md).
+Use `scripts/invoke-owner-471-release.ps1 -Stage 471 -Candidate <reviewed HEAD>`
+with `-Action Preflight`, then `-Action Apply` with the exact single-use
+`-Authorization` from the owner decision. Require reviewed Linux proof,
+a separate candidate review, unexpired original Dashboard evidence bound
+to this window, H470, unchanged protected rows and a single pending file.
+Apply verifies the result automatically. Use `-Action PostVerify` for
+read-only inspection after dispatch. Never replay a consumed window.
+Hold on any uncertainty. This procedure cannot authorize recovery,
+subscription cancellation, provider funding or release.
+
 ### Create private recovery-readiness evidence
 
 Every governed hosted migration requires a fresh private recovery-readiness JSON
