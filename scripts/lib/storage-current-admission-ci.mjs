@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {digest} from './forge-storage-full-tail.mjs';
+import {readAdmissionSuccessor} from './storage-admission-successor.mjs';
+
+// The historical 447 contract remains byte-for-byte intact. Only current
+// repository CI has 471's replacement trigger function.
+export function currentAdmissionSql(root, pinned) {
+  const {contract} = readAdmissionSuccessor(root);
+  const frozen = readFileSync(join(root, contract.executionContract));
+  assert.equal(digest(frozen), contract.executionContractSha256);
+  const migration = pinned.repositoryMigrations.at(-1);
+  assert.equal(migration.version, '20261230022736');
+  const source = pinned.blobs.get(migration.path);
+  assert.equal(digest(source), '79513527a8ba8f11afba3c593ca73db3916193155a449e5b714b9c6523b77ce8');
+  const parts = source.toString('utf8').split('create or replace function tongs._enforce_storage_capacity()');
+  assert.equal(parts.length, 2);
+  const body = parts[1].split('$$')[1];
+  assert.ok(body);
+  const oldHash = '7f5e696e47478221534810e84b263473d02141e65320d67ddf5a022dc60ea33d';
+  const sql = frozen.toString('utf8').trim().replace(/;$/, '');
+  assert.equal(sql.split(oldHash).length, 2);
+  return sql.replace(oldHash, digest(body));
+}

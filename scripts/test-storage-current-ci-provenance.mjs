@@ -2,10 +2,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readPinned,validateRepositoryStorageCiProvenance,validateStorageCiProvenance} from './lib/forge-storage-full-tail.mjs';
 
+import {readFileSync} from 'node:fs';
+import {currentAdmissionSql} from './lib/storage-current-admission-ci.mjs';
+
 const root=process.cwd();
 const pinned=readPinned(root);
 const versions=['20261021020814',...pinned.repositoryMigrations.filter(file=>file.version>='20261022000000').map(file=>file.version)];
 const valid={lineage:'baseline-v1',head:versions.at(-1),versions};
+test('current admission changes only the 471 body pin and rejects drift',()=>{
+ const expected=readFileSync('supabase/tests/storage_admission_447_contract.sql','utf8').trim().replace(/;$/,'')
+  .replace('7f5e696e47478221534810e84b263473d02141e65320d67ddf5a022dc60ea33d','2602fe661db57cc6785b66fde6e1382ed27fe7fbae50678f73e94a924f0ded61');
+ assert.equal(currentAdmissionSql(root,pinned),expected);
+ const blobs=new Map(pinned.blobs);
+ blobs.set(pinned.repositoryMigrations.at(-1).path,Buffer.from('changed'));
+ assert.throws(()=>currentAdmissionSql(root,{...pinned,blobs}),assert.AssertionError);
+ assert.throws(()=>currentAdmissionSql(root,{...pinned,repositoryMigrations:pinned.repositoryMigrations.slice(0,-1)}),assert.AssertionError);
+});
 test('current CI requires the exact approved 471-source/58-baseline inventory',()=>{
  assert.equal(versions.length,58);
  assert.equal(valid.head,'20261230022736');

@@ -1691,7 +1691,7 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
       } finally {
         request.signal.removeEventListener("abort", onAborted);
       }
-    } catch (error) {
+    } catch {
       return jsonResponse(500, { ok: false, text: "", code: "recognition_service_error", error: "The recognition service is temporarily unavailable." });
     }
   };

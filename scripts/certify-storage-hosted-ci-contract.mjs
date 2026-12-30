@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import {validateRepositoryStorageCiProvenance,cleanupSuccessor,digest} from './lib/forge-storage-full-tail.mjs';
-import {readAdmissionSuccessor} from './lib/storage-admission-successor.mjs';
+import {readPinned,validateRepositoryStorageCiProvenance,cleanupSuccessor,digest} from './lib/forge-storage-full-tail.mjs';
+import {currentAdmissionSql} from './lib/storage-current-admission-ci.mjs';
 import {currentQuenchCiContractSql} from './lib/quench-current-ci-contract.mjs';
 // Only the existing GitHub-owned guarded baseline. Never a hosted target or an
 // environment-variable supplied connection string.
@@ -12,7 +12,6 @@ assert.ok(process.env.RUNNER_TEMP);
 const container='supabase_db_nursery';
 const query=q=>execFileSync('docker',['exec','-i',container,'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','postgres','-d','postgres'],{input:`begin read only;${q};commit;`,encoding:'utf8'}).trim();
 const provenance=JSON.parse(query("select json_build_object('lineage',(select lineage from forge_meta.database_lineage where singleton),'head',(select max(version) from supabase_migrations.schema_migrations),'versions',(select json_agg(version order by version) from supabase_migrations.schema_migrations))"));
-const {contract:admission}=readAdmissionSuccessor();
 const sourceScope=validateRepositoryStorageCiProvenance(process.cwd(),provenance);
 const sql=readFileSync('supabase/tests/storage_billing_hosted_release_contract.sql','utf8').trim().replace(/;$/,'');
 const contract=JSON.parse(query(`select row_to_json(s) from (${sql}) s`));
@@ -20,7 +19,7 @@ assert.equal(contract.storage_stage,4);assert.equal(contract.storage_contract_ok
 const successorSql=readFileSync('supabase/tests/storage_successor_hosted_release_contract.sql','utf8').trim().replace(/;$/,'');
 const successorContract=JSON.parse(query(`select row_to_json(s) from (${successorSql}) s`));
 assert.equal(successorContract.storage_stage,6);assert.equal(successorContract.storage_contract_ok,true);assert.equal(successorContract.financial_mode,'test');
-const admissionSql=readFileSync(admission.executionContract,'utf8').trim().replace(/;$/,'');
+const admissionSql=currentAdmissionSql(process.cwd(),readPinned(process.cwd()));
 const admissionContract=JSON.parse(query(`select row_to_json(s) from (${admissionSql}) s`));
 assert.equal(admissionContract.storage_stage,7);assert.equal(admissionContract.storage_contract_ok,true);
 const quenchSql=currentQuenchCiContractSql(process.cwd());
