@@ -4,6 +4,13 @@ Status: **Current operational record**
 
 Deployment review **2026-12-10 15:07:23 EST (America/New_York)**
 
+### Hosted database update, 2026-12-30
+
+The [471 owner transition](../database/PLATFORM_OWNER_471.md) advanced
+historical-v1 from 470 to 471, head `20261230022736`. Mandatory postflight
+passed. [Test financial changes](../billing/BILLING_CURRENT.md) followed.
+No application deployment, Live activation or change to the release hold.
+
 ### Hosted database update, 2026-12-29
 
 The [ordered Hammer and Anvil stages](../database/HAMMER_ANVIL_469_470.md)

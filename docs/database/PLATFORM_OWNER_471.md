@@ -5,7 +5,58 @@ The implementation is 6468ef853df3034d131d4b9ab335418d7f05bd78.
 [Business policy](../billing/FORGE_FINANCIAL_ARCHITECTURE.md) section 3.0
 governs ordinary owner use. Production release remains held.
 
-## Hosted observations
+## Verified transition, 2026-12-30 UTC
+
+Joe authorized the exact migration, account transition and nonrenewing
+Development/Test platform allocation. The proposal and observations below
+are preserved as pre-transition history. Both the application and subsequent
+account transition are complete. The production release hold remains.
+
+* The independently reviewed release commit was
+  `ff14033def2b193652299e363beb23527812d07e`. The two wrapper tests passed.
+  The Management API collector failed its HTTP status check. The independent
+  Dashboard path passed using the original owner observation at 19:13 UTC
+  on December 29 and physical backup at 06:31:04 UTC that day. Original
+  timestamp, screenshot hash, custody, age and new approval reference were
+  validated. No new inspection time was inferred. No restoration occurred.
+* The H470 preflight and single-file dry run passed. The wrapper consumed
+  `APPLY-OWNER-471-79513527` once. Postflight matched all 471 versions,
+  the expected functions, privileges, three triggers, owner predicate,
+  empty forced-RLS scope table and dependencies. The 26 protected tables
+  retained digest `60bd7f4c9b99419973b5b926efbce2c141c8966a87bf1c42bbff1fadfd8c350a`
+  across application. The hosted head was independently read back.
+  Subsequent authorized fixture and billing activity changed these records.
+  Never rerun Apply. The private receipts remain in restricted custody.
+* The signed-in owner received `forge.owner-storage.v1` with complete usage,
+  no commercial byte limit and no delete-only restriction. Hammer registered
+  one generated WAV before and another after Test cancellation, both committed
+  with matching hashes, totaling 144,348 media bytes in one new disposable
+  workpiece. Metered usage including related objects went from 3,711,967,692
+  to 3,712,115,502 bytes. The hosted fixtures remain for audit. The temporary
+  local verification page and media were removed.
+* The disposable edit signature and recipe were saved and read back.
+  The signature survived reload and cancellation. The prior disposable pair
+  switched A/B/A before and after retirement, including state reads and
+  return to the original selection. A nonexistent workspace returned 404.
+  This complements the separate isolated cross-tenant tests. No creator
+  recording or Florida Oranges project was used for these writes.
+* The local Forge process on port 5173 returned audio_processing_unavailable
+  for WAV and WebM before admission. No new operation resulted. The signed-in
+  client on 5173 used the existing dedicated Anvil endpoint on 5174 for two
+  1.8-second synthetic WebM requests, one on each side of retirement.
+  Both returned HTTP 200 and recognized “Fresh Florida oranges” with minor
+  capitalization variation. The dedicated process is required for this
+  verified setup. No server was restarted or permanently reconfigured.
+  This verifies the endpoint and settlement, without a new microphone,
+  live scrolling or finished recording acceptance claim.
+* The exact Test customer, subscription and price matched. One paid USD 19
+  invoice had zero outstanding and there were no pending invoice items.
+  The audited Stripe Test cancellation used no proration or new invoice.
+  Forge processed the matching Test deletion event at 07:07:53 UTC.
+  [Billing evidence and period boundaries](../billing/BILLING_CURRENT.md)
+  record the platform-only expenses and unchanged credit balance.
+
+## Hosted observations before application
 
 Read-only checks on wtvdjndyxegudufrompx found historical-v1 head
 20261229193408. The authenticated owner's account is explicitly classified
@@ -183,7 +234,7 @@ tooling in the fixture. The fixture checks tree identity and tamper denials
 without fetching a full source checkout. The supplemental test and report
 changes leave the reviewed database source binding unchanged.
 
-### Single pending owner decision
+### Original decision request (superseded by the verified transition)
 
 Authorize one application window `APPLY-OWNER-471-79513527` on
 `wtvdjndyxegudufrompx` for the exact migration above, conditional on an

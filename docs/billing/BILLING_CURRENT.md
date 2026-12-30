@@ -2,7 +2,33 @@
 
 Status: **Current operational record**
 
-Anvil update **2026-12-29** · Earlier financial review **2026-11-01 (America/New_York)**
+Anvil update **2026-12-30** · Earlier financial review **2026-11-01 (America/New_York)**
+
+### Verified platform owner transition, 2026-12-30 UTC
+
+[Migration 471 and account verification](../database/PLATFORM_OWNER_471.md)
+completed under the production hold. Stripe Test Creator Monthly is canceled.
+The matching Test webhook was processed at 07:07:53 UTC. Tongs reports
+`plan_entitled=false` and `plan_status=canceled`. Commercial history remains.
+The credit balance stayed at 8,431,847 recorded units, with zero new credit
+ledger events. Owner Storage and paid ASR remained functional.
+
+Two Development/Test OpenAI gpt-4o-mini-transcribe calls reserved 104,000
+micros total. Both recorded Forge as payer and no account budget. The expense
+and clearing entries balanced at 84 and 89 micros respectively. The installed
+admission calculation released 103,827 micros, with no unsettled exposure.
+Including the previous 160 micros, the original platform period had 333
+micros consumed and USD 0.999667 available at verification. The prior
+personal limit remained at 160 micros used and expires without renewal.
+
+The authenticated operator drafted and approved a separate platform-only
+USD 5.00 allocation for the same Development/Test route and model. Its
+inclusive start exactly equals the old exclusive end at 2026-12-30
+23:33:24.141 UTC. Its exclusive end is 2027-01-29 23:33:24.141 UTC.
+No overlap, automatic renewal, personal allocation or Live activation.
+Revision 2 was journaled and active with zero initial consumption. The
+period start still gates admission. Two seconds, zero prompt bytes and
+52,000 micros per request remain in force, along with emergency suspension.
 
 ### Anvil owner Development/Test allowance, 2026-12-29
 
