@@ -284,7 +284,7 @@ export async function establishOpenAiOwnerCostOperation(args: {
   model: string;
   sourceAssetRevision: string;
   attribution: OpenAiOwnerCostAttribution;
-  operatingAllowance: { platformBudgetId: string; accountBudgetId: string; userId: string; durationMs: number; promptBytes: number };
+  operatingAllowance: { platformBudgetId: string; accountBudgetId: string | null; userId: string; durationMs: number; promptBytes: number };
 }): Promise<void> {
   await rpc(args.gate, "establish_owner_cost_operation", {
     p_operation_id: args.identity.operationId,

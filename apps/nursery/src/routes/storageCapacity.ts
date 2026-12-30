@@ -1,7 +1,8 @@
 export type StorageCapacity = {
-  baseBytes: number;
-  addonBytes: number;
-  totalBytes: number;
+  baseBytes: number | null;
+  addonBytes: number | null;
+  totalBytes: number | null;
+  platformOwner?: true;
   usedBytes: number | null;
   remainingBytes: number | null;
   deleteOnly: boolean;
@@ -17,6 +18,16 @@ export function parseStorageCapacity(value: unknown): StorageCapacity {
     }
     return v;
   };
+  if (row.term === "forge.owner-storage.v1") {
+    const used = bytes("used_bytes");
+    if (row.base_bytes !== null || row.addon_bytes !== null || row.total_bytes !== null
+      || row.remaining_bytes !== null || typeof row.usage_complete !== "boolean"
+      || typeof row.delete_only !== "boolean" || (!row.usage_complete && !row.delete_only)) {
+      throw new Error("Owner storage accounting could not be verified.");
+    }
+    return { platformOwner: true, baseBytes: null, addonBytes: null, totalBytes: null,
+      usedBytes: row.usage_complete ? used : null, remainingBytes: null, deleteOnly: row.delete_only };
+  }
   const baseBytes = bytes("base_bytes");
   const addonBytes = bytes("addon_bytes");
   const totalBytes = bytes("total_bytes");

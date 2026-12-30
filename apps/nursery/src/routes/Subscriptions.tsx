@@ -1630,6 +1630,12 @@ export default function SubscriptionsRoute() {
                   : "Storage additions are paused. You can delete retained files to free space or purchase additional capacity."}</p>
               )}
               <dl className="subscriptions-facts subscriptions-facts--compact">
+                {accountOverview?.storageCapacity.platformOwner ? (
+                  <div>
+                    <dt>Platform owner storage</dt>
+                    <dd>Independent of subscription. Provider capacity and upload limits apply.</dd>
+                  </div>
+                ) : <>
                 <div>
                   <dt>Total storage entitlement</dt>
                   <dd>{accountOverviewLoading ? "Loading..." : formatByteCount(storageTotalBytesEntitled)}</dd>
@@ -1650,14 +1656,15 @@ export default function SubscriptionsRoute() {
                   <dt>Add-on entitlement</dt>
                   <dd>{accountOverviewLoading ? "Loading..." : formatByteCount(storageAddonBytesEntitled)}</dd>
                 </div>
+                </>}
                 <div>
                   <dt>Retained storage used</dt>
                   <dd>{storageBytesUsed == null ? "Awaiting verified usage" : formatByteCount(storageBytesUsed)}</dd>
                 </div>
-                <div>
+                {!accountOverview?.storageCapacity.platformOwner && <div>
                   <dt>Storage remaining</dt>
                   <dd>{storageBytesRemaining == null ? "Awaiting verified usage" : formatByteCount(storageBytesRemaining)}</dd>
-                </div>
+                </div>}
                 <div>
                   <dt>Current period end</dt>
                   <dd>{accountOverviewLoading ? "Loading..." : formatDateLabel(accountOverview?.storageCurrentPeriodEnd)}</dd>

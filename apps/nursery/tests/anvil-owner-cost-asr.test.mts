@@ -12,7 +12,7 @@ const OPERATION_CREATED_AT = "2026-09-28T12:00:00.000Z";
 
 type RpcCall = { name: string; args: Record<string, unknown> };
 
-function createRecordingGate(options: { failTerminal?: boolean; denyAllowance?: boolean; denyDispatch?: boolean } = {}): {
+function createRecordingGate(options: { platformOwner?: boolean; failTerminal?: boolean; denyAllowance?: boolean; denyDispatch?: boolean } = {}): {
   gate: OwnerCostRpcGate;
   calls: RpcCall[];
 } {
@@ -25,6 +25,9 @@ function createRecordingGate(options: { failTerminal?: boolean; denyAllowance?: 
       async rpc(name, args = {}) {
         calls.push({ name, args });
         if (name === "read_anvil_operating_allowance") {
+          if (options.platformOwner) return { data: { reservation_contract: "anvil-single-block-v1",
+            funding_basis: "platform_owner", platform_budget_id: "20000000-0000-4000-8000-000000000001",
+            account_budget_id: null }, error: null };
           return options.denyAllowance ? {data:null,error:{message:"approved allowance required"}} : {data:{reservation_contract:"anvil-single-block-v1",platform_budget_id:"20000000-0000-4000-8000-000000000001",account_budget_id:"20000000-0000-4000-8000-000000000002"},error:null};
         }
         if (name === "read_financial_runtime_environment") {
@@ -213,8 +216,8 @@ test("unpriced or usage-free evidence cannot independently become a financial am
   assert.equal(missingRate.recognitionMode, "evidence_only");
 });
 
-test("OpenAI ASR establishes owner cost before submission and journals calculated usage", async () => {
-  const { gate, calls } = createRecordingGate();
+for (const platformOwner of [false, true]) test(`OpenAI ASR journals calculated usage (platform owner: ${platformOwner})`, async () => {
+  const { gate, calls } = createRecordingGate({ platformOwner });
   let providerCalls = 0;
   const restore = mockAuthAndOpenAi(async (_input, init) => {
     providerCalls += 1;
@@ -264,6 +267,8 @@ test("OpenAI ASR establishes owner cost before submission and journals calculate
     assert.deepEqual(states, ["submitted", "response_captured", "succeeded"]);
     const operation = calls.find(call => call.name === "establish_owner_cost_operation")!.args;
     assert.equal(operation.p_originating_tool, "anvil");
+    assert.equal((operation.p_creation_evidence as Record<string, unknown>).account_operating_budget_id,
+      platformOwner ? null : "20000000-0000-4000-8000-000000000002");
     assert.equal(operation.p_financial_environment, "test");
     assert.equal(operation.p_workspace_id, "10000000-0000-4000-8000-000000000001");
     assert.equal(operation.p_recording_session_id, "10000000-0000-4000-8000-000000000003");

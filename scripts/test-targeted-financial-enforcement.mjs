@@ -152,5 +152,116 @@ try {
  assert.equal(competing.filter(r=>r.code===0).length,1,JSON.stringify(competing));
  assert.match(competing.find(r=>r.code!==0).out,/allowance exhausted/);
  console.log('PASS ASR settlement, 52000 reserved, 350 journaled, 51650 released, expiry, denial and concurrent reuse');
+ // Isolated H470-shape unit fixture. No historical data, grants or paid calls.
+ const capacity=readFileSync('supabase/migrations/20261111180013_storage_capacity_authority.sql','utf8');
+ const historical=readFileSync('supabase/migrations/20261113175455_storage_historical_accounting.sql','utf8');
+ docker(psql,`
+ create table tongs.account_authority_classifications(user_id uuid primary key,account_class text);
+ create table tongs.account_admissions(user_id uuid primary key,effective_state text);
+ insert into tongs.account_admissions select id,'admitted' from auth.users;
+ insert into tongs.account_authority_classifications values('${user}','owner'),('${other}','customer');
+ create table tongs.owner_testing_principals(user_id uuid,status text,revision integer);
+ insert into tongs.owner_testing_principals values('${user}','enabled',1),('${other}','enabled',1);
+ create table tongs.customer_spending_quotes(id uuid,user_id uuid,workspace_id uuid,tool text,currency text,financial_environment text,pricing_revision_id uuid,expires_at timestamptz,full_cost_ceiling_micros bigint);
+ create table tongs.spending_quote_authority_bindings(quote_id uuid,acting_user_id uuid,payer_kind text,payer_user_id uuid,owner_principal_revision int,preference_revision_id uuid);
+ create table tongs.private_pricing_revisions(id uuid,policy_id uuid);
+ create table tongs.private_pricing_policies(id uuid,sku text,provider text);
+ ${['ai_funding_preference_revisions','organization_funding_account_revisions','organization_shared_spend_permission_revisions','paid_execution_control_revisions'].map(table).join('\n')}
+ ${['_reject_accounting_mutation','_transition_owner_authority_agrees','_require_pricing_service_role','_current_paid_execution_control'].map(fn).join('\n')}
+ create function tongs._active_hammer_owner_sponsorship_for_quote(uuid) returns table(owner_budget_id uuid,beneficiary_user_id uuid) language sql as $$select null::uuid,null::uuid where false$$;
+ alter table tongs.account_authority_classifications add column revision integer default 1;
+ create table tongs.account_balances(user_id uuid,plan_item_id text,plan_entitled boolean);
+ create table tongs.workspaces(id uuid,created_by uuid);
+ insert into tongs.workspaces values('${workspace}','${user}'),('${id(98)}','${other}');
+ alter table tongs.workspace_members add column role text default 'admin';
+ create schema storage;
+ create table storage.objects(id uuid default gen_random_uuid(),bucket_id text,name text,metadata jsonb,version text,owner uuid,owner_id text,created_at timestamptz);
+ create function tongs._storage_quarantine_matches(storage.objects) returns boolean language sql as $$select false$$;
+ create function tongs._storage_historical_matches(storage.objects) returns boolean language sql as $$select false$$;
+ create function tongs._current_financial_environment() returns text language sql as $$select 'test'::text$$;
+ create function tongs.billing_item_is_plan(text) returns boolean language sql as $$select $1='creator'$$;
+ create function tongs.billing_storage_entitled_bytes(text) returns bigint language sql as $$select 0::bigint$$;
+ create table tongs.subscription_cycle_receipts(user_id uuid,stripe_subscription_id text,stripe_mode text,purchase_type text,plan_item_id text,period_start timestamptz,period_end timestamptz);
+ create table tongs.subscription_service_periods(user_id uuid,subscription_id text,stripe_mode text,purchase_type text,item_id text,period_start timestamptz,period_end timestamptz);
+ create table tongs.billing_subscriptions(user_id uuid,stripe_subscription_id text,status text,current_period_end timestamptz,purchase_type text,item_id text);
+ ${capacity.slice(capacity.indexOf('create function tongs._storage_capacity_workspace'),capacity.indexOf('create function tongs._storage_capacity_entitlement'))}
+ ${historical.slice(historical.indexOf('create or replace function tongs._storage_capacity_usage'),historical.indexOf('create or replace function tongs._enforce_storage_capacity'))}
+ `);
+ docker(psql,readFileSync('supabase/migrations/20261230022736_canonical_platform_owner_entitlements.sql','utf8'));
+ const own=n=>chunk(n,{ab:null});
+ docker(psql,claims()+`
+ create trigger funding_reservations_owner_budget_cap before insert on tongs.funding_reservations for each row execute function tongs._validate_owner_budget_reservation();
+ select public.ok(tongs._resolve_spending_authority('${user}','${workspace}','test.route')->>'payer_kind'='owner_testing','ignore absent personal preference');
+ select public.ok(tongs._resolve_spending_authority('${other}','${workspace}','test.route')->>'payer_kind'='personal','testing principal cannot confer product ownership');
+ insert into tongs.private_pricing_revisions values('${id(712)}','${id(713)}');
+ insert into tongs.private_pricing_policies values('${id(713)}','test.sku','openai');
+ insert into tongs.customer_spending_quotes values('${id(710)}','${user}','${workspace}','test.route','USD','test','${id(712)}',now()+interval '1 hour',500);
+ insert into tongs.spending_quote_authority_bindings values('${id(710)}','${user}','owner_testing','${user}',1);
+ insert into tongs.owner_operating_budgets(id,environment,provider,route,sku,currency,period_start,period_end,created_by)
+ values('${id(711)}','test','openai','test.route','test.sku','USD',now()-interval '1 minute',now()+interval '1 day','${operator}');
+ select public.ok(not tongs._platform_owner_quote_budget('${id(710)}','${id(711)}'),'unbound budget denied');
+ insert into tongs.platform_owner_budget_scopes(budget_id,financial_environment,approval_reference) values('${id(711)}','test','fixture');
+ insert into tongs.paid_execution_control_revisions(revision,pricing_activation_enabled,owner_budget_spending_enabled,provider_execution_enabled,reason)
+ values(1,true,true,true,'fixture');
+ insert into tongs.owner_operating_budget_revisions(budget_id,revision,status,maximum_amount_micros,reason,actor_id,journal_event_id)
+ values('${id(711)}',1,'active',500,'fixture','${operator}','${id(718)}');
+ select public.ok(tongs._platform_owner_quote_budget('${id(710)}','${id(711)}'),'exact platform coverage');
+ select public.ok(tongs._select_customer_funding_for_quote('${id(710)}')->>'funding_source_id'='${id(711)}','platform funding selected');
+ insert into tongs.funding_reservations(id,quote_id,user_id,operation_id,funding_source_type,funding_source_id,currency,reserved_customer_charge_micros,reserved_credit_units,reserved_wholesale_spend_micros,idempotency_key,funding_environment)
+ values('${id(717)}','${id(710)}','${user}','owner-valid','owner_budget','${id(711)}','USD',0,0,500,'owner-valid','owner_internal');
+ begin;
+ update tongs.account_authority_classifications set account_class='customer' where user_id='${user}';
+ ${denied(`insert into tongs.funding_reservation_events(id,reservation_id,sequence,event_type,event_key) values('${id(719)}','${id(717)}',2,'provider_attempt_shadowed','revoked');`)}
+ rollback;
+ update tongs.customer_spending_quotes set financial_environment='live';
+ select public.ok(not tongs._platform_owner_quote_budget('${id(710)}','${id(711)}'),'no cross-environment owner spend');
+ update tongs.customer_spending_quotes set financial_environment='test';
+ ${denied(`insert into tongs.funding_reservations(id,quote_id,user_id,operation_id,funding_source_type,funding_source_id,currency,reserved_customer_charge_micros,reserved_credit_units,reserved_wholesale_spend_micros,idempotency_key,funding_environment)
+ values('${id(715)}','${id(710)}','${user}','owner-reject','customer_deposit','${id(716)}','USD',100,1,500,'owner-reject','test');`)}
+ select public.ok(not has_table_privilege('authenticated','tongs.platform_owner_budget_scopes','insert')
+   and not has_table_privilege('service_role','tongs.platform_owner_budget_scopes','insert'),'no API scope grants');
+ begin;
+ ${operation(720).replace("'anvil','openai_asr_chunk'","'hearth','owner_chat'").replace('"verified_prompt_bytes":0','"schema":"forge.owner-execution-operation.v2","authenticated_user_id":"'+user+'","account_authority_revision":1,"legacy_owner_principal_revision":1')}
+ ${attempt(720)}
+ update tongs.account_admissions set effective_state='blocked' where user_id='${user}';
+ ${denied(submit(720))}
+ update tongs.account_admissions set effective_state='admitted' where user_id='${user}';
+ ${submit(720)}
+ rollback;
+ create trigger fixture after insert on storage.objects for each row execute function tongs._enforce_storage_capacity();
+ select public.ok(not has_function_privilege('authenticated','tongs._platform_owner_entitled(uuid)','execute'),'private classification');
+ select public.ok(not tongs._platform_owner_entitled('${operator}'),'operator alone denied');
+ select public.ok((select org_toolbox_allowed and active_plan_code is null and not founders_club_flag from tongs._resolve_membership_entitlement_internal('${user}',null,'${workspace}')),'owner no plan');
+ select public.ok((select not org_toolbox_allowed from tongs._resolve_membership_entitlement_internal('${other}',null,'${workspace}')),'admin is not owner');
+ insert into storage.objects(bucket_id,name,metadata) values
+ ('forge-workpieces','${user}/${workspace}/media/take.webm','{"size":6200000000}'),
+ ('forge-workpieces','${user}/${workspace}/hammer/edit.json','{"size":195}');
+ select public.ok((tongs.read_my_storage_capacity()->>'used_bytes')::bigint=6200000195 and (tongs.read_my_storage_capacity()->>'total_bytes') is null,'owner retained bytes');
+ do $$begin
+ insert into storage.objects(bucket_id,name,metadata) values('forge-workpieces','${other}/${id(98)}/asset','{"size":1}');
+ raise exception 'customer quota bypass'; exception when sqlstate 'PF001' then null; end$$;
+ insert into tongs.billing_subscriptions values('${other}','sub','active',now()+interval '1 day','subscription','creator');
+ insert into tongs.subscription_cycle_receipts values('${other}','sub','test','subscription','creator',now(),now()+interval '1 day');
+ select public.ok((tongs._storage_capacity_entitlement('${other}')->>'total_bytes')::bigint=5368709120,'customer paid capacity');
+ begin;
+ ${limits(104700)}
+ update tongs.owner_operating_budgets set period_end=now()-interval '1 second' where id='${pair[1]}';
+ select public.ok(tongs.read_anvil_operating_allowance('${user}','test','development','gpt-4o-mini-transcribe')->>'funding_basis'='platform_owner','platform only');
+ ${denied(chunk(300,{u:other,ab:null}))}
+ ${own(301)}${attempt(301)}
+ update tongs.account_authority_classifications set account_class='customer' where user_id='${user}';
+ ${denied(submit(301))}${denied(own(302))}
+ select public.ok((tongs.read_my_storage_capacity()->>'delete_only')::boolean,'revoked owner');
+ update tongs.account_authority_classifications set account_class='owner' where user_id='${user}';
+ update tongs.account_admissions set effective_state='suspended' where user_id='${user}';
+ ${denied(submit(301))}
+ rollback;
+ `);
+ docker(psql,claims()+limits(104700)+`update tongs.owner_operating_budgets set period_end=now()-interval '1 second' where id='${pair[1]}';`+
+  own(303)+attempt(303)+submit(303)+denied(own(304))+event(303,'response_captured',200)+valuation(303,350));
+ const ownerRace=await Promise.all([race(own(305)),race(own(306))]);
+ assert.equal(ownerRace.filter(r=>r.code===0).length,1,JSON.stringify(ownerRace));
+ assert.match(ownerRace.find(r=>r.code!==0).out,/allowance exhausted/);
+ console.log('PASS owner no plan, no personal allowance, storage usage, revocation, settlement and shared ceiling race');
  console.log(JSON.stringify({originalUnapprovedAdmissionReproduced:true,originalReversedLegacySpendingReproduced:true,approvedMember:true,accountAndPlatformCaps:true,revocation:true,concurrentAdmission:true,refundAndDispute:true,testLiveParity:true,legacySpendingDenied:true,syntheticOnly:true}));
 } finally {if(created){assert.equal(JSON.parse(docker(['inspect',name]))[0].Config.Labels['forge.financial-enforcement'],'test');docker(['rm','-f',name]);}}

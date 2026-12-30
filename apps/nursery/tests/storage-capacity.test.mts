@@ -11,6 +11,13 @@ test('incomplete usage is unknown and delete-only, never reported as zero free s
  const parsed=parseStorageCapacity({...valid,usage_complete:false,delete_only:true});
  assert.equal(parsed.usedBytes,null);assert.equal(parsed.remainingBytes,null);assert.equal(parsed.deleteOnly,true);
 });
+test('owner storage reports usage without inventing a physical limit',()=>{
+ const owner={...valid,term:'forge.owner-storage.v1',base_bytes:null,addon_bytes:null,total_bytes:null,remaining_bytes:null};
+ assert.equal(parseStorageCapacity(owner).usedBytes,GiB);
+ assert.equal(parseStorageCapacity(owner).remainingBytes,null);
+ assert.throws(()=>parseStorageCapacity({...owner,usage_complete:false}));
+ assert.throws(()=>parseStorageCapacity({...owner,total_bytes:0}));
+});
 test('contradictory or unsafe capacity receipts fail closed',()=>{
  for(const bad of [null,{}, {...valid,total_bytes:500*GiB},{...valid,base_bytes:-1},{...valid,used_bytes:'0'}, {...valid,remaining_bytes:0},{...valid,usage_complete:false},{...valid,term:'unknown'}])assert.throws(()=>parseStorageCapacity(bad));
 });

@@ -801,13 +801,15 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
             p_runtime_environment: runtimeEnvironment,
             p_model: requestSttModel,
           });
-          const terms = allowance.data as { platform_budget_id?: unknown; account_budget_id?: unknown; reservation_contract?: unknown } | null;
+          const terms = allowance.data as { platform_budget_id?: unknown; account_budget_id?: unknown; funding_basis?: unknown; reservation_contract?: unknown } | null;
           if (requestSttModel === ANVIL_MINI_MODEL && (prompt || terms?.reservation_contract !== ANVIL_RESERVATION_CONTRACT)) {
             throw new Error("Approved Anvil single-block allowance required.");
           }
           const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+          const platformOnly = terms?.funding_basis === "platform_owner" && terms.account_budget_id === null;
+          const accountBudgetId = terms?.account_budget_id;
           if (allowance.error || typeof terms?.platform_budget_id !== "string" || !uuid.test(terms.platform_budget_id)
-            || typeof terms.account_budget_id !== "string" || !uuid.test(terms.account_budget_id) || !userId) {
+            || (!platformOnly && (typeof accountBudgetId !== "string" || !uuid.test(accountBudgetId))) || !userId) {
             throw new Error("Approved Anvil operating allowances and verified audio are required.");
           }
           normalizing = true;
@@ -829,7 +831,7 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
             model: requestSttModel,
             sourceAssetRevision,
             attribution,
-            operatingAllowance: { platformBudgetId: terms.platform_budget_id, accountBudgetId: terms.account_budget_id, userId, durationMs, promptBytes: Buffer.byteLength(prompt ?? "", "utf8") },
+            operatingAllowance: { platformBudgetId: terms.platform_budget_id, accountBudgetId: typeof accountBudgetId === "string" ? accountBudgetId : null, userId, durationMs, promptBytes: Buffer.byteLength(prompt ?? "", "utf8") },
           });
           const ownsSubmission = await authorizeOpenAiOwnerCostAttempt({
             gate: ownerCostGate,
