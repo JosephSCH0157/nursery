@@ -4,6 +4,16 @@ Status: **Current operational record**
 
 Anvil update **2026-12-30** · Earlier financial review **2026-11-01 (America/New_York)**
 
+### Hosted Anvil accounting, 2026-12-30 UTC
+
+[Migration 472](../database/ANVIL_CUSTOMER_472.md) was verified at 15:58:43 UTC.
+The hosted historical-v1 database in Test financial mode now has the customer
+confidentiality and paid-period
+contracts. A second postflight after rollback-only checks confirmed unchanged
+protected state and empty Anvil terms, sponsorship, capacity and usage tables.
+The canonical owner resolved to platform funding. No new spend, commercial
+allowance, Beta change or application deployment was authorized by this window.
+
 ### Verified platform owner transition, 2026-12-30 UTC
 
 [Migration 471 and account verification](../database/PLATFORM_OWNER_471.md)

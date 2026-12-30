@@ -88,10 +88,9 @@ Run the certification in sections 5 and 6 before review. Do not amend an already
 
 ## 3. Apply a shared-tail migration
 
-The [Anvil 472 package](ANVIL_CUSTOMER_472.md) is proposed and held.
-Only on adoption of its exact 472 decision may the named
-`scripts/invoke-anvil-472-release.ps1` procedure run. Its single-use
-authorization cannot apply any other migration or activate benefits.
+The [Anvil 472 package](ANVIL_CUSTOMER_472.md) was applied and verified
+on 2026-12-30 via `scripts/invoke-anvil-472-release.ps1`. Its single-use
+authorization is spent. Never replay it. The production release hold continues.
 
 For B1 certification, do not apply an individual file manually. Reassemble and certify B1; the assembler copies every root migration at `20261022000000` or later and verifies byte identity:
 
@@ -914,12 +913,12 @@ The available read-only preflight is:
 
 Record its lineage result, hosted history range/digest, migration list, and dry-run order.
 
-### Targeted Anvil accounting 472 (proposed)
+### Targeted Anvil accounting 472 (verified 2026-12-30)
 
-Under the [472-only proposal](ANVIL_CUSTOMER_472.md), require both Linux
-lanes, their reviewed catalog change set and cleanup evidence, then the
-actual linked historical predecessor, recovery and postflight checks.
-The residual reconstruction risk requires the owner's explicit acceptance.
+The owner adopted the [472-only amendment](ANVIL_CUSTOMER_472.md) and
+accepted residual reconstruction risk. Both Linux lanes, the reviewed
+catalog changes and cleanup, recovery, linked historical predecessor
+and postflight checks passed for the reconciled candidate only.
 The production release hold continues. No historical certification is reopened.
 
 ### Targeted platform owner 471 (2026-12-30)
