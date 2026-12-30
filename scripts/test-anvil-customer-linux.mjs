@@ -28,7 +28,7 @@ const files=[base,...names.filter(n=>n>='20261022000000'),name].map(n=>{
  return {name:n,base64:bytes.toString('base64'),sha256:databaseSha(bytes)};
 });
 assert.equal(files.length,59);
-assert.equal(files.at(-1).sha256,'3cab45953851cab1f1dbd2d38b2394b6726fe4c46f8575e93fb54009000d2b1f');
+assert.equal(files.at(-1).sha256,'5af0f120021f4f045575d0bd9c523167d8befa7d6a57b6c1966d8f365a5c4c22');
 assert.equal(files.at(-2).sha256,'79513527a8ba8f11afba3c593ca73db3916193155a449e5b714b9c6523b77ce8');
 const config=run('git',['show',predecessor+':'+b1+'config.toml']).toString().replace(/^port = 55322$/m,'port = 5432');
 const cli=verifyPublicDatabaseCli(process.cwd());
@@ -39,6 +39,7 @@ assert.ok(!process.env.DOCKER_HOST);
 console.log('baseline-v1',name,files.at(-1).sha256);
 const capture=sql=>nativeGeneratedNormalCatalogCapture(JSON.parse(Buffer.from(
  sql(DATABASE_CATALOG_ROLE_COMMITMENTS_SQL).replaceAll('\n',''),'base64'))).catalog;
+const proof={source:candidateSha,predecessor,migration:files.at(-1).sha256,lanes:[]};
 let agreed;
 for(const lane of ['permissive','restrictive']){
  const operationId=randomUUID(),owned=[];
@@ -90,7 +91,8 @@ for(const lane of ['permissive','restrictive']){
   assert.deepEqual(versions(),files.slice(0,-1).map(f=>f.name.slice(0,14)));
   const before=capture(sql);
   const surface=()=>sql("set search_path=pg_catalog;"+readFileSync('scripts/lib/anvil-472-surface.sql','utf8'));
-  console.log('predecessor',surface());
+  const pre=surface();
+  assert.equal(pre,'0f6787e59921387d560bea61a537d4cff49537e2aed5b6cb2606e71077f1419d');
   assert.equal(before.objectCount,17175);
   assert.equal(before.contractSha256,'f984373a8405c97bbfb82464ab6dd055f28aae816fe45c369b7b261acf4ae09c');
   assert.match(sql('select row_to_json(x) from forge_meta.database_lineage x'),/baseline-v1/);
@@ -98,7 +100,8 @@ for(const lane of ['permissive','restrictive']){
   js(DATABASE_NORMAL_CLI,{password});
   assert.deepEqual(versions(),files.map(f=>f.name.slice(0,14)));
   const after=capture(sql);
-  console.log('successor',surface());
+  const post=surface();
+  assert.equal(post,'4fb09b15766d6e0f6d58d6f346d3fbd4bf4fc1b58113b0519cd392cfe22e2825');
   const old=new Map(before.entries.map(r=>[r.category+'|'+r.identity,r.sha256]));
   const changes=after.entries.filter(r=>{
    const k=r.category+'|'+r.identity, hash=old.get(k);old.delete(k);return hash!==r.sha256;
@@ -106,19 +109,30 @@ for(const lane of ['permissive','restrictive']){
   assert.equal(old.size,0);
   console.log('catalog',lane,after.objectCount,after.contractSha256,changes.length,databaseSha(JSON.stringify(changes)));
   assert.equal(after.objectCount,17367);
-  assert.equal(after.contractSha256,'d6686e4b54b99c0dd0a8222c6bfed5ea9f26373665e1b6e2032c3c0200e7003c');
+  assert.equal(after.contractSha256,'b2b98844dcb985d3d85eab68b728e97e9afe5e85891f1a35dd4161137c04b930');
   assert.equal(changes.length,209);
-  assert.equal(databaseSha(JSON.stringify(changes)),'e6a13f70202edc555b32cd0a23718cd8ddbdbf04599065fcf7584cdd52ca0101');
+  assert.equal(databaseSha(JSON.stringify(changes)),'fd19f6e021aae16968a2a04f11c69a8bee4dd690462590177289d0246424a3d6');
   if(agreed)assert.deepEqual(after.entries,agreed);
   agreed=after.entries;
   console.log(lane,'migrated');
   await exercise(sql,pg); await races(sql,pg);
+  proof.lanes.push({lane,pre,post,prior:before.contractSha256,catalog:after.contractSha256,
+   delta:databaseSha(JSON.stringify(changes)),changes:changes.length,count:after.objectCount});
  }catch(e){
   console.error((e.stderr?.toString()||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
   process.exitCode=1;break;
  }finally{
   for(const {verify,id} of owned){verify();docker(['rm','-f',id]);assert.equal(docker(['ps','-a','--no-trunc','--filter','id='+id,'--format','{{.ID}}']),'');}
+  if(!process.exitCode){assert.equal(owned.length,4);proof.lanes.at(-1).removedVerified=owned.length;}
  }
+}
+if(!process.exitCode){
+ assert.equal(proof.lanes.length,2);
+ assert.equal(candidateSha,git('rev-parse','HEAD'));
+ for(const file of [dir+name,'scripts/test-anvil-customer-linux.mjs','scripts/lib/anvil-472-surface.sql']){
+  assert.equal(readFileSync(file,'utf8').replaceAll('\r\n','\n'),run('git',['show',candidateSha+':'+file]).toString().replaceAll('\r\n','\n'));
+ }
+ console.log('VERIFIED_472 '+JSON.stringify({...proof,completedAt:new Date().toISOString()}));
 }
 import {buildSyntheticNativeIdentitySeed,buildFiniteSyntheticCapacitySeed} from './lib/h444-er1-native-execution.mjs';
 async function exercise(sql,pg){
@@ -307,11 +321,22 @@ async function races(sql,pg){
  paid('sub_personal',b,'pro','monthly','upgrade',iso(0),iso(86400000),'subscription_update',iso(-86400000));
  const individual=()=>JSON.parse(auth(b,`select tongs.read_my_anvil_usage('${personal}')`));
  assert.equal(individual().remaining_ms,9000);
+ // A same-start upgrade sorts before the original invoice by ID alone.
+ paid('sub_personal',b,'pro','monthly','aaa',iso(-86400000),iso(86400000),'subscription_update');
+ assert.equal(individual().remaining_ms,12000);
+ sql(`insert into tongs.anvil_terms(mode,plan,cadence,effective_at,granted_ms,budget,ceiling_micros)
+ values('test','pro','quarterly',now()-interval '2 days',24000,'${budget}',2000000)`);
+ const due=Date.now()+5000;
+ paid('sub_personal',b,'pro','quarterly','cadence',new Date(due).toISOString(),iso(86400000),'subscription_update',iso(-86400000));
+ assert.equal(individual().remaining_ms,12000);
+ await wait(Math.max(0,due-Date.now()+150));
+ const prorated=12000+Math.floor(12000*(now+86400000-due)/172800000);
+ assert.equal(individual().remaining_ms,prorated);
  assert.throws(()=>auth(a,`select tongs.read_my_anvil_usage('${personal}')`));
  assert.equal(usage(b).remaining_ms,1000);
  sql(`update tongs.workspace_members set role='viewer' where workspace_id='${w}' and user_id='${b}'`);
  assert.throws(()=>usage(b));
- assert.equal(individual().remaining_ms,9000);
+ assert.equal(individual().remaining_ms,prorated);
  console.log('Studio admission, competing holds, release, replay, settlement, notifications and visibility passed');
 }
 // Existing isolated retained-take regression from hammer-anvil-linux.mjs, before Studio collaboration.

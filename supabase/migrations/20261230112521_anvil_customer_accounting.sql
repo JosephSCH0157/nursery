@@ -244,7 +244,7 @@ begin
   where s.stripe_mode=m and s.subscription_id=sub and s.period_end=finish
     and s.purchase_type='subscription' and s.evidence->>'status'='paid'
     and (s.evidence->>'amount_paid')::bigint>0
-  order by s.period_start,s.invoice_id
+  order by s.period_start,(s.evidence->>'billing_reason'='subscription_update'),s.invoice_id
  loop
   if r.period_start>clock_timestamp() and r.evidence->>'billing_reason'='subscription_update' then continue; end if;
   if first_at is null then
@@ -293,9 +293,11 @@ begin
   join tongs.workspaces ws on ws.created_by=p.payer and ws.id=w
   join tongs.subscription_service_periods s on s.stripe_mode=p.mode and s.subscription_id=p.subscription
    and s.period_end=p.ends and s.period_start<=clock_timestamp()
+  join tongs.subscription_refresh_commits rc on rc.token=s.source_refresh_token
   join tongs.anvil_terms t on t.id=p.terms
   where p.mode=m and p.ends>clock_timestamp() and s.evidence->>'billing_reason'='subscription_update'
-   and s.item_id<>t.plan and s.period_start>=(select period_start from tongs.subscription_service_periods
+   and (s.item_id<>t.plan or rc.snapshot->>'interval'<>t.cadence)
+   and s.period_start>=(select period_start from tongs.subscription_service_periods
     where stripe_mode=m and invoice_id=p.invoice)
   order by p.subscription,p.ends loop
   perform tongs._anvil_provision(m,due.subscription,due.ends);
