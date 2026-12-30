@@ -5,6 +5,7 @@ import { shouldLogLevel } from "../../env/dev-log";
 import { getActiveAsrProfile } from "../../asr/active-profile";
 import { isSessionRecording } from "../../recording/recorderRegistry";
 import { resolveActiveWorkpieceId, resolveActiveWorkspaceId } from "../../forge/workpiece-context";
+import { RecognitionLease, recognitionPaused } from "./recognition-lease";
 import { resolveActiveRecordingCostAttribution } from "../../forge/workpiece-commit";
 
 type WhisperBridgeEvent = "start" | "end" | "error" | "partial" | "final";
@@ -581,6 +582,7 @@ function readResponseError(payload: WhisperBridgeResponse, status: number): stri
 }
 
 class WhisperBridgeRecognizer {
+  private lease?: RecognitionLease;
   private readonly listeners = new Map<WhisperBridgeEvent, Set<WhisperBridgeListener>>();
   private readonly route: string;
   private readonly lang: string;
@@ -1185,13 +1187,37 @@ class WhisperBridgeRecognizer {
   }
 
   async start(): Promise<void> {
-    if (this.running) return;
+    if (this.running || this.lease) return;
     if (typeof MediaRecorder === "undefined") {
       throw new Error("MediaRecorder not available");
     }
     if (typeof (window as any).__tpMic?.requestMic !== "function") {
       throw new Error("Microphone API not available");
     }
+    const workspace = resolveActiveWorkspaceId();
+    if (workspace) {
+      const lease = this.lease = new RecognitionLease(workspace);
+      try {
+        await lease.start(() => { this.stop(); recognitionPaused(); });
+      } catch {
+        if (this.lease === lease) {
+          this.stop();
+          recognitionPaused();
+        }
+        return;
+      }
+      if (this.lease !== lease) return;
+    }
+    const activeLease = this.lease;
+    try {
+      await this.startRecognitionCapture(activeLease);
+    } catch (error) {
+      if (activeLease && this.lease === activeLease) this.stop();
+      throw error;
+    }
+  }
+
+  private async startRecognitionCapture(activeLease?: RecognitionLease): Promise<void> {
     this.zeroByteChunkStreak = 0;
     this.switchedToRawCapture = false;
     this.flowProbeLogged = false;
@@ -1229,6 +1255,7 @@ class WhisperBridgeRecognizer {
       capture: activeProfile?.capture || null,
       preferRawForAsr,
     });
+    if (activeLease !== this.lease) return;
     {
       const runMeta = this.readRunMeta();
       try {
@@ -1267,6 +1294,10 @@ class WhisperBridgeRecognizer {
     this.logTrackState("capture-start", captureStream);
     const flowSource = preferRawForAsr ? "raw-capture" : "processed-capture";
     const flow = await this.probeAudioFlow(captureStream, flowSource);
+    if (activeLease !== this.lease) {
+      captureStream.getTracks().forEach(track => track.stop());
+      return;
+    }
     if (!preferRawForAsr && flow && flow.rms === 0 && flow.peak === 0) {
       const switched = await this.switchToRawCaptureStream("probe_zero_energy");
       if (switched && this.recorderStream) {
@@ -1275,6 +1306,10 @@ class WhisperBridgeRecognizer {
     }
     this.recorderStream = captureStream;
     await this.startCaptureAnalyser(captureStream);
+    if (activeLease !== this.lease) {
+      captureStream.getTracks().forEach(track => track.stop());
+      return;
+    }
     const mimeType = chooseMimeType();
     this.recorderMimeType = mimeType;
     this.transcriptWindow = [];
@@ -1302,6 +1337,8 @@ class WhisperBridgeRecognizer {
   }
 
   stop(): void {
+    this.lease?.stop();
+    this.lease = undefined;
     if (!this.recorder && !this.running) return;
     this.running = false;
     this.generation += 1;
@@ -1831,6 +1868,8 @@ class WhisperBridgeRecognizer {
           this.consecutiveUnsupportedAudioErrors = 0;
           this.logRecoveredChunkViaServerFallback(payload, next.seq);
           this.handleTranscript(payload, next.seq);
+          const receipt = (payload as {recognition_receipt?: string}).recognition_receipt;
+          if (receipt) void this.lease?.acknowledge(receipt);
         } catch (error) {
           const staleDropReason = this.getStaleDropReason(requestGeneration);
           if (staleDropReason || this.isAbortError(error)) {
@@ -2110,6 +2149,7 @@ class WhisperBridgeRecognizer {
     const promptLength = 0;
     form.set("asr_lane", this.asrLane);
     form.set("request_seq", String(seq));
+    this.lease?.attach(form);
     form.set("user_access_token", accessToken);
     const workspaceId = resolveActiveWorkspaceId();
     const workpieceId = resolveActiveWorkpieceId();
@@ -2227,6 +2267,10 @@ class WhisperBridgeRecognizer {
     }
 
     if (!response.ok || payload.ok === false) {
+      if (payload.code === "recognition_limit_reached" || payload.code === "recognition_unavailable") {
+        this.stop();
+        recognitionPaused();
+      }
       if (shouldLogLevel(1)) {
         try {
           console.warn("[whisper-bridge] request failed", {

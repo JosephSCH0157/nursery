@@ -43,7 +43,7 @@ import {
   normalizeOpenAiOwnerCostUsage,
   readOwnerCostFinancialEnvironment,
   recordOpenAiOwnerCostValuation,
-  readPcmWavDurationMs,
+  readPcmDurationUnits,
   resolveOwnerCostRuntimeEnvironment,
   sha256Hex,
   type OpenAiOwnerCostAttribution,
@@ -794,30 +794,40 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
         }
         let normalizing = false;
         let boundedAudio: Blob;
+        let deliveryReceipt: string | undefined;
+        let workerMs: number;
         try {
           const allowance = await ownerCostGate.rpc("read_anvil_operating_allowance", {
+            p_workspace: attribution.workspaceId,
+            p_project: attribution.workpieceId,
             p_user_id: userId,
             p_financial_environment: financialEnvironment,
             p_runtime_environment: runtimeEnvironment,
             p_model: requestSttModel,
           });
-          const terms = allowance.data as { platform_budget_id?: unknown; account_budget_id?: unknown; funding_basis?: unknown; reservation_contract?: unknown } | null;
+          const terms = allowance.data as { platform_budget_id?: unknown; account_budget_id?: unknown; funding_basis?: unknown; reservation_contract?: unknown; period_id?: unknown } | null;
           if (requestSttModel === ANVIL_MINI_MODEL && (prompt || terms?.reservation_contract !== ANVIL_RESERVATION_CONTRACT)) {
             throw new Error("Approved Anvil single-block allowance required.");
           }
           const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-          const platformOnly = terms?.funding_basis === "platform_owner" && terms.account_budget_id === null;
+          const periodId = terms?.funding_basis === "subscription" && typeof terms.period_id === "string" && uuid.test(terms.period_id)
+            ? terms.period_id : undefined;
+          const platformOnly = (terms?.funding_basis === "platform_owner" || periodId) && terms?.account_budget_id === null;
+          if (periodId) deliveryReceipt = identity.operationId;
           const accountBudgetId = terms?.account_budget_id;
           if (allowance.error || typeof terms?.platform_budget_id !== "string" || !uuid.test(terms.platform_budget_id)
             || (!platformOnly && (typeof accountBudgetId !== "string" || !uuid.test(accountBudgetId))) || !userId) {
             throw new Error("Approved Anvil operating allowances and verified audio are required.");
           }
           normalizing = true;
+          const workerStarted = performance.now();
           const normalized = await transcodeToWavWithForgeFfmpeg({
             client: ffmpegClient, sourceBytes: Buffer.from(sourceBytes), sourceFilename: uploadFileName, contentType: mimeType,
           });
           if (normalized.audioBytes.length > MAX_AUDIO_BYTES) throw new Error("Normalized audio exceeds the request limit.");
-          const durationMs = readPcmWavDurationMs(normalized.audioBytes);
+          workerMs = Math.ceil(performance.now() - workerStarted);
+          const durationUnits = readPcmDurationUnits(normalized.audioBytes);
+          const durationMs = Math.ceil(durationUnits / 48);
           if (requestSttModel === ANVIL_MINI_MODEL && durationMs > ANVIL_MINI_MAX_MS) {
             throw new Error("Normalized audio exceeds the verified segment duration.");
           }
@@ -831,7 +841,10 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
             model: requestSttModel,
             sourceAssetRevision,
             attribution,
-            operatingAllowance: { platformBudgetId: terms.platform_budget_id, accountBudgetId: typeof accountBudgetId === "string" ? accountBudgetId : null, userId, durationMs, promptBytes: Buffer.byteLength(prompt ?? "", "utf8") },
+            operatingAllowance: { platformBudgetId: terms.platform_budget_id, accountBudgetId: typeof accountBudgetId === "string" ? accountBudgetId : null,
+              userId, durationMs, periodId, durationUnits, ticket: uuidOrNull(formData.get("anvil_session_ticket")),
+              uploadBytes: sourceBytes.length, normalizedBytes: normalized.audioBytes.length,
+              promptBytes: Buffer.byteLength(prompt ?? "", "utf8") },
           });
           const ownsSubmission = await authorizeOpenAiOwnerCostAttempt({
             gate: ownerCostGate,
@@ -851,6 +864,12 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
           }
         } catch (error) {
           const message = error instanceof Error ? error.message : "Owner-cost establishment failed.";
+          if (deliveryReceipt && !normalizing) {
+            // The database serializes this with dispatch. Submitted holds are never released here.
+            await ownerCostGate.rpc("release_unsent_anvil", {
+              p_operation: deliveryReceipt, p_actor: userId,
+            }).catch(() => undefined);
+          }
           if (normalizing) return jsonResponse(503, { ok: false, text: "",
             code: "audio_processing_unavailable", error: "Audio processing is unavailable. Try again later." });
           if (/workspace authority|membership/i.test(message)) return jsonResponse(403, { ok: false, text: "",
@@ -1109,7 +1128,8 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
             provider_request_id: providerRequestId,
           });
         }
-        if (parseError || !payload || typeof payload !== "object") {
+        if (parseError || !payload || typeof payload !== "object" ||
+            typeof (payload as Record<string, unknown>).text !== "string") {
           try {
             await appendOpenAiOwnerCostEvent({
               gate: ownerCostGate,
@@ -1156,7 +1176,7 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
             state: "succeeded",
             providerRequestId,
             normalizedUsage,
-            privateEvidence: { schema: "forge.anvil.openai-transcription-succeeded.v1" },
+            privateEvidence: { schema: "forge.anvil.openai-transcription-succeeded.v1", worker_elapsed_ms: workerMs },
           });
         } catch {
           return jsonResponse(502, {
@@ -1171,6 +1191,7 @@ export function createAnvilWhisperHandler(config: AnvilWhisperRuntimeConfig) {
         }
         return jsonResponse(200, {
           ok: true,
+          ...(deliveryReceipt ? { recognition_receipt: deliveryReceipt } : {}),
           text,
           empty: text.length === 0,
           provider: "openai",

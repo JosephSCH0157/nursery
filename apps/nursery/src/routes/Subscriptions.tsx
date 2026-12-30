@@ -103,12 +103,9 @@ type CustomerFundingEnvironmentSummary = {
     pending_fee_deposit_count?: number;
     pending_fee_micros?: number;
   };
-  allowances: CustomerFundingBucket & {
-    available_wholesale_micros?: number;
-  };
+  allowances: CustomerFundingBucket;
   beta_grants: CustomerFundingBucket & {
     available_customer_value_micros?: number;
-    available_wholesale_micros?: number;
   };
 };
 
@@ -893,6 +890,33 @@ export default function SubscriptionsRoute() {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [customerFunding, setCustomerFunding] = useState<CustomerFundingSnapshot | null>(null);
+  const [recognition, setRecognition] = useState<string>("");
+  const [recognitionUsage, setRecognitionUsage] = useState<Array<{actor:string;project:string;used_ms:number}>>([]);
+  useEffect(() => {
+    let current = true;
+    setRecognition("");
+    setRecognitionUsage([]);
+    if (!user || !shell.workspaceId) return;
+    const refresh = async () => {
+      const {data, error} = await tongsBillingDb.rpc("read_my_anvil_usage", {p_workspace: shell.workspaceId});
+      if (!current) return;
+      if (error || !data) {
+        setRecognition("Unavailable for this workspace");
+        setRecognitionUsage([]);
+        return;
+      }
+      const usage = data as {owner?:boolean; included_ms:number; used_ms:number; remaining_ms:number;
+        reset_at:string; notice?:number; usage?:typeof recognitionUsage};
+      setRecognitionUsage(usage.usage ?? []);
+      const minutes = (ms: number) => (ms / 60000).toLocaleString(undefined, {maximumFractionDigits: 2});
+      setRecognition(usage.owner ? "Platform owner access" :
+        `${minutes(usage.included_ms)} min included · ${minutes(usage.used_ms)} used · ${minutes(usage.remaining_ms)} remaining · resets ${new Date(usage.reset_at).toLocaleDateString()}` +
+        (usage.notice ? ` · Studio has used at least ${usage.notice}%` : ""));
+    };
+    void refresh();
+    window.addEventListener("focus", refresh);
+    return () => { current = false; window.removeEventListener("focus", refresh); };
+  }, [user?.id, shell.workspaceId]);
   const [customerFundingLoading, setCustomerFundingLoading] = useState(false);
   const [customerFundingError, setCustomerFundingError] = useState<string | null>(null);
   const [creditPurchaseAvailability, setCreditPurchaseAvailability] = useState<CreditPackPurchaseAvailability | null>(null);
@@ -1755,6 +1779,24 @@ export default function SubscriptionsRoute() {
               ) : null}
 
               <dl className="subscriptions-facts subscriptions-facts--compact">
+                <div>
+                  <dt>Anvil recognition</dt>
+                  <dd>
+                    {recognition || "Select a workspace to see usage"}
+                    {recognitionUsage.length > 0 && (
+                      <details>
+                        <summary>Usage by member and project</summary>
+                        <ul>{recognitionUsage.map(({actor, project, used_ms}) => (
+                          <li key={actor + project}>
+                            {actor === user?.id ? "You" : `Member ${actor.slice(0,8)}`}
+                            {" · Project "}{project.slice(0,8)}{" · "}
+                            {(used_ms / 60000).toLocaleString(undefined,{maximumFractionDigits:2})} min
+                          </li>
+                        ))}</ul>
+                      </details>
+                    )}
+                  </dd>
+                </div>
                 <div>
                   <dt>Active {customerFunding?.active_environment === "live" ? "Live" : "Test"} purchased funds</dt>
                   <dd>{customerFundingLoading

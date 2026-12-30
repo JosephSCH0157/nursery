@@ -2,6 +2,8 @@
 // File: src/ui/topbar-asr.ts
 // =============================================================
 import type { AsrMode } from '../features/asr-mode';
+import { resolveActiveWorkspaceId } from '../forge/workpiece-context';
+import { supabase } from '../forge/supabaseClient';
 
 export class AsrTopbar {
   private chip!: HTMLSpanElement;
@@ -19,7 +21,28 @@ export class AsrTopbar {
     this.chip.textContent = 'ASR: off';
 
     wrap.appendChild(this.chip);
+    const balance = document.createElement('span');
+    balance.className = 'text-xs';
+    wrap.appendChild(balance);
+    const refresh = async () => {
+      const workspace = resolveActiveWorkspaceId();
+      balance.title = '';
+      if (!workspace) { balance.textContent = ''; return; }
+      try {
+        const { data, error } = await supabase.schema('tongs').rpc('read_my_anvil_usage', {p_workspace: workspace});
+        if (workspace !== resolveActiveWorkspaceId()) return;
+        if (error || !data || data.owner) { balance.textContent = ''; return; }
+        const minutes = (ms: number) => (ms / 60000).toLocaleString(undefined, {maximumFractionDigits: 2});
+        balance.textContent = minutes(data.remaining_ms) + ' min left' +
+          (data.notice ? ' · Studio ' + data.notice + '% used' : '');
+        balance.title = minutes(data.used_ms) + ' of ' + minutes(data.included_ms) +
+          ' min used · resets ' + new Date(data.reset_at).toLocaleDateString();
+      } catch { balance.textContent = ''; }
+    };
     host.appendChild(wrap);
+    void refresh();
+    window.addEventListener('focus', refresh);
+    window.addEventListener('tp:recognition-usage', refresh);
 
     const renderState = (rawState: string) => {
       const st = String(rawState || '').toLowerCase();

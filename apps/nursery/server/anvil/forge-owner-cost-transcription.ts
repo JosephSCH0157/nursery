@@ -13,6 +13,10 @@ export type OwnerCostRpcGate = {
 
 /** Duration comes from the server's PCM transcode, never request metadata. */
 export function readPcmWavDurationMs(bytes: Uint8Array): number {
+  return Math.ceil(readPcmDurationUnits(bytes) / 48);
+}
+
+export function readPcmDurationUnits(bytes: Uint8Array): number {
   const data = Buffer.from(bytes);
   if (data.length < 44 || data.toString("ascii", 0, 4) !== "RIFF" || data.toString("ascii", 8, 12) !== "WAVE") {
     throw new Error("Verified PCM audio required for Anvil allowance admission.");
@@ -39,7 +43,9 @@ export function readPcmWavDurationMs(bytes: Uint8Array): number {
     offset = start + size + (size % 2);
   }
   if (!formatSeen || audioBytes <= 0 || byteRate <= 0) throw new Error("PCM duration unavailable.");
-  return Math.ceil(audioBytes * 1000 / byteRate);
+  const units = audioBytes * 48000 / byteRate;
+  if (!Number.isSafeInteger(units)) throw new Error("Unsupported PCM timebase.");
+  return units;
 }
 
 export type OpenAiOwnerCostAttribution = {
@@ -284,7 +290,9 @@ export async function establishOpenAiOwnerCostOperation(args: {
   model: string;
   sourceAssetRevision: string;
   attribution: OpenAiOwnerCostAttribution;
-  operatingAllowance: { platformBudgetId: string; accountBudgetId: string | null; userId: string; durationMs: number; promptBytes: number };
+  operatingAllowance: { platformBudgetId: string; accountBudgetId: string | null; userId: string; durationMs: number; promptBytes: number;
+    periodId?: string; durationUnits?: number; ticket?: string | null;
+    uploadBytes?: number; normalizedBytes?: number };
 }): Promise<void> {
   await rpc(args.gate, "establish_owner_cost_operation", {
     p_operation_id: args.identity.operationId,
@@ -312,6 +320,13 @@ export async function establishOpenAiOwnerCostOperation(args: {
       operating_user_id: args.operatingAllowance.userId,
       account_operating_budget_id: args.operatingAllowance.accountBudgetId,
       verified_duration_ms: args.operatingAllowance.durationMs,
+      upload_bytes: args.operatingAllowance.uploadBytes,
+      normalized_bytes: args.operatingAllowance.normalizedBytes,
+      ...(args.operatingAllowance.periodId ? {
+        period_id: args.operatingAllowance.periodId,
+        duration_units: args.operatingAllowance.durationUnits,
+        session_ticket: args.operatingAllowance.ticket,
+      } : {}),
       verified_prompt_bytes: args.operatingAllowance.promptBytes,
     },
     p_created_at: args.identity.createdAt,

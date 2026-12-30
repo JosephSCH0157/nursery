@@ -5,7 +5,7 @@ import {
   createAnvilWhisperHandler,
 } from "../server/anvil/create-anvil-whisper-handler";
 import type { OwnerCostRpcGate } from "../server/anvil/forge-owner-cost-transcription";
-import { calculateOpenAiOwnerCostValuation } from "../server/anvil/forge-owner-cost-transcription";
+import { calculateOpenAiOwnerCostValuation, readPcmDurationUnits } from "../server/anvil/forge-owner-cost-transcription";
 
 const TEST_USER_ID = "11111111-2222-4333-8444-555555555555";
 const OPERATION_CREATED_AT = "2026-09-28T12:00:00.000Z";
@@ -77,6 +77,7 @@ function createRecordingGate(options: { platformOwner?: boolean; failTerminal?: 
 
 function buildRequest(): Request {
   const form = new FormData();
+  form.set("anvil_session_ticket", "10000000-0000-4000-8000-000000000006");
   form.set("file", new Blob(["stable audio bytes"], { type: "audio/webm" }), "chunk.webm");
   form.set("language", "en-US");
   form.set("operation_created_at", OPERATION_CREATED_AT);
@@ -417,3 +418,38 @@ for (const condition of ["denyAllowance", "denyDispatch"] as const) {
     } finally {restore();}
   });
 }
+
+test("a subscription dispatch carries the server duration and only exposes its receipt",async()=>{
+  const {gate,calls}=createRecordingGate();
+  const original=gate.rpc;
+  gate.rpc=async(name,args)=>{
+    const result=await original(name,args);
+    if(name==="read_anvil_operating_allowance")return {error:null,data:{
+      reservation_contract:"anvil-single-block-v1",funding_basis:"subscription",account_budget_id:null,
+      period_id:"20000000-0000-4000-8000-000000000002",platform_budget_id:"20000000-0000-4000-8000-000000000001"}};
+    return result;
+  };
+  const restore=mockAuthAndOpenAi(async()=>new Response(JSON.stringify({
+    text:"result",usage:{input_token_details:{audio_tokens:100,text_tokens:0},output_tokens:10}
+  }),{status:200,headers:{"content-type":"application/json","x-request-id":"req_test"}}));
+  try{
+    const response=await createHandler(gate)(buildRequest());
+    assert.equal(response.status,200);
+    const body=await response.json();
+    assert.equal(body.recognition_receipt,calls[1].args.p_operation_id);
+    assert.doesNotMatch(JSON.stringify(body),/micros|budget|period_id|session_ticket/);
+    const evidence=calls[1].args.p_creation_evidence as Record<string,unknown>;
+    assert.equal(evidence.duration_units,48000);
+    assert.equal(evidence.session_ticket,"10000000-0000-4000-8000-000000000006");
+    assert.equal(evidence.period_id,"20000000-0000-4000-8000-000000000002");
+  }finally{restore();}
+});
+
+test("48 one-frame silent PCM segments consume exactly one millisecond",()=>{
+  const wav=Buffer.alloc(46);
+  wav.write("RIFF");wav.writeUInt32LE(38,4);wav.write("WAVEfmt ",8);
+  wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);
+  wav.writeUInt32LE(48000,24);wav.writeUInt32LE(96000,28);wav.writeUInt16LE(2,32);
+  wav.writeUInt16LE(16,34);wav.write("data",36);wav.writeUInt32LE(2,40);
+  assert.equal(readPcmDurationUnits(wav),1);
+});
