@@ -32,7 +32,14 @@ for (const lane of ['linux','custody08','inspection09']) {
     assert.doesNotMatch(bytes.toString(),/2026-12-20T(18:00:00|20:50:28|21:50:28)|2026-12-21T01:23:21/);
     if (lane === 'linux') {
       assert.equal(draft.status,'GENERATED_ONLY');
-      assert.equal(draft.bindings.filter(x=>x.path.includes('/migrations/') && x.path.split('/').pop().slice(0,14)>='20261021000000').length,55);
+      const sql = draft.bindings.filter(x=>x.path.includes('/migrations/') && x.path.split('/').pop().slice(0,14)>='20261021000000');
+      assert.equal(sql.filter(x=>x.path.split('/').pop().slice(0,14)<=draft.acceptanceSemantics.head).length,55);
+      assert.equal(draft.acceptanceSemantics.migrationCount,55);
+      assert.deepEqual(sql.slice(55).map(x=>x.path),[
+        'supabase/migrations/20261229180953_hammer_retained_take_selection.sql',
+        'supabase/migrations/20261229193408_anvil_asr_reservation_settlement.sql',
+        'supabase/migrations/20261230022736_canonical_platform_owner_entitlements.sql',
+      ]);
       assert.ok(draft.bindings.some(x=>x.path.endsWith('/forge-catalog-production-normalization.mjs')));
       assert.equal(draft.safeguards.databaseLimitsMiBAndCpu.db.memory,2560);
       assert.doesNotMatch(bytes.toString(),/windows|powershell|console|ownedprogramactors|inspection0[89]|custody08|DPAPI/i);

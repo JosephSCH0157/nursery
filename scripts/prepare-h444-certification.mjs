@@ -52,7 +52,11 @@ async function contract(lane,candidate) {
     assert.equal(sha(reference), db.DATABASE_CURRENT55_EXPECTED_RAW_SHA256);
     const migrations = JSON.parse(reference).sourceProvenance.source55Pins;
     assert.equal(migrations.length,55);
-    verifyMigrationBytes(candidate,migrations);
+    // Bind the exact reviewed successors separately. The frozen catalog still
+    // describes only the 55-file predecessor and grants no successor coverage.
+    const {successors} = db.readDatabaseMigrationPlan(root);
+    verifyMigrationBytes(candidate,[...migrations,...successors.map(({path,sha256,base64}) =>
+      ({path,sha256,bytes:Buffer.from(base64,'base64').length}))]);
     const sources = db.readDatabaseSources(root);
     return {
       files: [...new Set([...sources, ...migrations].map(x => x.path).concat(linux.LINUX_SOURCE_FILES))],
