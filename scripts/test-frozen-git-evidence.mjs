@@ -110,14 +110,18 @@ try {
   // evidence. Do not fetch repository history or check out application code.
   const evidencePaths = [".gitattributes", "supabase/migrations", "database/canonical-baseline-v1",
     "database/historical-pre-slice-a-v1", "docs/database/baseline", "docs/database/reconciliation/slice-a/original"];
+  const anchor = JSON.parse(git(repositoryRoot, ["show", "HEAD:" + FROZEN_EVIDENCE_TRUST_ANCHOR_PATH]));
+  for (const { path: file } of anchor.files) {
+    if (!evidencePaths.some(dir => file.startsWith(dir + "/"))) evidencePaths.push(file);
+  }
   const inventory = root => git(root, ["ls-tree", "-r", "HEAD", "--", ...evidencePaths]);
   const expected = inventory(repositoryRoot);
-  const files = expected.split("\n").map(line => {
+  const evidenceFiles = expected.split("\n").map(line => {
     assert.match(line, /^100644 blob [a-f0-9]{40}\t/);
     return line.split("\t")[1];
   });
   execFileSync("git", ["-C", repositoryRoot, "checkout-index", "--stdin", "-z",
-    "--prefix=" + publishedRoot.replaceAll("\\", "/") + "/"], { input: files.join("\0") + "\0" });
+    "--prefix=" + publishedRoot.replaceAll("\\", "/") + "/"], { input: evidenceFiles.join("\0") + "\0" });
   git(publishedRoot, ["add", "-f", "--", ...evidencePaths]);
   git(publishedRoot, ["commit", "--quiet", "-m", "isolated database evidence"]);
   assert.equal(inventory(publishedRoot), expected, "published evidence must match exact source tree entries");

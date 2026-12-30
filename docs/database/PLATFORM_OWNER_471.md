@@ -107,3 +107,96 @@ extends to 471. Neither the source commit nor this report authorizes Apply.
    process. Let the personal ASR allocation expire, reconcile remaining
    obligations and retain every receipt, reservation and journal entry.
    Do not alter Florida Oranges or any existing recording.
+
+## Targeted certification decision record, 2026-12-30 UTC
+
+Joe authorized the exact repository pins and a 471-only amendment, accepting
+the risk that disposable reconstruction can miss historical conditions. This
+supersedes the proposed certification step above only for this digest.
+No hosted change, subscription action, increased spending, general release
+or restoration follows from certification. The production hold remains.
+
+### Target and predecessor
+
+* Exact SQL SHA-256 `79513527a8ba8f11afba3c593ca73db3916193155a449e5b714b9c6523b77ce8`.
+  Snapshot SHA-256 `8d154481486d8b57da18b7133a8403074f6d54708eebc325df4f7b322b18ab49`.
+  The verification pin commit is `6d5951aebbe6afd0936f3621267a298b085a7e7a`.
+* Read-only hosted inspection found the historical-v1 singleton with the
+  expected historical manifest hash. All 470 version strings agree in
+  order with Git. The only pending version is 20261230022736.
+  The eleven replaced function bodies matched the checked-in predecessors
+  after line-ending and outer whitespace normalization. Owners, definer
+  flags, search paths and API execution grants were checked. The three new
+  functions and new scope table were absent. All 17 examined identity and
+  finance tables had RLS. Account balances and billing subscriptions had
+  table-level write grants but no permissive API write policy.
+* One admitted owner was present. Two Test reservations totaled 104,000
+  micros. Both were journaled at 160 micros combined, with no pending
+  amounts. The two overlapping ceilings each remain USD 1.00. The original
+  USD 0.999840 available expires with the platform period. This check
+  generated no provider usage.
+
+### Independent review and evidence
+
+The financial and storage reviewers examined the pinned source. The shared
+quote selector still restricts its budget branch to OpenAI. The generic
+provider match does not enable AssemblyAI, and special activations remain
+independent. The isolated quote test called the selector and inserted the
+reservation fixture directly. It does not certify every provider workflow.
+Revocation tests cover committed changes before new admission or dispatch,
+not cancellation of a request already in flight.
+
+Linux review approved generated execution only. Two failing fixture runs
+were retained. Run 1 used an existing Creator fixture and failed the required
+subscription absence check. Run 2 attempted a duplicate membership already
+created by the workspace trigger. The corrected fixture checks that trigger
+and uses an unrelated generated user with a separate workspace and episode.
+No migration bytes changed. Both failed runs removed all four containers.
+Evidence digests are `58fdf6eedf17c5da067d3628676807119003bee356c201a5ea7405af396ac4b7`
+and `187e79f62381c004cbe8c8eecb77190760cb069dcb779d58262be8cb2812daff`.
+
+### Result for the authorized amendment
+
+**Passed for 471 only.** Independently reviewed Linux candidate
+`1f81d63d24662e4c28b7cea979881933c3d9e133` ran from 03:35:20 to
+03:40:39 UTC on 2026-12-30. The source binding was
+`6c7705ec43f01a1a95bc46df60a095da017c680e91f85e7c43f60e92f39da961`.
+The local proof `artifacts/tmp/production-certification/owner-471-3.json`
+has SHA-256 `b7ea63f88c31f70181b84fcb97263ccbaafc803c5462ebfc402d795917648c1b`.
+
+Both permissive and restrictive runs reached the 17,145-entry checkpoint
+and reproduced the 17,156-entry 470 predecessor
+`1aec3eef12b97b673328567a984957251dbfb26cb6bffb5b2b50b8fef17ba615`.
+Each produced the same 31 allowed catalog changes and 17,175 final entries
+with digest `f984373a8405c97bbfb82464ab6dd055f28aae816fe45c369b7b261acf4ae09c`.
+Both verified the unsubscribed owner's authenticated Storage upload, read
+and update, cross-user denial, and platform-only ASR settlement and holds.
+The separate financial concurrency fixture passed again. All eight containers
+were removed and verified. No historical acquisition material was accessed.
+The general production proof retains `certificationPass=false`. The amendment
+covers the generated successor checks only. Hosted owner use remains unverified.
+
+All 252 certification regression tests passed. The separate frozen Git
+evidence suite passed with the public database fixture outside the Windows
+sandbox after a temporary path failure and correction of missing protected
+tooling in the fixture. The fixture checks tree identity and tamper denials
+without fetching a full source checkout. The supplemental test and report
+changes leave the reviewed database source binding unchanged.
+
+### Single pending owner decision
+
+Authorize one application window `APPLY-OWNER-471-79513527` on
+`wtvdjndyxegudufrompx` for the exact migration above, conditional on an
+independently reviewed 471-only application mechanism, fresh recovery
+qualification, and all preflight and postflight controls above. Prior
+application windows are spent. Include disposable hosted owner verification
+and retirement of the matching Stripe Test subscription only after the
+replacement works for this account and outstanding obligations reconcile.
+Preserve receipts, audit history, existing media and all customer controls.
+Stop on drift, uncertainty or failed verification. No restore or deployment.
+
+Default to no additional allocation. The current Development/Test platform
+window for `gpt-4o-mini-transcribe` closes at 2026-12-30 23:33:24.141 UTC.
+If further platform funding is desired, include the exact route, environment,
+model, period and total exposure in the same decision. No personal renewal.
+Leave any unfunded route closed and hold retirement if verification is incomplete.
