@@ -123,6 +123,7 @@ export function currentNonSpendingFinancialFixture(source,policyReference){
   assertionSha256:databaseSha(text.slice(text.indexOf(assertionStart))),assertionsUnchanged:true,originalFixtureChanged:false};
 }
 export const DATABASE_SOURCE_PATHS=Object.freeze([
+ 'supabase/migrations/20261230022736_canonical_platform_owner_entitlements.sql',
  'supabase/migrations/20261229180953_hammer_retained_take_selection.sql',
  'supabase/migrations/20261229193408_anvil_asr_reservation_settlement.sql',
  'scripts/lib/production-certification-database.mjs','scripts/run-production-certification-database.mjs',
@@ -169,7 +170,8 @@ export function readDatabaseMigrationPlan(root){
  assert.deepEqual(successors.map(f=>[f.name,f.sha256]),[
   ['20261229180953_hammer_retained_take_selection.sql','192e92da76432bd347fd364cbdb716ce3e1885b263de81f5c25641c04651aece'],
   ['20261229193408_anvil_asr_reservation_settlement.sql','eef141d9b28d586993e5cb0e87862c94db0770c5bbacfcfd4e12ab033d25c2d4'],
- ],'only_reviewed_hammer_anvil_successors');
+  ['20261230022736_canonical_platform_owner_entitlements.sql','79513527a8ba8f11afba3c593ca73db3916193155a449e5b714b9c6523b77ce8'],
+ ],'exact_hammer_anvil_and_platform_owner_successors');
  assert.equal(all.length,55,'reviewed_B1_tail_membership');assert.equal(all.at(-1).version,DATABASE_TAIL_HEAD);
  assert.deepEqual(all.filter(r=>r.version<=DATABASE_PREFIX_HEAD).map(r=>r.version),NATIVE_LUNA_PREFIX_VERSIONS);
  const configPath='database/canonical-baseline-v1/supabase/config.toml',configBytes=git(configPath);
