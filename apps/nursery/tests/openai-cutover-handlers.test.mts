@@ -35,20 +35,36 @@ test("actual Anvil OpenAI HTTP handler rejects absent owner-cost authority befor
     throw new Error("unfunded transport must not execute");
   };
   try {
-    const handler = createAnvilWhisperHandler({ apiKey: "fake-key", sttModel: "gpt-4o-mini-transcribe",
-      configuredBillingMode: "forge", initialTokenBalance: 999999,
-      supabaseUrl: "https://fixture.invalid", supabaseServiceRoleKey: "fake-service-key",
-      financialEnvironment: "test",
-      ownerCostGate: { rpc: async () => ({ data: null, error: { message: "owner-cost authority unavailable" } }) } });
-    const body = new FormData(); body.set("file", new Blob(["fixture"], { type: "audio/webm" }), "fixture.webm");
-    body.set("lane", "forge");
-    body.set("operation_created_at", "2026-09-28T12:00:00.000Z");
-    const response = await handler(new Request("https://fixture.invalid/api/anvil/asr/whisper", {
-      method: "POST", body, headers: { authorization: "Bearer fake-token" },
-    }));
-    assert.equal(response.status, 503);
-    assert.equal((await response.json()).code, "owner_cost_establishment_failed");
-    assert.equal(providerCalls, 0);
+    for (const [mode, expected] of [
+      ["missing-worker", "audio_processing_unavailable"],
+      ["denied", "recognition_unavailable"],
+      ["rpc-failed", "owner_cost_establishment_failed"],
+    ] as const) {
+      const calls: string[] = [];
+      const handler = createAnvilWhisperHandler({ apiKey: "fake-key", sttModel: "gpt-4o-mini-transcribe",
+        configuredBillingMode: "forge", initialTokenBalance: 999999,
+        supabaseUrl: "https://fixture.invalid", supabaseServiceRoleKey: "fake-service-key",
+        financialEnvironment: "test",
+        ffmpegClient: mode === "missing-worker" ? null : {
+          baseUrl: "https://ffmpeg.invalid", callerId: "netlify", serviceToken: "synthetic-local-token",
+          timeoutMs: 1000, maxAttempts: 1, retryDelayMs: 0,
+        },
+        ownerCostGate: { rpc: async (name) => {
+          calls.push(name);
+          if (mode === "rpc-failed") throw new Error("owner-cost authority unavailable");
+          return { data: null, error: { message: "owner-cost authority unavailable" } };
+        } } });
+      const body = new FormData(); body.set("file", new Blob(["fixture"], { type: "audio/webm" }), "fixture.webm");
+      body.set("lane", "forge");
+      body.set("operation_created_at", "2026-09-28T12:00:00.000Z");
+      const response = await handler(new Request("https://fixture.invalid/api/anvil/asr/whisper", {
+        method: "POST", body, headers: { authorization: "Bearer fake-token" },
+      }));
+      assert.equal(response.status, 503);
+      assert.equal((await response.json()).code, expected);
+      assert.deepEqual(calls, mode === "missing-worker" ? [] : ["read_anvil_operating_allowance"]);
+      assert.equal(providerCalls, 0);
+    }
   } finally {
     globalThis.fetch = priorFetch;
   }
