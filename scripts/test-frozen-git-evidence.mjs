@@ -106,8 +106,21 @@ try {
   // Ordinary PR jobs receive only a synthetic merge commit. The separately
   // pinned successor must therefore remain verifiable from its current Git
   // objects without requiring either authorized source history to be present.
-  git(publishedRoot, ["fetch", "--quiet", "--depth=1", repositoryRoot, "HEAD"]);
-  git(publishedRoot, ["checkout", "--quiet", "--detach", "FETCH_HEAD"]);
+  // Construct a history-free test commit from only the verified public DB
+  // evidence. Do not fetch repository history or check out application code.
+  const evidencePaths = [".gitattributes", "supabase/migrations", "database/canonical-baseline-v1",
+    "database/historical-pre-slice-a-v1", "docs/database/baseline", "docs/database/reconciliation/slice-a/original"];
+  const inventory = root => git(root, ["ls-tree", "-r", "HEAD", "--", ...evidencePaths]);
+  const expected = inventory(repositoryRoot);
+  const files = expected.split("\n").map(line => {
+    assert.match(line, /^100644 blob [a-f0-9]{40}\t/);
+    return line.split("\t")[1];
+  });
+  execFileSync("git", ["-C", repositoryRoot, "checkout-index", "--stdin", "-z",
+    "--prefix=" + publishedRoot.replaceAll("\\", "/") + "/"], { input: files.join("\0") + "\0" });
+  git(publishedRoot, ["add", "-f", "--", ...evidencePaths]);
+  git(publishedRoot, ["commit", "--quiet", "-m", "isolated database evidence"]);
+  assert.equal(inventory(publishedRoot), expected, "published evidence must match exact source tree entries");
   const published = verifyFrozenEvidence({ repositoryRoot: publishedRoot, scope: "all", requireExactWorktreeBytes: true });
   assert.equal(published.fileCount, 451);
   const expectedSuccessorPaths = [

@@ -89,7 +89,10 @@ function ownerSeed({workspace:w,workpiece:p,actor:u,operator,profile:org}){
  return `begin;
  insert into tongs.orgs(id,name,created_by) values('${org}','Generated owner only','${u}');
  insert into tongs.workspaces(id,name,created_by,org_id) values('${w}','Generated owner only','${u}','${org}');
- insert into tongs.workspace_members(workspace_id,user_id,role,created_by) values('${w}','${u}','owner','${u}');
+ do $membership$ begin
+ if not exists(select from tongs.workspace_members where workspace_id='${w}' and user_id='${u}' and role='owner')
+ then raise exception 'workspace owner trigger failed'; end if;
+ end $membership$;
  insert into tongs.episodes(id,workspace_id,label,created_by) values('${p}','${w}','Generated owner only','${u}');
  do $test$ begin
  insert into tongs.legacy_account_admission_cohort(user_id) values('${u}') on conflict do nothing;
