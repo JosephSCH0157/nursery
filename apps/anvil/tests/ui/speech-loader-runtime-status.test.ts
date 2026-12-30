@@ -105,7 +105,8 @@ describe('speech loader runtime status', () => {
     restoreConsoleMethods = null;
   });
 
-  test('surfaces whisper fallback through the canonical runtime status', async () => {
+  test('reports Whisper failure without silently starting Web Speech', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="asrFeedback" hidden></div>');
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     const whisperStart = jest.fn(async () => {
       throw new Error('bridge-down');
@@ -173,24 +174,21 @@ describe('speech loader runtime status', () => {
     const ok = await startSpeechBackendForSession({ mode: 'asr', reason: 'test-runtime-fallback' });
     const runtimeStatus = (window as any).__tpAsrRuntimeStatus;
 
-    expect(ok).toBe(true);
+    expect(whisperStart).toHaveBeenCalledTimes(1);
+    expect(ok).toBe(false);
     expect(runtimeStatus).toEqual(expect.objectContaining({
       requestedEngine: 'whisper',
       persistedEngine: 'whisper',
       appStoreEngine: 'whisper',
-      actualEngine: 'webspeech',
-      fallbackActive: true,
-      fallbackReason: 'whisper-start-failed',
-      recognizerAttached: true,
+      actualEngine: null,
+      fallbackActive: false,
+      fallbackReason: null,
+      recognizerAttached: false,
+      speechRunning: false,
     }));
-    expect(
-      statuses.some((status) => (
-        status.reason === 'backend-fallback:whisper' &&
-        status.requestedEngine === 'whisper' &&
-        status.actualEngine === 'webspeech'
-      )),
-    ).toBe(true);
-    expect(typeof (window as any).__tpEmitSpeech).toBe('function');
+    expect(statuses.some(status => status.actualEngine === 'webspeech' || status.fallbackActive)).toBe(false);
+    expect(document.querySelector('#asrFeedback button')?.textContent).toBe('Retry recognition');
+    expect((window as any).__tpEmitSpeech).toBeUndefined();
 
     stopSpeechBackendForSession('test-runtime-fallback');
     expect((window as any).__tpEmitSpeech).toBeUndefined();
@@ -200,9 +198,7 @@ describe('speech loader runtime status', () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     localStorage.setItem('tp_asr_experimental_lane_v1', 'ASR2_WHISPER_LARGE_V3_EXPERIMENTAL');
 
-    const whisperStart = jest.fn(async () => {
-      throw new Error('bridge-down');
-    });
+    const whisperStart = jest.fn(async () => {});
     const whisperOn = jest.fn();
     jest.doMock('../../src/speech/engines/whisper-bridge', () => ({
       createWhisperBridgeRecognizer: jest.fn(() => ({
@@ -264,7 +260,12 @@ describe('speech loader runtime status', () => {
       activeAsrLane: 'ASR2_WHISPER_LARGE_V3_EXPERIMENTAL',
       runtimePath: 'whisper-large-live',
       requestedEngine: 'whisper',
-      actualEngine: 'webspeech',
+      actualEngine: 'whisper',
+      recognizerAttached: true,
+      state: 'pending',
+      speechRunning: true,
+      speechRunningActual: false,
+      fallbackActive: false,
     }));
     expect(statuses.some((status) => status.runtimePath === 'whisper-large-live')).toBe(true);
 
