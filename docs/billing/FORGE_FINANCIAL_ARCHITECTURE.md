@@ -125,6 +125,34 @@ Provider execution during development, testing, and beta may incur real Forge wh
 - It **does not justify** bypassing customer billing, creating dummy deposit shortcuts, or fabricating a second financial pipeline.
 - A user testing a flow in Stripe Test must proceed through the real quote, reservation, admission, and settlement lifecycle. This ensures that the production financial machine is exercised and verified before launch.
 
+### 3.0 Platform owner entitlement
+
+Approved 2026-12-29. This rule governs the platform owner wherever a
+commercial plan, customer credit or personal operating allowance would
+otherwise gate implemented functionality, including section 3.1.
+
+Tongs verifies an admitted identity against the explicit owner classification
+on every new authorization. Ownership has no renewal period. Revocation or
+loss of admission ends this entitlement. A financial operator, a testing
+principal, a workspace administrator and a subscriber each have separate
+authority. None of those roles confers platform ownership. Workspace and
+resource authorization, credential checks, legacy financial controls on
+restricted routes and individual provider activation gates still apply.
+
+Forge pays actual wholesale costs. Use existing provider operations, attempt
+identities, pricing evidence and journals. Never charge an owner's ordinary
+use to a customer deposit, paid allowance, grant or credit balance. Do not
+invent subscription periods or revenue. Preserve ambiguous exposure until
+reconciled. Require applicable platform capacity, request bounds, concurrency
+limits, deduplication, emergency stops and environment isolation. An exhausted
+or unconfigured provider route stays closed without customer fallback.
+
+Storage follows the workspace billing owner. Continue attributing retained
+bytes and enforcing file, provider, monitoring, lifecycle and reconciliation
+controls. No commercial quota applies to an admitted platform owner's storage.
+Physical capacity remains finite. A platform owner working in someone else's
+workspace does not change its billing owner or gain media permissions.
+
 ### 3.1 Anvil and Henry: Forge-funded, cost-tracked assistance
 
 Policy revised: **2026-11-06**, by explicit owner direction.
@@ -134,7 +162,7 @@ Policy revised: **2026-11-06**, by explicit owner direction.
 Anvil transcription and Henry AI operations are Forge-funded platform services.
 
 Their provider costs are paid by Forge, tracked separately from customer prepaid
-credits and BYOK execution, and subject to defined per-account and platform-wide
+credits and BYOK execution, and subject to defined customer and platform-wide
 operating limits.
 
 Exact allowances and reset periods will be established using measured provider
@@ -159,8 +187,9 @@ subscription tier and actual wholesale provider costs. Anvil transcription and
 Henry AI costs must be separately measurable even if a shared allowance is
 ultimately selected. Shared versus separate allowances remains undecided.
 
-Per-account operating limits and aggregate platform exposure controls are
-required. Intended enforcement must admit billable work against the applicable
+Customer account limits and aggregate platform exposure controls are required.
+The platform owner requires no personal allowance. Intended enforcement must
+admit billable work against the applicable
 approved allowance and platform capacity before provider execution, including
 concurrent requests and retries. Exhaustion must prevent additional billable
 execution within the applicable allowance while preserving non-AI recording,
