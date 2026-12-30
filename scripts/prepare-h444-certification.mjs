@@ -54,9 +54,14 @@ async function contract(lane,candidate) {
     assert.equal(migrations.length,55);
     // Bind the exact reviewed successors separately. The frozen catalog still
     // describes only the 55-file predecessor and grants no successor coverage.
-    const {successors} = db.readDatabaseMigrationPlan(root);
-    verifyMigrationBytes(candidate,[...migrations,...successors.map(({path,sha256,base64}) =>
-      ({path,sha256,bytes:Buffer.from(base64,'base64').length}))]);
+    verifyMigrationBytes(candidate,[...migrations,
+      {path:'supabase/migrations/20261229180953_hammer_retained_take_selection.sql',bytes:14777,
+        sha256:'192e92da76432bd347fd364cbdb716ce3e1885b263de81f5c25641c04651aece'},
+      {path:'supabase/migrations/20261229193408_anvil_asr_reservation_settlement.sql',bytes:8339,
+        sha256:'eef141d9b28d586993e5cb0e87862c94db0770c5bbacfcfd4e12ab033d25c2d4'},
+      {path:'supabase/migrations/20261230022736_canonical_platform_owner_entitlements.sql',bytes:46304,
+        sha256:'79513527a8ba8f11afba3c593ca73db3916193155a449e5b714b9c6523b77ce8'},
+    ]);
     const sources = db.readDatabaseSources(root);
     return {
       files: [...new Set([...sources, ...migrations].map(x => x.path).concat(linux.LINUX_SOURCE_FILES))],
