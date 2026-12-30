@@ -184,6 +184,7 @@ try {
     "supabase/migrations/20261229180953_hammer_retained_take_selection.sql",
     "supabase/migrations/20261229193408_anvil_asr_reservation_settlement.sql",
     "supabase/migrations/20261230022736_canonical_platform_owner_entitlements.sql",
+    "supabase/migrations/20261230112521_anvil_customer_accounting.sql",
   ];
   assert.equal(published.successorFileCount, expectedSuccessorPaths.length);
   assert.deepEqual(
