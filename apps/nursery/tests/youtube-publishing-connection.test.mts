@@ -5,6 +5,7 @@ import { completeYoutubeConnection, disconnectYoutubeConnection, initiateYoutube
 import { decryptPublishingCredential, encryptPublishingCredential } from "../../../packages/tongs/src/server/publishing-credential-crypto";
 import { createYoutubeConnectionHandler } from '../server/publishing/create-youtube-connection-handler';
 import { youtubeBrowserCookie } from '../server/publishing/youtube-oauth-browser-binding';
+import { startYoutubeConsent } from '../src/lib/youtube-consent';
 
 process.env.FORGE_PUBLISHING_CREDENTIAL_ENCRYPTION_SECRET = "test-only-publishing-secret-not-for-production";
 process.env.FORGE_PUBLISHING_CREDENTIAL_KEY_VERSION = "test-k1";
@@ -94,6 +95,29 @@ test('HTTP OAuth flow binds callback to HttpOnly host cookie and rejects foreign
   const accepted = await handler(new Request(callbackUrl, { headers: { cookie: youtubeBrowserCookie(state).split(';')[0] } }));
   assert.equal(accepted.status, 200);
   assert.equal(accepted.headers.get('set-cookie'), youtubeBrowserCookie(state, true));
+});
+
+test("account consent accepts only the bound hosted PKCE flow and sends no destination", async () => {
+  const origin = "https://podcastersforge.com";
+  const authority = fakeAuthority();
+  const { authorizationUrl } = await initiateYoutubeConnection({
+    rpc: authority.rpc, ownerUserId: "user-1",
+    config: {...config, redirectUri: origin + "/.netlify/functions/publishing-youtube-callback"},
+  });
+  const start = (url: string, site = origin) => startYoutubeConsent(site, "fixture", async (path, init) => {
+    assert.equal(path, "/.netlify/functions/publishing-youtube-connect");
+    assert.equal(init?.body, "{}");
+    assert.equal(init?.method, "POST");
+    assert.equal(init?.redirect, "error");
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer fixture");
+    return Response.json({ok:true, authorization_url:url});
+  });
+  assert.equal(await start(authorizationUrl), authorizationUrl);
+  await assert.rejects(start(authorizationUrl,"https://preview.invalid"));
+  await assert.rejects(start(authorizationUrl.replace("accounts.google.com", "accounts.google.com.invalid")));
+  await assert.rejects(start(authorizationUrl + "&state=another"));
+  await assert.rejects(start(authorizationUrl.replace("S256","plain")));
+  await assert.rejects(start(authorizationUrl.replace("podcastersforge.com","other.invalid")));
 });
 
 test("callback persists two stable destinations and capabilities but never grants one", async () => {

@@ -1,7 +1,6 @@
 [build]
   base = "."
-  # Source consolidation is not release authorization. Remove this hold only in
-  # a separately owner-authorized release; local pnpm builds remain available.
+  # Production builds are restricted to this site's Git-backed main branch.
   ignore = "node ./scripts/netlify-release-hold.mjs --ignore"
   command = "node ./scripts/netlify-release-hold.mjs --build && pnpm install && pnpm build"
   publish = "apps/nursery/dist"

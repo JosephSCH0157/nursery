@@ -1,6 +1,8 @@
 name: Database frozen evidence
 
 on:
+  push:
+    branches: [codex/development]
   pull_request:
     paths:
       - ".gitattributes"

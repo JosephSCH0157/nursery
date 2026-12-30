@@ -1,6 +1,8 @@
 name: PR Smoke
 
 on:
+  push:
+    branches: [codex/development]
   pull_request:
     branches:
       - main
@@ -76,7 +78,10 @@ jobs:
           node-version: 20.20.0
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: node --test scripts/test-netlify-release-hold.mjs
       - run: pnpm build
+      - name: Check Founder exports, consent and runtime isolation without external services
+        run: pnpm --filter nursery exec tsx --test tests/quench-master.test.mts tests/youtube-publishing-connection.test.mts tests/anvil-whisper-runtime.test.mts tests/youtube-publication-trigger.test.mts
 
   nursery-integration-gate:
     name: nursery:integration

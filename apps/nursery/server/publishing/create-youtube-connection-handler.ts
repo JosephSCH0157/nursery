@@ -44,6 +44,12 @@ export function createYoutubeConnectionHandler(config: YoutubeConnectionRuntimeC
         if (providerError) { await rejectYoutubeConnectionCallback({ rpc: rpcClient, state, browserState, providerError, config }); const response = json(400, { ok: false, code: providerError === "access_denied" ? "oauth_access_denied" : "oauth_provider_error" }); response.headers.set('set-cookie', youtubeBrowserCookie(state, true)); return response; }
         if (!code) return json(400, { ok: false, code: "oauth_callback_invalid" });
         const result = await completeYoutubeConnection({ rpc: rpcClient, code, state, browserState, config });
+        if (request.headers.get("accept")?.includes("text/html")) {
+          return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><title>YouTube connected</title><main><h1>YouTube connected</h1><p>Channels discovered: ${result.destinationIds.length}. No workspace access was granted and nothing was published.</p><a href="/app/account">Return to Forge</a></main></html>`, {
+            headers: {"content-type":"text/html; charset=utf-8", "cache-control":"no-store", "referrer-policy":"no-referrer",
+              "content-security-policy":"default-src 'none'; base-uri 'none'; frame-ancestors 'none'", "set-cookie":youtubeBrowserCookie(state, true)},
+          });
+        }
         const response = json(200, { ok: true, connection_id: result.connectionId, discovered_destination_ids: result.destinationIds, destination_selected: false });
         response.headers.set('set-cookie', youtubeBrowserCookie(state, true));
         return response;

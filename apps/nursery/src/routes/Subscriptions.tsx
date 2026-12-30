@@ -1,10 +1,11 @@
 import { parseStorageCapacity, formatStorageBytes, type StorageCapacity } from "./storageCapacity";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import { Link, useLocation, useOutletContext } from "react-router-dom";
 import { STRIPE_CATALOG } from "../../../../supabase/functions/_shared/stripe-catalog.ts";
 import { supabase, tongsSupabase } from "../lib/supabase";
+import { startYoutubeConsent } from "../lib/youtube-consent";
 import type { AppShellContext } from "./AppShell";
 import { readHammerLiveFundingContext } from "./hammerLiveFunding";
 import type { HammerLiveFundingContext } from "./hammerLiveFunding";
@@ -850,6 +851,17 @@ export default function SubscriptionsRoute() {
   const shell = useOutletContext<AppShellContext>();
   const location = useLocation();
   const user = shell.session?.user ?? null;
+  const [youtubeState, setYoutubeState] = useState<"idle" | "opening" | "failed">("idle");
+  async function connectYoutube() {
+    setYoutubeState("opening");
+    try {
+      const {data: {session}} = await supabase.auth.getSession();
+      if (!session || session.user.id !== user?.id) throw new Error("Session changed");
+      window.location.assign(await startYoutubeConsent(window.location.origin, session.access_token));
+    } catch {
+      setYoutubeState("failed");
+    }
+  }
   const checkoutMessage = useMemo(
     () => getCheckoutStatusMessage(location.search),
     [location.search],
@@ -883,7 +895,9 @@ export default function SubscriptionsRoute() {
   const [passwordReauthCode, setPasswordReauthCode] = useState("");
   const [passwordReauthPending, setPasswordReauthPending] = useState(false);
   const [passwordReauthRequested, setPasswordReauthRequested] = useState(false);
-  const [accountOverview, setAccountOverview] = useState<AccountBillingOverview | null>(null);
+  const overviewRequest = useRef(0);
+  const [loadedOverview, setAccountOverview] = useState<{userId: string; value: AccountBillingOverview | null} | null>(null);
+  const accountOverview = loadedOverview && loadedOverview.userId === user?.id ? loadedOverview.value : null;
   const [accountOverviewLoading, setAccountOverviewLoading] = useState(false);
   const [accountOverviewError, setAccountOverviewError] = useState<string | null>(null);
   const [aiSnapshot, setAiSnapshot] = useState<AiCreditsSnapshot | null>(null);
@@ -930,6 +944,7 @@ export default function SubscriptionsRoute() {
   const [pendingStorageLevel, setPendingStorageLevel] = useState<StorageLevel | null>(null);
 
   const refreshAccountOverview = useCallback(async () => {
+    const request = ++overviewRequest.current;
     if (!user) {
       setAccountOverview(null);
       setAccountOverviewError(null);
@@ -940,14 +955,16 @@ export default function SubscriptionsRoute() {
     setAccountOverviewLoading(true);
     try {
       const nextOverview = await fetchCanonicalAccountOverview(user.id);
-      setAccountOverview(nextOverview);
+      if (request !== overviewRequest.current) return;
+      setAccountOverview({userId:user.id, value:nextOverview});
       setAccountOverviewError(null);
     } catch (error) {
+      if (request !== overviewRequest.current) return;
       const message = error instanceof Error ? error.message : "Failed to load billing overview.";
       setAccountOverview(null);
       setAccountOverviewError(message);
     } finally {
-      setAccountOverviewLoading(false);
+      if (request === overviewRequest.current) setAccountOverviewLoading(false);
     }
   }, [user]);
 
@@ -1409,6 +1426,17 @@ export default function SubscriptionsRoute() {
                   <span>{user.email || "No email"}</span>
                 </div>
               </div>
+
+              {accountOverview?.storageCapacity.platformOwner && window.location.origin === "https://podcastersforge.com" && (
+                <div className="subscriptions-status subscriptions-status--info">
+                  <strong>YouTube connection</strong>
+                  <p>Choose your channel in Google. This saves a publishing credential for your account. Workspace access and publication are separate.</p>
+                  <button type="button" disabled={youtubeState === "opening"} onClick={() => void connectYoutube()}>
+                    {youtubeState === "opening" ? "Opening Google…" : "Connect YouTube"}
+                  </button>
+                  {youtubeState === "failed" && <p role="alert">Could not start Google consent. Check your Forge session and try again.</p>}
+                </div>
+              )}
 
               <dl className="subscriptions-facts">
                 <div>
