@@ -258,6 +258,7 @@ begin
       jsonb_build_object('schema','henry.guide.v2'),stamp);
     return;
   end if;
+  if p_diagnostic='dispatch_withheld' then raise exception 'Henry already dispatched'; end if;
   if previous not in ('submitted','submission_unknown') then raise exception 'Henry duplicate or unsent'; end if;
   if p_reference ~ '^resp_[a-zA-Z0-9_-]{1,160}$' then
     perform pg_advisory_xact_lock(hashtextextended('henry:response:'||p_reference,0));

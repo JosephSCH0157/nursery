@@ -149,7 +149,7 @@ lanes: for(const lane of ['permissive','restrictive']){
   proof.lanes.push({lane,pre,projection,prior:before.contractSha256,catalog:after.contractSha256,
    delta:databaseSha(JSON.stringify(changes)),changes:changes.length,count:after.objectCount});
  }catch(e){
-  console.error((e.stderr?.toString()||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
+  console.error((e.stderr?.toString()||e.stack||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
   process.exitCode=1;break lanes;
  }finally{
   for(const {verify,id} of owned){verify();docker(['rm','-f',id]);assert.equal(docker(['ps','-a','--no-trunc','--filter','id='+id,'--format','{{.ID}}']),'');}
