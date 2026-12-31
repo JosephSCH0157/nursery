@@ -82,20 +82,13 @@ type PendingStyleSample = {
   content: string;
 };
 
-type AiCostAuditRow = {
+type AiCostAuditRow = UsageRow & {
   created_at: string;
-  lane: string;
-  feature: string;
-  subfeature: string | null;
   model: string;
   total_tokens: number;
-  actual_cost_usd: number | null;
-  billable_tokens: number;
-  workspace_id: string | null;
 };
-
-type AiSpendRollupRow = {
-  day: string;
+type UsageRow = {
+  action_key: string;
   feature: string;
   subfeature: string | null;
   lane: string;
@@ -105,88 +98,166 @@ type AiSpendRollupRow = {
   total_billable_tokens: number;
 };
 
-type AiTopActionRow = {
-  action_key: string;
-  feature: string;
-  subfeature: string | null;
-  lane: string;
-  call_count: number;
-  total_actual_cost_usd: number;
-  total_billable_tokens: number;
-  last_seen_at: string;
-};
+// A lane selects the authenticated audit feed. Aggregates are only available for personal keys.
+function usageRows(value: unknown, lane?: AiLane): AiCostAuditRow[] {
+  if (!Array.isArray(value)) return [];
+  const rows = value.filter(row => row?.lane === (lane ?? "byo")).map(row => ({
+    created_at: String(row.created_at ?? ""),
+    model: String(row.model ?? "unknown"),
+    total_tokens: Number(row.total_tokens) || 0,
+    action_key: String(row.action_key ?? ""),
+    feature: String(row.feature ?? "unknown"),
+    subfeature: row.subfeature == null ? null : String(row.subfeature),
+    lane: row.lane,
+    call_count: lane ? 1 : Number(row.call_count) || 0,
+    deduped_action_count: Number(row.deduped_action_count) || 0,
+    total_actual_cost_usd: lane === "forge" ? 0 : Number(lane ? row.actual_cost_usd : row.total_actual_cost_usd) || 0,
+    total_billable_tokens: Number(lane ? row.billable_tokens : row.total_billable_tokens) || 0,
+  }));
+  return lane ? rows : rows.sort((a, b) => b.total_actual_cost_usd - a.total_actual_cost_usd || b.call_count - a.call_count);
+}
 
-type CostDriverSummary = {
-  totalActualCostUsd: number;
-  totalBillableTokens: number;
-  callCount: number;
-  dedupedActionCount: number;
-  topFeaturesBySpend: Array<{
-    feature: string;
-    actualCostUsd: number;
-    billableTokens: number;
-    callCount: number;
-    dedupedActionCount: number;
-  }>;
-  topFeaturesByCallCount: Array<{
-    feature: string;
-    actualCostUsd: number;
-    billableTokens: number;
-    callCount: number;
-    dedupedActionCount: number;
-  }>;
-};
+function newTotals() {
+  return {totalTokens: 0, actualCostUsd: 0, billableTokens: 0, callCount: 0, dedupedActionCount: 0};
+}
 
-function buildCostDriverSummary(rows: AiSpendRollupRow[]): CostDriverSummary {
-  const totals = rows.reduce((acc, row) => ({
-    totalActualCostUsd: Number((acc.totalActualCostUsd + Math.max(0, row.total_actual_cost_usd)).toFixed(6)),
-    totalBillableTokens: acc.totalBillableTokens + Math.max(0, row.total_billable_tokens),
-    callCount: acc.callCount + Math.max(0, row.call_count),
-    dedupedActionCount: acc.dedupedActionCount + Math.max(0, row.deduped_action_count),
-  }), {
-    totalActualCostUsd: 0,
-    totalBillableTokens: 0,
-    callCount: 0,
-    dedupedActionCount: 0,
-  });
+function accumulate(total: ReturnType<typeof newTotals>, row: UsageRow) {
+  total.actualCostUsd = Number((total.actualCostUsd + Math.max(0, row.total_actual_cost_usd)).toFixed(6));
+  total.billableTokens += Math.max(0, row.total_billable_tokens);
+  total.callCount += Math.max(0, row.call_count);
+  total.dedupedActionCount += Math.max(0, row.deduped_action_count);
+}
 
-  const byFeature = new Map<string, {
-    feature: string;
-    actualCostUsd: number;
-    billableTokens: number;
-    callCount: number;
-    dedupedActionCount: number;
-  }>();
-
+function summarizePeriod(period: string, rows: AiCostAuditRow[], actions: unknown) {
+  const total = newTotals();
+  const byFeature = new Map<string, ReturnType<typeof newTotals> & {feature:string}>();
   for (const row of rows) {
+    total.totalTokens += Math.max(0, row.total_tokens);
     const feature = row.feature || "unknown";
-    const current = byFeature.get(feature) ?? {
-      feature,
-      actualCostUsd: 0,
-      billableTokens: 0,
-      callCount: 0,
-      dedupedActionCount: 0,
-    };
-    current.actualCostUsd = Number((current.actualCostUsd + Math.max(0, row.total_actual_cost_usd)).toFixed(6));
-    current.billableTokens += Math.max(0, row.total_billable_tokens);
-    current.callCount += Math.max(0, row.call_count);
-    current.dedupedActionCount += Math.max(0, row.deduped_action_count);
-    byFeature.set(feature, current);
+    const entry = byFeature.get(feature) ?? {feature, ...newTotals()};
+    accumulate(entry, row);
+    accumulate(total, row);
+    byFeature.set(feature, entry);
   }
-
-  const featureRows = Array.from(byFeature.values());
-  const topFeaturesBySpend = [...featureRows]
-    .sort((a, b) => b.actualCostUsd - a.actualCostUsd || b.callCount - a.callCount)
-    .slice(0, 5);
-  const topFeaturesByCallCount = [...featureRows]
-    .sort((a, b) => b.callCount - a.callCount || b.actualCostUsd - a.actualCostUsd)
-    .slice(0, 5);
-
+  const features = [...byFeature.values()];
   return {
-    ...totals,
-    topFeaturesBySpend,
-    topFeaturesByCallCount,
+    byTokens: [...features].sort((a, b) => b.billableTokens - a.billableTokens || b.callCount - a.callCount).slice(0, 6),
+    period, ...total, actions: usageRows(actions),
+    spend: [...features].sort((a, b) => b.actualCostUsd - a.actualCostUsd || b.callCount - a.callCount).slice(0, 5),
+    calls: [...features].sort((a, b) => b.callCount - a.callCount || b.actualCostUsd - a.actualCostUsd).slice(0, 5),
   };
+}
+
+function AccountUsage({lane}: {lane: AiLane}) {
+  const byo = lane === "byo";
+  const [costAuditRows, setCostAuditRows] = React.useState<AiCostAuditRow[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState(false);
+  const [usagePeriods, setUsagePeriods] = React.useState<ReturnType<typeof summarizePeriod>[] | null>([]);
+
+  const refresh = React.useCallback(async () => {
+    setLoading(true);
+    setError(false);
+    try {
+      const {data, error} = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (error || !token) throw new Error();
+      const response = await fetch(`/api/hearth/cost-audit?lane=${encodeURIComponent(lane)}`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      const payload = await response.json();
+      if (!response.ok || !Array.isArray(payload?.rows)) throw new Error();
+      setCostAuditRows(usageRows(payload.rows, lane));
+    } catch {
+      setError(true);
+      setCostAuditRows([]);
+    }
+    try {
+      if (!byo) return;
+      const client = supabase.schema("tongs");
+      setUsagePeriods(await Promise.all([1,7].map(async days => {
+        const args = {p_days:days, p_lane:lane};
+        const [rollup, actions] = await Promise.all([
+          client.rpc("get_my_ai_spend_rollup", args),
+          client.rpc("get_my_ai_top_actions", {...args, p_limit:8}),
+        ]);
+        if (rollup.error || actions.error || !Array.isArray(rollup.data) || !Array.isArray(actions.data)) throw new Error();
+        return summarizePeriod(days === 1 ? "Today" : "Last 7 days", usageRows(rollup.data), actions.data);
+      })));
+    } catch {
+      setUsagePeriods(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [lane, byo]);
+
+  React.useEffect(() => { void refresh(); }, [refresh]);
+
+  const totals = summarizePeriod("", costAuditRows, []);
+
+  return (
+    <div className="forge-ai-panel__section">
+      <div className="forge-ai-panel__label">{byo ? "Your API Usage (BYO)" : "Credits Usage (Forge)"}</div>
+      <div className="forge-ai-panel__row">
+        <button type="button" onClick={() => void refresh()} disabled={loading}>
+          {loading ? "Refreshing..." : "Refresh"}
+        </button>
+        {!error && !loading && <span>
+          {byo && `$${totals.actualCostUsd.toFixed(4)} | `}
+          {totals.billableTokens} billable | {totals.totalTokens} raw tokens | {costAuditRows.length} calls
+        </span>}
+      </div>
+      {error ? <div role="alert">Usage unavailable.</div> : costAuditRows.length ? (
+        <div className="forge-ai-panel__style-insights forge-ai-panel__style-insights--audit">
+          <ul className="forge-ai-panel__style-list">
+            {byo ? costAuditRows.slice(0,12).map((row, idx) => (
+              <li key={`${row.created_at}:${row.feature}:${idx}`}>
+                {new Date(row.created_at).toLocaleTimeString()} | {row.lane} | {row.feature}{row.subfeature ? `/${row.subfeature}` : ""} | {row.model} | ${row.total_actual_cost_usd.toFixed(4)} | {row.total_billable_tokens} billable
+              </li>
+            )) : totals.byTokens.map(row => (
+              <li key={row.feature}>{row.feature} | {row.billableTokens} billable | {row.callCount} calls</li>
+            ))}
+          </ul>
+        </div>
+      ) : !loading && <div className="forge-ai-panel__hint">No usage recorded today.</div>}
+
+      {byo && !usagePeriods && <div role="alert">Activity unavailable.</div>}
+      {byo && usagePeriods?.map(period => (
+        <div key={period.period} className="forge-ai-panel__style-insights forge-ai-panel__style-insights--audit">
+          <div className="forge-ai-panel__style-meta">
+            {period.period} · ${period.actualCostUsd.toFixed(4)} | {period.billableTokens} billable | {period.callCount} calls | {period.dedupedActionCount} distinct actions
+          </div>
+          {period.spend.length ? (
+            <ul className="forge-ai-panel__style-list">
+              {period.spend.map(row => (
+                <li key={row.feature}>
+                  By spend · {row.feature} | ${row.actualCostUsd.toFixed(4)} | {row.callCount} calls | {row.dedupedActionCount} distinct actions
+                </li>
+              ))}
+            </ul>
+          ) : <div className="forge-ai-panel__hint">No spending recorded.</div>}
+          {period.calls.length ? (
+            <ul className="forge-ai-panel__style-list">
+              {period.calls.map(row => (
+                <li key={row.feature}>
+                  By calls · {row.feature} | {row.callCount} calls | ${row.actualCostUsd.toFixed(4)}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {period.actions.length ? (
+            <ul className="forge-ai-panel__style-list">
+              {period.actions.map(row => (
+                <li key={row.action_key}>
+                  By action · {row.feature}{row.subfeature ? `/${row.subfeature}` : ""} | {row.lane} | ${row.total_actual_cost_usd.toFixed(4)} | {row.call_count} calls
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 type MammothApi = {
@@ -385,15 +456,6 @@ export function AiControlsPanel({
   const [forgeRefs, setForgeRefs] = React.useState<RecentScriptReference[]>([]);
   const [forgeRefsLoading, setForgeRefsLoading] = React.useState(false);
   const [forgeSelection, setForgeSelection] = React.useState<Record<string, boolean>>({});
-  const [costAuditRows, setCostAuditRows] = React.useState<AiCostAuditRow[]>([]);
-  const [costAuditLoading, setCostAuditLoading] = React.useState(false);
-  const [costAuditError, setCostAuditError] = React.useState<string | null>(null);
-  const [topCostDriversLoading, setTopCostDriversLoading] = React.useState(false);
-  const [topCostDriversError, setTopCostDriversError] = React.useState<string | null>(null);
-  const [todaySpendRollupRows, setTodaySpendRollupRows] = React.useState<AiSpendRollupRow[]>([]);
-  const [weekSpendRollupRows, setWeekSpendRollupRows] = React.useState<AiSpendRollupRow[]>([]);
-  const [todayTopActions, setTodayTopActions] = React.useState<AiTopActionRow[]>([]);
-  const [weekTopActions, setWeekTopActions] = React.useState<AiTopActionRow[]>([]);
   const insightsContainerRef = React.useRef<HTMLDivElement | null>(null);
   const canManageFeatures = roleCanManageFeatures(workspaceRole);
   const devMode = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV === true;
@@ -547,207 +609,10 @@ export function AiControlsPanel({
     void loadForgeReferences();
   }, [accelerateModalOpen, accelerateTab, forgeRefs.length, forgeRefsLoading, loadForgeReferences]);
 
-  const loadCostAudit = React.useCallback(async () => {
-    setCostAuditLoading(true);
-    setCostAuditError(null);
-    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-    const accessToken = sessionData.session?.access_token ?? null;
-    if (sessionError || !accessToken) {
-      setCostAuditRows([]);
-      setCostAuditError(sessionError?.message ?? "Authentication required.");
-      setCostAuditLoading(false);
-      return;
-    }
-
-    const response = await fetch(`/api/hearth/cost-audit?lane=${encodeURIComponent(settings.lane)}`, {
-      method: "GET",
-      headers: {
-        authorization: `Bearer ${accessToken}`,
-      },
-    });
-
-    const payload = await response.json() as Record<string, unknown>;
-    if (!response.ok) {
-      setCostAuditRows([]);
-      setCostAuditError(String(payload.error ?? `Cost audit failed (${response.status})`));
-      setCostAuditLoading(false);
-      return;
-    }
-
-    const data = Array.isArray(payload.rows) ? payload.rows : [];
-
-    const rows = Array.isArray(data)
-      ? data
-        .filter((row): row is AiCostAuditRow => !!row && typeof row === "object")
-        .map((row) => ({
-          created_at: String((row as { created_at?: unknown }).created_at ?? ""),
-          lane: String((row as { lane?: unknown }).lane ?? "forge"),
-          feature: String((row as { feature?: unknown }).feature ?? "unknown"),
-          subfeature: (row as { subfeature?: unknown }).subfeature == null
-            ? null
-            : String((row as { subfeature?: unknown }).subfeature),
-          model: String((row as { model?: unknown }).model ?? "unknown"),
-          total_tokens: Number((row as { total_tokens?: unknown }).total_tokens ?? 0) || 0,
-          actual_cost_usd: (row as { actual_cost_usd?: unknown }).actual_cost_usd == null
-            ? null
-            : (Number((row as { actual_cost_usd?: unknown }).actual_cost_usd ?? 0) || 0),
-          billable_tokens: Number((row as { billable_tokens?: unknown }).billable_tokens ?? 0) || 0,
-          workspace_id: (row as { workspace_id?: unknown }).workspace_id == null
-            ? null
-            : String((row as { workspace_id?: unknown }).workspace_id),
-        }))
-      : [];
-
-    setCostAuditRows(rows);
-    setCostAuditLoading(false);
-  }, [settings.lane]);
-
-  const loadTopCostDrivers = React.useCallback(async () => {
-    if (settings.lane !== "byo") {
-      setTodaySpendRollupRows([]);
-      setWeekSpendRollupRows([]);
-      setTodayTopActions([]);
-      setWeekTopActions([]);
-      setTopCostDriversError(null);
-      setTopCostDriversLoading(false);
-      return;
-    }
-
-    setTopCostDriversLoading(true);
-    setTopCostDriversError(null);
-
-    const tongsRpcClient = supabase.schema("tongs") as unknown as {
-      rpc: (fn: string, args?: Record<string, unknown>) => Promise<{
-        data: unknown;
-        error: { message: string } | null;
-      }>;
-    };
-
-    const [todayRollup, weekRollup, todayActions, weekActions] = await Promise.all([
-      tongsRpcClient.rpc("get_my_ai_spend_rollup", { p_days: 1, p_lane: settings.lane }),
-      tongsRpcClient.rpc("get_my_ai_spend_rollup", { p_days: 7, p_lane: settings.lane }),
-      tongsRpcClient.rpc("get_my_ai_top_actions", { p_days: 1, p_limit: 8, p_lane: settings.lane }),
-      tongsRpcClient.rpc("get_my_ai_top_actions", { p_days: 7, p_limit: 8, p_lane: settings.lane }),
-    ]);
-
-    const firstError = todayRollup.error ?? weekRollup.error ?? todayActions.error ?? weekActions.error;
-    if (firstError) {
-      setTodaySpendRollupRows([]);
-      setWeekSpendRollupRows([]);
-      setTodayTopActions([]);
-      setWeekTopActions([]);
-      setTopCostDriversError(firstError.message);
-      setTopCostDriversLoading(false);
-      return;
-    }
-
-    const toRollupRows = (value: unknown): AiSpendRollupRow[] => {
-      if (!Array.isArray(value)) return [];
-      return value
-        .filter((row) => !!row && typeof row === "object")
-        .map((row) => {
-          const typed = row as Record<string, unknown>;
-          return {
-            day: String(typed.day ?? ""),
-            feature: String(typed.feature ?? "unknown"),
-            subfeature: typed.subfeature == null ? null : String(typed.subfeature),
-            lane: String(typed.lane ?? "unknown"),
-            call_count: Number(typed.call_count ?? 0) || 0,
-            deduped_action_count: Number(typed.deduped_action_count ?? 0) || 0,
-            total_actual_cost_usd: Number(typed.total_actual_cost_usd ?? 0) || 0,
-            total_billable_tokens: Number(typed.total_billable_tokens ?? 0) || 0,
-          };
-        })
-        .sort((a, b) => b.total_actual_cost_usd - a.total_actual_cost_usd || b.call_count - a.call_count);
-    };
-
-    const toTopActions = (value: unknown): AiTopActionRow[] => {
-      if (!Array.isArray(value)) return [];
-      return value
-        .filter((row) => !!row && typeof row === "object")
-        .map((row) => {
-          const typed = row as Record<string, unknown>;
-          return {
-            action_key: String(typed.action_key ?? ""),
-            feature: String(typed.feature ?? "unknown"),
-            subfeature: typed.subfeature == null ? null : String(typed.subfeature),
-            lane: String(typed.lane ?? "unknown"),
-            call_count: Number(typed.call_count ?? 0) || 0,
-            total_actual_cost_usd: Number(typed.total_actual_cost_usd ?? 0) || 0,
-            total_billable_tokens: Number(typed.total_billable_tokens ?? 0) || 0,
-            last_seen_at: String(typed.last_seen_at ?? ""),
-          };
-        })
-        .sort((a, b) => b.total_actual_cost_usd - a.total_actual_cost_usd || b.call_count - a.call_count);
-    };
-
-    setTodaySpendRollupRows(toRollupRows(todayRollup.data));
-    setWeekSpendRollupRows(toRollupRows(weekRollup.data));
-    setTodayTopActions(toTopActions(todayActions.data));
-    setWeekTopActions(toTopActions(weekActions.data));
-    setTopCostDriversLoading(false);
-  }, [settings.lane]);
-
-  const refreshInternalCostViews = React.useCallback(async () => {
-    await Promise.all([loadCostAudit(), loadTopCostDrivers()]);
-  }, [loadCostAudit, loadTopCostDrivers]);
-
-  React.useEffect(() => {
-    void refreshInternalCostViews();
-  }, [refreshInternalCostViews]);
-
-  const costAuditTotals = React.useMemo(() => {
-    return costAuditRows.reduce((acc, row) => ({
-      totalTokens: acc.totalTokens + Math.max(0, row.total_tokens),
-      billableTokens: acc.billableTokens + Math.max(0, row.billable_tokens),
-      actualCostUsd: Number((acc.actualCostUsd + Math.max(0, row.actual_cost_usd ?? 0)).toFixed(6)),
-    }), { totalTokens: 0, billableTokens: 0, actualCostUsd: 0 });
-  }, [costAuditRows]);
-
-  const forgeTopFeatures = React.useMemo(() => {
-    const byFeature = new Map<string, { feature: string; billableTokens: number; callCount: number }>();
-    for (const row of costAuditRows) {
-      const feature = row.feature || "unknown";
-      const current = byFeature.get(feature) ?? { feature, billableTokens: 0, callCount: 0 };
-      current.billableTokens += Math.max(0, row.billable_tokens);
-      current.callCount += 1;
-      byFeature.set(feature, current);
-    }
-    return Array.from(byFeature.values())
-      .sort((a, b) => b.billableTokens - a.billableTokens || b.callCount - a.callCount)
-      .slice(0, 6);
-  }, [costAuditRows]);
-
-  const todayCostDriverSummary = React.useMemo(() => buildCostDriverSummary(todaySpendRollupRows), [todaySpendRollupRows]);
-  const weekCostDriverSummary = React.useMemo(() => buildCostDriverSummary(weekSpendRollupRows), [weekSpendRollupRows]);
   const visualProviderOptions = React.useMemo(() => listVisualProviderOptions(), []);
 
-  function updateLane(lane: AiLane) {
-    const next = { ...settings, lane };
-    setSettings(next);
-    saveAiSettings(next);
-  }
-
-  function updateBehavior(behavior: AiBehavior) {
-    const next = { ...settings, behavior };
-    setSettings(next);
-    saveAiSettings(next);
-  }
-
-  function updateAutoApproveImageSpend(enabled: boolean) {
-    const next = { ...settings, autoApproveImageSpend: enabled };
-    setSettings(next);
-    saveAiSettings(next);
-  }
-
-  function updatePolicyTestOverride(policyTestOverride: AiPolicyTestOverride) {
-    const next = { ...settings, policyTestOverride };
-    setSettings(next);
-    saveAiSettings(next);
-  }
-
-  function updateDefaultVisualProvider(defaultVisualProvider: VisualProviderId) {
-    const next = { ...settings, defaultVisualProvider };
+  function changeSettings(changes: Partial<typeof settings>) {
+    const next = { ...settings, ...changes };
     setSettings(next);
     saveAiSettings(next);
   }
@@ -1146,15 +1011,15 @@ export function AiControlsPanel({
       </div>
 
       <div className="forge-ai-panel__section">
-        <div className="forge-ai-panel__label">Lane</div>
+        <div className="forge-ai-panel__label">API access</div>
         <div className="forge-ai-panel__row">
           <label>
             <input
               type="radio"
               checked={settings.lane === "forge"}
-              onChange={() => updateLane("forge")}
+              onChange={() => changeSettings({lane:"forge"})}
             />
-            Forge-managed (dev key hidden)
+            Forge-managed
           </label>
         </div>
         <div className="forge-ai-panel__row">
@@ -1162,7 +1027,7 @@ export function AiControlsPanel({
             <input
               type="radio"
               checked={settings.lane === "byo"}
-              onChange={() => updateLane("byo")}
+              onChange={() => changeSettings({lane:"byo"})}
             />
             Bring your own key
           </label>
@@ -1175,7 +1040,6 @@ export function AiControlsPanel({
           <select aria-label="AI provider" disabled value="openai">
             <option value="openai">OpenAI</option>
           </select>
-          <div className="forge-ai-panel__hint">More providers later.</div>
         </div>
       </div>
 
@@ -1185,7 +1049,7 @@ export function AiControlsPanel({
             <>
               <div className="forge-ai-panel__label">AI funding</div>
               <div className="forge-ai-panel__row"><strong>Forge-funded owner execution</strong></div>
-              <div className="forge-ai-panel__hint">Owner-capable routes use server-authorized Forge funding. Customer credits remain visible but are not used for those routes.</div>
+              <div className="forge-ai-panel__hint">Forge covers approved owner actions without using customer credits.</div>
             </>
           ) : (
             <>
@@ -1205,10 +1069,10 @@ export function AiControlsPanel({
                 </select>
               </div>
               <div className="forge-ai-panel__hint">
-                {fundingLoading ? "Loading server-authorized funding choices…" : fundingError ?? "Changing the payer requires a fresh quote. Forge never switches funding sources silently."}
+                {fundingLoading ? "Loading funding choices…" : fundingError ?? "Changing the payer requires your choice and a new quote."}
               </div>
               {fundingOptions?.selectedPayer === "owner_testing" ? (
-                <div className="forge-ai-panel__hint">Owner testing has no customer charge or revenue. Real supplier costs still require a separately configured active cap.</div>
+                <div className="forge-ai-panel__hint">Owner tests require an active spending cap and never charge customers.</div>
               ) : null}
             </>
           )}
@@ -1233,7 +1097,7 @@ export function AiControlsPanel({
           </select>
         </div>
         <div className="forge-ai-panel__hint">
-          Your preferred model is Forge-wide. Each operation still requires separate certification and pricing.
+          Each tool checks model approval and pricing.
         </div>
       </div>
 
@@ -1263,7 +1127,7 @@ export function AiControlsPanel({
             : textModelError ?? textModelSnapshot?.blocker
               ?? (textModelSnapshot?.operationOverride.state === "specific"
                 ? "This explicit override remains authoritative until you change it or select Use preferred AI model."
-                : "Hammer will use your preferred model only when that exact model is eligible.")}
+                : "Hammer requires an eligible model.")}
         </div>
       </div>
 
@@ -1296,7 +1160,7 @@ export function AiControlsPanel({
           <select
             aria-label="AI behavior"
             value={settings.behavior}
-            onChange={(event) => updateBehavior(event.target.value as AiBehavior)}
+            onChange={(event) => changeSettings({behavior: event.target.value as AiBehavior})}
           >
             <option value="fast">Fast</option>
             <option value="careful">Careful</option>
@@ -1312,7 +1176,7 @@ export function AiControlsPanel({
           <select
             aria-label="Default visual provider"
             value={settings.defaultVisualProvider}
-            onChange={(event) => updateDefaultVisualProvider(event.target.value as VisualProviderId)}
+            onChange={(event) => changeSettings({defaultVisualProvider: event.target.value as VisualProviderId})}
           >
             {visualProviderOptions.map((option) => (
               <option key={option.id} value={option.id}>
@@ -1322,7 +1186,7 @@ export function AiControlsPanel({
           </select>
           <div className="forge-ai-panel__hint">
             {visualProviderOptions.find((option) => option.id === settings.defaultVisualProvider)?.helperText
-              ?? "Generic fallback for manual bridge prompt export."}
+              ?? "Manual prompt export."}
           </div>
         </div>
       </div>
@@ -1334,7 +1198,7 @@ export function AiControlsPanel({
             <input
               type="checkbox"
               checked={settings.autoApproveImageSpend === true}
-              onChange={(event) => updateAutoApproveImageSpend(event.target.checked)}
+              onChange={(event) => changeSettings({autoApproveImageSpend: event.target.checked})}
             />
             Always approve thumbnail generation spend
           </label>
@@ -1345,7 +1209,7 @@ export function AiControlsPanel({
         <div className="forge-ai-panel__label">Status</div>
         <div className="forge-ai-panel__row">
           {settings.lane === "forge" ? (
-            <span>Using Forge dev key (hidden).</span>
+            <span>Forge-managed</span>
           ) : keyOk ? (
             <span>BYO key saved.</span>
           ) : (
@@ -1362,7 +1226,7 @@ export function AiControlsPanel({
               Saved preference: {transcriptPrepBehavior === "retry-non-ai" ? "Retry non-AI" : "Use AI fallback"}
             </span>
           ) : (
-            <span>Ask every time (no saved preference).</span>
+            <span>Ask every time</span>
           )}
         </div>
         <div className="forge-ai-panel__row">
@@ -1371,7 +1235,7 @@ export function AiControlsPanel({
           </button>
         </div>
         <div className="forge-ai-panel__hint">
-          Applies only when Hammer transcript prep stops because no reusable transcript is found.
+          When Hammer cannot find a reusable transcript.
         </div>
         {transcriptPrepNotice ? <div className="forge-ai-panel__hint">{transcriptPrepNotice}</div> : null}
       </div>
@@ -1383,7 +1247,7 @@ export function AiControlsPanel({
             <select
               aria-label="Development policy override"
               value={settings.policyTestOverride}
-              onChange={(event) => updatePolicyTestOverride(event.target.value as AiPolicyTestOverride)}
+              onChange={(event) => changeSettings({policyTestOverride: event.target.value as AiPolicyTestOverride})}
             >
               <option value="rpc">Use Resolver (normal)</option>
               <option value="allow">Force Allow</option>
@@ -1397,136 +1261,7 @@ export function AiControlsPanel({
         </div>
       ) : null}
 
-      {settings.lane === "byo" ? (
-      <div className="forge-ai-panel__section">
-        <div className="forge-ai-panel__label">Your API Usage (BYO)</div>
-        <div className="forge-ai-panel__row">
-          <button type="button" onClick={() => void refreshInternalCostViews()} disabled={costAuditLoading || topCostDriversLoading}>
-            {(costAuditLoading || topCostDriversLoading) ? "Refreshing..." : "Refresh"}
-          </button>
-          <span>
-            ${costAuditTotals.actualCostUsd.toFixed(4)} | {costAuditTotals.billableTokens} billable | {costAuditTotals.totalTokens} raw tokens
-          </span>
-        </div>
-        {costAuditError ? <div className="forge-ai-panel__hint">{costAuditError}</div> : null}
-        {!costAuditError && !costAuditRows.length ? (
-          <div className="forge-ai-panel__hint">No AI usage events recorded today.</div>
-        ) : null}
-        {!costAuditError && costAuditRows.length ? (
-          <div className="forge-ai-panel__style-insights forge-ai-panel__style-insights--audit">
-            <ul className="forge-ai-panel__style-list">
-              {costAuditRows.slice(0, 12).map((row, idx) => (
-                <li key={`${row.created_at}:${row.feature}:${idx}`}>
-                  {new Date(row.created_at).toLocaleTimeString()} | {row.lane} | {row.feature}{row.subfeature ? `/${row.subfeature}` : ""} | {row.model} | ${Number(row.actual_cost_usd ?? 0).toFixed(4)} | {row.billable_tokens} billable
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </div>
-      ) : null}
-
-      {settings.lane === "forge" ? (
-      <div className="forge-ai-panel__section">
-        <div className="forge-ai-panel__label">Credits Usage (Forge)</div>
-        <div className="forge-ai-panel__row">
-          <button type="button" onClick={() => void loadCostAudit()} disabled={costAuditLoading}>
-            {costAuditLoading ? "Refreshing..." : "Refresh"}
-          </button>
-          <span>
-            {costAuditTotals.billableTokens} billable | {costAuditTotals.totalTokens} raw tokens | {costAuditRows.length} calls
-          </span>
-        </div>
-        {costAuditError ? <div className="forge-ai-panel__hint">{costAuditError}</div> : null}
-        {!costAuditError && !costAuditRows.length ? (
-          <div className="forge-ai-panel__hint">No Forge-lane usage events recorded today.</div>
-        ) : null}
-        {!costAuditError && forgeTopFeatures.length ? (
-          <div className="forge-ai-panel__style-insights forge-ai-panel__style-insights--audit">
-            <ul className="forge-ai-panel__style-list">
-              {forgeTopFeatures.map((row) => (
-                <li key={`forge-feature:${row.feature}`}>
-                  {row.feature} | {row.billableTokens} billable | {row.callCount} calls
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </div>
-      ) : null}
-
-      {settings.lane === "byo" ? (
-      <div className="forge-ai-panel__section">
-        <div className="forge-ai-panel__label">Top Cost Drivers (Internal)</div>
-        {topCostDriversError ? <div className="forge-ai-panel__hint">{topCostDriversError}</div> : null}
-
-        {!topCostDriversError ? (
-          <div className="forge-ai-panel__style-insights forge-ai-panel__style-insights--audit">
-            <div className="forge-ai-panel__style-meta">
-              Today: ${todayCostDriverSummary.totalActualCostUsd.toFixed(4)} | {todayCostDriverSummary.totalBillableTokens} billable | {todayCostDriverSummary.callCount} calls | {todayCostDriverSummary.dedupedActionCount} deduped actions
-            </div>
-            {todayCostDriverSummary.topFeaturesBySpend.length ? (
-              <ul className="forge-ai-panel__style-list">
-                {todayCostDriverSummary.topFeaturesBySpend.map((row) => (
-                  <li key={`today:spend:${row.feature}`}>
-                    [today spend] {row.feature} | ${row.actualCostUsd.toFixed(4)} | {row.callCount} calls | {row.dedupedActionCount} deduped
-                  </li>
-                ))}
-              </ul>
-            ) : <div className="forge-ai-panel__hint">No spend rows for today.</div>}
-            {todayCostDriverSummary.topFeaturesByCallCount.length ? (
-              <ul className="forge-ai-panel__style-list">
-                {todayCostDriverSummary.topFeaturesByCallCount.map((row) => (
-                  <li key={`today:calls:${row.feature}`}>
-                    [today calls] {row.feature} | {row.callCount} calls | ${row.actualCostUsd.toFixed(4)}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {todayTopActions.length ? (
-              <ul className="forge-ai-panel__style-list">
-                {todayTopActions.map((row) => (
-                  <li key={`today:action:${row.action_key}`}>
-                    [today action] {row.feature}{row.subfeature ? `/${row.subfeature}` : ""} | {row.lane} | ${row.total_actual_cost_usd.toFixed(4)} | {row.call_count} calls
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-
-            <div className="forge-ai-panel__style-meta">
-              7 days: ${weekCostDriverSummary.totalActualCostUsd.toFixed(4)} | {weekCostDriverSummary.totalBillableTokens} billable | {weekCostDriverSummary.callCount} calls | {weekCostDriverSummary.dedupedActionCount} deduped actions
-            </div>
-            {weekCostDriverSummary.topFeaturesBySpend.length ? (
-              <ul className="forge-ai-panel__style-list">
-                {weekCostDriverSummary.topFeaturesBySpend.map((row) => (
-                  <li key={`week:spend:${row.feature}`}>
-                    [7d spend] {row.feature} | ${row.actualCostUsd.toFixed(4)} | {row.callCount} calls | {row.dedupedActionCount} deduped
-                  </li>
-                ))}
-              </ul>
-            ) : <div className="forge-ai-panel__hint">No spend rows for the last 7 days.</div>}
-            {weekCostDriverSummary.topFeaturesByCallCount.length ? (
-              <ul className="forge-ai-panel__style-list">
-                {weekCostDriverSummary.topFeaturesByCallCount.map((row) => (
-                  <li key={`week:calls:${row.feature}`}>
-                    [7d calls] {row.feature} | {row.callCount} calls | ${row.actualCostUsd.toFixed(4)}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {weekTopActions.length ? (
-              <ul className="forge-ai-panel__style-list">
-                {weekTopActions.map((row) => (
-                  <li key={`week:action:${row.action_key}`}>
-                    [7d action] {row.feature}{row.subfeature ? `/${row.subfeature}` : ""} | {row.lane} | ${row.total_actual_cost_usd.toFixed(4)} | {row.call_count} calls
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-      ) : null}
+      <AccountUsage key={settings.lane} lane={settings.lane} />
 
       {!featuresLoading && !featuresError && workspaceId && alignmentEnabled ? (
         <div className="forge-ai-panel__section">

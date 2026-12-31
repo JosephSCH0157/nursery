@@ -157,6 +157,15 @@ export async function assertSelfHealReplaceBehavior(page: Page, args: {
   const currentUrl = page.url();
   expect(currentUrl).not.toContain("workspace_id=00000000");
   if (args.previousUrl) {
+    // The corrected app URL is an intermediate hop. Back during the full-page
+    // Anvil replacement can abort either navigation before history is testable.
+    if (args.expectedPathPrefix === "/app/anvil") {
+      const resolved = parseCurrentWorkpieceContext(currentUrl);
+      await page.waitForURL(url => url.pathname === "/anvil/teleprompter_pro.html", { waitUntil: "load" });
+      const destination = parseCurrentWorkpieceContext(page.url());
+      expect(destination.workspaceId).toBe(resolved.workspaceId);
+      expect(destination.workpieceId).toBe(args.expectedWorkpieceId);
+    }
     await page.goBack({ waitUntil: "load" });
     const expectedPreviousPath = new URL(args.previousUrl, currentUrl).pathname;
     await expect

@@ -200,6 +200,44 @@ test("History cannot carry AI drafts to another workspace and partial saves keep
   await expect(page.getByText("Team session",{exact:true})).toBeVisible();
 });
 
+test("Personal API usage keeps daily and weekly totals separate from Forge credits", async ({page,baseURL})=>{
+  await fixture(page,baseURL!);
+  const lanes:string[]=[];
+  await page.route("**/rpc/get_my_ai_*",async route=>{
+    const op=new URL(route.request().url()).pathname.split("/").at(-1);
+    if(op!=="get_my_ai_spend_rollup" && op!=="get_my_ai_top_actions")return route.fallback();
+    const {p_days:days,p_lane:lane}=route.request().postDataJSON();
+    lanes.push(lane);
+    const sample={feature:"Draft",lane,call_count:days,total_actual_cost_usd:days*0.25,
+      total_billable_tokens:days*20,deduped_action_count:days,action_key:"sample"};
+    return route.fulfill({json:op==="get_my_ai_top_actions"?[sample]:[sample,{...sample,call_count:1,total_actual_cost_usd:0.5}]});
+  });
+  await page.route("**/hearth/cost-audit*",route=>route.fulfill({json:{rows:[
+    {lane:"byo", feature:"Private key activity", actual_cost_usd:0.15, billable_tokens:8, total_tokens:10},
+    {lane:"forge", feature:"Forge activity", actual_cost_usd:999, billable_tokens:5, total_tokens:6},
+  ]}}));
+  await page.goto("/app?workspace_id="+first);
+  await expect(page.getByText("Harbor stories",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Open The Forge menu"}).click();
+  await page.getByRole("button",{name:"AI Controls",exact:true}).click();
+  const panel=page.getByRole("dialog",{name:"AI Controls"});
+  await expect(panel.getByText("Credits Usage (Forge)")).toBeVisible();
+  await expect(panel.getByText("Forge activity | 5 billable | 1 calls")).toBeVisible();
+  await expect(panel.getByText(/Private key activity|999[.]0000/)).toHaveCount(0);
+  expect(lanes).toEqual([]);
+  await panel.getByRole("radio",{name:"Bring your own key"}).check();
+  await expect(panel.getByText(/Private key activity/)).toBeVisible();
+  await expect(panel.getByText(/Forge activity|999[.]0000/)).toHaveCount(0);
+  await expect(panel.getByText("Today · $0.7500 | 40 billable | 2 calls | 2 distinct actions")).toBeVisible();
+  await expect(panel.getByText("Last 7 days · $2.2500 | 280 billable | 8 calls | 14 distinct actions")).toBeVisible();
+  await expect(panel.getByText("By calls · Draft | 8 calls | $2.2500")).toBeVisible();
+  await expect(panel.getByText("By action · Draft | byo | $1.7500 | 7 calls")).toBeVisible();
+  await panel.getByRole("radio",{name:"Forge-managed"}).check();
+  await expect(panel.getByText("Credits Usage (Forge)")).toBeVisible();
+  await expect(panel.getByText(/By action|By spend|By calls/)).toHaveCount(0);
+  expect(lanes).toEqual(["byo","byo","byo","byo"]);
+});
+
 test("Admissions access alone does not expose organization or financial operations",async ({ page,baseURL })=>{
   await fixture(page,baseURL!,"editor",true);
   await page.goto("/app/settings?workspace_id=" + first);
