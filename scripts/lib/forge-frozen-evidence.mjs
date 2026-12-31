@@ -1315,7 +1315,7 @@ export function verifyFrozenEvidence({
       ["canonical-platform-owner-entitlements", "20261230022736", "supabase/migrations/20261230022736_canonical_platform_owner_entitlements.sql", "79513527a8ba8f11afba3c593ca73db3916193155a449e5b714b9c6523b77ce8"],
       ["anvil-customer-accounting", "20261230112521", "supabase/migrations/20261230112521_anvil_customer_accounting.sql", "5af0f120021f4f045575d0bd9c523167d8befa7d6a57b6c1966d8f365a5c4c22"],
       ["henry-operating-authority", "20261231091702", "supabase/migrations/20261231091702_henry_operating_authority.sql", "86115e22917741d99c559edd08652444a3b26ee7f076a931200979c9f137538b"],
-      ["henry-model-configuration", "20261231164803", "supabase/migrations/20261231164803_henry_governed_model_configuration.sql", "d5ae911b3083be49ba4b2a05d5ab024e3be17e9cec7ba5ae711ff2fe062dd62e"],
+      ["henry-model-configuration", "20261231164803", "supabase/migrations/20261231164803_henry_governed_model_configuration.sql", "6fe889161d0ac4c4c62ab135d25805ca58452145bee562bea9d761862b09d04f"],
     ].map(([gate, version, path, sha256]) => ({ gate, contract: { sharedTailAddition: { version, path, sha256 } } })),
   ];
   return verifyAnchoredFileSet({ root, head, anchor, trustSuccessor, successors, scope, requireExactWorktreeBytes });

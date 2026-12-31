@@ -12,7 +12,7 @@ export function currentAdmissionSql(root, pinned) {
   assert.equal(digest(frozen), contract.executionContractSha256);
   const models = pinned.repositoryMigrations.at(-1);
   assert.equal(models.version, '20261231164803');
-  assert.equal(digest(pinned.blobs.get(models.path)), 'd5ae911b3083be49ba4b2a05d5ab024e3be17e9cec7ba5ae711ff2fe062dd62e');
+  assert.equal(digest(pinned.blobs.get(models.path)), '6fe889161d0ac4c4c62ab135d25805ca58452145bee562bea9d761862b09d04f');
   const henry = pinned.repositoryMigrations.at(-2);
   assert.equal(henry.version, '20261231091702');
   assert.equal(digest(pinned.blobs.get(henry.path)), '86115e22917741d99c559edd08652444a3b26ee7f076a931200979c9f137538b');

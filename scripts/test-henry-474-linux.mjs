@@ -288,11 +288,16 @@ async function fixture(sql,pg,seedId,seed,oldActor){
  deny(gate(first,x,'reserve',true,a));
  deny(`update tongs.henry_model_versions set input_rate=1 where version='${x}'`);
  const dispatch=(id,v,probe=true,u=b)=>gate(id,v,'dispatch',probe,u);
+ const other=budget;budget=held;revise('active',51200);budget=other;
+ deny(gate(first,x),/Henry suspended/);
+ budget=held;revise('paused',51200);budget=other;
  const race=await compete([first,next].map(id=>({id,query:gate(id,x)})));
  assert.equal(race.filter(Boolean).length,1);
  const win=race.find(Boolean).id;
  sql(dispatch(win,x));deny(dispatch(win,x));deny(cancel(win));
  deny(service+`select tongs.henry_finish('${win}','fake',1000,0,1,true);commit`);
+ sql(settle(win).replace("'usable'","'refused'"));assert.equal(state(win),'submission_unknown');assert.equal(amount(win),'');
+ deny(decision(x,2,'verified'));
  sql(settle(win));assert.equal(amount(win),'414');deny(settle(win));
  sql(decision(x,2,'verified'));deny(gate(win,x,'reserve',false),/owner-cost operation replay conflict|Henry duplicate/);
  const customer=id=>gate(id,x,'reserve',false,a);
@@ -300,6 +305,9 @@ async function fixture(sql,pg,seedId,seed,oldActor){
  paid('sub_creator',a,'creator','monthly','invoice',iso(-60000),iso(3600000));
  deny(customer(p));sql(`update tongs.henry_terms set customer_limit=3917 where budget='${budget}'`);
  sql(customer(p));sql(dispatch(p,x,false,a));deny(settle(p,'fixture-mini-v1','default','resp_'+win));
+ deny(service+`select tongs.henry_finish('${original}','resp_${win}',1000,0,1,true);commit`,/already valued/);
+ sql(settle(p).replace("'usable'","'provider_error'").replace(',true,',',false,'));
+ assert.equal(state(p),'submission_unknown');assert.equal(amount(p),'');
  sql(settle(p));deny(customer(randomUUID()));
  const unsent=randomUUID();sql(gate(unsent,x,'reserve',false));
  sql(decision(x,3,'suspended'));deny(dispatch(unsent,x,false));sql(cancel(unsent));assert.equal(amount(unsent),'0');

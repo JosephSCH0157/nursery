@@ -66,8 +66,8 @@ async function contract(lane,candidate) {
         sha256:'5af0f120021f4f045575d0bd9c523167d8befa7d6a57b6c1966d8f365a5c4c22'},
       {path:'supabase/migrations/20261231091702_henry_operating_authority.sql',bytes:9344,
         sha256:'86115e22917741d99c559edd08652444a3b26ee7f076a931200979c9f137538b'},
-      {path:'supabase/migrations/20261231164803_henry_governed_model_configuration.sql',bytes:21885,
-        sha256:'d5ae911b3083be49ba4b2a05d5ab024e3be17e9cec7ba5ae711ff2fe062dd62e'},
+      {path:'supabase/migrations/20261231164803_henry_governed_model_configuration.sql',bytes:22549,
+        sha256:'6fe889161d0ac4c4c62ab135d25805ca58452145bee562bea9d761862b09d04f'},
     ]);
     const sources = db.readDatabaseSources(root);
     return {

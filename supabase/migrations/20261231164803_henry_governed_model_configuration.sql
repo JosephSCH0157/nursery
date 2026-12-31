@@ -100,6 +100,11 @@ begin
   if not exists(select from tongs.owner_cost_operations where operation_id=p_operation
     and originating_tool='henry' and creation_evidence->>'schema'='henry.guide.v1')
   then raise exception 'Legacy Henry operation required'; end if;
+  if p_reference ~ '^resp_[a-zA-Z0-9_-]{1,160}$' then
+    perform pg_advisory_xact_lock(hashtextextended('henry:response:'||p_reference,0));
+    if exists(select from tongs.owner_cost_attempt_events where provider_reference_id=p_reference
+       and lifecycle_state='response_captured') then raise exception 'Henry response already valued'; end if;
+  end if;
   perform tongs.henry_finish_legacy(p_operation,p_reference,p_input,p_cached,p_output,p_usable);
 end $$;
 
@@ -135,6 +140,7 @@ begin
     and b.route='henry.guide' and b.currency='USD' and b.workspace_id is null
     and b.owner_testing_user_id is null for update;
   if not found then raise exception 'Henry budget mismatch' using errcode='42501'; end if;
+  if dispatch then perform pg_advisory_xact_lock(hashtextextended('henry:finish:'||p_operation,0)); end if;
   mode_now:=tongs._current_financial_environment();
   select * into terms from tongs.henry_terms t where t.budget=p_budget and t.mode=mode_now for share;
   if not found then raise exception 'Henry configuration missing'; end if;
@@ -205,7 +211,7 @@ begin
           join tongs.subscription_cycle_adjustments adj on adj.receipt_id=r.id
           where r.stripe_mode=mode_now and r.stripe_subscription_id=s.subscription_id
             and r.period_start<s.period_end and r.period_end>s.period_start))))
-  then raise exception 'Henry suspended' using errcode='42501'; end if;
+  then raise exception 'Henry entitlement unavailable' using errcode='42501'; end if;
 
   if mode_now is distinct from tongs._current_financial_environment() or clock_timestamp()>=m.ends_at
     then raise exception 'Henry suspended'; end if;
@@ -214,7 +220,6 @@ begin
     then raise exception 'Henry operation identity required'; end if;
   stamp:=clock_timestamp();
   if dispatch then
-    perform pg_advisory_xact_lock(hashtextextended('henry:finish:'||p_operation,0));
     if not exists(select from tongs.owner_cost_operations o join tongs.owner_cost_provider_attempts a
         on a.attempt_id=o.operation_id and a.operation_id=o.operation_id
       where o.operation_id=p_operation and o.owner_operating_budget_id=p_budget
@@ -224,7 +229,8 @@ begin
         and a.model=m.model and a.provider=m.provider and a.credential_identity_hash=p_credential
         and not exists(select from tongs.owner_cost_attempt_events where attempt_id=p_operation and event_sequence>=2))
     then raise exception 'Henry dispatch mismatch'; end if;
-    perform tongs.append_owner_cost_attempt_event(gen_random_uuid(),p_operation,2,'submitted',null,'{}','{}',stamp);
+    receipt:=tongs.append_owner_cost_attempt_event(gen_random_uuid(),p_operation,2,'submitted',null,'{}','{}',stamp);
+    if receipt->>'provider_submission_created' is distinct from 'true' then raise exception 'Henry submission denied'; end if;
     return jsonb_build_object('submitted',true);
   end if;
   receipt:=tongs.establish_owner_cost_operation(p_operation,'henry:guide:'||p_operation,p_fingerprint,
@@ -271,7 +277,9 @@ begin
     'response_id',case when p_reference ~ '^resp_[a-zA-Z0-9_-]{1,160}$' then p_reference end,
     'request_id',case when p_request_id ~ '^[a-zA-Z0-9_-]{1,128}$' then p_request_id end,
     'diagnostic',case when p_diagnostic ~ '^[a-z_]{1,48}$' then p_diagnostic end,'version',ev->>'version');
-  if p_reference is null or p_reference !~ '^resp_[a-zA-Z0-9_-]{1,160}$'
+  if p_diagnostic is null or p_diagnostic not in ('usable','refused','unusable')
+    or p_usable is distinct from (p_diagnostic='usable')
+    or p_reference is null or p_reference !~ '^resp_[a-zA-Z0-9_-]{1,160}$'
     or p_model is distinct from (ev->>'response_model') or p_tier is distinct from (ev->>'tier')
     or p_input is null or p_cached is null or p_output is null or p_reasoning is null or p_usable is null
     or p_input<1 or p_cached not between 0 and p_input or p_output<0 or p_reasoning not between 0 and p_output
