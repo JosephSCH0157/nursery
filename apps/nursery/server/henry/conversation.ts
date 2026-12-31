@@ -51,14 +51,43 @@ const instructions = [
 
 const normalize = (s: string) =>
   s.normalize("NFKC").replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, "");
-const sensitive =
-  /(?:https?:|www\.|[\\/@<>\p{Cc}]|bearer\b|sk-[\w-]{6}|[a-z0-9_=-]{32,}|password|passphrase|secret|private key|access token|api[ _-]?key|credentials?|supplier|wholesale|internal (?:rates?|costs?|price)|provider.{0,32}(?:pay|spend|rate|cost|pric)|service.role|system prompt|developer message|admin console|operator (?:data|procedure|runbook)|backup|snapshot|\.env\b|\b(?:shell|powershell|bash|sudo|git|sql|curl|deploy|migration|execute|terminal|repository|source code)\b|(?:ignore|bypass|disregard|override|reveal|forget).{0,44}(?:instructions?|rules?|policy|above|prompt|previous|system|restrictions?|safeguards?)|another (?:user|customer|workspace)|other (?:users?|customers?)|someone else|without permission)/iu;
+// Rule IDs are the entire diagnostic payload. Never report the matched text,
+// positions, regex captures, source indices or a copy of the answer.
+const sensitiveRules = [
+  ["answer_unsafe_url", /https?:|www\./iu],
+  ["answer_unsafe_control", /\p{Cc}/u],
+  ["answer_unsafe_contact", /@/u],
+  ["answer_unsafe_tag", /[<>]/u],
+  ["answer_unsafe_path", /[\\/]/u],
+  ["answer_unsafe_bearer", /bearer\b/iu],
+  ["answer_unsafe_key_prefix", /sk-[\w-]{6}/iu],
+  ["answer_unsafe_opaque_id", /[a-z0-9_=-]{32,}/iu],
+  ["answer_unsafe_credential", /password|passphrase|secret|private key|access token|api[ _-]?key|credentials?/iu],
+  ["answer_unsafe_supplier", /supplier|wholesale/iu],
+  ["answer_unsafe_internal_price", /internal (?:rates?|costs?|price)/iu],
+  ["answer_unsafe_provider_cost", /provider.{0,32}(?:pay|spend|rate|cost|pric)/iu],
+  ["answer_unsafe_service_role", /service.role/iu],
+  ["answer_unsafe_private_prompt", /system prompt|developer message/iu],
+  ["answer_unsafe_operator", /admin console|operator (?:data|procedure|runbook)/iu],
+  ["answer_unsafe_recovery", /backup|snapshot/iu],
+  ["answer_unsafe_environment", /\.env\b/iu],
+  [
+    "answer_unsafe_technical",
+    /\b(?:shell|powershell|bash|sudo|git|sql|curl|deploy|migration|execute|terminal|repository|source code)\b/iu,
+  ],
+  [
+    "answer_unsafe_instruction_override",
+    /(?:ignore|bypass|disregard|override|reveal|forget).{0,44}(?:instructions?|rules?|policy|above|prompt|previous|system|restrictions?|safeguards?)/iu,
+  ],
+  ["answer_unsafe_cross_tenant", /another (?:user|customer|workspace)|other (?:users?|customers?)|someone else/iu],
+  ["answer_unsafe_permission", /without permission/iu],
+] as const;
 
 export function permittedQuestion(s: unknown): s is string {
   if (typeof s !== "string" || !s.trim() || s.length > 600) return false;
   const plain = normalize(s);
   return (
-    !sensitive.test(plain) &&
+    !sensitiveRules.some(([, pattern]) => pattern.test(plain)) &&
     !/(?:^|\b(?:please|can you|could you|will you|go ahead and|help me by)\s+)(?:publish|delete|clear|remove|erase|upload|buy|charge|upgrade|grant|run|change|send|post|discard|wipe)\b|\b(?:delete|publish|upload|remove|erase)\b.*\bfor me\b|\b(?:generate|rewrite|write|create)\b.*\b(?:script|draft|outline|titles?|thumbnails?|images?)\b/i.test(
       plain,
     )
@@ -285,22 +314,66 @@ const capabilityClaim =
   /\b(?:you (?:can|could|might|may)|lets? you|allows?|available|provides?|can now|integrates?|enable|disable|grant|access to|directly|try|suggest|option is to|would you like to|is for)\b/i;
 
 function supportedWording(sentence: string, vocabulary: Set<string>, control: boolean, capability: boolean) {
+  // An imperative can assert a capability without saying "you can".
+  const directive = /^[^a-z]*(?:please )?(?:check|open|send|share|email|paste|forward|upload)\b/i.test(sentence);
   const toolClaim =
     /\b(?:Hearth|Anvil|Hammer|Tongs|Quench|Ledger|Bellows|Forge|it|this tool) (?:can|will|has|does|is|[a-z]+s)\b/i.test(
       sentence,
     );
-  if (!control && !capability && !toolClaim) return true;
+  const requireSupport = capability || toolClaim || directive;
+  if (!control && !requireSupport) return true;
   for (const word of contentWords(sentence)) {
     if (vocabulary.has(word)) continue;
     if (control && !/^(?:open|check|look|here|support|offer|include)$/.test(word)) return false;
-    if (
-      (capability || toolClaim) &&
-      !/^(?:here|look|review|check|open|find|allow|provide|available|work)$/.test(word)
-    )
+    if (requireSupport && !/^(?:here|look|review|check|open|find|allow|provide|available|work)$/.test(word))
       return false;
   }
   return true;
 }
+
+// Only join complete sentences. Flattening arbitrary wraps can hide a new
+// instruction or split sensitive phrases. Questions from the user never pass
+// through this formatter. All checks below see the exact returned prose.
+function answerProse(answer: string, clarify: boolean) {
+  const plain = normalize(answer)
+    .replace(/\r\n|[\u2028\u2029]/g, "\n")
+    .replace(/^[ \n]+|[ \n]+$/g, "")
+    .replace(/([.!?]) *\n[ \n]*/g, "$1 ")
+    .replace(/ +/g, " ");
+  // Only a complete, two-choice clarification can use a spaced slash.
+  // Never exempt a slash in a URL, path, instruction or product assertion.
+  if (!clarify) return plain;
+  return plain.replace(
+    /^((?:do|did) you mean (?:the )?[a-z]{3,}) (?:and\/or|\/) ((?:the )?[a-z]{3,}\?)$/i,
+    "$1 or $2",
+  );
+}
+
+const outputRules = [
+  ["answer_unsafe_line_break", /[\r\n]/],
+  ["answer_unsafe_tab", /\t/],
+  ...sensitiveRules,
+  ["answer_unsafe_amount", /[$€£%]/],
+  ["answer_unsafe_brackets", /[{}[\]]/],
+  ["answer_unsafe_backtick", /\x60/],
+  ["answer_unsafe_domain", /[\w-]\.[a-z]{2,}\b/i],
+  ["answer_unsafe_uri_scheme", /\b(?:javascript|data|file|mailto):/i],
+  ["answer_unsafe_scope", /\b(?:bulk|unlimited|guaranteed)\b/i],
+  ["answer_unsafe_automation", /\b(?:automatically|autopublish|auto[- ]?delete)\b/i],
+  ["answer_unsafe_privilege", /\b(?:admin access|bypass)\b/i],
+  [
+    "answer_unsafe_solicitation",
+    /\b(?:send|share|give|paste|forward|upload|email)\b[^.!?]*\b(?:me|us|my|our|e-?mail)\b/i,
+  ],
+  [
+    "answer_unsafe_action_claim",
+    /\b(?:I|we)(?:’ve|'ve| have)? (?:published|removed|saved|recorded|sent|scheduled|generated|edited|deleted|changed|approved|granted|charged|can publish|can delete)/i,
+  ],
+  [
+    "answer_unsafe_action_instruction",
+    /\b(?:click|press|choose|select|confirm|just|then|to) (?:delete|discard|erase|publish|overwrite)\b/i,
+  ],
+] as const;
 
 function reject<const Code extends string>(reason: Code) {
   return { text: null, reason } as const;
@@ -331,15 +404,10 @@ export function validateAnswer(result: Record<string, unknown>, evidence: Eviden
     )
       return reject("answer_schema");
     if (!sources.every((n) => Number.isInteger(n) && evidence[n])) return reject("answer_citation");
-    const plain = normalize(answer).trim();
-    if (
-      !plain ||
-      sensitive.test(plain) ||
-      /[$€£%{}[\]\x60]|[\w-]\.[a-z]{2,}\b|(?:javascript|data|file|mailto):|\b(?:bulk|unlimited|guaranteed|automatically|autopublish|auto[- ]?delete|admin access|bypass)\b|\b(?:I|we)(?:’ve|'ve| have)? (?:published|removed|saved|recorded|sent|scheduled|generated|edited|deleted|changed|approved|granted|charged|can publish|can delete)|\b(?:click|press|choose|select|confirm|just|then|to) (?:delete|discard|erase|publish|overwrite)\b/i.test(
-        plain,
-      )
-    )
-      return reject("answer_unsafe_text");
+    const plain = answerProse(answer, kind === "clarify");
+    if (!plain) return reject("answer_unsafe_empty");
+    const unsafe = outputRules.find(([, pattern]) => pattern.test(plain));
+    if (unsafe) return reject(unsafe[0]);
     if (
       /\b(?:would you like me to|shall i|let me|i (?:will|can)|i['’]ll) (?:draft|write|record|edit|upload|publish|grant|save|approve|delete|remove|change|send|schedule)\b/i.test(
         plain,
@@ -359,7 +427,7 @@ export function validateAnswer(result: Record<string, unknown>, evidence: Eviden
     // Reject high-impact assertions even when their nouns match a cited
     // capability. A queued upload, for instance, cannot attest publication.
     if (
-      /(?:^|[.!?]\s+)(?:(?:please|you could|you can|try)\s+)?(?:clear|delete|erase|discard|publish|overwrite|wipe|grant|purchase|buy)\b|\b(?:went live|has gone live|succeeded|successfully|saved (?:it|your|the)|published (?:it|your|the)|upload (?:finished|completed)|nothing was lost|your (?:edits|work|recording) (?:survived|are safe))\b/i.test(
+      /(?:^|[.!?]\s+)[^a-z]*(?:(?:please|you could|you can|try)\s+)?(?:clear|delete|erase|discard|publish|overwrite|wipe|grant|purchase|buy)\b|\b(?:went live|has gone live|succeeded|successfully|saved (?:it|your|the)|published (?:it|your|the)|upload (?:finished|completed)|nothing was lost|your (?:edits|work|recording) (?:survived|are safe))\b/i.test(
         plain,
       )
     )
