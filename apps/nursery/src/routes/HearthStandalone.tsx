@@ -330,21 +330,18 @@ export default function HearthStandalone() {
       ) : null}
 
       {aiControlsOpen ? (
-        <div
-          role="presentation"
-          className="hearth-standalone__overlay hearth-standalone__overlay--panel"
-          onClick={() => setAiControlsOpen(false)}
-        >
-          <div onClick={(event) => event.stopPropagation()}>
-            <Suspense fallback={<div className="hearth-standalone__ai-controls-loading">Loading AI controls...</div>}>
-              <AiControlsPanel
-                onClose={() => setAiControlsOpen(false)}
-                workspaceId={workspaceId}
-                ownerFundingStatus={aiStatus.ownerFundingStatus}
-              />
-            </Suspense>
+        <Suspense fallback={
+          <div className="hearth-standalone__overlay hearth-standalone__overlay--panel">
+            <div className="hearth-standalone__ai-controls-loading">Loading AI controls...</div>
           </div>
-        </div>
+        }>
+          <AiControlsPanel
+            backdropClass="hearth-standalone__overlay hearth-standalone__overlay--panel"
+            onClose={() => setAiControlsOpen(false)}
+            workspaceId={workspaceId}
+            ownerFundingStatus={aiStatus.ownerFundingStatus}
+          />
+        </Suspense>
       ) : null}
 
       <header className="hearth-standalone__header">

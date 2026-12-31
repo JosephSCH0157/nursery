@@ -19,7 +19,7 @@ export function useDrawerFocus(open: boolean, selector: string) {
       if (node.parentElement === document.body) break;
     }
     const focusable = () => Array.from(drawer.querySelectorAll<HTMLElement>(
-      "button:not(:disabled),a[href],summary,[tabindex='0']"
+      "button:not(:disabled),input:enabled,textarea:enabled,select:enabled,a[href],summary,[tabindex='0']"
     )).filter(el => el.getClientRects().length && !el.closest("[inert]"));
     const trap = (event: KeyboardEvent) => {
       if (event.key !== "Tab" || event.defaultPrevented) return;

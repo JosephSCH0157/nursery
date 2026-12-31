@@ -677,17 +677,17 @@ export default function HammerStandalone() {
       ) : null}
 
       {aiControlsOpen ? (
-        <div
-          role="presentation"
-          className="hammer-standalone__overlay hammer-standalone__overlay--panel"
-          onClick={() => setAiControlsOpen(false)}
-        >
-          <div onClick={(event) => event.stopPropagation()}>
-            <Suspense fallback={<div className="hammer-standalone__ai-controls-loading">Loading AI controls...</div>}>
-              <AiControlsPanel onClose={() => setAiControlsOpen(false)} workspaceId={workspaceId} />
-            </Suspense>
+        <Suspense fallback={
+          <div className="hammer-standalone__overlay hammer-standalone__overlay--panel">
+            <div className="hammer-standalone__ai-controls-loading">Loading AI controls...</div>
           </div>
-        </div>
+        }>
+          <AiControlsPanel
+            backdropClass="hammer-standalone__overlay hammer-standalone__overlay--panel"
+            onClose={() => setAiControlsOpen(false)}
+            workspaceId={workspaceId}
+          />
+        </Suspense>
       ) : null}
 
       <header className="hammer-standalone__header">

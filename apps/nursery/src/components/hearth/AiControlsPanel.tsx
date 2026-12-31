@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useDrawerFocus } from "../../nav/useDrawerFocus";
 import type {
   AiBehavior,
   AiLane,
@@ -54,6 +55,7 @@ import {
 } from "../../lib/hearth/ai-funding-preference";
 
 type Props = {
+  backdropClass: string;
   onClose: () => void;
   workspaceId?: string | null;
   workspaceRole?: string | null;
@@ -329,6 +331,7 @@ function makeForgeReferenceKey(ref: RecentScriptReference): string {
 }
 
 export function AiControlsPanel({
+  backdropClass,
   onClose,
   workspaceId = null,
   workspaceRole = null,
@@ -898,6 +901,9 @@ export function AiControlsPanel({
   }
 
   function closeAccelerateLearningModal() {
+    if (sampleImportBusy || sampleIngestBusy) return;
+    if ((pasteTextDraft || pasteLabelDraft || pendingSamples.length || selectedForgeCount)
+      && !window.confirm("Discard your unsubmitted writing samples and selections?")) return;
     setAccelerateModalOpen(false);
     setPendingSamples([]);
     setSampleError(null);
@@ -1098,11 +1104,28 @@ export function AiControlsPanel({
     0,
   );
 
-  return (
-    <div className="forge-ai-panel">
+  useDrawerFocus(true, ".forge-ai-panel");
+  useDrawerFocus(accelerateModalOpen, ".forge-ai-panel__learning-modal");
+  function dismiss() {
+    if (accelerateModalOpen) {
+      closeAccelerateLearningModal();
+      return;
+    }
+    if (keyDraft !== (settings.byoKey ?? "") && !window.confirm("Discard your unsaved key change?")) return;
+    onClose();
+  }
+
+  const panel = (
+    <div className="forge-ai-panel" role="dialog" aria-modal="true" aria-label="AI Controls"
+      onKeyDown={event => {
+        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+        event.stopPropagation();
+        event.preventDefault();
+        dismiss();
+      }}>
       <div className="forge-ai-panel__header">
         <div className="forge-ai-panel__title">AI Controls</div>
-        <button type="button" className="forge-ai-panel__close" onClick={onClose} aria-label="Close">
+        <button type="button" className="forge-ai-panel__close" onClick={dismiss} aria-label="Close">
           x
         </button>
       </div>
@@ -1571,7 +1594,7 @@ export function AiControlsPanel({
       ) : null}
 
       <div className="forge-ai-panel__footer">
-        <button type="button" onClick={onClose}>Done</button>
+        <button type="button" onClick={dismiss}>Done</button>
       </div>
 
       {accelerateModalOpen ? (
@@ -1740,6 +1763,14 @@ export function AiControlsPanel({
           </div>
         </div>
       ) : null}
+    </div>
+  );
+
+  return (
+    <div className={backdropClass} role="presentation" onClick={event => {
+      if (event.target === event.currentTarget) dismiss();
+    }}>
+      <div>{panel}</div>
     </div>
   );
 }

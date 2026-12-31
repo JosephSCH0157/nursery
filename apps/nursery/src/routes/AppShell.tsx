@@ -1352,21 +1352,19 @@ export default function AppShell() {
       ) : null}
 
       {aiControlsOpen ? (
-        <div
-          className="appshell-ai-controls-backdrop"
-          onClick={() => setAiControlsOpen(false)}
-        >
-          <div onClick={(event) => event.stopPropagation()}>
-            <Suspense fallback={<div className="appshell-card">Loading AI controls...</div>}>
-              <AiControlsPanel
-                ownerFundingStatus={funding?.id === fundingKey ? funding.status : "unknown"}
-                onClose={() => setAiControlsOpen(false)}
-                workspaceId={workspaceId}
-                workspaceRole={activeWorkspace?.role ?? null}
-              />
-            </Suspense>
+        <Suspense fallback={
+          <div className="appshell-ai-controls-backdrop">
+            <div className="appshell-card">Loading AI controls...</div>
           </div>
-        </div>
+        }>
+          <AiControlsPanel
+            backdropClass="appshell-ai-controls-backdrop"
+            ownerFundingStatus={funding?.id === fundingKey ? funding.status : "unknown"}
+            onClose={() => setAiControlsOpen(false)}
+            workspaceId={workspaceId}
+            workspaceRole={activeWorkspace?.role ?? null}
+          />
+        </Suspense>
       ) : null}
     </div>
   );

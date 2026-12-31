@@ -108,6 +108,44 @@ test("Workspace roles never confer operator access and Ledger isolates usage", a
   expect(state.calls.some(path=>path.endsWith("/read_owner_purchase_activity"))).toBe(false);
 });
 
+test("AI Controls keeps keyboard focus through nested writing samples and protects a draft", async ({page,baseURL}) => {
+  await fixture(page,baseURL!);
+  await page.route("**/rpc/get_my_workspace_features*", route => route.fulfill({json:[{
+    workspace_id:first, adaptive_style_alignment_enabled:true, adaptive_style_ai_accelerate_enabled:true,
+  }]}));
+  await page.goto("/app?workspace_id="+first);
+  await expect(page.getByText("Harbor stories",{exact:true})).toBeVisible();
+  const trigger=page.getByRole("button",{name:"Open The Forge menu"});
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter");
+  const panel=page.getByRole("dialog",{name:"AI Controls"});
+  await expect(panel.getByRole("button",{name:"Close",exact:true})).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(panel.getByRole("button",{name:"Done"})).toBeFocused();
+  const samples=panel.getByRole("button",{name:/Accelerate Learning/i});
+  await samples.click();
+  const nested=page.getByRole("dialog",{name:"Accelerate learning"});
+  await expect(nested.getByRole("button",{name:"Close accelerate learning"})).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(nested.getByRole("button",{name:"Cancel"})).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(nested.getByRole("button",{name:"Close accelerate learning"})).toBeFocused();
+  await nested.getByRole("button",{name:"Paste"}).click();
+  const draft=nested.getByPlaceholder("Paste writing sample text...");
+  await draft.fill("Synthetic draft");
+  page.once("dialog",d=>d.dismiss());
+  await page.keyboard.press("Escape");
+  await expect(draft).toHaveValue("Synthetic draft");
+  page.once("dialog",d=>d.accept());
+  await page.keyboard.press("Escape");
+  await expect(samples).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+});
+
 test("Admissions access alone does not expose organization or financial operations",async ({ page,baseURL })=>{
   await fixture(page,baseURL!,"editor",true);
   await page.goto("/app/settings?workspace_id=" + first);
