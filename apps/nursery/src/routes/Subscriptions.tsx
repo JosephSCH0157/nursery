@@ -6,7 +6,7 @@ import { Link, useLocation, useOutletContext } from "react-router-dom";
 import { STRIPE_CATALOG } from "../../../../supabase/functions/_shared/stripe-catalog.ts";
 import { supabase, tongsSupabase } from "../lib/supabase";
 import { startYoutubeConsent } from "../lib/youtube-consent";
-import { youtubeChannels } from "../lib/youtube-status";
+import { disconnectChannel, removalPrompt, youtubeChannels, type YoutubeChannel } from "../lib/youtube-status";
 import type { AppShellContext } from "./AppShell";
 import { readHammerLiveFundingContext } from "./hammerLiveFunding";
 import type { HammerLiveFundingContext } from "./hammerLiveFunding";
@@ -848,54 +848,95 @@ async function startBillingPortal(): Promise<void> {
   window.location.assign(url);
 }
 
+async function readYoutubeChannels(ownerId: string) {
+  const [connections, destinations] = await Promise.all([
+    tongsSupabase.rpc("get_my_publishing_connection_authorities"),
+    tongsSupabase.from("publishing_executable_destinations")
+      .select("connection_id,display_label,external_destination_id,state,current_capability_revision_id")
+      .eq("owner_user_id", ownerId).eq("provider", "google").eq("destination_kind", "channel")
+      .order("observed_at", { ascending: false }),
+  ]);
+  if (connections.error || destinations.error) throw new Error("Connection status unavailable");
+  return youtubeChannels(connections.data, destinations.data);
+}
+
 function YoutubeChannels({ ownerId }: { ownerId: string }) {
-  const [channels, setChannels] = useState<ReturnType<typeof youtubeChannels> | "error" | null>(null);
+  const [channels, setChannels] = useState<YoutubeChannel[] | "error" | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const [youtubeState, setYoutubeState] = useState<"idle" | "opening" | "failed">("idle");
+  const busy = !!removing || youtubeState === "opening";
   useEffect(() => {
     let disposed = false;
-    async function read() {
-      const [connections, destinations] = await Promise.all([
-        tongsSupabase.rpc("get_my_publishing_connection_authorities"),
-        tongsSupabase.from("publishing_executable_destinations")
-          .select("connection_id,display_label,external_destination_id,state,current_capability_revision_id")
-          .eq("owner_user_id", ownerId).eq("provider", "google").eq("destination_kind", "channel")
-          .order("observed_at", { ascending: false }),
-      ]);
-      if (connections.error || destinations.error) throw new Error("Connection status unavailable");
-      return youtubeChannels(connections.data, destinations.data);
-    }
-    void read().then(
+    void readYoutubeChannels(ownerId).then(
       rows => { if (!disposed) setChannels(rows); },
       () => { if (!disposed) setChannels("error"); },
     );
     return () => { disposed = true; };
   }, [ownerId]);
-  if (channels === null) return <p role="status">Checking YouTube connections…</p>;
-  if (channels === "error") return <p role="alert">Could not verify YouTube connections. Refresh to try again.</p>;
-  if (!channels.length) return <p>No YouTube channels connected.</p>;
-  return <ul>{channels.map(channel => (
-    <li key={channel.id}>
-      <strong>{channel.name}</strong> · {channel.connected ? "Connected" : "Needs attention"}
-      {channel.count > 1 && ` (${channel.count} saved connections)`}
-      <br /><small>Channel ID {channel.id}</small>
-    </li>
-  ))}</ul>;
+  async function remove(channel: YoutubeChannel) {
+    if (busy || !Array.isArray(channels) || !window.confirm(removalPrompt(channel, channels))) return;
+    setRemoving(channel.id);
+    setNotice("");
+    setYoutubeState("idle");
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session || session.user.id !== ownerId) throw new Error("Session changed");
+      const result = await disconnectChannel(channel, session.access_token);
+      const updated = await readYoutubeChannels(ownerId);
+      setChannels(updated);
+      if (!result.complete || updated.some(row => row.id === channel.id)) {
+        setNotice("Could not confirm removal of every connection. Review the updated list before retrying.");
+      } else {
+        setNotice(`${channel.name} removed from Forge.` + (result.googleConfirmed ? "" :
+          " Google did not confirm every revocation. Check your Google Account permissions."));
+      }
+    } catch {
+      setChannels("error");
+    } finally {
+      setRemoving(null);
+    }
+  }
+  async function connectYoutube() {
+    setYoutubeState("opening");
+    try {
+      const {data: {session}} = await supabase.auth.getSession();
+      if (!session || session.user.id !== ownerId) throw new Error("Session changed");
+      window.location.assign(await startYoutubeConsent(window.location.origin, session.access_token));
+    } catch {
+      setYoutubeState("failed");
+    }
+  }
+  return <>
+    {channels === null && <p role="status">Checking YouTube connections…</p>}
+    {channels === "error" && <p role="alert">Could not verify YouTube connections. Refresh to try again.</p>}
+    {Array.isArray(channels) && (channels.length ? <ul className="youtube-channels">{channels.map(channel => (
+      <li key={channel.id}>
+        <div>
+          <strong>{channel.name}</strong> · {channel.connected ? "Connected" : "Needs attention"}
+          {channel.connectionIds.length > 1 && ` (${channel.connectionIds.length} saved connections)`}
+          <br /><small>Channel ID {channel.id}</small>
+        </div>
+        <button className="subscriptions-button subscriptions-button--ghost" type="button"
+          aria-label={`Remove ${channel.name} from Forge`} disabled={busy} onClick={() => void remove(channel)}>
+          {removing === channel.id ? "Removing…" : "Remove from Forge"}
+        </button>
+      </li>
+    ))}</ul> : <p>No YouTube channels connected.</p>)}
+    {notice && <p role="status">{notice}</p>}
+    <p>Connecting a channel does not grant workspace access or publish content.</p>
+    <p>By connecting, you agree to the <a href="/privacy">Privacy Policy</a>, <a href="/terms">Terms of Service</a> and <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>.</p>
+    <button type="button" disabled={busy} onClick={() => void connectYoutube()}>
+      {youtubeState === "opening" ? "Opening Google…" : "Connect a YouTube channel"}
+    </button>
+    {youtubeState === "failed" && <p role="alert">Could not start Google consent. Check your Forge session and try again.</p>}
+  </>;
 }
 
 export default function SubscriptionsRoute() {
   const shell = useOutletContext<AppShellContext>();
   const location = useLocation();
   const user = shell.session?.user ?? null;
-  const [youtubeState, setYoutubeState] = useState<"idle" | "opening" | "failed">("idle");
-  async function connectYoutube() {
-    setYoutubeState("opening");
-    try {
-      const {data: {session}} = await supabase.auth.getSession();
-      if (!session || session.user.id !== user?.id) throw new Error("Session changed");
-      window.location.assign(await startYoutubeConsent(window.location.origin, session.access_token));
-    } catch {
-      setYoutubeState("failed");
-    }
-  }
   const checkoutMessage = useMemo(
     () => getCheckoutStatusMessage(location.search),
     [location.search],
@@ -1465,12 +1506,6 @@ export default function SubscriptionsRoute() {
                 <div className="subscriptions-status subscriptions-status--info">
                   <strong>YouTube connection</strong>
                   <YoutubeChannels key={user.id} ownerId={user.id} />
-                  <p>Connecting a channel does not grant workspace access or publish content.</p>
-                  <p>By connecting, you agree to the <a href="/privacy">Privacy Policy</a>, <a href="/terms">Terms of Service</a> and <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>.</p>
-                  <button type="button" disabled={youtubeState === "opening"} onClick={() => void connectYoutube()}>
-                    {youtubeState === "opening" ? "Opening Google…" : "Connect a YouTube channel"}
-                  </button>
-                  {youtubeState === "failed" && <p role="alert">Could not start Google consent. Check your Forge session and try again.</p>}
                 </div>
               )}
 

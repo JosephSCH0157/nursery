@@ -6,15 +6,22 @@ type Destination = {
   current_capability_revision_id: string | null;
 };
 
+export type YoutubeChannel = {
+  id: string;
+  name: string;
+  connected: boolean;
+  connectionIds: string[];
+};
+
 export function youtubeChannels(authorities: unknown, destinations: Destination[]) {
   if (!Array.isArray(authorities)) throw new Error("Missing connection status");
   const google = new Map<string, boolean>();
   for (const row of authorities) {
-    if (row?.provider !== "google") continue;
+    if (row?.provider !== "google" || ["revoked", "disconnected", "pending_authorization"].includes(row.state)) continue;
     if (typeof row.provider_connection_id !== "string") throw new Error("Missing connection ID");
     google.set(row.provider_connection_id, row.state === "active" && row.credential_state === "available");
   }
-  const channels = new Map<string, { id: string; name: string; connected: boolean; count: number }>();
+  const channels = new Map<string, YoutubeChannel>();
   for (const d of destinations) {
     if (d.state === "removed" || !google.has(d.connection_id)) continue;
     const id = d.external_destination_id;
@@ -23,8 +30,40 @@ export function youtubeChannels(authorities: unknown, destinations: Destination[
     channels.set(id, {
       id, name: previous?.name ?? d.display_label,
       connected: connected || !!previous?.connected,
-      count: (previous?.count ?? 0) + 1,
+      connectionIds: [...new Set([...(previous?.connectionIds ?? []), d.connection_id])],
     });
   }
   return [...channels.values()];
+}
+
+export function removalPrompt(channel: YoutubeChannel, channels: YoutubeChannel[]) {
+  const shared = channels.filter(other => other.id !== channel.id &&
+    other.connectionIds.some(id => channel.connectionIds.includes(id)));
+  const count = channel.connectionIds.length;
+  return [
+    `Remove ${channel.name} (${channel.id}) from Forge?`,
+    `This disconnects ${count === 1 ? "one saved connection" : "all " + count + " saved connections"}. Workspaces using them may lose publishing access.`,
+    ...shared.map(other => `Also disconnects shared access for ${other.name} (${other.id}).`),
+    "Google may require you to reconnect other channels using the same Google account.",
+    "Your YouTube channel, published videos and Forge recordings will remain intact.",
+  ].join("\n\n");
+}
+
+export async function disconnectChannel(channel: YoutubeChannel, token: string, request = fetch) {
+  if (!token || !channel.connectionIds.length) throw new Error("Missing authorization");
+  const results = await Promise.allSettled(channel.connectionIds.map(async connectionId => {
+    const response = await request("/.netlify/functions/publishing-youtube-disconnect", {
+      method: "POST", redirect: "error", credentials: "same-origin", cache: "no-store",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ connection_id: connectionId }),
+    });
+    if (!response.ok) throw new Error("Disconnect failed");
+    const data = await response.json();
+    if (data?.ok !== true || data.connection_id !== connectionId || data.connection_state !== "revoked") {
+      throw new Error("Disconnect not confirmed");
+    }
+    return data.provider_revocation_confirmed === true;
+  }));
+  const googleConfirmed = results.every(result => result.status === "fulfilled" && result.value);
+  return { complete: results.every(result => result.status === "fulfilled"), googleConfirmed };
 }

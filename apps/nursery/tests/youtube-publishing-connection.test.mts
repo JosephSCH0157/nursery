@@ -6,23 +6,68 @@ import { decryptPublishingCredential, encryptPublishingCredential } from "../../
 import { createYoutubeConnectionHandler } from '../server/publishing/create-youtube-connection-handler';
 import { youtubeBrowserCookie } from '../server/publishing/youtube-oauth-browser-binding';
 import { startYoutubeConsent } from '../src/lib/youtube-consent';
-import { youtubeChannels } from '../src/lib/youtube-status';
+import { disconnectChannel, removalPrompt, youtubeChannels } from '../src/lib/youtube-status';
 
 test("channel status joins only owned Google connections and exposes no credential metadata", () => {
   const connection = {provider:"google", provider_connection_id:"a", state:"active", credential_state:"available", credential_generation:9};
   const row = {connection_id:"a", display_label:"Show", external_destination_id:"UC1", state:"active", current_capability_revision_id:"cap"};
   assert.deepEqual(youtubeChannels([connection, {...connection, provider:"spotify", provider_connection_id:"b"}],
     [row, {...row, connection_id:"b"}, {...row, connection_id:"other"}, {...row, state:"removed"}]),
-    [{id:"UC1", name:"Show", connected:true, count:1}]);
+    [{id:"UC1", name:"Show", connected:true, connectionIds:["a"]}]);
   assert.deepEqual(youtubeChannels([], []), []);
   assert.throws(() => youtubeChannels(null, []));
-  for (const change of [{state:"revoked"}, {credential_state:"expired"}, {credential_state:null}]) {
+  for (const state of ["revoked", "disconnected", "pending_authorization"]) {
+    assert.deepEqual(youtubeChannels([{...connection, state}], [row]), []);
+  }
+  for (const change of [{state:"expired"}, {credential_state:"expired"}, {credential_state:null}]) {
     assert.equal(youtubeChannels([{...connection,...change}], [row])[0].connected, false);
   }
   assert.deepEqual(youtubeChannels([connection], [row, {...row, external_destination_id:"UC2", state:"unavailable"}, {...row, external_destination_id:"UC3", current_capability_revision_id:null}])
     .map(channel => channel.connected), [true,false,false]);
   assert.deepEqual(youtubeChannels([connection, {...connection, provider_connection_id:"second"}],
-    [row, {...row, connection_id:"second"}]), [{id:"UC1", name:"Show", connected:true, count:2}]);
+    [row, {...row, connection_id:"second"}]), [{id:"UC1", name:"Show", connected:true, connectionIds:["a","second"]}]);
+});
+
+test("remove targets all distinct connections for one channel and names shared access", async () => {
+  const authorities = ["first","second","unrelated"].map(provider_connection_id => ({
+    provider_connection_id, provider:"google", state:"active", credential_state:"available",
+  }));
+  const destination = (connection_id:string, name:string) => ({connection_id, display_label:name,
+    external_destination_id:"UC"+name, state:"active", current_capability_revision_id:"cap"});
+  const channels = youtubeChannels(authorities, [
+    destination("first","Show"), destination("first","Show"), destination("second","Show"),
+    destination("first","Shared"), destination("unrelated","Personal"),
+  ]);
+  const prompt = removalPrompt(channels[0],channels);
+  assert.match(prompt, /Show .*UCShow/);
+  assert.match(prompt, /all 2 saved connections/);
+  assert.match(prompt, /Shared/);
+  assert.doesNotMatch(prompt, /Personal/);
+  const sent:string[] = [];
+  const result = await disconnectChannel(channels[0],"fixture",async (path,init) => {
+    assert.equal(path,"/.netlify/functions/publishing-youtube-disconnect");
+    assert.equal(init?.method,"POST");
+    assert.equal(init?.redirect,"error");
+    assert.equal(new Headers(init?.headers).get("authorization"),"Bearer fixture");
+    const {connection_id} = JSON.parse(String(init?.body));
+    sent.push(connection_id);
+    return Response.json({ok:true,connection_id,connection_state:"revoked",provider_revocation_confirmed:true});
+  });
+  assert.deepEqual(sent,["first","second"]);
+  assert.deepEqual(result,{complete:true,googleConfirmed:true});
+});
+
+test("disconnect distinguishes missing Google confirmation, partial failures and wrong responses", async () => {
+  const channel = {id:"show",name:"Show",connected:true,connectionIds:["a","b"]};
+  const reply = (id:string) => Response.json({ok:true,connection_id:id,connection_state:"revoked",provider_revocation_confirmed:false});
+  await assert.rejects(disconnectChannel(channel,"",async () => assert.fail("unexpected request")));
+  assert.deepEqual(await disconnectChannel(channel,"fixture",async (_,init) => reply(JSON.parse(String(init?.body)).connection_id)),
+    {complete:true,googleConfirmed:false});
+  for (const fail of [async () => reply("other"),async () => new Response(null,{status:403}),async () => {throw Error("offline");}]) {
+    const result = await disconnectChannel(channel,"fixture",async (_,init) =>
+      JSON.parse(String(init?.body)).connection_id === "a" ? reply("a") : fail());
+    assert.deepEqual(result,{complete:false,googleConfirmed:false});
+  }
 });
 
 process.env.FORGE_PUBLISHING_CREDENTIAL_ENCRYPTION_SECRET = "test-only-publishing-secret-not-for-production";
@@ -177,6 +222,15 @@ test("provider revocation preserves the prior credential generation and disables
   const transition = authority.calls.findLast((call) => call.fn === "set_publishing_provider_connection_state");
   assert.equal(transition?.params.p_connection_state, "revoked");
   assert.equal(transition?.params.p_credential_state, "revoked");
+});
+
+test("wrong owner cannot revoke a Google connection", async () => {
+  const authority = fakeAuthority();
+  let contacted = false;
+  await assert.rejects(disconnectYoutubeConnection({rpc:authority.rpc,ownerUserId:"user-2",connectionId:"connection-1",
+    config:{...config,fetchImpl:async () => {contacted=true;return new Response();}}}), /connection_owner_required/);
+  assert.equal(contacted,false);
+  assert.equal(authority.calls.some(call=>call.fn==="set_publishing_provider_connection_state"),false);
 });
 
 test("disconnect revokes server-side credentials and returns only safe confirmation", async () => {

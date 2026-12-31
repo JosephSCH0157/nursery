@@ -306,3 +306,19 @@
 .subscriptions-status--error {
   color: #fca5a5;
 }
+
+.youtube-channels {
+  list-style: none;
+  padding: 0;
+}
+
+.youtube-channels li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.8rem 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+  overflow-wrap: anywhere;
+}
