@@ -12,19 +12,27 @@ test("deterministic Hearth authority remains usable with paid AI unavailable", a
 
   await page.goto("/playwright/fixtures/hearth-authority-offline.html");
   await expect(page.getByRole("status")).toContainText("Paid AI unavailable");
-  await expect(page.getByRole("button", { name: "Approve Script" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Mark Ready" })).toBeDisabled();
-
-  await page.getByRole("button", { name: "Acknowledge" }).click();
+  const approve = page.getByRole("button", { name: "Approve Script" });
+  const publicationBlock = page.getByRole("checkbox", { name: "Fixture publication block" });
+  // Claims are advisory. A publication block must still win, even after review.
+  await expect(approve).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Mark Ready" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Check claims (optional)" }).click();
+  await expect(page.getByText(/They never block script approval/)).toBeVisible();
+  await publicationBlock.uncheck();
+  await expect(approve).toBeEnabled();
+  await publicationBlock.check();
+  await page.getByRole("button", { name: "Note reviewed" }).click();
   await expect(page.getByText("Handled: acknowledge")).toBeVisible();
-  await page.getByRole("button", { name: "Complete producer review" }).click();
-  await expect(page.getByRole("button", { name: "Approve Script" })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Mark Ready" })).toBeDisabled();
-
-  await page.getByRole("button", { name: "Approve Script" }).click();
-  await expect(page.getByText("Approved, not Ready")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Mark Ready" })).toBeEnabled();
-  await page.getByRole("button", { name: "Mark Ready" }).click();
-  await expect(page.getByRole("status")).toHaveText("Ready published by an explicit creator action.");
+  await page.getByRole("button", { name: "Save optional review status" }).click();
+  await expect(page.getByText(/Optional review notes were saved/)).toBeVisible();
+  await expect(approve).toBeDisabled();
+  await expect(page.getByText("Not approved", { exact: true })).toBeVisible();
+  await publicationBlock.uncheck();
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  await expect(page.getByText("Approved for Production", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Current revision approved for recording.");
+  await expect(page.getByRole("button", { name: "Mark Ready" })).toHaveCount(0);
   expect(providerRequests).toEqual([]);
 });

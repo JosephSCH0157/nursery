@@ -43,13 +43,19 @@ const initialAuthority: HearthPreflightAuthority = {
 export function Harness() {
   const [authority, setAuthority] = useState(initialAuthority);
   const [approved, setApproved] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [publicationBlocked, setPublicationBlocked] = useState(true);
   const [status, setStatus] = useState("Paid AI unavailable. Deterministic review remains available.");
   return (
     <main className="hs-shell" data-offline-authority-harness>
       <p role="status">{status}</p>
+      <label>
+        <input type="checkbox" checked={publicationBlocked}
+          onChange={event => setPublicationBlocked(event.target.checked)} />
+        Fixture publication block
+      </label>
       <HearthDraftScriptHeader
         isScriptWorkspaceTab
+        workpieceId="offline-workpiece"
         activeDraft={draft}
         formatUpdatedAt={() => "now"}
         activeUserDisplayName="Offline creator"
@@ -64,7 +70,7 @@ export function Harness() {
         onDeleteDraft={noop}
         openRevisionModal={noop}
         openRevisionPanel={noop}
-        onApproveScript={() => { setApproved(true); setStatus("Script approved. Ready remains a separate action."); }}
+        onApproveScript={() => { setApproved(true); setStatus("Current revision approved for recording."); }}
         onReviewForRecording={noop}
         onCompletePreflightReview={() => {
           if (authority.findings.every((finding) => finding.latestAction || finding.severity === "note")) {
@@ -76,16 +82,14 @@ export function Harness() {
         preflightAuthority={authority}
         preflightError={null}
         isReviewingPreflight={false}
-        onMarkReady={() => { setReady(true); setStatus("Ready published by an explicit creator action."); }}
-        isMarkingReady={false}
         hasScript
         isAiProcessing={false}
         isApprovingScript={false}
-        approvalBlocked={false}
+        approvalBlocked={publicationBlocked}
         activeTonePreset=""
         onChangeTonePreset={noop}
         tonePresetOptions={[]}
-        statusText={ready ? "Ready" : approved ? "Approved, not Ready" : "Not approved"}
+        statusText={approved ? "Ready for recording" : "Not approved"}
         wordCount={8}
         charCount={draft.body.length}
         aiAutosaveWarning={null}
@@ -109,6 +113,7 @@ export function Harness() {
         onAskAiRepairScript={() => { throw new Error("Provider execution is forbidden in the offline authority harness."); }}
         aiEpisodeReady={false}
         aiCreditsDepleted
+        ownerChatBlocked
         isRepairingScript={false}
         onDismissValidation={noop}
         showManualDraft={false}

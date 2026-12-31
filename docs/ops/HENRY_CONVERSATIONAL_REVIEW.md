@@ -70,6 +70,12 @@ A refusal or filtered answer with valid usage records actual expense. Missing us
 - Local checks passed for 93 Henry and admission tests, 20 navigation browser cases, 283 related workspace, accounting, Hearth, Anvil and tool tests, eight Anvil accounting checks, 36 inventory and related checks, canonical artifact integrity and 221 Hammer test files. TypeScript, targeted lint and architecture passed. Existing hook warnings include Quench. The optimized Nursery build passed Hearth and Hammer budgets. Hammer library increment measured 57,965 of 102,000 gzip bytes and complete Hammer 720,698 of 780,000. No limits changed.
 - Independent review passed conversational architecture and knowledge quality after correcting archive guidance, expanding sources and blocking false claims about publication, save completion, licensing and founder identity. Confidentiality review passed after tightening history, episode scope, label and live evidence handling. Financial and migration/application review passed with the strengthened replay test, ESM correction and mocked CI coverage. Reviews cover the development candidate. Real provider performance and hosted operation remain unverified.
 
+### Verification follow-up
+
+The application commit is `41ecdef235f8ee2f50ff1bfa8a01c053cdd23d7e`. Rebuilding its index twice gave identical results. Server bundling, type checks, lint, the new mocked CI command and another two-mode isolated Linux run passed at that revision.
+
+An expanded browser run initially passed 22 of 23 cases. The offline Hearth test still expected mandatory claims review and a separate Mark Ready button, superseded by `717ae005` and `d8837bdf`. The independent reviewer confirmed that the fixture now exercises optional claims review, preserves the separate publication restriction and verifies approval with zero AI requests. The targeted retest and all 23 combined browser cases passed, including workspace revocation and research isolation. This follow-up changes only tests and this record. It does not change Hearth or authorize persistence.
+
 ## Proposed owner-only rehearsal, pending separate approval
 
 1. Authorize an exact reviewed 473 package separately under the database runbook. Verify predecessor, recovery readiness, service grants, identity and postconditions. Keep the release hold.
