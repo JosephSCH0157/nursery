@@ -131,7 +131,7 @@ lanes: for(const lane of ['permissive','restrictive']){
   assert.equal(protectedData(),snapshot);
   assert.equal(surface(),pre);
   const projection=sql(query);
-  assert.match(projection,/^\d+:1:3:[a-f0-9]{64}$/);
+  assert.equal(projection,'259:1:3:3ce2e8c9cd44e77678cd7fc8884035986f953de5e7fcaf9333495d2ebd17471d');
   console.log('474 projection',projection);
   const old=new Map(before.entries.map(r=>[r.category+'|'+r.identity,r.sha256]));
   const changes=after.entries.filter(r=>{
@@ -140,6 +140,10 @@ lanes: for(const lane of ['permissive','restrictive']){
   assert.equal(old.size,0);
   console.log('catalog',lane,after.objectCount,after.contractSha256,changes.length,databaseSha(JSON.stringify(changes)));
 
+  assert.equal(after.objectCount,17453);
+  assert.equal(after.contractSha256,'0b859a63615b5c35fead6d5cfed41fe1dad03a975cdb3e347b90c61a364fe7a0');
+  assert.equal(changes.length,68);
+  assert.equal(databaseSha(JSON.stringify(changes)),'2f80858082953a2898c9e4586bf915cd1bd0b49cf72c55260dd4fc8307af8a90');
   for(const c of changes)assert.ok(/^tongs\._?henry_/.test(c.identity) ||
     (c.category==='dependency_set' && c.identity==='public+tongs'),c.identity);
   if(agreed)assert.deepEqual(agreed,after.entries);
