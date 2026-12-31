@@ -172,6 +172,7 @@ export function readDatabaseMigrationPlan(root){
  assert.deepEqual(full.slice(58).map(f=>[f.name,f.sha256]),[
   ['20261230112521_anvil_customer_accounting.sql','5af0f120021f4f045575d0bd9c523167d8befa7d6a57b6c1966d8f365a5c4c22'],
   ['20261231091702_henry_operating_authority.sql','86115e22917741d99c559edd08652444a3b26ee7f076a931200979c9f137538b'],
+  ['20261231164803_henry_governed_model_configuration.sql','a17e1b931dc54a8d19eb3f6b6f99dabf96ab03623dd827c78ffed1f96cc42184'],
  ],'exact_separately_certified_anvil_accounting');
  assert.deepEqual(successors.map(f=>[f.name,f.sha256]),[
   ['20261229180953_hammer_retained_take_selection.sql','192e92da76432bd347fd364cbdb716ce3e1885b263de81f5c25641c04651aece'],

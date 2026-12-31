@@ -1315,6 +1315,7 @@ export function verifyFrozenEvidence({
       ["canonical-platform-owner-entitlements", "20261230022736", "supabase/migrations/20261230022736_canonical_platform_owner_entitlements.sql", "79513527a8ba8f11afba3c593ca73db3916193155a449e5b714b9c6523b77ce8"],
       ["anvil-customer-accounting", "20261230112521", "supabase/migrations/20261230112521_anvil_customer_accounting.sql", "5af0f120021f4f045575d0bd9c523167d8befa7d6a57b6c1966d8f365a5c4c22"],
       ["henry-operating-authority", "20261231091702", "supabase/migrations/20261231091702_henry_operating_authority.sql", "86115e22917741d99c559edd08652444a3b26ee7f076a931200979c9f137538b"],
+      ["henry-model-configuration", "20261231164803", "supabase/migrations/20261231164803_henry_governed_model_configuration.sql", "a17e1b931dc54a8d19eb3f6b6f99dabf96ab03623dd827c78ffed1f96cc42184"],
     ].map(([gate, version, path, sha256]) => ({ gate, contract: { sharedTailAddition: { version, path, sha256 } } })),
   ];
   return verifyAnchoredFileSet({ root, head, anchor, trustSuccessor, successors, scope, requireExactWorktreeBytes });
