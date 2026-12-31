@@ -15,6 +15,9 @@ async function fixture(page: Page, baseURL: string, role = "owner", operator = f
   let revoked = false;
   const calls: string[] = [];
   await page.addInitScript(user => {
+    // A navigation or full reload after sign-out must not silently sign back in.
+    if (sessionStorage.getItem("navigation-fixture-seeded")) return;
+    sessionStorage.setItem("navigation-fixture-seeded", "1");
     localStorage.setItem("forge-auth", JSON.stringify({
       access_token: "fixture", refresh_token: "fixture", expires_at: Math.floor(Date.now()/1000) + 3600, user,
     }));
@@ -413,4 +416,73 @@ test("Mobile ideas wait for workspace hydration and preserve the current project
   await expect(page.getByText("Spark not found in this workspace.")).toBeVisible();
   await page.goBack();
   await expect(detail).toHaveText("Saved idea");
+});
+
+test("Henry isolates chat and drafts on workspace changes, sign-out and late answers", async ({page,baseURL}) => {
+  await fixture(page,baseURL!);
+  let finish: (()=>void) | undefined;
+  let asks=0;
+  const submitted: unknown[] = [];
+  const delayed = new Promise<void>(resolve=>{finish=resolve;});
+  await page.route("**/api/henry",async route=>{
+    const data=route.request().postDataJSON();
+    if(data.action==="status") return route.fulfill({json:{available:true}});
+    asks++;
+    submitted.push(data.previous);
+    await delayed;
+    await route.fulfill({json:{text:"late answer from Solo"}}).catch(()=>{ /* request aborted on unmount */ });
+  });
+  await page.goto("/app/settings?workspace_id="+first);
+  const input=page.getByPlaceholder("Ask Henry");
+  const open=async()=>{
+    await page.getByLabel("Open Henry").click();
+    if (!await input.isVisible()) await page.locator(".henry-panel__chat-header button").click();
+    await expect(input).toBeVisible();
+  };
+  const close=()=>page.getByLabel("Close Henry panel").click();
+  const empty=async()=>{
+    await expect(input).toHaveValue("");
+    await expect(page.locator(".henry-panel__chat-log")).toHaveText("Conversation starts when you ask.");
+    await expect(page.locator(".henry-panel")).not.toContainText(/late answer|Black Anvil|private draft/);
+  };
+  await open();
+  await input.fill("Who wrote this program?");
+  await input.press("Enter");
+  await expect(page.locator(".henry-panel__answer")).toContainText("Black Anvil");
+  await input.fill("What did I just ask you?");
+  await input.press("Enter");
+  await expect(page.locator(".henry-panel__answer")).toContainText("Who wrote this program?");
+  expect(asks).toBe(0);
+  await input.fill("private draft");
+  await close();
+  await open();
+  await expect(input).toHaveValue("private draft");
+  await page.getByRole("button",{name:"Clear chat"}).click();
+  await expect(input).toHaveValue("");
+  await input.fill("private local question");
+  await input.press("Enter");
+  await expect(input).toHaveValue("");
+  await input.fill("What makes a good opening?");
+  await page.getByRole("button",{name:"Ask AI",exact:true}).click();
+  await expect.poll(()=>asks).toBe(1);
+  expect(submitted).toEqual([[]]);
+  await close();
+  await page.locator("#workspace-management select").first().selectOption(second);
+  await expect(page).toHaveURL(url=>url.searchParams.get("workspace_id")===second);
+  finish?.();
+  await open();
+  await empty();
+  await input.fill("Who created the Forge?");
+  await input.press("Enter");
+  await input.fill("private draft");
+  await close();
+  await page.getByRole("button",{name:"Sign out",exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem("forge-auth"))).toBeNull();
+  await expect(page).toHaveURL(url=>url.pathname==="/app");
+  await expect(page.getByText(/Preview mode ·/)).toBeVisible();
+  await expect(page.getByRole("heading",{name:/Welcome to Podcasters Forge/i})).toBeVisible();
+  await open();
+  await empty();
+  await expect(page.getByRole("button",{name:"Ask AI",exact:true})).toHaveCount(0);
+  expect(asks).toBe(1);
 });

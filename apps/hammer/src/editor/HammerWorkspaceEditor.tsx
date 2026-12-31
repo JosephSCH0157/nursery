@@ -1,3 +1,5 @@
+import { useHammerSaveIndicator, type HammerSaveIndicatorStatus } from "./useHammerSaveIndicator";
+import { offerHenryActivity } from "../../../../packages/shared/henry/contract";
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
 import type { HammerLaunchContext } from "../../../../packages/contracts/hammer/launch-context.contract";
@@ -218,7 +220,6 @@ type HammerPreparedActionIntent = {
   token: number;
 };
 
-type HammerSaveIndicatorStatus = "editing" | "saving" | "saved" | "failed";
 
 function buildTargetKey(workspaceId: string, workpieceId: string): string {
   return `${workspaceId}:${workpieceId}`;
@@ -4173,25 +4174,18 @@ export default function HammerWorkspaceEditor(
     if (lastSavedAt) return "saved";
     return "editing";
   }, [hasPendingSaveChanges, lastSavedAt, saveFailureMessage, saveInFlight]);
-  const [displaySaveIndicatorStatus, setDisplaySaveIndicatorStatus] = useState<HammerSaveIndicatorStatus>(rawSaveIndicatorStatus);
-  const saveIndicatorStatusSinceRef = useRef<number>(Date.now());
   useEffect(() => {
-    if (displaySaveIndicatorStatus === rawSaveIndicatorStatus) return;
-
-    if (rawSaveIndicatorStatus === "saved" && displaySaveIndicatorStatus === "saving") {
-      const elapsedMs = Date.now() - saveIndicatorStatusSinceRef.current;
-      const remainingMs = Math.max(0, 500 - elapsedMs);
-      const timer = window.setTimeout(() => {
-        saveIndicatorStatusSinceRef.current = Date.now();
-        setDisplaySaveIndicatorStatus("saved");
-      }, remainingMs);
-      return () => window.clearTimeout(timer);
-    }
-
-    saveIndicatorStatusSinceRef.current = Date.now();
-    setDisplaySaveIndicatorStatus(rawSaveIndicatorStatus);
-    return undefined;
-  }, [displaySaveIndicatorStatus, rawSaveIndicatorStatus]);
+    if (!persistenceTarget) return;
+    return offerHenryActivity(persistenceTarget,
+      prepState.status === "prep_failed" && "prepFailed",
+      prepState.status === "preparing" && (prepState.step === "transcribing_audio" ? "transcribing" : "preparing"),
+      (isHammerHistoryRecoveryStatus(historyRecoveryStatus) || Boolean(presenceConflictDetail)) && "recovery",
+      rawSaveIndicatorStatus === "failed" && "saveFailed",
+      rawSaveIndicatorStatus === "saving" && "saving",
+      rawSaveIndicatorStatus === "saved" && "saved",
+      prepState.status === "prepared" && "prepared");
+  }, [persistenceTarget, prepState.status, prepState.step, historyRecoveryStatus, presenceConflictDetail, rawSaveIndicatorStatus]);
+  const displaySaveIndicatorStatus = useHammerSaveIndicator(rawSaveIndicatorStatus);
   const saveIndicatorLabel = displaySaveIndicatorStatus === "saving"
     ? "Saving"
     : displaySaveIndicatorStatus === "saved"

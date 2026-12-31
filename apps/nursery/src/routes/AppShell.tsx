@@ -1,3 +1,4 @@
+import { offerHenryActivity } from "@forge/shared/henry";
 import { useBlocker } from "react-router-dom";
 import { useDrawerFocus } from "../nav/useDrawerFocus";
 import { hasUnsavedChanges } from "../hooks/useUnsavedChanges";
@@ -197,6 +198,12 @@ export default function AppShell() {
     return () => { active = false; };
   }, [aiControlsOpen, fundingKey, session, workspaceId]);
   const urlContext = useMemo(() => parseForgeRouteContext(location.search), [location.search]);
+  const activeRole = workspaces.find(row => row.id === workspaceId)?.role;
+  useEffect(() => {
+    if (!session || loadingWorkspaces || workspaceId !== urlContext.workspaceId) return;
+    if (activeRole === "owner" || activeRole === "admin" || activeRole === "viewer" || activeRole === "editor")
+      return offerHenryActivity(urlContext, activeRole);
+  }, [activeRole, loadingWorkspaces, session, workspaceId, urlContext]);
   const urlWorkspaceId = urlContext.workspaceId;
   const inviteToken = useMemo(() => readInviteToken(location.search), [location.search]);
   const cloud = useForgeCloudStatus({ session, sessionLoading });

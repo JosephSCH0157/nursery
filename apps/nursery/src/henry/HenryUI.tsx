@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import type { HenryConversationTurn, HenryObservation, HenryPreferenceState, HenryQuickAction } from "@forge/shared/henry";
 
 type HenryLauncherProps = {
@@ -7,7 +8,7 @@ type HenryLauncherProps = {
 };
 
 export function HenryLauncher({ muted, statusLabel, onClick }: HenryLauncherProps) {
-  const visibleStatus = muted ? "muted" : (statusLabel?.trim() || "available");
+  const visibleStatus = muted ? "muted" : (statusLabel?.trim() || "Local guide");
   return (
     <button
       type="button"
@@ -50,6 +51,10 @@ type HenryPanelProps = {
   chatDraft: string;
   conversation: HenryConversationTurn[];
   preferences: HenryPreferenceState;
+  aiReady: boolean;
+  busy: boolean;
+  onAskAI: () => void;
+  onClear: () => void;
   onClose: () => void;
   onAction: (actionId: string) => void;
   onSetShowHenry: (value: boolean) => void;
@@ -61,6 +66,10 @@ type HenryPanelProps = {
 };
 
 export function HenryPanel(props: HenryPanelProps) {
+  const log = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [props.conversation, props.showChat]);
   const {
     title,
     summaryLines,
@@ -128,7 +137,12 @@ export function HenryPanel(props: HenryPanelProps) {
         </div>
         {showChat ? (
           <div className="henry-panel__chat">
-            <div className="henry-panel__chat-log">
+            <p>Send uses local guidance. Changing tools, accounts, workspaces or episodes clears this chat.</p>
+            <p role="status">{props.aiReady
+              ? "AI available · Ask AI shares this question, up to two previous AI questions and the tool name with OpenAI. Send keeps questions local. Leave out private details."
+              : "AI unavailable · Local guidance still works."}</p>
+            <button type="button" onClick={props.onClear}>Clear chat</button>
+            <div ref={log} className="henry-panel__chat-log" aria-live="polite">
               {conversation.length === 0 ? <p>Conversation starts when you ask.</p> : null}
               {conversation.map((turn, index) => (
                 <p key={`${turn.role}-${turn.timestampIso}-${index}`}>
@@ -147,10 +161,17 @@ export function HenryPanel(props: HenryPanelProps) {
                   event.preventDefault();
                   onSendChat();
                 }}
+                disabled={props.busy}
+                maxLength={600}
+                autoComplete="off"
+                aria-label="Question for Henry"
                 placeholder="Ask Henry"
               />
-              <button type="button" onClick={onSendChat} disabled={!chatDraft.trim()}>Send</button>
+              <button type="button" onClick={() => onSendChat()} disabled={props.busy || !chatDraft.trim()}>Send</button>
             </div>
+            {props.aiReady && <button type="button" disabled={props.busy || !chatDraft.trim()} onClick={props.onAskAI}>
+              {props.busy ? "Checking…" : "Ask AI"}
+            </button>}
           </div>
         ) : null}
       </section>

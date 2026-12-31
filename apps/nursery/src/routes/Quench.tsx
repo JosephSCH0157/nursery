@@ -1,3 +1,4 @@
+import { offerHenryActivity } from "@forge/shared/henry";
 import { QuenchExports } from "./QuenchExports";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { EpisodeWorkspaceReadModel } from "@forge/shared/episode-workspace";
@@ -509,6 +510,12 @@ function ReleaseReview() {
   const readinessVerdict = selectedCase
     ? deriveReleasePacketReadinessVerdict(selectedThumb ? {...selectedCase.packet, thumbnail_asset_id:selectedThumb.composite_asset_id} : selectedCase.packet, resolvedAssets, selectedPlatforms)
     : null;
+  useEffect(() => offerHenryActivity(routeCtx,
+    manualBusy && "package",
+    publicationCommandState === "establishing" && "publishing",
+    (publicationCommandState === "error" || preparedHandoffState.status === "error") && "releaseError",
+    readinessVerdict?.ready === false && "blocked"),
+    [routeCtx, manualBusy, publicationCommandState, preparedHandoffState.status, readinessVerdict?.ready]);
   const quenchEpisodeReadModel = useMemo(() => {
     const episodeId = routeCtx.workpieceId ?? selectedCase?.packet.workpiece_id ?? null;
     const title = selectedCase?.packet.title?.trim() ?? "";

@@ -12,6 +12,12 @@
     directory = "apps/nursery/netlify/functions"
 
 [[redirects]]
+  from = "/api/henry"
+  to = "/.netlify/functions/henry"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/hammer/render/studio-rack"
   to = "/.netlify/functions/hammer-studio-rack"
   status = 200

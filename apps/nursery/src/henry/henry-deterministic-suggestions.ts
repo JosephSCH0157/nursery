@@ -30,7 +30,7 @@ export function getHenryDeterministicSuggestion(input: DeterministicSuggestionIn
   if (mode === "warming") {
     return {
       kind: "clarify",
-      text: "I can help shape this spark into a first draft while keeping your phrasing intact. Start with your strongest line?",
+      text: "Try starting the draft with your strongest line.",
     };
   }
 
@@ -44,7 +44,7 @@ export function getHenryDeterministicSuggestion(input: DeterministicSuggestionIn
   if (mode === "structuring") {
     return {
       kind: "cadence",
-      text: "This has a strong core. I can help split it into shorter read-aloud beats for Anvil.",
+      text: "Try splitting long sentences into shorter read-aloud beats before recording.",
     };
   }
 
@@ -76,15 +76,15 @@ export function buildHenryHearthChatAnswer(args: {
   if (!question) return null;
 
   if (/rewrite|reword|tighten|edit/i.test(question)) {
-    return "I can do that. Paste the section you want to revise, and I will keep your voice while tightening read-aloud flow.";
+    return "For a rewrite, paste the section into Hearth’s rewrite tool and review the result there. I can explain the steps here.";
   }
 
-  if (/ready|recordable|anvil/i.test(question)) {
-    return "Ready means recordable, not perfect. If you want, I can point out one spot to smooth for read-aloud flow.";
+  if (/ready|recordable|send.*anvil/i.test(question)) {
+    return "Ready means recordable, not perfect. Try one read-through to spot awkward pauses.";
   }
 
   if (isExploratoryQuestion(question)) {
-    return "I see the angle. What is the one claim you want the listener to remember at the end?";
+    return "What is the one claim you want the listener to remember at the end?";
   }
 
   return null;

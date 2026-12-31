@@ -161,6 +161,18 @@
   gap: 8px;
 }
 
+.henry-panel__chat > p {
+  margin: 6px 0;
+  color: #c5d6e5;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.henry-panel__chat > button { margin-top: 8px; }
+.henry-panel__chat button:disabled { opacity: .55; }
+.henry-panel__answer, .henry-panel__chat-log { overflow-wrap: anywhere; }
+.henry-panel__chat-row input { min-width: 0; }
+
 .henry-panel__chat-log {
   max-height: 160px;
   overflow: auto;
@@ -191,7 +203,7 @@
   padding: 8px 10px;
 }
 
-.henry-panel__chat-row button {
+.henry-panel__chat button {
   border: 1px solid rgba(136, 156, 179, 0.5);
   border-radius: 8px;
   background: rgba(21, 32, 49, 0.85);

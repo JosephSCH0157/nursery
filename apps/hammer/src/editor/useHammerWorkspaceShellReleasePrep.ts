@@ -1,3 +1,4 @@
+import { offerHenryActivity } from "../../../../packages/shared/henry/contract";
 import { executeBackgroundVideo } from "./hammerBackgroundVideoExecution";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
@@ -163,9 +164,13 @@ export type UseHammerWorkspaceShellReleasePrepResult = {
 export function useHammerWorkspaceShellReleasePrep(
   args: UseHammerWorkspaceShellReleasePrepArgs,
 ): UseHammerWorkspaceShellReleasePrepResult {
+  const [rendering, setRendering] = useState(false);
   const [releasePrepSaving, setReleasePrepSaving] = useState(false);
   const [releasePrepLoading, setReleasePrepLoading] = useState(false);
   const [releasePrepError, setReleasePrepError] = useState<string | null>(null);
+  useEffect(() => offerHenryActivity({ workspaceId: args.workspaceId, workpieceId: args.workpieceId },
+    rendering && "rendering", Boolean(releasePrepError) && "renderFailed"),
+    [args.workspaceId, args.workpieceId, rendering, releasePrepError]);
   const [releasePrepSaved, setReleasePrepSaved] = useState<HammerReleasePrepSaveState | null>(null);
   const [quenchHandoffStatus, setQuenchHandoffStatus] = useState<{
     status: HammerQuenchHandoffStatus;
@@ -245,11 +250,13 @@ export function useHammerWorkspaceShellReleasePrep(
         }
       }
 
+      setRendering(true);
       const renderExecution = await executeHammerFinalAudioRender({ workspaceId: args.workspaceId, workpieceId: args.workpieceId,
         recordingRevisionId: args.recordingRevisionId, timelineRevision: sendArgs.timelineRevision, mediaRef: sendArgs.mediaRef,
         preferredPlayback: sendArgs.preferredPlayback, playbackLocalRootAbs: sendArgs.playbackLocalRootAbs,
         transcriptSegments: sendArgs.editableTranscriptSegments, studioRack: sendArgs.editableStudioRack,
         canonicalGraph: sendArgs.canonicalGraph, renderAssembly: sendArgs.renderAssembly, runtimeSummary: sendArgs.mediaBackboneRuntime });
+      setRendering(false);
       args.setStudioRackRenderStatus(renderExecution);
 
       const finalAudioMaster = renderExecution.rawResponse?.canonical_audio_master ?? null;
@@ -344,6 +351,7 @@ export function useHammerWorkspaceShellReleasePrep(
         message,
       });
     } finally {
+      setRendering(false);
       setReleasePrepSaving(false);
     }
   }, [args.setStudioRackRenderStatus, args.toErrorMessage, args.workpieceId, args.workspaceId, releasePrepSaving]);

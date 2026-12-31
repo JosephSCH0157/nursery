@@ -19,7 +19,7 @@ const HEARTH_MODE_LABELS: Record<HenryMode, string> = {
 };
 
 export function resolveHenryStatusLabel(mode: HenryMode | null): string {
-  if (!mode) return "available";
+  if (!mode) return "Local guide";
   return HEARTH_MODE_LABELS[mode];
 }
 

@@ -12,6 +12,7 @@ export function resolveHenrySurface(pathname: string): HenrySurface {
   if (pathname.startsWith("/app/hammer")) return "hammer";
   if (pathname.startsWith("/app/quench")) return "quench";
   if (pathname.startsWith("/app/ledger")) return "ledger";
+  if (["/app/account", "/app/subscriptions"].includes(pathname)) return "settings";
   if (pathname.startsWith("/app/settings")) return "settings";
   return "unknown";
 }
@@ -22,8 +23,8 @@ export function buildHenryContext(args: {
   episode: EpisodeWorkspaceState | null;
 }): HenryContext {
   const surface = resolveHenrySurface(args.pathname);
-  const phase = resolvePhaseFromPathname(args.pathname);
-  const episode = args.episode;
+  const phase = ["hearth","anvil","hammer","quench","ledger"].includes(surface) ? resolvePhaseFromPathname(args.pathname) : null;
+  const episode = args.episode?.episodeId === args.routeContext.workpieceId && args.routeContext.workpieceId ? args.episode : null;
   const workspaceResolutionState = args.routeContext.hasInvalidWorkspaceId
     ? "missing"
     : args.routeContext.workspaceId

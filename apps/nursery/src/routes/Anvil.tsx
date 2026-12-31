@@ -1,3 +1,4 @@
+import { offerHenryActivity } from "@forge/shared/henry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EpisodeWorkspaceReadModel } from "@forge/shared/episode-workspace";
 import { useLocation, useOutletContext } from "react-router-dom";
@@ -60,6 +61,8 @@ export default function AnvilRoute() {
     setHandoffValidating(validating);
     setHandoffError(error);
   }, []);
+  useEffect(() => offerHenryActivity(context, handoffValidating && "checking", Boolean(handoffError) && "handoffFailed"),
+    [context, handoffValidating, handoffError]);
   const requestedWorkspaceId = context.workspaceId;
   const requestedWorkspaceKnown = useMemo(
     () => !!requestedWorkspaceId && shell.workspaces.some((workspace) => workspace.id === requestedWorkspaceId),

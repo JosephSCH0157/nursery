@@ -31,6 +31,7 @@
     "test:quench-metadata-preflight": "tsx tests/quench-metadata-preflight.test.mts",
     "test:handoff": "tsx tests/forge-handoff-validation.test.mts",
     "test:henry-context": "tsx tests/henry-context-engine.test.mts",
+    "test:henry-guide": "tsx --test tests/henry-guide.test.mts",
     "test:henry-actions": "tsx tests/henry-quick-actions.test.mts",
     "test:henry-suppression": "tsx tests/henry-suppression.test.mts",
     "test:hearth-runtime": "tsx tests/hearth-ai-runtime.test.mts",

@@ -10,6 +10,7 @@ import { createRecordingGuard, parseHammerDevMediaRoots } from "./scripts/hammer
 import { anvilAssetFsDenyPatterns, createAnvilSourceMiddleware } from "./scripts/mw-anvil-source";
 import { createHammerPrepMiddleware } from "./scripts/mw-hammer-prep";
 import { mwAnvilWhisperApi } from "./scripts/mw-anvil-whisper-api";
+import { henryMiddleware } from "./scripts/mw-henry";
 import { mwHearthChatApi } from "./scripts/mw-hearth-chat-api";
 import { createNurseryTongsMiddleware } from "./scripts/mw-tongs-commit-api";
 import { resolveOpenAiTextBrowserCertificationRuntime } from "./server/billing/openai-text-browser-certification-runtime";
@@ -127,6 +128,7 @@ export default defineConfig({
         };
         server.httpServer?.once("close", disposeTongsMiddleware);
         server.watcher.once("close", disposeTongsMiddleware);
+        server.middlewares.use(henryMiddleware);
         server.middlewares.use(mwHearthChatApi(OPENAI_BROWSER_CERTIFICATION?.hearth));
         server.middlewares.use(mwAnvilWhisperApi());
         const localMediaAdmission = createRecordingGuard(parseHammerDevMediaRoots(process.env.FORGE_HAMMER_DEV_MEDIA_ROOTS));

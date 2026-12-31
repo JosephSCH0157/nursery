@@ -6,8 +6,8 @@ import type {
   HenryObservation,
   HenryPreferenceState,
 } from "@forge/shared/henry";
-import { HENRY_HEARTH_SIGNAL_EVENT } from "@forge/shared/henry";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { readHenryActivity, HENRY_HEARTH_SIGNAL_EVENT } from "@forge/shared/henry";
+import { useImperativeHandle, useLayoutEffect, type Ref, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { useLayoutMode } from "@forge/ui-mobile";
 import { supabase } from "../lib/supabase";
@@ -60,6 +60,20 @@ function deriveLocalSubtitle(pathname: string): string {
   return "You are in the Forge";
 }
 
+async function askService(userId: string, context: ReturnType<typeof buildHenryContext>,
+  signal: AbortSignal, question?: { id: string; question: string; previous: string[] }) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session?.user.id !== userId || signal.aborted) return null;
+  const response = await fetch("/api/henry", {
+    method: "POST", signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
+    redirect: "error", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+    body: JSON.stringify({ action: question ? "ask" : "status", workspace: context.workspaceId,
+      episode: context.workpieceId, screen: context.surface, ...question }),
+  });
+  if (!response.ok) return null;
+  return await response.json() as { available?: boolean; text?: string };
+}
+
 export function HenryProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
   const layoutMode = useLayoutMode();
@@ -67,6 +81,43 @@ export function HenryProvider({ children }: { children: ReactNode }) {
     pathname: location.pathname,
     layoutMode,
   });
+  const [userId, setUserId] = useState<string | null | undefined>(undefined);
+  const open = useRef<() => void>(null);
+  useEffect(() => {
+    // INITIAL_SESSION and all subsequent changes share one ordered source.
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserId(session?.user.id ?? null);
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+  const route = parseForgeRouteContext(location.search);
+  const episodeId = useOptionalEpisodeWorkspace()?.episode.episodeId;
+  const visible = canRenderHenry && userId !== undefined;
+  // Only remount the disposable assistant. Never reset a recorder or editor.
+  const scope = JSON.stringify([userId, route.workspaceId, route.workpieceId ?? episodeId,
+    route.hasInvalidWorkspaceId || route.hasInvalidWorkpieceId ? location.search : null]);
+  return (
+    <HenrySettings.Provider value={visible ? { workspace: route.workspaceId, open: () => open.current?.() } : null}>
+      {children}
+      {visible && <HenryScope key={scope} userId={userId} open={open} />}
+    </HenrySettings.Provider>
+  );
+}
+
+type SessionProps = { userId: string | null; open: Ref<() => void> };
+type FollowThrough = { fromPath: string; issuedAtMs: number } | null;
+
+function HenryScope(props: SessionProps) {
+  // Only a navigation hint may survive tool changes within the same scope.
+  const pendingFollowThroughRef = useRef<FollowThrough>(null);
+  const { pathname } = useLocation();
+  return <HenrySession key={pathname} {...props} pendingFollowThroughRef={pendingFollowThroughRef} />;
+}
+
+function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & {
+  pendingFollowThroughRef: { current: FollowThrough };
+}) {
+  const location = useLocation();
   const episodeCtx = useOptionalEpisodeWorkspace();
   const routeContext = useMemo(() => parseForgeRouteContext(location.search), [location.search]);
   const henryContext = useMemo(
@@ -81,7 +132,6 @@ export function HenryProvider({ children }: { children: ReactNode }) {
   const quickActions = useMemo(() => resolveHenryQuickActions(henryContext.surface), [henryContext.surface]);
   const subtitle = useMemo(() => deriveLocalSubtitle(location.pathname), [location.pathname]);
 
-  const [userId, setUserId] = useState<string | null>(null);
   const cachedPreferences = useMemo(
     () => readCachedHenryPreferences({ userId, workspaceId: routeContext.workspaceId }),
     [routeContext.workspaceId, userId],
@@ -96,8 +146,21 @@ export function HenryProvider({ children }: { children: ReactNode }) {
     value: null,
   });
   const [panelOpen, setPanelOpen] = useState(false);
+  useImperativeHandle(open, () => () => setPanelOpen(true), []);
   const [actionAnswer, setActionAnswer] = useState<string | null>(null);
   const [showChat, setShowChat] = useState(false);
+  const [aiReady, setAiReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => {
+    if (!panelOpen || !showChat || !routeContext.workspaceId || !userId) return;
+    const controller = new AbortController();
+    void askService(userId, henryContext, controller.signal)
+      .then(result => { if (!controller.signal.aborted) setAiReady(result?.available === true); })
+      .catch(() => { if (!controller.signal.aborted) setAiReady(false); });
+    return () => controller.abort();
+  }, [henryContext, panelOpen, routeContext.workspaceId, showChat, userId]);
   const [chatDraft, setChatDraft] = useState("");
   const [conversation, setConversation] = useState<HenryConversationTurn[]>([]);
   const [observation, setObservation] = useState<HenryObservation | null>(null);
@@ -111,10 +174,7 @@ export function HenryProvider({ children }: { children: ReactNode }) {
     workspaceId: null,
     rows: new Map(),
   });
-  const pendingFollowThroughRef = useRef<{
-    fromPath: string;
-    issuedAtMs: number;
-  } | null>(null);
+  const aiQuestions = useRef<string[]>([]);
   const trackedObservationKeyRef = useRef<string | null>(null);
   const lastAmbientSuggestionRef = useRef<{
     kind: HenrySuggestionKind | null;
@@ -146,7 +206,7 @@ export function HenryProvider({ children }: { children: ReactNode }) {
   );
 
   const muted = isMuted(preferences);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (typeof window === "undefined") return;
     const onSignal = (event: Event) => {
       const signal = readHearthHenrySignal(event);
@@ -207,21 +267,6 @@ export function HenryProvider({ children }: { children: ReactNode }) {
       surface: "hearth" as const,
     };
   }, [deterministicSuggestion, henryContext, hearthSignal, henryMode, suppression.reasons, muted]);
-  useEffect(() => {
-    let alive = true;
-    void supabase.auth.getSession().then(({ data }) => {
-      if (!alive) return;
-      setUserId(data.session?.user.id ?? null);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!alive) return;
-      setUserId(session?.user.id ?? null);
-    });
-    return () => {
-      alive = false;
-      sub.subscription.unsubscribe();
-    };
-  }, []);
 
   useEffect(() => {
     const workspaceId = routeContext.workspaceId;
@@ -274,7 +319,6 @@ export function HenryProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     const nextObservation = (() => {
-      if (!canRenderHenry) return null;
       if (!preferences.showHenry || preferences.hideTips || panelOpen || suppression.isSuppressed) {
         return null;
       }
@@ -304,7 +348,6 @@ export function HenryProvider({ children }: { children: ReactNode }) {
   }, [
     henryContext,
     ambientSuggestionObservation,
-    canRenderHenry,
     location.pathname,
     messageState,
     panelOpen,
@@ -398,6 +441,7 @@ export function HenryProvider({ children }: { children: ReactNode }) {
       setActionAnswer("Ask a question and I will answer with concise orientation.");
     } else {
       setActionAnswer(buildHenryActionAnswer(actionId, henryContext, {
+        activity: readHenryActivity(henryContext),
         mode: henryMode,
         suggestion: deterministicSuggestion,
         hearthSignal,
@@ -470,15 +514,39 @@ export function HenryProvider({ children }: { children: ReactNode }) {
     });
   }
 
-  function handleSendChat(): void {
+  async function handleSendChat(withAi = false): Promise<void> {
     const prompt = chatDraft.trim();
-    if (!prompt) return;
+    if (!prompt || pending.current) return;
     const nowIso = new Date().toISOString();
     const reply = buildHenryChatReply(prompt, henryContext, {
+      previous: conversation.at(-2)?.text,
+      activity: readHenryActivity(henryContext),
       mode: henryMode,
       suggestion: deterministicSuggestion,
       hearthSignal,
     });
+    // A local answer is always available. Only an explicit AI click may
+    // transmit a question. Keep live state and protected topics local.
+    if (withAi && aiReady && userId && reply.lane !== "user_metered" &&
+        reply.needsGuidance) {
+      const controller = new AbortController();
+      pending.current = controller;
+      setBusy(true);
+      const result = await askService(userId, henryContext, controller.signal, {
+        id: crypto.randomUUID(), question: prompt,
+        previous: aiQuestions.current,
+      }).catch(() => null);
+      if (controller.signal.aborted || pending.current !== controller) return;
+      pending.current = null;
+      setBusy(false);
+      if (typeof result?.text === "string") {
+        reply.text = result.text;
+        aiQuestions.current = [...aiQuestions.current, prompt].slice(-2);
+      } else {
+        setAiReady(false);
+        reply.text = "AI guidance is unavailable. " + reply.text;
+      }
+    }
     const userTurn: HenryConversationTurn = { role: "user", text: prompt, timestampIso: nowIso };
     const assistantTurn: HenryConversationTurn = {
       role: "assistant",
@@ -541,6 +609,7 @@ export function HenryProvider({ children }: { children: ReactNode }) {
     });
     pendingFollowThroughRef.current = null;
   }, [
+    pendingFollowThroughRef,
     henryContext.surface,
     location.pathname,
     routeContext.workspaceId,
@@ -549,8 +618,7 @@ export function HenryProvider({ children }: { children: ReactNode }) {
 
   return (
     <>
-      <HenrySettings.Provider value={canRenderHenry ? { workspace: routeContext.workspaceId, open: () => setPanelOpen(true) } : null}>{children}</HenrySettings.Provider>
-      {canRenderHenry && (preferences.showHenry || panelOpen) ? (
+      {(preferences.showHenry || panelOpen) ? (
         <>
           <HenryObservationSlot
             observation={observation}
@@ -574,6 +642,7 @@ export function HenryProvider({ children }: { children: ReactNode }) {
               setActionAnswer(
                 actionAnswer
                 ?? buildHenryActionAnswer("what-next", henryContext, {
+                  activity: readHenryActivity(henryContext),
                   mode: henryMode,
                   suggestion: deterministicSuggestion,
                   hearthSignal,
@@ -593,14 +662,26 @@ export function HenryProvider({ children }: { children: ReactNode }) {
               chatDraft={chatDraft}
               conversation={conversation}
               preferences={preferences}
-              onClose={() => setPanelOpen(false)}
+              busy={busy}
+              aiReady={aiReady}
+              onAskAI={() => void handleSendChat(true)}
+              onClear={() => {
+                pending.current?.abort();
+                pending.current = null;
+                setBusy(false);
+                aiQuestions.current = [];
+                setConversation([]);
+                setChatDraft("");
+                setActionAnswer(null);
+              }}
+              onClose={() => { setPanelOpen(false); setAiReady(false); }}
               onAction={handleQuickAction}
               onSetShowHenry={(value) => persistPreferences({ ...preferences, showHenry: value })}
               onSetHideTips={(value) => persistPreferences({ ...preferences, hideTips: value })}
               onSetMutedForMinutes={handleMuteFor}
-              onToggleChat={() => setShowChat((prev) => !prev)}
+              onToggleChat={() => { setAiReady(false); setShowChat((prev) => !prev); }}
               onChangeChatDraft={setChatDraft}
-              onSendChat={handleSendChat}
+              onSendChat={() => void handleSendChat()}
             />
           ) : null}
         </>

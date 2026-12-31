@@ -65,8 +65,8 @@ function withRouteFallback(element: React.ReactNode, label: string) {
 const router = createBrowserRouter([{ path: "*", element: (
       <EpisodeWorkspaceProvider>
       <ForgeNoticeProvider>
-      <HenryRouteBoundary>
-        <AdmissionBoundary>
+      <AdmissionBoundary>
+        <HenryRouteBoundary>
         <Routes>
           <Route path="/login" element={withRouteFallback(<Login />, "Opening Podcasters Forge…")} />
           <Route path="/signup" element={withRouteFallback(<Signup />, "Opening Podcasters Forge…")} />
@@ -144,8 +144,8 @@ const router = createBrowserRouter([{ path: "*", element: (
           <Route path="/" element={<Navigate to="/app" replace />} />
           <Route path="*" element={<Navigate to="/app" replace />} />
         </Routes>
-        </AdmissionBoundary>
-      </HenryRouteBoundary>
+        </HenryRouteBoundary>
+      </AdmissionBoundary>
       </ForgeNoticeProvider>
       </EpisodeWorkspaceProvider>
 )}]);

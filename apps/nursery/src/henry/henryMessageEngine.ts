@@ -1,3 +1,5 @@
+import { HENRY_ACTIVITY, type HenryActivity } from "@forge/shared/henry";
+import { guide, knownAnswer } from "./guide";
 import type {
   HearthHenrySignal,
   HenryAILane,
@@ -16,6 +18,8 @@ import { getHenryNextStep } from "./henry-next-step";
 import { normalizeHenryVoice } from "./henry-voice";
 
 type HenryBehaviorOptions = {
+  previous?: string;
+  activity?: HenryActivity[];
   mode?: HenryMode | null;
   suggestion?: HenrySuggestion | null;
   hearthSignal?: HearthHenrySignal | null;
@@ -23,26 +27,15 @@ type HenryBehaviorOptions = {
 
 export type HenryChatReply = {
   lane: HenryAILane;
+  needsGuidance?: boolean;
   text: string;
 };
 
 function buildHenryContextAwareFallback(
   context: HenryContext,
-  options?: HenryBehaviorOptions,
 ): string {
-  if (context.surface === "hearth") {
-    const hearthNextStep = getHenryNextStep(context, options?.hearthSignal ?? null);
-    if (hearthNextStep) {
-      return `You are in Hearth. ${hearthNextStep}`;
-    }
-    return "You are in Hearth. I can help with script shape, pacing, read-aloud flow, and the next handoff to Anvil.";
-  }
-
-  if (context.surface !== "unknown") {
-    return `You are in ${context.surface}. I can explain what this surface owns and the next safe step.`;
-  }
-
-  return "I may be missing the exact context. Tell me which surface you are in, and I will point to the owning tool and the next safe step.";
+  const where = context.surface === "hearth" ? "You are in Hearth. " : "";
+  return where + guide.unknown;
 }
 
 function buildHenryOptionalHereAnswer(context: HenryContext): string {
@@ -61,6 +54,30 @@ function buildHenryActiveHelpAnswer(
   options?: HenryBehaviorOptions,
 ): string | null {
   const lower = question.toLowerCase();
+  if (/what (?:did i|was my).*(?:ask|question)|repeat my (?:last|previous)/.test(lower)) {
+    return options?.previous ? 'Your previous question was “' + options.previous + '”'
+      : "I don’t have an earlier question in this conversation.";
+  }
+  const known = knownAnswer(question);
+  if (known) return known;
+  const facts = options?.activity ?? [];
+  const role = facts.find(x => ["owner","admin","viewer","editor"].includes(x));
+  if (/my (workspace )?role|am i (?:a|an|the) (?:owner|admin|editor|viewer)/.test(lower))
+    return role ? HENRY_ACTIVITY[role] : "I can’t verify your role here. Check Settings → Workspace.";
+  const live = facts.filter(x => x !== role);
+  const current = /what am i doing|where am i|right now|what.*(?:screen|stage)|current status/.test(lower);
+  if (current || /taking|take so long|prepar|render|sav(?:ing|ed|e)|recover|stuck|delay|processing|failed|disabled|error/.test(lower)) {
+    const here = buildHenryContextSummary(context)[0];
+    const requested = /render/.test(lower) ? ["rendering","renderFailed"]
+      : /sav(?:ing|ed|e)/.test(lower) ? ["saving","saved","saveFailed","recovery"]
+      : /prepar/.test(lower) ? ["preparing","transcribing","prepared","prepFailed","package"] : null;
+    const matching = live.filter(x => !requested || requested.includes(x));
+    if (matching.length) return here + " " + matching.map(x => HENRY_ACTIVITY[x]).join(" ");
+    if (current) return here + " " + resolveStagePurpose(context.surface)
+      + " I can’t see your exact activity.";
+    const general = /hammer/.test(lower) && /prepar/.test(lower) ? guide.edit + " " : "";
+    return general + "I can’t verify the current processing state or cause. What status or error do you see?";
+  }
 
   if (/how do i create images|how to create images|create images|image flow|visual flow/.test(lower)) {
     return "Use Hearth image or visual flows to define what you want on-screen, then run explicit generation actions from those controls. Henry tips do not generate assets by themselves, and full image generation stays in the normal AI or asset lane when enabled.";
@@ -74,20 +91,24 @@ function buildHenryActiveHelpAnswer(
     return buildHenryOptionalHereAnswer(context);
   }
 
-  if (lower.includes("next")) {
+  if (/\bnext\b/.test(lower)) {
     return buildHenryActionAnswer("what-next", context, options);
   }
 
   return null;
 }
 
+function surfaceLabel(context: HenryContext) {
+  if (context.surface === "forge-hub") return "the Production Dashboard";
+  if (context.surface === "unknown") return "Forge";
+  return context.surface.charAt(0).toUpperCase() + context.surface.slice(1);
+}
+
 export function buildHenryContextSummary(context: HenryContext): string[] {
-  const locationLine = context.surface === "forge-hub"
-    ? "You are in the Forge hub."
-    : `You are in ${context.surface}.`;
+  const locationLine = `You are in ${surfaceLabel(context)}.`;
   const purposeLine = `This stage is for ${resolveStagePurpose(context.surface).toLowerCase()}`;
-  const optionalLine = "Most fields and choices here are optional unless marked otherwise.";
-  const safetyLine = "Nothing on this screen should force an irreversible step.";
+  const optionalLine = "Check the required fields for your chosen action.";
+  const safetyLine = "Review any changes before you confirm them.";
   return [locationLine, purposeLine, optionalLine, safetyLine];
 }
 
@@ -186,12 +207,21 @@ export function buildHenryActionAnswer(
     return "Typical path: idea capture -> script shaping -> recording -> editing -> release.";
   }
   if (actionId === "show-unfinished") {
-    return "Unfinished work stays valid. You can continue from the current phase without losing prior progress.";
+    return "Open the Production Dashboard to review unfinished work in your active workspace.";
   }
   if (actionId === "what-next") {
+    const important = (["recovery","prepFailed","saveFailed","renderFailed","handoffFailed","releaseError",
+      "preparing","rendering","saving","publishing","transcribing","checking","package","blocked"] as const)
+      .find(fact => options?.activity?.includes(fact));
+    if (important) return HENRY_ACTIVITY[important];
     if (context.surface === "hearth") {
       const hearthNextStep = getHenryNextStep(context, options?.hearthSignal ?? null);
       if (hearthNextStep) return normalizeHenryVoice(hearthNextStep);
+    }
+    if (context.surface === "settings") return "Choose Personal for your profile, Connections for YouTube or Workspace for shared settings.";
+    if (context.surface === "forge-hub") return "Choose a workspace, then open an episode or start with a new idea.";
+    if (!context.workpieceId || context.episodeContextState !== "active") {
+      return resolveStagePurpose(context.surface) + " I can’t verify an active episode here.";
     }
     const rec = resolveHenryRecommendation(context);
     return [
@@ -247,6 +277,7 @@ export function buildHenryChatReply(
 
   return {
     lane,
-    text: normalizeHenryVoice(buildHenryContextAwareFallback(context, options)),
+    needsGuidance: true,
+    text: normalizeHenryVoice(buildHenryContextAwareFallback(context)),
   };
 }
