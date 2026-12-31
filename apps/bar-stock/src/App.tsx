@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import "./index.css";
 import "./App.css";
 
@@ -152,6 +152,7 @@ type BarstockMobilePage = {
 };
 
 type BarstockAppProps = {
+  routeKey?: string;
   onDirtyChange?: (dirty: boolean) => void;
   workspaceState?: WorkspaceState;
   showWorkspacePicker?: boolean;
@@ -343,6 +344,7 @@ export default function App(props: BarstockAppProps = {}) {
       const result = await reconciliation;
       if (activeScopeKeyRef.current !== requestedScopeKey) return;
       applyReconciliation(result);
+      setAuthorityReady(true);
       popToast(`Reconciled ${result.executions.filter((execution) => execution.acknowledged).length} item(s).`);
     } catch (e: any) {
       console.error(e);
@@ -532,7 +534,7 @@ export default function App(props: BarstockAppProps = {}) {
   const completedReturn = useRef(false);
   const [returnToList, setReturnToList] = useState(false);
   useEffect(() => {
-    if (!returnToList || draftPending || !mobileRoute) return;
+    if (!returnToList || draftPending || !mobileRoute || mobileRoute.mode === "list") return;
     // Let the shell remove this draft's unsaved-work guard before navigating.
     const id = window.setTimeout(() => {
       if (completedReturn.current) return;
@@ -637,9 +639,10 @@ export default function App(props: BarstockAppProps = {}) {
   function confirmDeleteSpark(spark: Spark) {
     const label = spark.title?.trim() || spark.body.trim().split(/\r?\n/)[0] || "this spark";
     const confirmed = window.confirm(`Archive ${label}? The canonical Workpiece, if any, will be preserved.`);
-    if (!confirmed) return;
+    if (!confirmed) return false;
     deleteSpark(spark.id);
     popToast("Spark archive requested.");
+    return true;
   }
 
   function onTagClick(tag: string) {
@@ -816,18 +819,19 @@ export default function App(props: BarstockAppProps = {}) {
     return sparks.find((spark) => spark.id === mobileRoute.sparkId) ?? null;
   }, [mobileMode, mobileRoute, sparks]);
 
-  useEffect(() => {
-    if (!mobileRoute) return;
-    if (mobileMode !== "detail") return;
-    if (!mobileRoute.sparkId) {
-      mobileRoute.onBackToList();
-      return;
-    }
-    const existsInWorkspace = sparks.some((spark) => spark.id === mobileRoute.sparkId);
-    if (!existsInWorkspace) {
-      mobileRoute.onBackToList();
-    }
-  }, [mobileMode, mobileRoute, sparks]);
+  // The shell has accepted this route change. Clear only the previous draft,
+  // retaining the workspace, selected project and pending reconciliation.
+  const previousRoute = useRef(props.routeKey);
+  useLayoutEffect(() => {
+    if (previousRoute.current === props.routeKey) return;
+    previousRoute.current = props.routeKey;
+    completedReturn.current = false;
+    setReturnToList(false);
+    setBody("");
+    setEditingId(null);
+    setEditingBody("");
+    reportPending?.(false);
+  }, [props.routeKey, reportPending]);
 
   if (isMobileRoute && mobileRoute) {
     if (mobileMode === "new") {
@@ -890,7 +894,7 @@ export default function App(props: BarstockAppProps = {}) {
     }
 
     if (mobileMode === "detail") {
-      if (!mobileDetailSpark) {
+      if (!authorityReady || !mobileDetailSpark) {
         return (
           <div className="barstock-root barstock-mobile-root">
             {renderMobilePage({
@@ -899,7 +903,11 @@ export default function App(props: BarstockAppProps = {}) {
               children: (
                 <div className="barstock-mobile-content">
                   <p className="barstock-mobile-message">
-                    Spark not found in this workspace.
+                    {authorityReady ? "Spark not found in this workspace." :
+                      persistenceState.status === "unavailable" ? "Could not load this idea. Try again." :
+                      persistenceState.status === "offline" ? "Connect to Forge to load this idea." : "Loading idea…"}
+                    {!authorityReady && syncOnline && persistenceState.status === "unavailable" &&
+                      <button type="button" disabled={syncing} onClick={() => void onSyncNow()}>Try again</button>}
                   </p>
                 </div>
               ),
@@ -1020,7 +1028,7 @@ export default function App(props: BarstockAppProps = {}) {
                         updateSpark(mobileDetailSpark, { body: editingBody });
                         setEditingId(null);
                         setEditingBody("");
-                        popToast("Saved.");
+                        popToast("Saving changes…");
                       }}
                     >
                       Save
@@ -1043,8 +1051,7 @@ export default function App(props: BarstockAppProps = {}) {
                       type="button"
                       className="barstock-mobile-button barstock-mobile-button--danger"
                       onClick={() => {
-                        confirmDeleteSpark(mobileDetailSpark);
-                        setReturnToList(true);
+                        if (confirmDeleteSpark(mobileDetailSpark)) setReturnToList(true);
                       }}
                     >
                       Delete
@@ -1075,6 +1082,10 @@ export default function App(props: BarstockAppProps = {}) {
           children: (
             <div className="barstock-mobile-content">
               {toast ? <div className="barstock-mobile-toast">{toast}</div> : null}
+              {persistenceState.status !== "saved" && <p role="status">Cloud save · {syncLabel.toLowerCase()}
+                {outboxCount > 0 && <span> · {outboxCount} awaiting sync</span>}
+                {syncOnline && persistenceState.status !== "pending" && persistenceState.status !== "loading" &&
+                  <button type="button" disabled={syncing} onClick={() => void onSyncNow()}>Retry sync</button>}</p>}
               {workspaceId ? <details><summary style={{ padding: "12px 0", cursor: "pointer" }}>Optional · Discover topics</summary><TopicDiscoveryPanel workspaceId={workspaceId} canWrite={canWrite} onSaved={()=>void onSyncNow()} /></details> : null}
               <p className="barstock-mobile-count">
                 {showGraduated

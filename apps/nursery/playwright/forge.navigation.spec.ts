@@ -261,3 +261,26 @@ test("An unverified stale bookmark cannot open an episode in a fallback workspac
   await expect(page.getByText("Production Dashboard",{exact:true}).first()).toBeVisible();
   await expect(page.locator("#scriptSelectSidebar")).toHaveCount(0);
 });
+
+test("Mobile ideas wait for workspace hydration and preserve the current project",async({page,baseURL})=>{
+  await page.setViewportSize({width:390,height:760});
+  await fixture(page,baseURL!);
+  const times={created_at:"2026-12-01T12:00:00Z",updated_at:"2026-12-01T12:01:00Z",revision:1};
+  await page.route("**/rest/v1/barstock_assignments*",route=>route.fulfill({json:[{...times,id:second,title:"Field reports",status:"open"}]}));
+  await page.route("**/rest/v1/barstock_sparks*",route=>route.fulfill({json:[{...times,id:episode,body:"Saved idea",status:"open",source:"typed",assignment_id:second}]}));
+  const list="/app/barstock?workspace_id="+first;
+  await page.goto(list);
+  await page.getByRole("combobox",{name:"Project",exact:true}).selectOption(second);
+  await page.getByRole("button",{name:/Saved idea/}).click();
+  const detail=page.locator(".barstock-mobile-detail-body");
+  await expect(detail).toHaveText("Saved idea");
+  await page.goBack();
+  await expect(page.getByRole("combobox",{name:"Project",exact:true})).toHaveValue(second);
+  await page.goForward();
+  await page.reload();
+  await expect(detail).toHaveText("Saved idea");
+  await page.goto("/app/barstock/sparks/"+first+"?workspace_id="+first);
+  await expect(page.getByText("Spark not found in this workspace.")).toBeVisible();
+  await page.goBack();
+  await expect(detail).toHaveText("Saved idea");
+});
