@@ -529,6 +529,18 @@ export default function App(props: BarstockAppProps = {}) {
   );
   const mobileRoute = props.mobileRoute ?? null;
   const isMobileRoute = mobileRoute !== null;
+  const completedReturn = useRef(false);
+  const [returnToList, setReturnToList] = useState(false);
+  useEffect(() => {
+    if (!returnToList || draftPending || !mobileRoute) return;
+    // Let the shell remove this draft's unsaved-work guard before navigating.
+    const id = window.setTimeout(() => {
+      if (completedReturn.current) return;
+      completedReturn.current = true;
+      mobileRoute.onBackToList();
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, [returnToList, draftPending, mobileRoute]);
   const mobileMode: MobileRouteMode = mobileRoute?.mode ?? "list";
   const syncLabel = persistenceState.status.toUpperCase();
   const syncHint = !supabaseAvailable
@@ -839,7 +851,7 @@ export default function App(props: BarstockAppProps = {}) {
                     value={body}
                     onChange={(event) => setBody(event.target.value)}
                     autoFocus={window.location.pathname.endsWith("/sparks/new")}
-            placeholder="Type here… try #tags if you want."
+                    placeholder="Type here… try #tags if you want."
                     rows={16}
                     className="barstock-mobile-textarea"
                   />
@@ -853,7 +865,7 @@ export default function App(props: BarstockAppProps = {}) {
                   className="barstock-mobile-button"
                   onClick={() => {
                     setBody("");
-                    mobileRoute.onBackToList();
+                    setReturnToList(true);
                   }}
                 >
                   Cancel
@@ -865,7 +877,7 @@ export default function App(props: BarstockAppProps = {}) {
                   onClick={() => {
                     addSpark();
                     if (!canWrite) return;
-                    mobileRoute.onBackToList();
+                    setReturnToList(true);
                   }}
                 >
                   Save
@@ -1032,7 +1044,7 @@ export default function App(props: BarstockAppProps = {}) {
                       className="barstock-mobile-button barstock-mobile-button--danger"
                       onClick={() => {
                         confirmDeleteSpark(mobileDetailSpark);
-                        mobileRoute.onBackToList();
+                        setReturnToList(true);
                       }}
                     >
                       Delete

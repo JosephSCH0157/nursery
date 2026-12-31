@@ -17,12 +17,18 @@ test("@forge/shared publishes its canonical public surfaces", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.deepEqual(Object.keys(manifest.exports).sort(), [
     ".",
+    "./device-folders",
     "./episode-workspace",
     "./hearth-visual-styles",
     "./henry",
     "./reference-visual-readiness",
     "./script-tags",
   ]);
+  assert.deepEqual(manifest.exports["./device-folders"], {
+    types: "./dist/device-folders.d.ts",
+    import: "./dist/device-folders.js",
+    default: "./dist/device-folders.js",
+  });
   assert.deepEqual(manifest.exports["./reference-visual-readiness"], {
     types: "./dist/reference-visual-readiness.d.ts",
     import: "./dist/reference-visual-readiness.js",

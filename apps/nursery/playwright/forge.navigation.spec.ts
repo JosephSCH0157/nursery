@@ -7,10 +7,10 @@ const second = "22222222-2222-4222-8222-222222222222";
 const episode = "44444444-4444-4444-8444-444444444444";
 const user = { id: "33333333-3333-4333-8333-333333333333", email: "creator@example.invalid", user_metadata: {}, app_metadata: {}, role: "authenticated" };
 
-async function fixture(page: Page, baseURL: string, role = "owner", operator = false) {
+async function fixture(page: Page, baseURL: string, role = "owner", operator = false, teamRole = "editor") {
   const rows = [
     { workspace_id: first, workspace_name: "Solo", source_type: "personal", role },
-    { workspace_id: second, workspace_name: "Team", source_type: "shared", org_id: second, org_name: "Studio", role: "editor" },
+    { workspace_id: second, workspace_name: "Team", source_type: "shared", org_id: second, org_name: "Studio", role: teamRole },
   ];
   let revoked = false;
   const calls: string[] = [];
@@ -151,4 +151,113 @@ test("Four device roles survive a reload and a Studio round trip without being r
   await select.selectOption(first);
   await expect(table.getByText(/personal-fixture/)).toHaveCount(4);
   expect(await page.evaluate(()=>localStorage.getItem("forge_mount_registry_v2"))).toBe("legacy-fixture");
+});
+test("Mobile discard does not prompt twice or restore a discarded idea", async ({ page, baseURL }) => {
+  await page.setViewportSize({width:390,height:760});
+  await fixture(page,baseURL!);
+  const url="/app/barstock/sparks/new?workspace_id="+first;
+  const prompts:string[]=[];
+  page.on("dialog",async d=>{prompts.push(d.message());await d.accept();});
+  await page.goto(url);
+  await page.getByLabel("Spark text").fill("A disposable idea");
+  await page.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(page).toHaveURL(url=>url.pathname==="/app/barstock");
+  await page.goBack();
+  await expect(page.getByLabel("Spark text")).toHaveValue("");
+  expect(prompts).toEqual([]);
+});
+
+test("Short Hammer menu scrolls to Help and keeps the editor shell on transient access errors", async ({page,baseURL}) => {
+  await page.setViewportSize({width:760,height:340});
+  await fixture(page,baseURL!);
+  await page.goto("/app/hammer?workspace_id="+first);
+  await expect(page.getByLabel("Hammer workspace")).toHaveValue(first);
+  await page.getByLabel("Open Hammer menu").click();
+  const help=page.getByRole("dialog",{name:"Hammer menu"}).getByText(/Help & Support/i).last();
+  await help.scrollIntoViewIfNeeded();
+  await expect(help).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await page.route("**/rpc/list_my_workspace_access*",route=>route.fulfill({status:403,json:{message:"Unavailable"}}));
+  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText(/Retry before changing projects/)).toBeVisible();
+  await expect(page.getByLabel("Hammer workspace")).toHaveValue(first);
+  await page.unroute("**/rpc/list_my_workspace_access*");
+  await page.getByRole("button",{name:"Retry access check"}).click();
+  await expect(page.getByText(/Retry before changing projects/)).toHaveCount(0);
+});
+
+test("Rumble keeps its own decision and prepared copy alongside YouTube without publication", async ({page,baseURL})=>{
+  const state=await fixture(page,baseURL!);
+  let chosen="", snapshot:Record<string,unknown> | null=null;
+  const ids={workspace_id:first,workpiece_id:episode,manifest_snapshot_id:second,manifest_content_hash:"f".repeat(64)};
+  const decision=(id:string)=>({destination_scope_id:id,current_decision_id:"decision-"+id,current_revision:1,
+    decision:{decision_kind:"selected"},assignments:[{assignment_role:"selected",candidate_revision_id:id}]});
+  await page.route("**/quench/*",async route=>{
+    const path=new URL(route.request().url()).pathname.split("/").at(-1);
+    const reply=(data:unknown)=>route.fulfill({json:{ok:true,data}});
+    if (path==="open-authority") return reply({...ids,contract_version:"forge.quench-open-authority.v1",
+      open_authority_id:episode,open_operation_id:first,state_version:1,newer_manifest_available:false,
+      review_projection:{...ids,contract_version:"forge.quench-release-projection.v2",
+        hammer:{...ids,readiness:{ready_for_quench:true},manifest:{captions:{},transcript:{},video:{media_id:"master",workpiece_path:"final.mp4"}}},
+        metadata:{episode:{seo:{titles:[{text:"Main"},{text:"Alternate"}],description_long:"Full",description_short:"Brief",tags:["show"]}}},
+        thumbnails:{candidates:["youtube","rumble"].map((id,i)=>({id,asset_path:id+".png",asset_mime_type:"image/png",candidate_ordinal:i+1,
+          composite_asset_id:id,authority_verified:true,eligibility_state:"current"}))},
+        destination_capabilities:["youtube","rumble"].map(id=>({id,platform:id,state:"active",current_capability:{id},
+          execution_context:id==="rumble"?"manual_handoff":"provider"})),
+        current_decisions:[decision("youtube"),...(chosen?[decision(chosen)]:[])]}});
+    if(path==="select-candidate"){
+      const payload=route.request().postDataJSON();
+      chosen=payload.destination_scope_id==="rumble"?payload.candidate_revision_id:"";
+      return reply({disposition:"committed"});
+    }
+    if(path==="prepare-manual-handoff"){
+      snapshot=route.request().postDataJSON().handoff_snapshot;
+      return reply({manual_handoff_snapshot_id:first});
+    }
+    if(path==="manual-handoffs"&&snapshot)return reply([{snapshot:{...ids,id:first,handoff_snapshot:snapshot},freshness:"current",receipts:[]}]);
+    if(path==="publication-operations"||path==="manual-handoffs"||path==="publication-destinations")return reply([]);
+    throw new Error("Unexpected delivery operation "+path);
+  });
+  await page.goto("/app/quench?workspace_id="+first+"&workpiece_id="+episode);
+  await page.locator("label.quench-flow__choice").filter({hasText:"Alternate"}).click();
+  await page.getByRole("button",{name:"Short",exact:true}).click();
+  await page.getByRole("button",{name:"Choose destinations"}).click();
+  await page.locator("article").filter({hasText:"Rumble"}).getByRole("button",{name:"Add",exact:true}).click();
+  await page.getByLabel("Intended Rumble category").fill("News");
+  await page.getByRole("button",{name:/Rumble candidate 2/}).click();
+  await expect(page.getByRole("button",{name:/Rumble candidate 2/})).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button",{name:"Review publication"}).click();
+  await page.getByRole("button",{name:"Prepare Rumble upload"}).click();
+  await expect(page.getByText("Complete your Rumble upload")).toBeVisible();
+  expect(snapshot).toMatchObject({metadata:{title:"Alternate",description:"Brief",category:"News"},
+    media:{video_uri:"final.mp4",thumbnail_uri:"rumble.png"}});
+  await page.reload();
+  await page.getByRole("button",{name:/Results/}).click();
+  await expect(page.getByText("Alternate · News")).toBeVisible();
+  expect(state.calls.some(path=>path.includes("claim-publication"))).toBe(false);
+});
+
+for (const role of ["owner","admin","editor","viewer"]) {
+  test("Studio dashboard respects "+role+" access without granting platform permissions",async({page,baseURL})=>{
+    const state=await fixture(page,baseURL!,"owner",false,role);
+    await page.goto("/app?workspace_id="+second);
+    await expect(page.getByText("Team · "+role,{exact:true})).toBeVisible();
+    await expect(page.getByText("Team session",{exact:true})).toBeVisible();
+    for(const name of ["New idea","New episode","Import recording"]) {
+      const link=page.getByRole("link",{name,exact:true});
+      if(role==="viewer") await expect(link).toHaveCount(0);
+      else await expect(link).toHaveAttribute("href",new RegExp("workspace_id="+second));
+    }
+    await page.getByRole("link",{name:"Settings",exact:true}).click();
+    await expect.poll(()=>state.calls.some(path=>path.endsWith("/is_platform_operator"))).toBe(true);
+    await expect(page.getByText(/Beta admissions|Platform finance|Organization administration/)).toHaveCount(0);
+  });
+}
+
+test("An unverified stale bookmark cannot open an episode in a fallback workspace",async({page,baseURL})=>{
+  await fixture(page,baseURL!);
+  await page.goto("/app/anvil?workspace_id="+user.id+"&workpiece_id="+user.id);
+  await expect(page).toHaveURL(url=>url.pathname==="/app" && !url.searchParams.has("workpiece_id"));
+  await expect(page.getByText("Production Dashboard",{exact:true}).first()).toBeVisible();
+  await expect(page.locator("#scriptSelectSidebar")).toHaveCount(0);
 });

@@ -87,7 +87,6 @@ function exitReason() {
   return window.dispatchEvent(new Event("hammer:request-exit", { cancelable: true })) ? null : "Save or resolve the pending edit before leaving Hammer.";
 }
 export default function HammerStandalone() {
-  useToolExit(exitReason);
   const requests = useRef(0);
   const account = useRef<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -96,6 +95,8 @@ export default function HammerStandalone() {
   const [loadingWorkspaces, setLoadingWorkspaces] = useState(false);
   const [hasLoadedWorkspaces, setHasLoadedWorkspaces] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  useToolExit(() => exitReason() || (workspaceError && workspaces.length
+    ? "Retry the workspace check before changing projects." : null));
   const [storedWorkspaceId, setStoredWorkspaceId] = useState<string | null>(() => readHammerStoredActiveWorkspaceId());
   const [inferredWorkspaceId, setInferredWorkspaceId] = useState<string | null>(null);
   const [resolvingInferredWorkspace, setResolvingInferredWorkspace] = useState(false);
@@ -161,14 +162,14 @@ export default function HammerStandalone() {
 
     setLoadingWorkspaces(true);
 
-    setWorkspaceError(null);
     try {
       const nextWorkspaces = toHammerWorkspaceOptions(await listMyWorkspaces());
       if (request !== requests.current) return;
+      setWorkspaceError(null);
       setWorkspaces(nextWorkspaces);
     } catch (error) {
       if (request !== requests.current) return;
-      setWorkspaces([]);
+      // Preserve the mounted same-account editor on a transport failure.
       setWorkspaceError(getErrorMessage(error, "Hammer could not load workspace context."));
     } finally {
       if (request === requests.current) { setLoadingWorkspaces(false); setHasLoadedWorkspaces(true); }
@@ -438,6 +439,7 @@ export default function HammerStandalone() {
   useEpisodeWorkspaceReadModel(hammerEpisodeReadModel);
 
   const selectWorkspace = useCallback(async (nextWorkspaceId: string | null) => {
+    if (workspaceError && workspaces.length) return;
     const reason = exitReason();
     if (reason) { window.alert(reason); return; }
     if (!nextWorkspaceId || nextWorkspaceId === workspaceId) return;
@@ -466,6 +468,7 @@ export default function HammerStandalone() {
 
     navigate(nextHref);
   }, [
+    workspaceError, workspaces.length,
     accessibleRouteWorkspaceId,
     inferredWorkspaceId,
     workspaceId,
@@ -733,7 +736,7 @@ export default function HammerStandalone() {
                 const nextWorkspaceId = event.target.value.trim() || null;
                 selectWorkspace(nextWorkspaceId);
               }}
-              disabled={loadingWorkspaces || (workspaceResolutionState === "resolving" && workspaces.length === 0)}
+              disabled={loadingWorkspaces || !!workspaceError || (workspaceResolutionState === "resolving" && workspaces.length === 0)}
             >
               <option value="">
                 {loadingWorkspaces && workspaces.length === 0
@@ -779,6 +782,10 @@ export default function HammerStandalone() {
         </div>
       </header>
 
+      {workspaceError && <div role="alert">
+        Could not verify workspace access. Retry before changing projects.
+        <button type="button" disabled={loadingWorkspaces} onClick={() => void refreshWorkspaces()}>Retry access check</button>
+      </div>}
       <main
         className={[
           "hammer-standalone__main",

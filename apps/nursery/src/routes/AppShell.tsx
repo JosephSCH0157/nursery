@@ -435,24 +435,55 @@ export default function AppShell() {
     if (!session || !urlWorkspaceId) return;
     if (!hasWorkspaceFetchSucceeded || loadingWorkspaces) return;
     if (workspaces.some((w) => w.id === urlWorkspaceId)) return;
-    setWorkspaceAccessDeniedId(urlWorkspaceId);
-    nav(
-      {
-        pathname: routeRequiresWorkspace(location.pathname) ? "/app" : location.pathname,
-        search: "",
-        hash: location.hash,
-      },
-      {
-        replace: true,
-        state: {
-          forgeWorkspaceAccessDenied: true,
-          deniedWorkspaceId: urlWorkspaceId,
+    let cancelled = false;
+    const currentUser = session.user.id;
+    const episode = urlContext.workpieceId;
+    const stale = () => cancelled || currentUser !== lastSessionUserId.current;
+    async function resolveLink() {
+      // A bookmarked episode can outlive its workspace query. Only restore a
+      // verified match from the signed-in user's current Tongs memberships.
+      if (episode && (location.pathname === "/app/hearth" || location.pathname === "/app/anvil")) {
+        try {
+          const { tongsApiRequest } = await import("../lib/tongs-api");
+          for (const {id} of workspaces) {
+            if (stale()) return;
+            const result = await tongsApiRequest<{episodes:{id:string;workspace_id:string;archived_at?:string}[]}>(
+              "/tongs/workspaces/" + encodeURIComponent(id) + "/episodes", { method: "GET" });
+            if (!result.episodes.some(row => row.id === episode && row.workspace_id === id && !row.archived_at)) continue;
+            const { listMyWorkspaces } = await import("@barstock/lib/tongs-api");
+            const fresh = await listMyWorkspaces();
+            if (stale()) return;
+            if (!fresh.some(row => row.id === id)) break;
+            setWorkspaceAccessDeniedId(null);
+            setWorkspaceId(id);
+            nav(buildForgeRouteHref(location.pathname, {workspaceId:id,workpieceId:episode}), {replace:true});
+            return;
+          }
+        } catch { /* Fall back without carrying an unverified episode into another workspace. */ }
+      }
+      if (stale()) return;
+      setWorkspaceAccessDeniedId(urlWorkspaceId);
+      nav(
+        {
+          pathname: routeRequiresWorkspace(location.pathname) ? "/app" : location.pathname,
+          search: "",
+          hash: location.hash,
         },
-      },
-    );
+        {
+          replace: true,
+          state: {
+            forgeWorkspaceAccessDenied: true,
+            deniedWorkspaceId: urlWorkspaceId,
+          },
+        },
+      );
+    }
+    void resolveLink();
+    return () => { cancelled = true; };
   }, [
     session,
     urlWorkspaceId,
+    urlContext.workpieceId,
     hasWorkspaceFetchSucceeded,
     loadingWorkspaces,
     workspaces,

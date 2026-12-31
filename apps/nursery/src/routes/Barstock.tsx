@@ -44,7 +44,7 @@ export default function BarstockRoute() {
   }
 
   return (
-    <BarstockApp key={ctx.workspaceId} onDirtyChange={setDirty}
+    <BarstockApp key={`${ctx.workspaceId}:${mobileRoute.mode}:${mobileRoute.sparkId ?? ""}`} onDirtyChange={setDirty}
       workspaceState={{
         workspaces: ctx.workspaces,
         workspaceId: ctx.workspaceId,

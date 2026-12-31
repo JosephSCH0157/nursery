@@ -5,11 +5,14 @@ export async function expectWorkspaceRequiredNotice(page: Page, toolName: string
     page.getByRole("heading", { name: `${toolName} requires a workspace.` }),
   ).toBeVisible();
   await expect(
-    page.getByText("Workspace ID is missing. Go to Home and select a workspace before continuing."),
+    page.getByText("Sign in to open an existing workspace. New to Forge? Request an invitation."),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Go to Home and Select Workspace" }),
+    page.getByRole("link", { name: "Sign in", exact: true }).first(),
   ).toBeVisible();
+  const notice = page.locator(".workspace-required-notice");
+  await expect(notice.getByRole("link", {name:"Sign in"})).toHaveAttribute("href", "/login");
+  await expect(notice.getByRole("link", {name:"Request access"})).toHaveAttribute("href","/beta/");
 }
 
 export async function expectNoHearthShellMounted(page: Page): Promise<void> {

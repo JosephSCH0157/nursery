@@ -527,7 +527,9 @@ export default function HammerProjectLibrary(props: HammerProjectLibraryProps): 
           </div>
           <h2 className="hammer-project-library__title">Project Library</h2>
           <div className="hammer-project-library__summary">
-            Hammer reads live workpieces from Tongs and opens saved editor state without synthetic launch scaffolding.
+            {new URLSearchParams(window.location.search).get("action") === "import"
+              ? "Choose Import recording to start editing a file from this device."
+              : "Resume an edit from Tongs or import a recording."}
           </div>
         </div>
         <div className="hammer-project-library__actions">
@@ -551,7 +553,6 @@ export default function HammerProjectLibrary(props: HammerProjectLibraryProps): 
           </button>
           <button
             type="button"
-            autoFocus={new URLSearchParams(window.location.search).get("action") === "import"}
             className="hammer-project-library__button hammer-project-library__button--secondary"
             onClick={() => {
               if (props.workspaceResolutionState !== "ready" || !props.workspaceId) return;
