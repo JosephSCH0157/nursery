@@ -72,7 +72,7 @@ async function askService(userId: string, context: ReturnType<typeof buildHenryC
   });
   if (response.status === 400) return { blocked: true };
   if (!response.ok) return null;
-  return await response.json() as { available?: boolean; text?: string; local?: boolean; blocked?: boolean };
+  return await response.json() as { available?: boolean; operation?: string; text?: string; local?: boolean; blocked?: boolean };
 }
 
 export function HenryProvider({ children }: { children: ReactNode }) {
@@ -150,6 +150,7 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
   useImperativeHandle(open, () => () => setPanelOpen(true), []);
   const [actionAnswer, setActionAnswer] = useState<string | null>(null);
   const [showChat, setShowChat] = useState(false);
+  const offeredOperation = useRef<string | undefined>(undefined);
   const [aiReady, setAiReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
@@ -166,7 +167,11 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
     if (!panelOpen || !showChat || !routeContext.workspaceId || !userId) return;
     const controller = new AbortController();
     void askService(userId, henryContext, controller.signal)
-      .then(result => { if (!controller.signal.aborted) setAiReady(result?.available === true); })
+      .then(result => {
+        if (controller.signal.aborted) return;
+        offeredOperation.current = result?.operation;
+        setAiReady(result?.available === true);
+      })
       .catch(() => { if (!controller.signal.aborted) setAiReady(false); });
     return () => controller.abort();
   }, [henryContext, panelOpen, routeContext.workspaceId, showChat, userId, statusRevision]);
@@ -555,13 +560,15 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
       pending.current = controller;
       setBusy(true);
       const result = await askService(userId, henryContext, controller.signal, {
-        id: crypto.randomUUID(), question: prompt,
+        id: offeredOperation.current ?? crypto.randomUUID(), question: prompt,
         previous: aiQuestions.current, activity,
       }).catch(() => null);
       if (controller.signal.aborted || pending.current !== controller) return;
       pending.current = null;
       setBusy(false);
       if (JSON.stringify(activity) !== JSON.stringify(liveHints.current())) {
+        setAiReady(false);
+        refreshStatus(n => n+1);
         setActionAnswer("Your screen changed while I was answering. Ask again for the current state.");
         return;
       }

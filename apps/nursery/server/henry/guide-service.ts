@@ -5,8 +5,11 @@ import { guide, knownAnswer } from "../../src/henry/guide";
 import { readAdmissionGuardRuntime, readAdmissionUserToken } from "../auth/admission-enforcement";
 import { resolveOwnerRuntimeEnvironment } from "../accounting/owner-runtime-environment";
 
+import { nextTicket, participant, readJournal, rehearsalBudget, rehearsalEligible, windowOpen, type Rehearsal } from "./rehearsal";
+
 type RecordValue = Record<string, unknown>;
 export type GuideGate = {
+  rehearsal?: Rehearsal;
   knowledge: () => Promise<Knowledge>;
   identify: (token: string) => Promise<string | null>;
   rpc: (name: string, args: RecordValue) => Promise<unknown>;
@@ -71,6 +74,17 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
       return unavailable();
     const user = await gate.identify(token);
     if (!user || request.signal.aborted) return unavailable();
+    const rehearsal = gate.rehearsal;
+    if (
+      (gate.budget.toLowerCase() === rehearsalBudget || rehearsal) &&
+      (!rehearsal ||
+        user !== participant ||
+        gate.runtime !== "development" ||
+        gate.budget !== rehearsalBudget ||
+        !rehearsal.open() ||
+        !(await rehearsal.eligible()))
+    )
+      return unavailable();
     const scope = {
       p_user: user,
       p_workspace: data.workspace,
@@ -86,10 +100,13 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
       p_submit: false,
     });
     if (!record(status) || status.available !== true) return unavailable();
+    const ticket = rehearsal ? nextTicket(await rehearsal.journal()) : null;
+    if (rehearsal && (!ticket || !rehearsal.open() || (data.action === "ask" && data.id !== ticket.operation)))
+      return unavailable();
     // Never consult the repository index for unauthenticated or ineligible callers.
     const index = await gate.knowledge();
     if (!index.facts.length || !/^[a-f0-9]{40}$/.test(index.commit)) return unavailable();
-    if (data.action === "status") return reply({ available: true });
+    if (data.action === "status") return reply({ available: true, operation: ticket?.operation });
     if (
       data.action !== "ask" ||
       !uuid(data.id) ||
@@ -118,6 +135,7 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
     );
     if (!prepared || request.signal.aborted) return unavailable();
     const { body, evidence: references } = prepared;
+    if (rehearsal && (!(await rehearsal.eligible()) || !rehearsal.open() || request.signal.aborted)) return unavailable();
     const approved = await gate.rpc("henry_authorize", {
       ...scope,
       p_submit: true,
@@ -126,30 +144,90 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
       p_credential: gate.credentialHash,
     });
     if (!record(approved) || approved.submitted !== true) return unavailable();
+    const audit = (fields: RecordValue) =>
+      rehearsal?.audit({
+        at: new Date().toISOString(),
+        sequence: ticket?.sequence,
+        operation: data.id,
+        authorized: true,
+        reservedMicros: 5120,
+        ...fields,
+      });
+    if (rehearsal && ticket) {
+      audit({ state: "reserved", remainingMicros: ticket.remaining - 5120 });
+      // Read the actual locked rate snapshot, not just startup configuration.
+      // During this check the unvalued reservation also blocks every other slot.
+      if (
+        !nextTicket(await rehearsal.journal(), ticket.operation) ||
+        !(await rehearsal.eligible()) ||
+        !rehearsal.open() ||
+        request.signal.aborted
+      ) {
+        audit({ state: "dispatch-withheld", unresolvedMicros: 5120 });
+        return unavailable();
+      }
+    }
     // No retries after this point. Always account for usage, even on malformed output.
     let text: string | null = null;
     let evidence: ReturnType<typeof usage> = null;
+    const started = performance.now();
+    let outcome = "unknown";
     try {
       const response = await gate.send(body);
       const result: unknown = await response.json();
       if (
         record(result) &&
-        (result.service_tier === undefined || result.service_tier === "default") &&
+        ((!rehearsal && result.service_tier === undefined) || result.service_tier === "default") &&
         typeof result.model === "string" &&
         /^gpt-5-mini(?:-\d{4}-\d{2}-\d{2})?$/.test(result.model)
       ) {
         evidence = usage(result);
         if (response.ok && evidence && evidence.p_input <= 16384 && evidence.p_output <= 512)
           text = validatedText(result, references);
+        if (evidence)
+          outcome = text
+            ? "usable"
+            : Array.isArray(result.output) && result.output.some((m) => m?.content?.[0]?.type === "refusal")
+              ? "refused"
+              : "unusable";
       }
     } catch {
       /* Uncertain submission stays encumbered until reconciliation. */
     }
-    await gate.rpc("henry_finish", {
-      p_operation: data.id,
-      p_usable: Boolean(text),
-      ...(evidence ?? { p_reference: null, p_input: null, p_cached: null, p_output: null }),
-    });
+    const latencyMs = Math.round(performance.now() - started);
+    const actualMicros = evidence
+      ? Math.ceil(
+          ((evidence.p_input - evidence.p_cached) * 250000 +
+            evidence.p_cached * 25000 +
+            evidence.p_output * 2000000) /
+            1e6,
+        )
+      : null;
+    const usageReceipt = {
+      latencyMs,
+      outcome,
+      uncached: evidence ? evidence.p_input - evidence.p_cached : null,
+      cached: evidence?.p_cached ?? null,
+      output: evidence?.p_output ?? null,
+      actualMicros,
+    };
+    try {
+      await gate.rpc("henry_finish", {
+        p_operation: data.id,
+        p_usable: Boolean(text),
+        ...(evidence ?? { p_reference: null, p_input: null, p_cached: null, p_output: null }),
+      });
+    } catch {
+      audit({ ...usageReceipt, state: "settlement-unconfirmed", unresolvedMicros: 5120 });
+      return unavailable();
+    }
+    if (ticket)
+      audit({
+        ...usageReceipt,
+        state: evidence ? "settled" : "held",
+        unresolvedMicros: evidence ? 0 : 5120,
+        remainingMicros: ticket.remaining - (actualMicros ?? 5120),
+      });
     return text ? reply({ text }) : unavailable();
   } catch {
     return unavailable();
@@ -158,6 +236,11 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
 
 export async function handleHenry(request: Request, environment: unknown): Promise<Response> {
   try {
+    const runtime = resolveOwnerRuntimeEnvironment(environment);
+    const open = () =>
+      process.env.HENRY_AI_ENABLED === "true" && windowOpen(process.env.HENRY_REHEARSAL_STARTED_AT);
+    if (runtime !== "development" || !open() || process.env.HENRY_BUDGET_ID !== rehearsalBudget)
+      return unavailable();
     const config = readAdmissionGuardRuntime();
     const budget = process.env.HENRY_BUDGET_ID;
     const key = process.env.HENRY_OPENAI_API_KEY?.trim();
@@ -173,7 +256,13 @@ export async function handleHenry(request: Request, environment: unknown): Promi
       auth: { persistSession: false, autoRefreshToken: false },
     });
     return await answerHenry(request, {
-      runtime: resolveOwnerRuntimeEnvironment(environment),
+      runtime,
+      rehearsal: {
+        open,
+        journal: () => readJournal(client),
+        eligible: () => rehearsalEligible(client),
+        audit: (event) => console.info("HENRY_REHEARSAL", JSON.stringify(event)),
+      },
       credentialHash: hash(key),
       budget,
       async knowledge() {

@@ -9,6 +9,16 @@ import type { HenryContext } from "@forge/shared/henry";
 import { buildKnowledge, compile, eligible } from "../scripts/henry-knowledge.mjs";
 import { prepare } from "../server/henry/conversation.ts";
 
+import {
+  nextTicket,
+  readJournal,
+  rehearsalEligible,
+  participant,
+  rehearsalBudget,
+  slots,
+  windowOpen,
+  type Journal,
+} from "../server/henry/rehearsal.ts";
 const index = buildKnowledge();
 const original = "Work on the draft in Hearth first. Anvil is for recording the approved script.";
 const workspace = randomUUID(),
@@ -475,5 +485,184 @@ test("a related citation never proves success, personal attribution or a disable
     assert.ok(source >= 0);
     assert.equal(ledger.at(-1)?.p_usable, false);
     assert.equal(ledger.at(-1)?.p_input, 1000);
+  }
+});
+function rehearsalFixture(journal: Journal = { operations: [], valuations: [] }) {
+  const f = fixture();
+  const audit: Record<string, unknown>[] = [];
+  const gate = f.gate;
+  gate.budget = rehearsalBudget;
+  gate.identify = async () => participant;
+  gate.rehearsal = {
+    journal: async () => structuredClone(journal),
+    eligible: async () => true,
+    open: () => true,
+    audit: (event) => audit.push(event),
+  };
+  gate.rpc = async (name, args) => {
+    if (name === "henry_finish") {
+      if (args.p_input !== null)
+        journal.valuations.push({ attempt_id: String(args.p_operation), amount_micros: 628 });
+      return null;
+    }
+    if (!args.p_submit) return { available: true };
+    const id = String(args.p_operation);
+    if (journal.operations.some((o) => o.operation_id === id)) throw Error("duplicate");
+    journal.operations.push({
+      operation_id: id,
+      financial_environment: "test",
+      runtime_environment: "development",
+      originating_tool: "henry",
+      creation_evidence: {
+        actor: participant,
+        owner: true,
+        schema: "henry.guide.v1",
+        ceiling: 5120,
+        input_rate: 250000,
+        cached_rate: 25000,
+        output_rate: 2000000,
+      },
+    });
+    return { submitted: true };
+  };
+  gate.send = async () => {
+    f.trace.push("send");
+    return Response.json({ ...(await f.response(original).json()), service_tier: "default" });
+  };
+  return { ...f, journal, audit };
+}
+
+test("ten atomic attempts remain ten after cheap settlements, races, and restarts", async () => {
+  const { run, trace, journal, audit } = rehearsalFixture();
+  for (let i = 0; i < 10; i++) {
+    const status = await (await run({ action: "status" })).json();
+    assert.equal(status.operation, slots[i]);
+    const results = await Promise.all([run({ id: slots[i] }), run({ id: slots[i] })]);
+    assert.equal(results.filter((x) => x.ok).length, 1);
+    assert.equal((await run({ id: slots[i] })).ok, false);
+  }
+  assert.equal(nextTicket(structuredClone(journal)), null);
+  assert.equal((await run({ action: "status" })).ok, false);
+  assert.equal((await run({ id: randomUUID() })).ok, false);
+  assert.equal(trace.length, 10);
+  assert.equal(audit.length, 20);
+  assert.equal(audit.at(-1)?.remainingMicros, 44920);
+  assert.doesNotMatch(JSON.stringify(audit), /draft|record first|Where do I start/);
+});
+
+test("two fresh service instances compete for slot ten after restart, then stay closed", async () => {
+  const first = rehearsalFixture();
+  for (const id of slots.slice(0, 9)) assert.ok((await first.run({ id })).ok);
+  const persisted = structuredClone(first.journal);
+  const a = rehearsalFixture(persisted), b = rehearsalFixture(persisted);
+  const results = await Promise.all([a.run({ id: slots[9] }), b.run({ id: slots[9] })]);
+  assert.equal(results.filter(x => x.ok).length, 1);
+  assert.equal(a.trace.length + b.trace.length, 1);
+  const restarted = rehearsalFixture(structuredClone(persisted));
+  for (const id of [slots[9], randomUUID()]) assert.equal((await restarted.run({ id })).ok, false);
+  assert.equal(restarted.trace.length, 0);
+  assert.equal(restarted.journal.operations.length, 10);
+});
+
+test("journal reads are scoped to Henry and authorization failures stop dispatch", async () => {
+  for (const failure of ["none", "live", "customer", "pause", "cap", "emergency", "late", "read"]) {
+    const { gate, run, journal, trace } = rehearsalFixture();
+    const rows: Record<string, unknown> = {
+      account_authority_classifications: { account_class: failure === "customer" ? "customer" : "owner" },
+      owner_operating_budget_revisions: {
+        status: failure === "pause" ? "paused" : "active",
+        maximum_amount_micros: failure === "cap" ? 51201 : 51200,
+      },
+      paid_execution_control_revisions: {
+        pricing_activation_enabled: true, owner_budget_spending_enabled: true,
+        provider_execution_enabled: failure !== "emergency",
+      },
+      owner_cost_operations: journal.operations, owner_cost_valuations: journal.valuations,
+    };
+    const queries: unknown[][] = [];
+    const client = { schema(schema: string) {
+      assert.equal(schema, "tongs");
+      return {
+        rpc(name: string) {
+          assert.equal(name, "read_financial_runtime_environment");
+          return { data: { financial_environment: failure === "live" ? "live" : "test" } };
+        },
+        from(table: string) {
+          return {
+            data: rows[table], error: failure === "read",
+            select() { return this; },
+            eq(key: string, value: string) { queries.push([table, key, value]); return this; },
+            in(key: string, value: string[]) { queries.push([table, key, value]); return this; },
+            order() { return this; }, limit() { return this; },
+            single() {
+              if (failure === "late" && journal.operations.length && table === "owner_operating_budget_revisions")
+                return { data: { status: "paused", maximum_amount_micros: 51200 } };
+              return this;
+            },
+          };
+        },
+      };
+    } } as unknown as Parameters<typeof readJournal>[0];
+    gate.rehearsal!.eligible = () => rehearsalEligible(client);
+    gate.rehearsal!.journal = () => readJournal(client);
+    assert.equal((await run({ id: slots[0] })).ok, failure === "none");
+    assert.equal(trace.length, failure === "none" ? 1 : 0);
+    assert.equal(journal.operations.length, ["none", "late"].includes(failure) ? 1 : 0);
+    if (failure === "late") assert.equal(nextTicket(journal), null);
+    if (failure === "none") {
+      for (const query of [
+        ["owner_cost_operations", "owner_operating_budget_id", rehearsalBudget],
+        ["owner_operating_budget_revisions", "budget_id", rehearsalBudget],
+        ["owner_cost_valuations", "attempt_id", slots],
+        ["owner_cost_valuations", "cost_component", "henry_text"],
+        ["owner_cost_valuations", "recognition_mode", "journal_recognized"],
+        ["account_authority_classifications", "user_id", participant],
+      ]) assert.ok(queries.some(q => JSON.stringify(q) === JSON.stringify(query)));
+    }
+  }
+});
+
+test("unresolved, drifted or unconfirmed supplier outcomes close the rehearsal", async () => {
+  for (const failure of ["timeout", "tier", "settlement", "terms", "mode"]) {
+    const { run, gate, journal, trace } = rehearsalFixture();
+    const rpc = gate.rpc;
+    gate.rpc = async (name, args) => {
+      if (failure === "settlement" && name === "henry_finish") throw Error("unknown");
+      const value = await rpc(name, args);
+      if (args.p_submit && failure === "terms") journal.operations[0].creation_evidence.input_rate = 1;
+      if (args.p_submit && failure === "mode") journal.operations[0].financial_environment = "live";
+      return value;
+    };
+    if (failure === "timeout")
+      gate.send = async () => {
+        trace.push("send");
+        throw Error("timeout");
+      };
+    if (failure === "tier")
+      gate.send = async () => {
+        trace.push("send");
+        return Response.json({ service_tier: "priority" });
+      };
+    assert.equal((await run({ id: slots[0] })).ok, false);
+    assert.equal((await run({ id: slots[1] })).ok, false);
+    assert.equal(trace.length, ["terms", "mode"].includes(failure) ? 0 : 1);
+  }
+});
+
+test("rehearsal denies wrong actor, deployment, budget, closed window and bypass", async () => {
+  const start = "2026-12-31T12:00:00.000Z";
+  assert.equal(windowOpen(start, Date.parse(start)), true);
+  assert.equal(windowOpen(start, Date.parse(start) + 86400000), false);
+  assert.equal(windowOpen(start, Date.parse(start) - 1), false);
+  assert.equal(windowOpen(undefined), false);
+  for (const reason of ["owner", "runtime", "budget", "window", "missing"]) {
+    const { gate, run, trace } = rehearsalFixture();
+    if (reason === "owner") gate.identify = async () => user;
+    if (reason === "runtime") gate.runtime = "production";
+    if (reason === "budget") gate.budget = randomUUID();
+    if (reason === "window") gate.rehearsal!.open = () => false;
+    if (reason === "missing") delete gate.rehearsal;
+    assert.equal((await run({ id: slots[0] })).ok, false);
+    assert.equal(trace.length, 0);
   }
 });

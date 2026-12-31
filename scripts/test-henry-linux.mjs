@@ -15,6 +15,13 @@ const run=(cmd,args,input)=>execFileSync(cmd,args,{input,timeout:150000,maxBuffe
 const git=(...args)=>run('git',args).toString().trim();
 const predecessor='d5879882954cc5d114910e1f4b88232f033e00e8';
 const candidateSha=git('rev-parse','HEAD');
+function requireReviewedTree(){
+ const paths=['scripts','supabase/migrations','apps/nursery/server/henry','apps/nursery/tests/henry-guide.test.mts',
+   'apps/nursery/src/henry','docs/database','.github/workflows/pr-smoke.yml'];
+ assert.equal(git('status','--porcelain','--',...paths),'','Commit certification inputs before running');
+ assert.equal(candidateSha,git('rev-parse','HEAD'));
+}
+requireReviewedTree();
 const name='20261231091702_henry_operating_authority.sql';
 const dir='supabase/migrations/';
 const b1='database/canonical-baseline-v1/supabase/';
@@ -41,8 +48,8 @@ console.log('baseline-v1',name,files.at(-1).sha256);
 const capture=sql=>nativeGeneratedNormalCatalogCapture(JSON.parse(Buffer.from(
  sql("set statement_timeout='100s';"+DATABASE_CATALOG_ROLE_COMMITMENTS_SQL).replaceAll('\n',''),'base64'))).catalog;
 const proof={source:candidateSha,predecessor,migration:files.at(-1).sha256,lanes:[]};
-let agreed;
-for(const lane of ['permissive','restrictive']){
+let agreed,activeAgreed;
+lanes: for(const lane of ['permissive','restrictive'])for(const active of [false,true]){
  const operationId=randomUUID(),owned=[];
  let db;
  function create(kind){
@@ -94,6 +101,29 @@ for(const lane of ['permissive','restrictive']){
   const before=capture(sql);
   const surface=()=>sql("set search_path=pg_catalog;"+readFileSync('scripts/lib/anvil-472-surface.sql','utf8'));
   const pre=surface();
+  // Exercise actual restrictive policies in the disposable database only.
+  const query="set search_path=pg_catalog;"+readFileSync('scripts/lib/henry-473-surface.sql','utf8');
+  const activate=['henry_events','henry_message_state','henry_user_preferences'].map(rel=>
+    'create policy forge_account_admission_required_v1 on tongs.'+rel+
+    ' as restrictive for all to authenticated using (tongs.current_request_is_admitted()) with check (tongs.current_request_is_admitted());').join('\n');
+  const check=(output,prefix)=>{
+    const [count,predicate,policies,digest]=output.split(':');
+    assert.equal([count,predicate,policies].join(':'),prefix,output);
+    return digest;
+  };
+  const predecessorSurface=check(sql(query),'156:1:0');
+  if(active)sql(activate);
+  const historicalPre=check(sql(active?query:'begin;'+activate+query+'\nrollback;'),'159:1:3');
+  assert.equal(historicalPre,'596319dfccf1630deba0d6aaf038d9d349f3a92c327b380837804eacbc4ed6ec');
+  const seedId=randomUUID(),seed=buildSyntheticNativeIdentitySeed(seedId);
+  sql(seed.sql);
+  const {actor,workspace}=seed.ids;
+  sql(`insert into tongs.henry_user_preferences(user_id,workspace_id) values('${actor}','${workspace}');
+   insert into tongs.henry_events(user_id,workspace_id,event_name,surface) values('${actor}','${workspace}','fixture','test');
+   insert into tongs.henry_message_state(user_id,workspace_id,message_id) values('${actor}','${workspace}','test');`);
+  const protectedData=()=>sql(readFileSync('scripts/lib/henry-473-protected.sql','utf8'));
+  const snapshot=protectedData();
+  assert.match(snapshot,/^[a-f0-9]{64}$/);
   assert.equal(pre,'4fb09b15766d6e0f6d58d6f346d3fbd4bf4fc1b58113b0519cd392cfe22e2825');
   assert.equal(before.objectCount,17367);
   assert.equal(before.contractSha256,'b2b98844dcb985d3d85eab68b728e97e9afe5e85891f1a35dd4161137c04b930');
@@ -103,8 +133,34 @@ for(const lane of ['permissive','restrictive']){
   assert.deepEqual(versions(),files.map(f=>f.name.slice(0,14)));
   console.log(lane,'checking Henry');
   const after=capture(sql);
+  assert.equal(sql(readFileSync('scripts/lib/henry-473-post.sql','utf8')),'1');
   const post=surface();
+  const successorSurface=active?proof.lanes.at(-1).successorSurface:check(sql(query),'180:1:0');
+  assert.equal(protectedData(),snapshot);
+  if(!active){
+    sql(activate);
+    const expected=capture(sql);
+    if(activeAgreed)assert.deepEqual(expected.entries,activeAgreed);
+    activeAgreed=expected.entries;
+  }
+  const historicalPost=check(sql(query),'183:1:3');
+  assert.equal(historicalPost,'2a7ba34d5f9eb33bde77c7c4f017d7ad50084a942bd14f0f05de29cfcba0f072');
+  assert.equal(protectedData(),snapshot);
+  assert.equal(surface(),pre);
+  console.log("Henry authority",lane,predecessorSurface,successorSurface);
+  assert.equal(predecessorSurface,'a4d077def4dace20a8f02a6d6ce6aec572b10b39df9766e76fe7867f2c0a1c23');
+  assert.equal(successorSurface,'d3c4a1e45e132bc291357ad6738509f0edc06e88d1cb5c41340a0cf9fd213dbc');
   assert.equal(post,'4fb09b15766d6e0f6d58d6f346d3fbd4bf4fc1b58113b0519cd392cfe22e2825');
+  if(active){
+   // Independent fresh migration with all three policies present throughout.
+   assert.equal(after.objectCount,17388);
+   assert.equal(after.contractSha256,'0b5ea58e24d2f61b509a867831861fdfcbc806f26ebc74ab87a2384fbb662965');
+   assert.deepEqual(after.entries,activeAgreed);
+   await exercise(sql,pg); await races(sql,pg,seedId,seed);
+   Object.assign(proof.lanes.at(-1),{historicalPre,historicalPost,activePreserved:true,activeCatalog:after.contractSha256});
+   console.log(lane,'active policies preserved',after.contractSha256);
+   continue;
+  }
   const old=new Map(before.entries.map(r=>[r.category+'|'+r.identity,r.sha256]));
   const changes=after.entries.filter(r=>{
    const k=r.category+'|'+r.identity, hash=old.get(k);old.delete(k);return hash!==r.sha256;
@@ -120,20 +176,22 @@ for(const lane of ['permissive','restrictive']){
   if(agreed)assert.deepEqual(after.entries,agreed);
   agreed=after.entries;
   console.log(lane,'migrated');
-  await exercise(sql,pg); await races(sql,pg);
-  proof.lanes.push({lane,pre,post,prior:before.contractSha256,catalog:after.contractSha256,
+  await exercise(sql,pg); await races(sql,pg,seedId,seed);
+  proof.lanes.push({lane,pre,post,historicalPre,historicalPost,protectedUnchanged:true,predecessorSurface,successorSurface,prior:before.contractSha256,catalog:after.contractSha256,
    delta:databaseSha(JSON.stringify(changes)),changes:changes.length,count:after.objectCount});
  }catch(e){
   console.error((e.stderr?.toString()||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
-  process.exitCode=1;break;
+  process.exitCode=1;break lanes;
  }finally{
   for(const {verify,id} of owned){verify();docker(['rm','-f',id]);assert.equal(docker(['ps','-a','--no-trunc','--filter','id='+id,'--format','{{.ID}}']),'');}
-  if(!process.exitCode){assert.equal(owned.length,4);proof.lanes.at(-1).removedVerified=owned.length;}
+  if(!process.exitCode){assert.equal(owned.length,4);proof.lanes.at(-1).removedVerified=(proof.lanes.at(-1).removedVerified??0)+owned.length;}
  }
 }
 if(!process.exitCode){
  assert.equal(proof.lanes.length,2);
+ assert.ok(proof.lanes.every(l=>l.activePreserved&&l.removedVerified===8));
  assert.equal(candidateSha,git('rev-parse','HEAD'));
+ requireReviewedTree();
  assert.equal(databaseSha(readFileSync(dir+name)),proof.migration);
  console.log('HENRY_FIXTURE '+JSON.stringify({...proof,completedAt:new Date().toISOString()}));
 }
@@ -161,9 +219,8 @@ async function exercise(sql,pg){
  assert.equal(sql("select has_function_privilege('anon','tongs.read_my_anvil_usage(uuid)','execute')"),'f');
 }
 
-async function races(sql,pg){
- const seedId=randomUUID(),seed=buildSyntheticNativeIdentitySeed(seedId);
- sql(seed.sql); sql(buildFiniteSyntheticCapacitySeed(seedId,{environmentProfile:'canonical-baseline-test-seed-v1'}).sql);
+async function races(sql,pg,seedId,seed){
+ sql(buildFiniteSyntheticCapacitySeed(seedId,{environmentProfile:'canonical-baseline-test-seed-v1'}).sql);
  const {actor:a,otherActor:b,workspace:w,workpiece:e,operator:admin}=seed.ids;
  const budget=randomUUID();
  const service=`begin; set local role service_role;set local request.jwt.claims='{"role":"service_role"}';`;
@@ -180,6 +237,8 @@ async function races(sql,pg){
  }
  const now=Date.now(),iso=offset=>new Date(now+offset).toISOString();
  const auth=(u,query)=>sql(`begin;set local role authenticated;set local request.jwt.claims='{"role":"authenticated","sub":"${u}"}';${query};commit`);
+ const visible="select (select count(*) from tongs.henry_events)+(select count(*) from tongs.henry_message_state)+(select count(*) from tongs.henry_user_preferences)";
+ assert.equal(auth(a,visible),'0');
  sql(`insert into tongs.workspace_members(workspace_id,user_id,role,created_by) values('${w}','${b}','editor','${a}');
  insert into tongs.legacy_account_admission_cohort(user_id) values('${a}'),('${b}') on conflict do nothing;
  insert into tongs.account_admission_events(user_id,revision,operation_id,event_type,origin_kind,origin_legacy_user_id,reason)
@@ -190,6 +249,9 @@ async function races(sql,pg){
  insert into tongs.henry_terms values('${budget}','test',250000,25000,2000000,5120);
  insert into tongs.account_authority_classifications(user_id,account_class,revision,reason,configured_by)
  values('${b}','owner',1,'disposable owner regression','${admin}');`);
+ assert.equal(auth(a,visible),'3');
+ assert.equal(auth(b,visible),'0');
+ assert.throws(()=>auth(b,`insert into tongs.henry_events(user_id,workspace_id,event_name,surface) values('${b}','${randomUUID()}','denied','test')`),e=>/row-level security/.test(e.stderr.toString()));
  const revise=(status,amount)=>auth(admin,`select tongs.revise_owner_operating_budget('${budget}','${status}',${amount},'Henry isolated fixture')`);
  const attempt=(user,id=randomUUID(),runtime='development',episode=e)=>({id,query:service+
     `select tongs.henry_authorize('${user}','${w}','${episode}','${runtime}','${budget}','${id}',repeat('a',64),repeat('c',64),true);commit;`});
@@ -199,9 +261,15 @@ async function races(sql,pg){
  assert.equal(sql("select has_table_privilege('authenticated','tongs.henry_terms','select')"),'f');
  reject(attempt(b));
  revise('active',5120);
+ assert.equal(sql(service+`select (tongs.read_financial_runtime_environment()->>'financial_environment'='test'
+   and exists(select from tongs.account_authority_classifications where user_id='${b}' and account_class='owner')
+   and exists(select from tongs.owner_operating_budget_revisions where budget_id='${budget}'))::int;commit`),'1');
+
  reject(attempt(b));
  sql(`insert into tongs.paid_execution_control_revisions(revision,pricing_activation_enabled,provider_execution_enabled,owner_budget_spending_enabled,reason,actor_id)
  select coalesce(max(revision),0)+1,true,true,true,'Disposable Henry mock only','${admin}' from tongs.paid_execution_control_revisions`);
+ assert.equal(sql(service+"select (pricing_activation_enabled and provider_execution_enabled and owner_budget_spending_enabled)::int from tongs.paid_execution_control_revisions order by revision desc limit 1;commit"),'1');
+ reject({query:attempt(b).query.replace(budget,randomUUID())});
  reject(attempt(a));reject(attempt(b,randomUUID(),'production'));reject(attempt(b,randomUUID(),'development',randomUUID()));
  paid('sub_creator',a,'creator','monthly','invoice',iso(-60000),iso(3600000));
  reject({query:attempt(b).query.replace(w,randomUUID())});
@@ -213,7 +281,7 @@ async function races(sql,pg){
  const compete=rows=>Promise.all(rows.map(row=>new Promise((resolve,reject)=>{
   const child=spawn('docker',pg());let err='';child.stdout.resume();child.stderr.on('data',s=>err+=s);
   child.on('error',reject);child.on('close',code=>{
-   if(code && !/Henry operating authority unavailable|duplicate key/.test(err))reject(Error(err));
+   if(code && !/Henry operating authority unavailable|duplicate key|Henry duplicate|replay conflict/.test(err))reject(Error(err));
    else resolve(code?null:row);
   });child.stdin.end(row.query);
  })));
@@ -233,4 +301,17 @@ async function races(sql,pg){
  finish(own.id,"'mock2',1000,200,200,true");
  assert.equal(sql(`select amount_micros from tongs.owner_cost_valuations where attempt_id='${own.id}'`),'605');
  assert.equal(sql("select count(*) from tongs.owner_cost_operations where originating_tool='henry'"),'2');
+ // A low-cost settled attempt cannot free its unique operation ID. Exercise
+ // the service reader and two independent dispatchers racing for one slot.
+ revise('active',51200);
+ const slot=attempt(b);
+ const same=await compete([slot,slot]);
+ assert.equal(same.filter(Boolean).length,1);
+ finish(slot.id,"'slot',1000,200,200,true");
+ reject(slot,/duplicate|replay conflict|submission denied/);
+ assert.equal(sql(service+`select count(*) from tongs.owner_cost_operations o
+  join tongs.owner_cost_attempt_events e on e.attempt_id=o.operation_id
+  join tongs.owner_cost_valuations v on v.attempt_id=o.operation_id
+  where o.operation_id='${slot.id}' and o.financial_environment='test' and o.runtime_environment='development'
+   and o.creation_evidence->>'owner'='true' and e.lifecycle_state='succeeded' and v.amount_micros=605;commit;`),'1');
 }

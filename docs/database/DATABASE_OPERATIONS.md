@@ -88,6 +88,9 @@ Run the certification in sections 5 and 6 before review. Do not amend an already
 
 ## 3. Apply a shared-tail migration
 
+The [Henry 473 entrypoint](HENRY_473_RELEASE.md) is registered for targeted
+certification only. Hosted authority remains pending a separate exact owner decision.
+
 The [Anvil 472 package](ANVIL_CUSTOMER_472.md) was applied and verified
 on 2026-12-30 via `scripts/invoke-anvil-472-release.ps1`. Its single-use
 authorization is spent. Never replay it. The production release hold continues.
@@ -891,6 +894,14 @@ versions and the pinned 468-source inventory; legacy 446/448/449 contracts retai
 their original execution sets and cannot accept this later scope implicitly.
 
 ## 6. Test an existing historical-database upgrade
+
+### Henry 473 targeted candidate (2026-12-31)
+
+Use only `scripts/invoke-henry-473-release.ps1` at fixed Stage 473.
+[Henry 473](HENRY_473_RELEASE.md) defines the proposed amendment, evidence
+and mandatory Preflight, Apply and PostVerify sequence. The predecessor is
+historical-v1 through 472. Only a fresh, explicitly authorized one-use window
+may advance it. Registration, inspection and CI cannot authorize application.
 
 ### Targeted Hammer 469 and Anvil 470 amendment (2026-12-29)
 
