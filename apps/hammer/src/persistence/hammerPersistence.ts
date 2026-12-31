@@ -35,7 +35,6 @@ import type {
   HammerPersistenceTarget,
   HammerPersistedAudioPolish,
   HammerPersistedEditorSession,
-  HammerPersistedStateRecord,
   HammerPersistedSpeakerMap,
   HammerPersistedStructuredTranscript,
   HammerPersistedTranscriptVersionRegistry,
@@ -44,25 +43,14 @@ import type {
   HammerPresenceRequest,
   HammerPresenceRow,
 } from "./hammerPersistenceContract";
+import {
+  buildStateUrl, loadHammerSnapshotRecord, normalizeStateRecord, readErrorMessage,
+  readJsonBody, readJsonObject, readSnapshotRecord, readString, toRequestErrorMessage,
+  type PersistenceResult,
+} from "./hammerSnapshotRead";
 
-type PersistenceResult<T> =
-  | { ok: true; status: number; data: T }
-  | { ok: false; status: number; error: string };
-
-const HAMMER_PERSISTENCE_LOAD_TIMEOUT_MS = 30_000;
 const HAMMER_PERSISTENCE_SAVE_TIMEOUT_MS = 45_000;
 const HAMMER_PRESENCE_TIMEOUT_MS = 15_000;
-
-function readString(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed ? trimmed : null;
-}
-
-function readJsonObject(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  return value as Record<string, unknown>;
-}
 
 function readNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -573,35 +561,6 @@ export function buildHammerLaunchContextFromPersistence(
   };
 }
 
-async function readJsonBody(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (!text.trim()) return null;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return { raw: text };
-  }
-}
-
-function readErrorMessage(payload: unknown, fallback: string): string {
-  const row = readJsonObject(payload);
-  const error = readJsonObject(row?.error);
-  const message = readString(error?.message)
-    ?? readString(row?.message)
-    ?? readString((row?.raw));
-  return message ?? fallback;
-}
-
-function toRequestErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim()) {
-    return error.message;
-  }
-  if (typeof error === "string" && error.trim()) {
-    return error;
-  }
-  return fallback;
-}
-
 function normalizeArtifact<T>(value: unknown): { path: string | null; file_updated_at: string | null; data: T | null } {
   const row = readJsonObject(value);
   return {
@@ -722,51 +681,7 @@ function normalizeVisualTimelineArtifact(
   };
 }
 
-function normalizeStateRecord(value: unknown): HammerPersistedStateRecord | null {
-  const row = readJsonObject(value);
-  if (!row) return null;
-  const workspaceId = readString(row.workspace_id);
-  const workpieceId = readString(row.workpiece_id);
-  const lastOpenedAt = readString(row.last_opened_at);
-  const updatedAt = readString(row.updated_at);
-  const updatedBy = readString(row.updated_by);
-  if (!workspaceId || !workpieceId || !lastOpenedAt || !updatedAt || !updatedBy) {
-    return null;
-  }
-  const orchestration = normalizeHammerOrchestrationState(row);
-
-  return {
-    workspace_id: workspaceId,
-    workpiece_id: workpieceId,
-    active_session_id: readString(row.active_session_id),
-    current_pass: orchestration.current_pass,
-    pass_order_version: orchestration.pass_order_version,
-    pass_status: orchestration.pass_status,
-    editor_session_path: readString(row.editor_session_path),
-    transcript_artifact_path: readString(row.transcript_artifact_path),
-    transcript_versions_artifact_path: readString(row.transcript_versions_artifact_path),
-    speaker_map_artifact_path: readString(row.speaker_map_artifact_path),
-    visual_placement_artifact_path: readString(row.visual_placement_artifact_path),
-    visual_timeline_artifact_path: readString(row.visual_timeline_artifact_path),
-    audio_polish_artifact_path: readString(row.audio_polish_artifact_path),
-    edit_plan_artifact_path: readString(row.edit_plan_artifact_path),
-    editorial_authority_artifact_path: readString(row.editorial_authority_artifact_path),
-    edit_plan_signature: orchestration.edit_plan_signature,
-    prep_status: orchestration.prep_status,
-    alignment_status: orchestration.alignment_status,
-    macro_recipe_ref: orchestration.macro_recipe_ref,
-    last_macro_run_ref: orchestration.last_macro_run_ref,
-    last_opened_at: lastOpenedAt,
-    updated_at: updatedAt,
-    updated_by: updatedBy,
-  };
-}
-
-function normalizeSnapshot(payload: unknown): HammerPersistenceSnapshot | null {
-  const root = readJsonObject(payload);
-  const data = readJsonObject(root?.data);
-  const snapshot = readJsonObject(data?.snapshot);
-  if (!snapshot) return null;
+function hydrateSnapshot(snapshot: Record<string, unknown>): HammerPersistenceSnapshot {
   const state = normalizeStateRecord(snapshot.state);
   const macroHooksRow = readJsonObject(snapshot.macro_hooks);
   const audioPolish = normalizeAudioPolishArtifact(snapshot.audio_polish);
@@ -864,10 +779,6 @@ function normalizePresenceRows(payload: unknown): HammerPresenceRow[] {
   return singleRow ? [singleRow] : [];
 }
 
-function buildStateUrl(target: HammerPersistenceTarget): string {
-  return `/tongs/workspaces/${encodeURIComponent(target.workspaceId)}/workpieces/${encodeURIComponent(target.workpieceId)}/hammer/state`;
-}
-
 function buildClearTranscriptPointerUrl(target: HammerPersistenceTarget): string {
   return `${buildStateUrl(target)}/clear-transcript-pointer`;
 }
@@ -883,42 +794,9 @@ function buildResetToRawUrl(target: HammerPersistenceTarget): string {
 export async function loadHammerPersistenceSnapshot(
   target: HammerPersistenceTarget,
 ): Promise<PersistenceResult<HammerPersistenceSnapshot>> {
-  let response: Response;
-  try {
-    response = await tongsFetch(buildStateUrl(target), {
-      method: "GET",
-      timeoutMs: HAMMER_PERSISTENCE_LOAD_TIMEOUT_MS,
-    });
-  } catch (error) {
-    return {
-      ok: false,
-      status: 504,
-      error: toRequestErrorMessage(error, "Hammer persistence load timed out."),
-    };
-  }
-  const payload = await readJsonBody(response);
-  if (!response.ok) {
-    return {
-      ok: false,
-      status: response.status,
-      error: readErrorMessage(payload, "Failed to load Hammer persistence."),
-    };
-  }
-
-  const snapshot = normalizeSnapshot(payload);
-  if (!snapshot) {
-    return {
-      ok: false,
-      status: response.status,
-      error: "Hammer persistence response was invalid.",
-    };
-  }
-
-  return {
-    ok: true,
-    status: response.status,
-    data: snapshot,
-  };
+  const result = await loadHammerSnapshotRecord(target);
+  if (!result.ok) return result;
+  return { ...result, data: hydrateSnapshot(result.data) };
 }
 
 export async function saveHammerPersistenceSnapshot(
@@ -948,7 +826,7 @@ export async function saveHammerPersistenceSnapshot(
     };
   }
 
-  const snapshot = normalizeSnapshot(payload);
+  const snapshot = readSnapshotRecord(payload);
   if (!snapshot) {
     return {
       ok: false,
@@ -960,7 +838,7 @@ export async function saveHammerPersistenceSnapshot(
   return {
     ok: true,
     status: response.status,
-    data: snapshot,
+    data: hydrateSnapshot(snapshot),
   };
 }
 

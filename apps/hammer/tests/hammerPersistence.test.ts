@@ -3,8 +3,12 @@ import {
   buildHammerLaunchContextFromPersistence,
   buildHammerPersistenceSaveRequest,
   loadHammerPersistenceSnapshot,
+  saveHammerPersistenceSnapshot,
   readHammerPersistenceTarget,
 } from "../src/persistence/hammerPersistence";
+import { loadHammerProjectState } from "../src/persistence/hammerSnapshotRead";
+import { loadHammerWorkspaceProjects } from "../src/app/hammerRuntimeData";
+import { useNewTakeThenOpen as selectTake } from "../src/app/hammerTakeAdoption";
 import { projectEditorialAuthorityGraphFromEditPlan } from "../src/editor/hammerRenderAssembly";
 import type { HammerWorkspaceSnapshot } from "../src/editor/hammerWorkspaceSnapshot";
 import type { HammerPersistenceSnapshot } from "../src/persistence/hammerPersistenceContract";
@@ -606,6 +610,101 @@ try {
   } as Window & typeof globalThis;
   runtimeGlobals.localStorage = runtimeStorage;
   runtimeGlobals.location = runtimeLocation;
+
+  // A populated library must read the same state as the full editor without
+  // ever converting its compact card into a persistence write.
+  async function verifyRetainedRecordingRoundTrip() {
+    const base = "/tongs/workspaces/" + target.workspaceId;
+    const hammer = base + "/workpieces/" + target.workpieceId + "/hammer";
+    const original = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const replacement = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    let active = original;
+    const takes = new Map([original, replacement].map(id => [id, structuredClone(persistedSnapshot)]));
+    let saves = 0;
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(String(input), "http://local.invalid").pathname;
+      if (path === base + "/episodes") {
+        return Response.json({data:{episodes:[{
+          id:target.workpieceId, workspace_id:target.workspaceId, label:"Recorded interview", recorded:true,
+          canonical_recording:{id:active,media_path:active+".wav",media_content_type:"audio/wav"},
+        }, {id:"unrecorded",workspace_id:target.workspaceId,label:"Draft"}]}});
+      }
+      if (path === hammer + "/canonical-recording/retained-takes" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        assert.equal(body.expected_current_id,active);
+        assert.ok(takes.has(body.keep_id));
+        active = body.keep_id;
+        return Response.json({data:{outcome:"adopted",canonical_recording:{id:active}}});
+      }
+      assert.equal(path,hammer + "/state");
+      const current = takes.get(active)!;
+      if (init?.method === "PUT") {
+        saves++;
+        const request = JSON.parse(String(init.body));
+        assert.equal(active,replacement);
+        assert.equal(request.active_session_id,snapshot.sessionId);
+        assert.ok(request.editorial_authority.data);
+        for (const key of ["editor_session","structured_transcript","speaker_map","visual_placements",
+          "audio_polish","edit_plan","editorial_authority"] as const) {
+          current[key].data = request[key].data;
+        }
+      } else assert.equal(init?.method,"GET");
+      return Response.json({data:{snapshot:current}});
+    };
+    async function select(keepId:string) {
+      let opened = "";
+      await selectTake({target:{...target,selection:{keepId,currentId:active}},
+        open:(_target,receipt)=>{opened=receipt.canonicalRecordingId;}});
+      assert.equal(opened,keepId);
+    }
+    async function reopen(expectedText:string) {
+      const [cards, duplicate] = await Promise.all([loadHammerWorkspaceProjects(target.workspaceId),
+        loadHammerWorkspaceProjects(target.workspaceId)]);
+      assert.deepEqual(cards,duplicate);
+      assert.equal(cards.length,2);
+      assert.equal(cards[0].recording.mediaPath,active+".wav");
+      assert.equal(cards[0].readiness.statusLabel,"Ready");
+      assert.equal(cards[1].isEditReady,false);
+      const state = await loadHammerProjectState(target);
+      const full = await loadHammerPersistenceSnapshot(target);
+      assert.ok(state.ok && full.ok);
+      assert.deepEqual(state.data,full.data.state);
+      assert.equal(full.data.structured_transcript.data?.segments[0].text,expectedText);
+      assert.deepEqual(full.data.audio_polish.data?.audio_edit,persistedSnapshot.audio_polish.data?.audio_edit);
+      assert.equal(buildHammerLaunchContextFromPersistence(target,full.data)?.source,"persistence");
+    }
+    await reopen("Line one.");
+    await select(replacement);
+    const edited = structuredClone(snapshot);
+    edited.transcriptSegments[0].text = "Edited second recording.";
+    const saved = await saveHammerPersistenceSnapshot(target,buildHammerPersistenceSaveRequest(edited));
+    assert.ok(saved.ok);
+    assert.equal(saved.data.structured_transcript.data?.segments[0].text,"Edited second recording.");
+    await reopen("Edited second recording.");
+    await select(original);
+    await reopen("Line one.");
+    await select(replacement);
+    await reopen("Edited second recording.");
+    assert.equal(saves,1);
+  }
+  await verifyRetainedRecordingRoundTrip();
+
+  for (const mismatch of [{workspace_id: "other"}, {workpiece_id: "other"}]) {
+    globalThis.fetch = async () => Response.json({data: {snapshot: {state: {...persistedSnapshot.state, ...mismatch}}}});
+    assert.equal((await loadHammerProjectState(target)).ok, false);
+  }
+  for (const failure of [
+    async () => Response.json({error: {message: "Denied"}}, {status: 403}),
+    async () => new Response("invalid snapshot"),
+    async (): Promise<Response> => { throw new Error("Connection interrupted"); },
+  ]) {
+    globalThis.fetch = failure;
+    const card = await loadHammerProjectState(target);
+    assert.equal(card.ok, false);
+    assert.deepEqual(card, await loadHammerPersistenceSnapshot(target));
+  }
+  globalThis.fetch = async () => Response.json({data: {snapshot: {state: null}}});
+  assert.deepEqual(await loadHammerProjectState(target), {ok: true, status: 200, data: null});
 
   async function assertInvalidAudioEditPersistsAsCanonicalNull(): Promise<void> {
     globalThis.fetch = async (): Promise<Response> => new Response(JSON.stringify({

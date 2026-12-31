@@ -1,4 +1,4 @@
-import { HAMMER_RUNTIME_WRITTEN_BY } from "../prep/hammerPrep";
+import { HAMMER_RUNTIME_WRITTEN_BY } from "../prep/hammerRuntimeIdentity";
 import { tongsFetch } from "./tongsFetch";
 
 type JsonRecord = Record<string, unknown>;

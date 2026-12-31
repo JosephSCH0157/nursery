@@ -300,6 +300,52 @@ test("Mobile discard does not prompt twice or restore a discarded idea", async (
   expect(prompts).toEqual([]);
 });
 
+test("Populated Hammer library selects a retained recording and reopens the current edit", async ({page,baseURL}) => {
+  await fixture(page,baseURL!);
+  const original="55555555-5555-4555-8555-555555555555";
+  const alternate="66666666-6666-4666-8666-666666666666";
+  const selected="77777777-7777-4777-8777-777777777777";
+  const recordedAt="2026-12-01T12:00:00Z";
+  const library="/app/hammer?workspace_id="+first;
+  const base="**/workspaces/"+first;
+  const hammer=base+"/workpieces/"+episode+"/hammer";
+  const selections: unknown[]=[];
+  await page.route(base+"/episodes*",route=>route.fulfill({json:{data:{episodes:[
+    {workspace_id:first,id:episode,label:"Recorded interview",recorded:true,canonical_recording:{
+      id:selections.length?selected:original,media_content_type:"audio/wav",media_path:"recordings/source.wav"}},
+    {workspace_id:first,id:second,label:"Working outline",recorded:false},
+  ]}}}));
+  await page.route(hammer+"/state*",route=>route.fulfill({json:{data:{snapshot:{state:{
+    workspace_id:first,workpiece_id:episode,last_opened_at:recordedAt,updated_at:recordedAt,
+    updated_by:user.id,editor_session_path:"hammer/session/editor.json",prep_status:"prepared",
+  }}}}}));
+  await page.route(hammer+"/canonical-recording/retained-takes",route=>{
+    if(route.request().method()==="POST"){
+      selections.push(route.request().postDataJSON());
+      return route.fulfill({json:{data:{outcome:"adopted",canonical_recording:{id:selected}}}});
+    }
+    return route.fulfill({json:{data:{current_id:selections.length?selected:original,takes:[
+      {keep_id:original,selected:!selections.length,captured_at:recordedAt,duration_ms:60000},
+      {keep_id:alternate,selected:Boolean(selections.length),captured_at:recordedAt,duration_ms:75000},
+    ]}}});
+  });
+  const card=page.locator("article.hammer-project-library__card").filter({hasText:"Recorded interview"});
+  await page.goto(library);
+  await expect(card.locator(".hammer-project-library__status")).toHaveText("Ready");
+  await card.getByRole("button",{name:"Choose recording"}).click();
+  await card.getByRole("button",{name:"Edit Take 2"}).click();
+  const opened=(url:URL)=>url.pathname==="/app/hammer/editor" &&
+    url.searchParams.get("workspace_id")===first && url.searchParams.get("workpiece_id")===episode;
+  await expect(page).toHaveURL(url=>opened(url)&&url.searchParams.get("canonical_recording_id")===selected);
+  expect(selections).toEqual([expect.objectContaining({keep_id:alternate,expected_current_id:original})]);
+  await page.goto(library);
+  await card.getByRole("button",{name:"Choose recording"}).click();
+  await expect(card.getByText(/Take 2 ·/)).toContainText("Current edit");
+  await card.getByRole("button",{name:"Open Current Edit"}).click();
+  await expect(page).toHaveURL(opened);
+  expect(selections).toHaveLength(1);
+});
+
 test("Short Hammer menu scrolls to Help and keeps the editor shell on transient access errors", async ({page,baseURL}) => {
   await page.setViewportSize({width:760,height:340});
   await fixture(page,baseURL!);

@@ -1,6 +1,6 @@
 import { tongsFetch } from "../lib/tongsFetch";
 import { loadWorkpieceMediaPreviewUrl, normalizeWorkpieceRelativePath } from "../lib/hammerSourceDeskMediaApi";
-import { HAMMER_RUNTIME_WRITTEN_BY } from "../prep/hammerPrep";
+import { HAMMER_RUNTIME_WRITTEN_BY } from "../prep/hammerRuntimeIdentity";
 
 const RECORDING_CARD_THUMBNAIL_STATE_PATH = "hammer/session/recording-card-thumbnail.v1.json";
 const MISSING_THUMBNAIL_STATE_WORKPIECE_IDS = new Set<string>();

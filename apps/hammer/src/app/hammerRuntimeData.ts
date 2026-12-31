@@ -1,7 +1,7 @@
 import { tongsFetch } from "../lib/tongsFetch";
 import type { HammerLaunchContext } from "../../../../packages/contracts/hammer/launch-context.contract";
 import type { MediaKind, WorkspaceMediaMapping } from "../../../../packages/contracts/hammer/media-resolver.contract";
-import { loadHammerPersistenceSnapshot } from "../persistence/hammerPersistence";
+import { loadHammerProjectState } from "../persistence/hammerSnapshotRead";
 
 const WORKSPACE_CACHE_KEY = "forge_workspaces_cache_v1";
 const HAMMER_ACTIVE_WORKSPACE_KEY = "hammer_workspace_id_v1";
@@ -636,7 +636,7 @@ export async function loadHammerWorkspaceProjects(
 
         const persistenceResult = recordingTruth.hasRecording
           ? await Promise.allSettled([
-              loadHammerPersistenceSnapshot({
+              loadHammerProjectState({
                 workspaceId,
                 workpieceId: episode.id,
               }),
@@ -666,7 +666,7 @@ export async function loadHammerWorkspaceProjects(
           latestKeptTakePath: null,
           latestKeptTake: null,
         };
-      const snapshotState = persistenceResult?.ok ? persistenceResult.data.state : null;
+      const snapshotState = persistenceResult?.ok ? persistenceResult.data : null;
       const prepStatus = snapshotState?.prep_status ?? null;
       const hasEditorSession = Boolean(snapshotState?.editor_session_path);
       const hasStructuredTranscript = Boolean(snapshotState?.transcript_artifact_path);

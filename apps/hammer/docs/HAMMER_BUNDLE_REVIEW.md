@@ -2,6 +2,8 @@
 
 31 December 2026 · Source baseline `27eb9d230043cabd9d4fa4191c892c137988297e` · Local verification on Windows
 
+The baseline below records the original review. See the [populated library follow-up](#populated-library-follow-up) for the subsequent implementation and measurements.
+
 ## Decision
 
 Budget the code served by the real Forge router. Keep the library and editor independently accountable, count shared code on cold entry, and cap all reachable Hammer code including deferred work. Both the dedicated Hammer CI build and the ordinary Forge build now run this check. No production settings, runtime imports, editing behavior or release authority changed.
@@ -69,3 +71,23 @@ Local verification passed both the dedicated Hammer build and the ordinary Nurse
 2. Build the ordinary Forge application with its workspace dependencies available. `pnpm --filter nursery verify:hammer-bundle` lists actual per-file sizes from `dist`. Use this when investigating a regression. The ordinary Nursery build invokes the check automatically.
 3. With Playwright Chromium installed, run `pnpm --filter nursery measure:hammer-startup` against that local build on an idle machine. Use the same profiles for comparisons. No login, remote project, paid request or deployment is required.
 4. If a limit fails, compare the affected route, module graph and actual user benefit. Prefer removing unused dependencies, keeping seldom-used work off the initial path, and reducing the largest module. Rebaseline only after measuring representative performance again and recording the rationale. Do not automatically ratchet limits with each release. Timing remains an observational review tool. Deterministic size and integrity assertions run on each build.
+
+## Populated library follow-up
+
+31 December 2026 · Starting commit `8c183f5dcb42532a61759d08cb39580d704b262d` · Local only
+
+The library now reads the normalized state row from the same authenticated Tongs snapshot endpoint used by the editor. It checks the returned workspace and workpiece identities. Only the editor hydrates transcript, audio, timeline and editorial artifacts and constructs saves. Library media intake, thumbnails and media access import the unchanged writer identity directly. This removes an indirect dependency on editor preparation. The dedicated build traverses the static imports of the library and Hammer shell and rejects the return of editor persistence, visual timeline save or preparation modules. An in-memory eager-import experiment reproduced that rejection. All earlier size limits remain in force.
+
+**Measured effect.** Cold library transfers fell by 35,073 gzip bytes (12.7%), 127,716 raw JS bytes and one asset request. The share beyond the Forge shell fell from 93,048 to 57,946 gzip bytes. The editor route changed from 616,221 to 615,844 gzip bytes, with 28 rather than 27 files. Its total raw JS grew by 503 bytes. The complete Hammer union changed from 720,455 to 720,048 gzip bytes. This optimization primarily changes what the library has to load. It does not reduce Tongs response sizes or eliminate recorded-project reads.
+
+| Production build | Library gzip bytes | Files | Desktop ready p50 / p90 ms | Constrained ready p50 / p90 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Before | 275,759 | 22 | 756 / 782 | 2,003 / 2,122 |
+| Separate snapshot reads | 253,599 | 22 | 760 / 774 | 1,931 / 1,986 |
+| Also isolate writer identity | 240,686 | 21 | 761 / 777 | 1,927 / 1,953 |
+
+The final constrained p50 improved by 76 ms (3.8%) and p90 by 169 ms (8.0%). Desktop p50 was 5 ms slower and p90 was 5 ms faster. No desktop speedup is established. Constrained menu p90 increased from 129 to 139 ms. Desktop menu p90 stayed at 34 ms.
+
+Run `pnpm --filter nursery measure:hammer-startup 12 --populated` after the ordinary production build. The [72 observations](hammer-populated-library-20261231.csv) cover 12 fresh contexts per build and profile, in sequential build groups using the same profiles and nearest-rank convention as above. Each trial requires twelve synthetic recorded episodes, twelve successful state reads, twelve Ready cards and matching browser-reported asset bytes. Each snapshot includes 300 synthetic transcript segments. No artificial payload growth was used. The sample is small, API responses are local fixtures and shared machine load can vary between groups. The measurements describe library readiness only.
+
+**Functional verification.** All 221 Hammer test files and 19 navigation scenarios passed locally. The browser selected a second retained recording, checked the returned canonical recording ID and reopened the current edit without a second adoption. A separate in-memory Tongs fixture exercised the real library reader, adoption client, transcript edit, save request, response hydration and reopening. It switched back to the original take and then recovered the edited take, checking transcript text, audio edits and the single write. Error tests covered wrong workspace or workpiece, denied and interrupted requests, invalid responses and absent state. The exercises did not write customer data or verify hosted database durability. Hammer lint, architecture, production build checks and application type checks passed. An additional strict compile of the entire test tree still reports the same 245 diagnostics as the starting commit.

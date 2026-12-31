@@ -17,13 +17,10 @@ import {
   ensureHammerSubtitleOutputs,
 } from "../macros/hammerDerivedTranscriptLayers";
 import type { HammerTranscriptPrepResponse, HammerTranscriptPrepSegment } from "./hammerPrepApi";
+import { HAMMER_RUNTIME_WRITTEN_BY } from "./hammerRuntimeIdentity";
 
 export const DEFAULT_FORGE_NEUTRAL_SPEAKER_LABELS = ["S1", "S2", "S3", "G1", "G2"] as const;
-export const HAMMER_RUNTIME_WRITTEN_BY = {
-  tool: "hammer",
-  tool_version: "forge-v1.2.0/hammer-runtime",
-  lane: "forge-managed",
-} as const;
+export { HAMMER_RUNTIME_WRITTEN_BY };
 
 export type HammerPrepLifecycleState = "idle" | "preparing" | "prepared" | "prep_failed";
 export type HammerPrepStep =
