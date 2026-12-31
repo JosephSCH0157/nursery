@@ -294,7 +294,7 @@ async function fixture(sql,pg,seedId,seed,oldActor){
  sql(dispatch(win,x));deny(dispatch(win,x));deny(cancel(win));
  deny(service+`select tongs.henry_finish('${win}','fake',1000,0,1,true);commit`);
  sql(settle(win));assert.equal(amount(win),'414');deny(settle(win));
- sql(decision(x,2,'verified'));deny(gate(win,x,'reserve',false));
+ sql(decision(x,2,'verified'));deny(gate(win,x,'reserve',false),/owner-cost operation replay conflict|Henry duplicate/);
  const customer=id=>gate(id,x,'reserve',false,a);
  deny(customer(p));
  paid('sub_creator',a,'creator','monthly','invoice',iso(-60000),iso(3600000));
