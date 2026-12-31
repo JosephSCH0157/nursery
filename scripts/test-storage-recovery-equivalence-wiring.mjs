@@ -15,9 +15,9 @@ test('ER-1 preparation binds current source while leaving all execution authorit
   assert.equal(p.acceptedSource.bodyCount, 475);
   assert.equal(p.acceptedSource.bodyBytes, 447475);
   assert.match(p.acceptedSource.basis, /NOT_NEW_AUTHENTIC_INSPECTION/);
-  assert.equal(p.lineage.historicalCount, 472);
-  assert.equal(p.lineage.baselineCount, 59);
-  assert.equal(p.lineage.head, '20261230112521');
+  assert.equal(p.lineage.historicalCount, 473);
+  assert.equal(p.lineage.baselineCount, 60);
+  assert.equal(p.lineage.head, '20261231091702');
   assert.equal(p.lineage.cliVersion, '2.84.2');
   assert.equal(p.lineage.draftIsInSharedTail, false);
   assert.equal(p.files.length, RECOVERY_PREPARATION_FILES.length);

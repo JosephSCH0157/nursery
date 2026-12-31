@@ -167,10 +167,11 @@ export function readDatabaseMigrationPlan(root){
    return {...row,name:basename(row.path),base64:bytes.toString('base64')};
   });
  // The existing executable successor sequence ends at owner 471. Check
- // the separately certified 472 bytes without passing them to that runner.
+ // the separate 472 and Henry candidate bytes without passing them to that runner.
  const all=full.slice(0,55),successors=full.slice(55,58);
  assert.deepEqual(full.slice(58).map(f=>[f.name,f.sha256]),[
   ['20261230112521_anvil_customer_accounting.sql','5af0f120021f4f045575d0bd9c523167d8befa7d6a57b6c1966d8f365a5c4c22'],
+  ['20261231091702_henry_operating_authority.sql','86115e22917741d99c559edd08652444a3b26ee7f076a931200979c9f137538b'],
  ],'exact_separately_certified_anvil_accounting');
  assert.deepEqual(successors.map(f=>[f.name,f.sha256]),[
   ['20261229180953_hammer_retained_take_selection.sql','192e92da76432bd347fd364cbdb716ce3e1885b263de81f5c25641c04651aece'],

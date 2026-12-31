@@ -19,17 +19,15 @@ balances as a limit basis, or require BYOK credentials.
 owns the operating policy, evidence requirements, and unresolved allowance
 decisions. Monthly allowances based on subscription tier and actual wholesale
 costs are preferred for evaluation; no tier, amount, eligibility, or reset period
-is approved here. Henry and Anvil costs must be separately measurable; whether
-they share an allowance remains undecided.
+is approved here. Henry and Anvil use independent operating allowances.
 
 Per-account limits and aggregate platform exposure controls are required.
 Intended enforcement must stop additional billable AI work when the applicable
 allowance is exhausted while preserving deterministic orientation and other
 non-AI functionality. Forge funding is bounded and accountable.
 
-This states approved funding policy and intended future controls, not verified
-implementation or deployed allowance enforcement. The investigation's financial
-defects and certification gaps remain unresolved until separately evidenced.
+The [Henry implementation record](docs/ops/HENRY_READINESS.md) distinguishes
+the local candidate, isolated verification and remaining hosted requirements.
 
 ## Non-goals
 - No autonomous task execution
@@ -46,4 +44,6 @@ defects and certification gaps remain unresolved until separately evidenced.
 - Provider: `apps/nursery/src/henry/HenryProvider.tsx`
 - UI: `apps/nursery/src/henry/HenryUI.tsx`
 - Engine: `apps/nursery/src/henry/henryMessageEngine.ts`
+- Reviewed knowledge: `apps/nursery/src/henry/guide.ts`
+- Optional AI route: `apps/nursery/server/henry/guide-service.ts`
 - Persistence: `apps/nursery/src/henry/henryService.ts`

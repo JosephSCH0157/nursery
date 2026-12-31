@@ -183,9 +183,9 @@ customer price, ledger, or final subscription entitlement.
 #### Allowance model to evaluate and intended enforcement
 
 Monthly operating allowances are the preferred model for evaluation, based on
-subscription tier and actual wholesale provider costs. Anvil transcription and
-Henry AI costs must be separately measurable even if a shared allowance is
-ultimately selected. Shared versus separate allowances remains undecided.
+subscription tier and actual wholesale provider costs. The owner selected
+independent operating allowances for Anvil transcription and Henry AI.
+Measure each service separately. Neither can draw on the other's budget.
 
 Customer account limits and aggregate platform exposure controls are required.
 The platform owner requires no personal allowance. Intended enforcement must
@@ -197,8 +197,8 @@ orientation, and other deterministic functionality. Failures and ambiguous
 submissions must retain incurred expenses and unresolved obligations; retries or
 split requests cannot bypass operating limits.
 
-Allowance amounts, reset timing, eligibility, subscription-tier mapping, and the
-shared-versus-separate structure require explicit approval before enforcement.
+Allowance amounts, reset timing, eligibility and subscription-tier mapping
+require explicit approval before enforcement.
 No particular tier, price, allowance, reset date, or numeric spending ceiling is
 established here. Missing approved authority does not authorize unrestricted
 execution.
