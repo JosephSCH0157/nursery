@@ -52,6 +52,7 @@ type HenryPanelProps = {
   conversation: HenryConversationTurn[];
   preferences: HenryPreferenceState;
   aiReady: boolean;
+  availability?: string;
   busy: boolean;
   onAskAI: () => void;
   onClear: () => void;
@@ -140,7 +141,10 @@ export function HenryPanel(props: HenryPanelProps) {
             <p>Send uses local guidance. Changing tools, accounts, workspaces or episodes clears this chat.</p>
             <p role="status">{props.aiReady
               ? "AI available · Ask AI shares your question, up to two previous AI questions, the tool and limited status hints (role, episode selected and activity) with OpenAI. Send stays local. Leave out private details."
-              : "AI unavailable · Local guidance still works."}</p>
+              : props.availability==="local" ? "Local help available"
+              : props.availability==="excluded" ? "AI not included or unavailable for this account · Local help available"
+              : props.availability==="unavailable" ? "AI unavailable · Local help available"
+              : "AI temporarily unavailable · Local help available"} </p>
             <button type="button" onClick={props.onClear}>Clear chat</button>
             <div ref={log} className="henry-panel__chat-log" aria-live="polite">
               {conversation.length === 0 ? <p>Conversation starts when you ask.</p> : null}

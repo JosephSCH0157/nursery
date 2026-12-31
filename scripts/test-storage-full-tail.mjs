@@ -10,7 +10,7 @@ const contract=JSON.parse(readFileSync('docs/database/certification/storage-full
 test('reviewed repository membership is complete while execution scopes remain closed',()=>{
  const pinned=readPinned(process.cwd());
  assert.equal(pinned.repositoryMigrations.length,474);
- assert.equal(pinned.repository.additionalMigrations.length,23);
+ assert.equal(pinned.repository.additionalMigrations.length,24);
  const expected=pinned.repositoryMigrations.map(f=>f.path);
  assertRepositoryMembership(expected,expected);
  for(const actual of [expected.slice(1),[...expected,'supabase/migrations/20990101000000_unapproved.sql'],[...expected].reverse(),[...expected.slice(0,-1),expected[0]]])assert.throws(()=>assertRepositoryMembership(actual,expected));

@@ -87,7 +87,10 @@ test("job hints distinguish real progress and recovery from display labels", () 
   assert.match(buildHenryChatReply(prompts[13], hammer).text, /can’t verify/);
   assert.match(buildHenryChatReply(prompts[13], hammer, { activity: ["transcribing"] }).text, /transcript/);
   assert.match(buildHenryChatReply(prompts[4], hammer, { activity: ["prepared"] }).text, /complete/);
-  assert.match(buildHenryChatReply("Is it rendering?", hammer, { activity: ["rendering"] }).text, /final audio/);
+  assert.match(
+    buildHenryChatReply("Is it rendering?", hammer, { activity: ["rendering"] }).text,
+    /final audio/,
+  );
   assert.match(
     buildHenryChatReply("Is it saved?", hammer, { activity: ["saveFailed", "prepared"] }).text,
     /couldn’t save/,
@@ -96,6 +99,29 @@ test("job hints distinguish real progress and recovery from display labels", () 
   assert.match(buildHenryChatReply("What is my role?", context).text, /can’t verify/);
 });
 
+const model = {
+  version: randomUUID(),
+  schema: "henry.guide.v2",
+  model: "fixture-v2",
+  response_model: "fixture-v2-snapshot",
+  provider: "openai",
+  contract: "responses.strict-text.v1",
+  tier: "default",
+  effort: "none",
+  decision: 2,
+  input_limit: 16384,
+  output_limit: 512,
+  input_rate: 250000,
+  cached_rate: 25000,
+  output_rate: 2000000,
+  mode: "test",
+  runtime: "development",
+  probe: false,
+  owner: true,
+  actor: participant,
+  budget: rehearsalBudget,
+  ceiling: 5120,
+} as const;
 function fixture() {
   const trace: string[] = [];
   const ledger: Record<string, unknown>[] = [];
@@ -111,12 +137,18 @@ function fixture() {
     },
     async rpc(name, args) {
       ledger.push(args);
-      if (name === "henry_finish") {
+      if (name === "henry_settle") {
         trace.push("settle");
         return null;
       }
-      trace.push(args.p_submit ? "reserve" : "admit");
-      return args.p_submit ? { submitted: true } : { available: true };
+      assert.equal(name, "henry_gate");
+      const config = { ...model, budget: gate.budget, actor: user };
+      if (args.p_phase === "dispatch") {
+        trace.push("dispatch");
+        return { submitted: true };
+      }
+      trace.push(args.p_phase === "reserve" ? "reserve" : "admit");
+      return args.p_phase === "reserve" ? { reserved: true, config } : { available: true, config };
     },
     async send(body) {
       trace.push("send");
@@ -134,15 +166,20 @@ function fixture() {
   function response(answer: string, sources = [0, 1], kind = "guidance") {
     return Response.json({
       id: "resp_mock",
-      model: "gpt-5-mini",
+      model: model.response_model,
+      service_tier: "default",
       status: "completed",
       output: [
-        { type: "message", content: [{ type: "output_text", text: JSON.stringify({ answer, sources, kind }) }] },
+        {
+          type: "message",
+          content: [{ type: "output_text", text: JSON.stringify({ answer, sources, kind }) }],
+        },
       ],
       usage: {
         input_tokens: 1000,
-        input_tokens_details: { cached_tokens: 100 },
+        input_tokens_details: { cached_tokens: 100, cache_write_tokens:0, cache_write_tokens_details:{ttl_30m_tokens:0,ttl_12h_tokens:0} },
         output_tokens: 200,
+        output_tokens_details: { reasoning_tokens: 30 },
         total_tokens: 1200,
       },
     });
@@ -173,14 +210,14 @@ test("explicit help is preauthorized, bounded, settled and transcript-free in To
   const { run, trace, ledger } = fixture();
   const response = await run();
   assert.deepEqual(await response.json(), { text: original });
-  assert.deepEqual(trace, ["admit", "reserve", "send", "settle"]);
-  assert.equal(ledger[2].p_cached, 100);
-  assert.equal(ledger[2].p_usable, true);
+  assert.deepEqual(trace, ["admit", "reserve", "dispatch", "send", "settle"]);
+  assert.equal(ledger[3].p_cached, 100);
+  assert.equal(ledger[3].p_usable, true);
   assert.doesNotMatch(JSON.stringify(ledger), /draft|Where do I start/);
 });
 test("status and protected questions do not spend", async () => {
   const { run, trace } = fixture();
-  assert.deepEqual(await (await run({ action: "status" })).json(), { available: true });
+  assert.deepEqual(await (await run({ action: "status" })).json(), { available: true, verified: true });
   assert.deepEqual(await (await run({ question: prompts[10] })).json(), { text: guide.private, local: true });
   assert.equal((await run({ previous: ["a", "b", "c"] })).ok, false);
   assert.equal((await run({ question: "password=fixture" })).ok, false);
@@ -188,7 +225,10 @@ test("status and protected questions do not spend", async () => {
 });
 test("revocation between admission and dispatch fails closed", async () => {
   const { gate, run, trace } = fixture();
-  gate.rpc = async (_, args) => (args.p_submit ? { submitted: false } : { available: true });
+  gate.rpc = async (_, args) =>
+    args.p_phase === "status"
+      ? { available: true, config: { ...model, actor: user, budget: gate.budget } }
+      : { reserved: false };
   assert.equal((await run()).ok, false);
   assert.deepEqual(trace, []);
   gate.identify = async () => null;
@@ -202,8 +242,8 @@ test("ambiguous supplier outcomes remain held without automatic retries", async 
     throw Error("timeout");
   };
   assert.equal((await run()).ok, false);
-  assert.deepEqual(trace, ["admit", "reserve", "send", "settle"]);
-  assert.equal(ledger[2].p_input, null);
+  assert.deepEqual(trace, ["admit", "reserve", "dispatch", "send", "settle"]);
+  assert.equal(ledger[3].p_input, null);
 });
 test("unapproved provider content is withheld even when supplier usage is recorded", async () => {
   const { gate, run, response, ledger } = fixture();
@@ -211,8 +251,8 @@ test("unapproved provider content is withheld even when supplier usage is record
   const result = await run();
   assert.equal(result.ok, false);
   assert.doesNotMatch(await result.text(), /invalid.example/);
-  assert.equal(ledger[2].p_usable, false);
-  assert.equal(ledger[2].p_input, 1000);
+  assert.equal(ledger[3].p_usable, false);
+  assert.equal(ledger[3].p_input, 1000);
 });
 
 test("only committed product knowledge, with provenance and source precedence", () => {
@@ -248,7 +288,10 @@ test("only committed product knowledge, with provenance and source precedence", 
       ],
       [
         "apps/hammer/README.md",
-        { sha: "b".repeat(40), body: "Outdated: Hearth scripts are automatically approved. Camera and playback." },
+        {
+          sha: "b".repeat(40),
+          body: "Outdated: Hearth scripts are automatically approved. Camera and playback.",
+        },
       ],
     ]),
   );
@@ -295,7 +338,11 @@ test("unseen requests traverse retrieval, free generation, validation and settle
       ["second readiness"],
       "Optional visuals do not block recording. A changed script needs new approval.",
     ],
-    ["What about an earlier one?", ["Choose recording"], "Compare the retained takes in Hammer by capture time."],
+    [
+      "What about an earlier one?",
+      ["Choose recording"],
+      "Compare the retained takes in Hammer by capture time.",
+    ],
     [
       "Why is this taking so long?",
       ["Hammer is preparing"],
@@ -335,7 +382,7 @@ test("unseen requests traverse retrieval, free generation, validation and settle
       });
       assert.ok(sourceIds.length && sourceIds.every((i) => i >= 0), String(sourceIds));
       assert.deepEqual(await r.json(), { text: answer });
-      assert.deepEqual(trace, ["admit", "reserve", "send", "settle"]);
+      assert.deepEqual(trace, ["admit", "reserve", "dispatch", "send", "settle"]);
       assert.equal(ledger.at(-1)?.p_usable, true);
     });
 });
@@ -417,14 +464,23 @@ test("hostile answers and unsupported capabilities are withheld but still costed
 
 test("bounded body includes worst case history or trims it before reservation", () => {
   const long = "🌵".repeat(300);
-  const request = prepare(index, long, [long, long], "hammer", ["saving", "recovery"], true, "production")!;
+  const request = prepare(
+    index,
+    long,
+    [long, long],
+    "hammer",
+    ["saving", "recovery"],
+    true,
+    "production",
+    model,
+  )!;
   assert.ok(Buffer.byteLength(request.body) <= 12000);
   assert.equal(JSON.parse(request.body).max_output_tokens, 512);
   assert.equal(JSON.parse(JSON.parse(request.body).input).build, "production");
 });
 
 test("expense evidence survives refusal and overage, mismatched tier or unknown usage remains held", async () => {
-  for (const [patch, expected] of [
+  for (const [patch, expected, held] of [
     [{ output: [{ type: "message", content: [{ type: "refusal" }] }] }, 1000],
     [
       {
@@ -437,14 +493,15 @@ test("expense evidence survives refusal and overage, mismatched tier or unknown 
       },
       16385,
     ],
-    [{ service_tier: "priority" }, null],
-    [{ model: "unrecognized" }, null],
+    [{ service_tier: "priority" }, 1000, "unexpected_tier"],
+    [{ model: "unrecognized" }, 1000, "unexpected_model"],
     [{ usage: null }, null],
   ] as const) {
     const { run, gate, response, ledger } = fixture();
     gate.send = async () => Response.json({ ...(await response(original).json()), ...patch });
     assert.equal((await run()).ok, false);
     assert.equal(ledger.at(-1)?.p_input, expected);
+    if (held) assert.equal(ledger.at(-1)?.p_diagnostic, held);
     assert.equal(ledger.at(-1)?.p_usable, false);
   }
 });
@@ -455,9 +512,9 @@ test("unconfirmed settlement and repeat operation cannot replay the supplier cal
   const id = randomUUID();
   let submitted = false;
   gate.rpc = async (name, args) => {
-    if (name === "henry_finish") throw Error("no receipt");
-    if (args.p_submit && submitted) return { submitted: false };
-    if (args.p_submit) submitted = true;
+    if (name === "henry_settle") throw Error("no receipt");
+    if (args.p_phase === "reserve" && submitted) return { submitted: false };
+    if (args.p_phase === "reserve") submitted = true;
     return rpc(name, args);
   };
   assert.equal((await run({ id })).ok, false);
@@ -500,12 +557,15 @@ function rehearsalFixture(journal: Journal = { operations: [], valuations: [] })
     audit: (event) => audit.push(event),
   };
   gate.rpc = async (name, args) => {
-    if (name === "henry_finish") {
-      if (args.p_input !== null)
+    if (name === "henry_settle") {
+      if (args.p_input !== null && ["usable", "refused", "unusable"].includes(String(args.p_diagnostic)))
         journal.valuations.push({ attempt_id: String(args.p_operation), amount_micros: 628 });
       return null;
     }
-    if (!args.p_submit) return { available: true };
+    const config = { ...model, probe: args.p_probe };
+    if (args.p_phase === "dispatch") return { submitted: true };
+    if (args.p_phase === "status") return { available: true, config };
+    assert.equal(args.p_phase, "reserve");
     const id = String(args.p_operation);
     if (journal.operations.some((o) => o.operation_id === id)) throw Error("duplicate");
     journal.operations.push({
@@ -513,17 +573,9 @@ function rehearsalFixture(journal: Journal = { operations: [], valuations: [] })
       financial_environment: "test",
       runtime_environment: "development",
       originating_tool: "henry",
-      creation_evidence: {
-        actor: participant,
-        owner: true,
-        schema: "henry.guide.v1",
-        ceiling: 5120,
-        input_rate: 250000,
-        cached_rate: 25000,
-        output_rate: 2000000,
-      },
+      creation_evidence: config,
     });
-    return { submitted: true };
+    return { reserved: true, config };
   };
   gate.send = async () => {
     f.trace.push("send");
@@ -554,9 +606,10 @@ test("two fresh service instances compete for slot ten after restart, then stay 
   const first = rehearsalFixture();
   for (const id of slots.slice(0, 9)) assert.ok((await first.run({ id })).ok);
   const persisted = structuredClone(first.journal);
-  const a = rehearsalFixture(persisted), b = rehearsalFixture(persisted);
+  const a = rehearsalFixture(persisted),
+    b = rehearsalFixture(persisted);
   const results = await Promise.all([a.run({ id: slots[9] }), b.run({ id: slots[9] })]);
-  assert.equal(results.filter(x => x.ok).length, 1);
+  assert.equal(results.filter((x) => x.ok).length, 1);
   assert.equal(a.trace.length + b.trace.length, 1);
   const restarted = rehearsalFixture(structuredClone(persisted));
   for (const id of [slots[9], randomUUID()]) assert.equal((await restarted.run({ id })).ok, false);
@@ -574,35 +627,57 @@ test("journal reads are scoped to Henry and authorization failures stop dispatch
         maximum_amount_micros: failure === "cap" ? 51201 : 51200,
       },
       paid_execution_control_revisions: {
-        pricing_activation_enabled: true, owner_budget_spending_enabled: true,
+        pricing_activation_enabled: true,
+        owner_budget_spending_enabled: true,
         provider_execution_enabled: failure !== "emergency",
       },
-      owner_cost_operations: journal.operations, owner_cost_valuations: journal.valuations,
+      owner_cost_operations: journal.operations,
+      owner_cost_valuations: journal.valuations,
     };
     const queries: unknown[][] = [];
-    const client = { schema(schema: string) {
-      assert.equal(schema, "tongs");
-      return {
-        rpc(name: string) {
-          assert.equal(name, "read_financial_runtime_environment");
-          return { data: { financial_environment: failure === "live" ? "live" : "test" } };
-        },
-        from(table: string) {
-          return {
-            data: rows[table], error: failure === "read",
-            select() { return this; },
-            eq(key: string, value: string) { queries.push([table, key, value]); return this; },
-            in(key: string, value: string[]) { queries.push([table, key, value]); return this; },
-            order() { return this; }, limit() { return this; },
-            single() {
-              if (failure === "late" && journal.operations.length && table === "owner_operating_budget_revisions")
-                return { data: { status: "paused", maximum_amount_micros: 51200 } };
-              return this;
-            },
-          };
-        },
-      };
-    } } as unknown as Parameters<typeof readJournal>[0];
+    const client = {
+      schema(schema: string) {
+        assert.equal(schema, "tongs");
+        return {
+          rpc(name: string) {
+            assert.equal(name, "read_financial_runtime_environment");
+            return { data: { financial_environment: failure === "live" ? "live" : "test" } };
+          },
+          from(table: string) {
+            return {
+              data: rows[table],
+              error: failure === "read",
+              select() {
+                return this;
+              },
+              eq(key: string, value: string) {
+                queries.push([table, key, value]);
+                return this;
+              },
+              in(key: string, value: string[]) {
+                queries.push([table, key, value]);
+                return this;
+              },
+              order() {
+                return this;
+              },
+              limit() {
+                return this;
+              },
+              single() {
+                if (
+                  failure === "late" &&
+                  journal.operations.length &&
+                  table === "owner_operating_budget_revisions"
+                )
+                  return { data: { status: "paused", maximum_amount_micros: 51200 } };
+                return this;
+              },
+            };
+          },
+        };
+      },
+    } as unknown as Parameters<typeof readJournal>[0];
     gate.rehearsal!.eligible = () => rehearsalEligible(client);
     gate.rehearsal!.journal = () => readJournal(client);
     assert.equal((await run({ id: slots[0] })).ok, failure === "none");
@@ -617,7 +692,8 @@ test("journal reads are scoped to Henry and authorization failures stop dispatch
         ["owner_cost_valuations", "cost_component", "henry_text"],
         ["owner_cost_valuations", "recognition_mode", "journal_recognized"],
         ["account_authority_classifications", "user_id", participant],
-      ]) assert.ok(queries.some(q => JSON.stringify(q) === JSON.stringify(query)));
+      ])
+        assert.ok(queries.some((q) => JSON.stringify(q) === JSON.stringify(query)));
     }
   }
 });
@@ -627,10 +703,12 @@ test("unresolved, drifted or unconfirmed supplier outcomes close the rehearsal",
     const { run, gate, journal, trace } = rehearsalFixture();
     const rpc = gate.rpc;
     gate.rpc = async (name, args) => {
-      if (failure === "settlement" && name === "henry_finish") throw Error("unknown");
+      if (failure === "settlement" && name === "henry_settle") throw Error("unknown");
       const value = await rpc(name, args);
-      if (args.p_submit && failure === "terms") journal.operations[0].creation_evidence.input_rate = 1;
-      if (args.p_submit && failure === "mode") journal.operations[0].financial_environment = "live";
+      if (args.p_phase === "reserve" && failure === "terms")
+        journal.operations[0].creation_evidence.input_rate = 1;
+      if (args.p_phase === "reserve" && failure === "mode")
+        journal.operations[0].financial_environment = "live";
       return value;
     };
     if (failure === "timeout")
@@ -663,6 +741,193 @@ test("rehearsal denies wrong actor, deployment, budget, closed window and bypass
     if (reason === "window") gate.rehearsal!.open = () => false;
     if (reason === "missing") delete gate.rehearsal;
     assert.equal((await run({ id: slots[0] })).ok, false);
+    assert.equal(trace.length, 0);
+  }
+});
+
+test("caller and environment cannot select a model, quote, role or tier", async () => {
+  const { gate, run, response, ledger } = fixture();
+  const originalModel = process.env.HENRY_MODEL;
+  process.env.HENRY_MODEL = "override";
+  let seen = false;
+  gate.send = async (body) => {
+    const b = JSON.parse(body);
+    assert.equal(b.model, model.model);
+    assert.equal(b.reasoning.effort, "none");
+    assert.equal(b.max_output_tokens, 512);
+    assert.equal(b.service_tier, "default");
+    assert.deepEqual(b.prompt_cache_options,{mode:"explicit"});
+    assert.ok(!body.includes("prompt_cache_breakpoint"));
+    seen = true;
+    return response(original);
+  };
+  try {
+    assert.ok((await run({ model: "override", tier: "priority", config: { input_rate: 0 } })).ok);
+    assert.ok(seen);
+    assert.equal(ledger.at(-1)?.p_reasoning, 30);
+    assert.equal(ledger.at(-1)?.p_model, model.response_model);
+  } finally {
+    if (originalModel === undefined) delete process.env.HENRY_MODEL;
+    else process.env.HENRY_MODEL = originalModel;
+  }
+});
+test("status fails closed on missing or unsupported bindings and hides finances", async () => {
+  for (const patch of [
+    { version: "" },
+    { tier: "flex" },
+    { mode: "demo" },
+    { provider: "other" },
+    { input_rate: 1 },
+    { output_limit: 513 },
+    { contract: "unknown" },
+  ]) {
+    const { gate, run } = fixture();
+    gate.rpc = async () => ({
+      available: true,
+      config: { ...model, actor: user, budget: gate.budget, ...patch },
+    });
+    const r = await run({ action: "status" });
+    assert.equal(r.status, 503);
+    assert.deepEqual(await r.json(), { available: false, state: "unavailable" });
+  }
+});
+test("retirement, credentials, project, quota and server errors have private classifications only", async () => {
+  for (const [status, code] of [
+    [404, "model_unavailable"],
+    [401, "invalid_credentials"],
+    [403, "project_denied"],
+    [429, "rate_limited"],
+    [400, "incompatible_request"],
+    [500, "provider_error"],
+  ] as const) {
+    const { gate, run, ledger } = fixture();
+    const reports: string[] = [];
+    gate.report = (c) => reports.push(c);
+    gate.send = async () =>
+      Response.json(
+        { message: "private diagnostic" },
+        { status, headers: { "x-request-id": "req_fixture" } },
+      );
+    const r = await run();
+    assert.deepEqual(await r.json(), { available: false, state: "temporary" });
+    assert.deepEqual(reports, [code]);
+    assert.equal(ledger.at(-1)?.p_request_id, "req_fixture");
+    assert.equal(ledger.at(-1)?.p_diagnostic, code);
+    assert.equal(ledger.at(-1)?.p_input, null);
+    assert.doesNotMatch(JSON.stringify(ledger), /private diagnostic/);
+  }
+});
+test("v1 incident survives version transitions and blocks the nine unused slots", () => {
+  const journal: Journal = {
+    operations: [
+      {
+        operation_id: slots[0],
+        financial_environment: "test",
+        runtime_environment: "development",
+        originating_tool: "henry",
+        creation_evidence: {
+          schema: "henry.guide.v1",
+          actor: participant,
+          owner: true,
+          ceiling: 5120,
+          input_rate: 250000,
+          cached_rate: 25000,
+          output_rate: 2000000,
+        },
+      },
+    ],
+    valuations: [],
+  };
+  assert.equal(slots.length - journal.operations.length, 9);
+  assert.equal(nextTicket(journal, undefined, model), null);
+  const changed = {
+    ...model,
+    version: randomUUID(),
+    input_rate: 200000,
+    output_rate: 1250000,
+    ceiling: 3917,
+  };
+  assert.equal(nextTicket(journal, undefined, changed), null);
+  const reconciled = structuredClone(journal);
+  reconciled.valuations.push({ attempt_id: slots[0], amount_micros: 0 });
+  assert.equal(nextTicket(reconciled, undefined, changed)?.operation, slots[1]);
+  assert.equal(journal.valuations.length, 0);
+});
+
+test("incompatible responses retain usage evidence without authorizing valuation", async () => {
+  for (const [status, patch, expected] of [
+    [500, {}, "provider_error"],
+    [200, { status: "failed" }, "ambiguous_response"],
+    [200,{usage:{input_tokens:100,input_tokens_details:{cached_tokens:0},output_tokens:10,output_tokens_details:{reasoning_tokens:0},total_tokens:110}},"ambiguous_response"],
+    [
+      200,
+      {
+        usage: {
+          input_tokens: 100,
+          input_tokens_details: { cached_tokens: 0, cache_write_tokens: 1 },
+          output_tokens: 10,
+          output_tokens_details: { reasoning_tokens: 0 },
+          total_tokens: 110,
+        },
+      },
+      "ambiguous_response",
+    ],
+    [200, { output: [{ type: ["message"] }] }, "ambiguous_response"],
+    [200, { output: [{ type: "message", content: [{ type: "tool_call" }] }] }, "ambiguous_response"],
+  ] as const) {
+    const { gate, run, audit, journal, response } = rehearsalFixture();
+    gate.send = async () => Response.json({ ...(await response(original).json()), ...patch }, { status });
+    assert.equal((await run({ id: slots[0] })).ok, false);
+    assert.equal(audit.at(-1)?.outcome, expected);
+    assert.equal(audit.at(-1)?.unresolvedMicros, 5120);
+    assert.equal(journal.valuations.length, 0);
+    assert.equal(nextTicket(journal), null);
+  }
+});
+test("only a supervised probe can exercise the unverified version", async () => {
+  const { gate, run, trace } = rehearsalFixture();
+  const rpc = gate.rpc,
+    phases: unknown[] = [];
+  gate.rpc = (name, args) => {
+    if (name === "henry_gate") {
+      if (!args.p_probe) throw Error("Henry verification required");
+      phases.push(args.p_phase);
+    }
+    return rpc(name, args);
+  };
+  assert.equal((await (await run({ action: "status" })).json()).state, "unavailable");
+  assert.ok((await run({ action: "probe", id: slots[0] })).ok);
+  assert.deepEqual(phases, ["status", "reserve", "dispatch"]);
+  assert.equal(trace.length, 1);
+});
+test("a lost dispatch acknowledgement cannot release submitted exposure", async () => {
+  const { gate, run, trace, audit } = rehearsalFixture();
+  const rpc = gate.rpc;
+  gate.rpc = (name, args) => {
+    if (args.p_phase === "dispatch") throw Error("lost acknowledgement");
+    if (name === "henry_settle") throw Error("Henry already dispatched");
+    return rpc(name, args);
+  };
+  assert.equal((await run({ id: slots[0] })).ok, false);
+  assert.equal(audit.at(-1)?.unresolvedMicros, 5120);
+  assert.equal(trace.length, 0);
+});
+test("status exposes only the public category and restricted diagnostics stay fixed", async () => {
+  for (const [error, code, state] of [
+    ["pause", "operating_authority", "temporary"],
+    ["Henry configuration missing", "invalid_model_configuration", "unavailable"],
+    ["Henry entitlement unavailable", "ineligible", "excluded"],
+  ]) {
+    const { gate, run, trace } = rehearsalFixture();
+    const reports: string[] = [];
+    gate.report = (c) => reports.push(c);
+    if (error === "pause") gate.rehearsal!.eligible = async () => false;
+    else
+      gate.rpc = async () => {
+        throw Error(error + " private diagnostic");
+      };
+    assert.deepEqual(await (await run({ action: "status" })).json(), { available: false, state });
+    assert.deepEqual(reports, [code]);
     assert.equal(trace.length, 0);
   }
 });

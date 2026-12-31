@@ -1,3 +1,4 @@
+import type { HenryModel } from "./model";
 import { HENRY_ACTIVITY } from "@forge/shared/henry";
 
 export type Knowledge = {
@@ -134,6 +135,7 @@ export function prepare(
   hints: string[],
   episode: boolean,
   runtime: string,
+  config: HenryModel,
 ) {
   const evidence = retrieve(index, question, previous, screen, hints);
   const history = previous.slice();
@@ -147,11 +149,14 @@ export function prepare(
       evidence,
     });
     const body = JSON.stringify({
-      model: "gpt-5-mini",
+      model: config.model,
       store: false,
-      service_tier: "default",
-      max_output_tokens: 512,
-      reasoning: { effort: "minimal" },
+      service_tier: config.tier,
+      // Strict text v1 supports explicit-only caching with no write breakpoints.
+      // Implicit cache writes have a distinct supplier rate outside these terms.
+      prompt_cache_options: { mode: "explicit" },
+      max_output_tokens: config.output_limit,
+      reasoning: { effort: config.effort },
       instructions,
       input,
       text: {
@@ -172,7 +177,7 @@ export function prepare(
         },
       },
     });
-    if (Buffer.byteLength(body) <= 12000) return { body, evidence };
+    if (Buffer.byteLength(body) <= Math.min(12000, config.input_limit - 4384)) return { body, evidence };
     if (evidence.length > 3) evidence.pop();
     else if (history.length) history.shift();
     else return null;

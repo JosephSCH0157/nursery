@@ -472,7 +472,7 @@ test("Henry isolates chat and drafts on workspace changes, sign-out and late ans
   const delayed = new Promise<void>(resolve=>{finish=resolve;});
   await page.route("**/api/henry",async route=>{
     const data=route.request().postDataJSON();
-    if(data.action==="status") return route.fulfill({json:{available:true}});
+    if(data.action==="status") return route.fulfill({json:{available:true,verified:true}});
     asks++;
     submitted.push(data.previous);
     await delayed;
@@ -540,7 +540,7 @@ test("Henry converses about known topics, retains only AI questions and rejects 
   const waiting=new Promise<void>(resolve=>{release=resolve;});
   await page.route("**/api/henry",async route=>{
     const data=route.request().postDataJSON();
-    if(data.action==="status") return route.fulfill({json:{available:true}});
+    if(data.action==="status") return route.fulfill({json:{available:true,verified:true}});
     submissions.push(data.previous);
     if(submissions.length===2) await waiting;
     return route.fulfill({json:{text:submissions.length===1?"Original conversational explanation":"Stale reply"}});
@@ -567,4 +567,30 @@ test("Henry converses about known topics, retains only AI questions and rejects 
   await expect(page.locator(".henry-panel")).not.toContainText("Stale reply");
   await page.getByRole("button",{name:"Clear chat"}).click();
   await expect(input).toHaveValue("");
+});
+
+test("Henry separates financial eligibility from verified availability and keeps help local", async({page,baseURL})=>{
+  await fixture(page,baseURL!);
+  let status:Record<string,unknown>={};
+  let submissions=0;
+  await page.route("**/api/henry",route=>{
+    if(route.request().postDataJSON().action!=="status")submissions++;
+    return route.fulfill({status:status.available?200:503,json:status});
+  });
+  for(const [state,label] of [
+    ["temporary","AI temporarily unavailable"],["unavailable","AI unavailable"],
+    ["excluded","AI not included or unavailable for this account"],["local","Local help available"],
+    ["unverified","AI temporarily unavailable"]
+  ]){
+    status=state==="unverified"?{available:true}:{available:false,state};
+    await page.goto("/app/settings?workspace_id="+first);
+    await page.getByLabel("Open Henry").click();
+    const input=page.getByPlaceholder("Ask Henry");
+    if(!await input.isVisible()) await page.locator(".henry-panel__chat-header button").click();
+    await expect(page.locator(".henry-panel")).toContainText(label);
+    await input.fill("Who wrote this program?");
+    await input.press("Enter");
+    await expect(page.locator(".henry-panel__chat-log")).toContainText("Black Anvil");
+  }
+  expect(submissions).toBe(0);
 });

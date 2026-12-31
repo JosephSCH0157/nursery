@@ -71,8 +71,11 @@ async function askService(userId: string, context: ReturnType<typeof buildHenryC
       episode: context.workpieceId, screen: context.surface, ...question }),
   });
   if (response.status === 400) return { blocked: true };
-  if (!response.ok) return null;
-  return await response.json() as { available?: boolean; operation?: string; text?: string; local?: boolean; blocked?: boolean };
+  if (!response.ok) {
+    const failure=await response.json().catch(()=>null);
+    return {available:false,state:typeof failure?.state==="string"?String(failure.state):"temporary"};
+  }
+  return await response.json() as { verified?:boolean; state?:string; available?: boolean; operation?: string; text?: string; local?: boolean; blocked?: boolean };
 }
 
 export function HenryProvider({ children }: { children: ReactNode }) {
@@ -151,6 +154,7 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
   const [actionAnswer, setActionAnswer] = useState<string | null>(null);
   const [showChat, setShowChat] = useState(false);
   const offeredOperation = useRef<string | undefined>(undefined);
+  const [availability,setAvailability]=useState("local");
   const [aiReady, setAiReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
@@ -170,9 +174,10 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
       .then(result => {
         if (controller.signal.aborted) return;
         offeredOperation.current = result?.operation;
-        setAiReady(result?.available === true);
+        setAvailability(result?.state??"temporary");
+        setAiReady(result?.available === true && result.verified === true);
       })
-      .catch(() => { if (!controller.signal.aborted) setAiReady(false); });
+      .catch(() => { if (!controller.signal.aborted) {setAvailability("temporary");setAiReady(false);} });
     return () => controller.abort();
   }, [henryContext, panelOpen, routeContext.workspaceId, showChat, userId, statusRevision]);
   const [chatDraft, setChatDraft] = useState("");
@@ -581,6 +586,7 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
         aiQuestions.current = [...aiQuestions.current, prompt].slice(-2);
       } else {
         setAiReady(false);
+        setAvailability(result?.state??"temporary");
         reply.text = "AI guidance is unavailable. " + reply.text;
       }
     }
@@ -701,6 +707,7 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
               preferences={preferences}
               busy={busy}
               aiReady={aiReady}
+              availability={availability}
               onAskAI={() => void handleSendChat(true)}
               onClear={() => {
                 pending.current?.abort();
