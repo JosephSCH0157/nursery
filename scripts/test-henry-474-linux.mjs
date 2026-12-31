@@ -119,16 +119,28 @@ lanes: for(const lane of ['permissive','restrictive']){
   sql(`insert into tongs.henry_user_preferences(user_id,workspace_id) values('${actor}','${workspace}');
    insert into tongs.henry_events(user_id,workspace_id,event_name,surface) values('${actor}','${workspace}','fixture','test');
    insert into tongs.henry_message_state(user_id,workspace_id,message_id) values('${actor}','${workspace}','test');`);
-  const protectedData=()=>sql(readFileSync('scripts/lib/henry-473-protected.sql','utf8').replace('with protected_rows as (',`with protected_rows as (
-    select 'tongs.henry_terms' as relation,encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.henry_terms t union all`));
-
+  const inspect=name=>sql(readFileSync('scripts/lib/henry-474-'+name+'.sql','utf8'));
+  const protectedData=()=>inspect('protected');
   const verify=await fixture(sql,pg,seedId,seed,oldActor);
   const snapshot=protectedData();
+  assert.match(snapshot,/^[a-f0-9]{64}$/);
+  const deadline=inspect('continuity');
+  assert.match(deadline,/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  // A change to terms alone must stop the protected-data comparison.
+  const changed=sql("begin;update tongs.henry_terms set customer_limit=1;"+
+    readFileSync('scripts/lib/henry-474-protected.sql','utf8')+"rollback;");
+  assert.match(changed,/^[a-f0-9]{64}$/);
+  assert.notEqual(changed,snapshot);
   js(DATABASE_INSTALL_FILES,{config,files:files.slice(-1)});
   js(DATABASE_NORMAL_CLI,{password});
   assert.deepEqual(versions(),files.map(f=>f.name.slice(0,14)));
   const after=capture(sql);
   assert.equal(protectedData(),snapshot);
+  assert.equal(inspect('continuity'),deadline);
+  assert.equal(inspect('post'),'1');
+  const installed=sql("select encode(sha256(convert_to(to_jsonb(statements)::text,'UTF8')),'hex') from supabase_migrations.schema_migrations where version='20261231164803'");
+  console.log('474 installed statements',installed);
+  assert.match(installed,/^[a-f0-9]{64}$/);
   assert.equal(surface(),pre);
   const projection=sql(query);
   assert.equal(projection,'259:1:3:3ce2e8c9cd44e77678cd7fc8884035986f953de5e7fcaf9333495d2ebd17471d');
@@ -151,7 +163,7 @@ lanes: for(const lane of ['permissive','restrictive']){
   await verify();
   console.log(lane,'474 all invariants passed');
   proof.lanes.push({lane,pre,projection,prior:before.contractSha256,catalog:after.contractSha256,
-   delta:databaseSha(JSON.stringify(changes)),changes:changes.length,count:after.objectCount});
+   delta:databaseSha(JSON.stringify(changes)),changes:changes.length,count:after.objectCount,priorCount:before.objectCount,protectedUnchanged:true,continuity:true,legacySettlement:true,postVerified:true});
  }catch(e){
   console.error((e.stderr?.toString()||e.stack||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
   process.exitCode=1;break lanes;
@@ -329,5 +341,11 @@ async function fixture(sql,pg,seedId,seed,oldActor){
  deny(gate(first,z,'reserve',false));assert.equal(state(original),'submission_unknown');assert.equal(amount(original),'');
  assert.equal(sql(`select count(*) from tongs.owner_cost_operations where owner_operating_budget_id='${held}'`),'1');
  assert.equal(sql('select count(*) from tongs.anvil_terms'),'0');
+ // A separate rolled-back branch proves a verified late legacy receipt is
+ // still priced at v1 rates. The synthetic original stays held throughout the main lane.
+ const legacy=service+`select tongs.henry_finish('${original}','resp_v1_late',1000,100,200,true);
+ select amount_micros from tongs.owner_cost_valuations where attempt_id='${original}';rollback;`;
+ assert.equal(sql(legacy),'628');
+ assert.equal(state(original),'submission_unknown');assert.equal(amount(original),'');
  };
 }
