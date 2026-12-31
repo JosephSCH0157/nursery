@@ -3,6 +3,9 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "paths": {
+      "@forge/shared/device-folders": ["../../packages/shared/device-folders.ts"]
+    },
     "lib": ["dom", "es2021"],
   "allowJs": true,
   "checkJs": false,
