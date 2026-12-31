@@ -60,7 +60,16 @@ function main(){
    assert.equal(realpathSync(child),child);
    assert.ok(!lstatSync(child).isSymbolicLink());
  }
- assert.deepEqual(readdirSync(join(workdir,'supabase/.temp')).sort(),['pooler-url','project-ref']);
+ // The version notifier can write cli-latest even during a read-only query.
+ // It is never used for CLI selection, authentication or target discovery.
+ const temp=join(workdir,'supabase/.temp');
+ const metadata=readdirSync(temp);
+ if(metadata.includes('cli-latest')){
+   const marker=raw(join(temp,'cli-latest'));
+   assert.ok(marker.length<=48);
+   assert.match(marker.toString('utf8'),/^v?\d+\.\d+\.\d+(?:\r?\n)?$/);
+ }
+ assert.deepEqual(metadata.filter(n=>n!=='cli-latest').sort(),['pooler-url','project-ref']);
  const receipt=phase==='observe'?{protectedSha256:null}:checkReceipts({candidate,phase,binding,authorization},{
    load:name=>load(join(dir,name)),
    exists:name=>existsSync(join(dir,name)),

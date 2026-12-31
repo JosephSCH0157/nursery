@@ -1,5 +1,95 @@
 -- Preserve duplicate rows and table boundaries, independent of physical order.
 with protected_rows as (
+  select 'tongs.recording_takes' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.recording_takes t
+  union all
+  select 'tongs.recording_capture_authorities' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.recording_capture_authorities t
+  union all
+  select 'tongs.workspace_grants' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.workspace_grants t
+  union all
+  select 'tongs.owner_cost_operation_links' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.owner_cost_operation_links t
+  union all
+  select 'tongs.supplier_expenses' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.supplier_expenses t
+  union all
+  select 'tongs.openai_supplier_expense_obligation_settlement_events' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.openai_supplier_expense_obligation_settlement_events t
+  union all
+  select 'tongs.openai_supplier_expense_reconciliation_adjustments' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.openai_supplier_expense_reconciliation_adjustments t
+  union all
+  select 'tongs.supplier_recovery_claims' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.supplier_recovery_claims t
+  union all
+  select 'tongs.supplier_recoveries' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.supplier_recoveries t
+  union all
+  select 'tongs.accounting_unmatched_provider_events' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.accounting_unmatched_provider_events t
+  union all
+  select 'tongs.legacy_credit_opening_balances' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.legacy_credit_opening_balances t
+  union all
+  select 'tongs.legacy_supplier_opening_commitments' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.legacy_supplier_opening_commitments t
+  union all
+  select 'tongs.ai_credits' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.ai_credits t
+  union all
+  select 'tongs.ai_credit_corrections' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.ai_credit_corrections t
+  union all
+  select 'tongs.ai_credit_purchases' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.ai_credit_purchases t
+  union all
+  select 'tongs.ai_credit_quotes' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.ai_credit_quotes t
+  union all
+  select 'tongs.ai_credit_quote_usage_components' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.ai_credit_quote_usage_components t
+  union all
+  select 'tongs.ai_credit_unfunded_expenses' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.ai_credit_unfunded_expenses t
+  union all
+  select 'tongs.ai_token_ledger' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.ai_token_ledger t
+  union all
+  select 'tongs.ai_usage_events' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.ai_usage_events t
+  union all
+  select 'tongs.ai_usage_ledger' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.ai_usage_ledger t
+  union all
+  select 'tongs.beta_credit_consumptions' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.beta_credit_consumptions t
+  union all
+  select 'tongs.beta_credit_grants' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.beta_credit_grants t
+  union all
+  select 'tongs.billing_customers' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.billing_customers t
+  union all
+  select 'tongs.billing_events' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.billing_events t
+  union all
+  select 'tongs.billing_one_time_purchases' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.billing_one_time_purchases t
+  union all
+  select 'tongs.customer_deposits' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.customer_deposits t
+  union all
+  select 'tongs.customer_deposit_consumptions' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.customer_deposit_consumptions t
+  union all
+  select 'tongs.customer_deposit_processor_fees' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.customer_deposit_processor_fees t
+  union all
+  select 'tongs.customer_deposit_refunds' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.customer_deposit_refunds t
+  union all
+  select 'tongs.customer_product_availability_revisions' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.customer_product_availability_revisions t
+  union all
+  select 'tongs.customer_subscription_allowance_terms' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.customer_subscription_allowance_terms t
+  union all
+  select 'tongs.plan_credit_grants' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.plan_credit_grants t
+  union all
+  select 'tongs.financial_runtime_environment_revisions' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.financial_runtime_environment_revisions t
+  union all
+  select 'tongs.financial_environment_configuration_revisions' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.financial_environment_configuration_revisions t
+  union all
+  select 'tongs.openai_text_operation_cost_allocations' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.openai_text_operation_cost_allocations t
+  union all
+  select 'tongs.openai_text_test_certification_reservations' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.openai_text_test_certification_reservations t
+  union all
+  select 'tongs.openai_text_test_certification_reservation_events' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.openai_text_test_certification_reservation_events t
+  union all
+  select 'tongs.openai_text_test_certification_settlements' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.openai_text_test_certification_settlements t
+  union all
+  select 'tongs.openai_text_test_certification_operations' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.openai_text_test_certification_operations t
+  union all
+  select 'tongs.openai_text_test_certification_expenses' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.openai_text_test_certification_expenses t
+  union all
+  select 'tongs.openai_text_usage_evidence' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.openai_text_usage_evidence t
+  union all
+  select 'tongs.test_funding_reservations' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.test_funding_reservations t
+  union all
+  select 'tongs.test_funding_reservation_events' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.test_funding_reservation_events t
+  union all
+  select 'tongs.test_paid_execution_settlements' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.test_paid_execution_settlements t
+  union all
   select 'tongs.henry_terms' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.henry_terms t
   union all
   select 'tongs.owner_operating_budget_consumptions' as relation, encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') as digest from tongs.owner_operating_budget_consumptions t

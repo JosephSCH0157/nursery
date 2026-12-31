@@ -109,11 +109,23 @@ test('real PowerShell dispatch control flow with offline transports',()=>{
  const result=execFileSync('pwsh',['-NoProfile','-File','scripts/test-henry-474-wrapper.ps1'],{encoding:'utf8'});
  assert.match(result,/474 wrapper passed/);
 });
+test('a consumed claim can be inspected after expiry but can never dispatch again',()=>{
+ const f=fixture();
+ f.call('preflight');
+ f.call('consume');
+ const saved=Date.now;
+ try{
+   Date.now=()=>saved()+86400001;
+   assert.throws(()=>f.call('consume'));
+   assert.equal(f.call('verify').protectedSha256,binding);
+   f.call('confirm');
+ }finally{Date.now=saved;}
+});
 test('every protected predecessor relation and original policy assertion is retained',()=>{
  const previous=readFileSync('scripts/lib/henry-473-protected.sql','utf8').replaceAll('\r','');
  const current=readFileSync('scripts/lib/henry-474-protected.sql','utf8').replaceAll('\r','');
  assert.ok(current.endsWith(previous.split('with protected_rows as (\n')[1]));
- for(const name of ['henry_terms','owner_cost_provider_attempts','owner_cost_valuations','account_admissions','storage.objects','recording_sessions','ai_credit_reservation_events'])assert.ok(current.includes(name));
+ for(const name of ['henry_terms','owner_cost_provider_attempts','owner_cost_valuations','account_admissions','storage.objects','recording_sessions','recording_takes','recording_capture_authorities','workspace_grants','owner_cost_operation_links','supplier_expenses','openai_supplier_expense_obligation_settlement_events','openai_supplier_expense_reconciliation_adjustments','supplier_recovery_claims','supplier_recoveries','accounting_unmatched_provider_events','legacy_credit_opening_balances','legacy_supplier_opening_commitments','ai_credits','ai_credit_corrections','ai_credit_purchases','ai_credit_quotes','ai_credit_quote_usage_components','ai_credit_unfunded_expenses','ai_token_ledger','ai_usage_events','ai_usage_ledger','beta_credit_consumptions','beta_credit_grants','billing_customers','billing_events','billing_one_time_purchases','customer_deposits','customer_deposit_consumptions','customer_deposit_processor_fees','customer_deposit_refunds','customer_product_availability_revisions','customer_subscription_allowance_terms','plan_credit_grants','financial_runtime_environment_revisions','financial_environment_configuration_revisions','openai_text_operation_cost_allocations','openai_text_test_certification_reservations','openai_text_test_certification_reservation_events','openai_text_test_certification_settlements','openai_text_test_certification_operations','openai_text_test_certification_expenses','openai_text_usage_evidence','test_funding_reservations','test_funding_reservation_events','test_paid_execution_settlements','ai_credit_reservation_events'])assert.ok(current.includes(name));
  const ps=readFileSync('scripts/invoke-henry-474-release.ps1','utf8');
  assert.equal(ps.match(/'--yes'/g)?.length,1);
  assert.ok(ps.includes('henry-473-surface.sql'));

@@ -126,6 +126,9 @@ function Invoke-Henry474Sequence {
   if($Action -ne 'PostVerify'){
     Test-Henry474State 473 ($Action -ne 'Observe')
   }
+  if($Action -eq 'Observe'){
+    Read-Henry474Gate 'observe' | Out-Null
+  }
   if($Action -eq 'Preflight'){
     Read-Henry474Gate 'preflight' | Out-Null
   }
