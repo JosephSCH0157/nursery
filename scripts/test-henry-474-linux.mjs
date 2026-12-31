@@ -140,7 +140,7 @@ lanes: for(const lane of ['permissive','restrictive']){
   assert.equal(inspect('post'),'1');
   const installed=sql("select encode(sha256(convert_to(to_jsonb(statements)::text,'UTF8')),'hex') from supabase_migrations.schema_migrations where version='20261231164803'");
   console.log('474 installed statements',installed);
-  assert.match(installed,/^[a-f0-9]{64}$/);
+  assert.equal(installed,'707cc910f7db275f406d447f493e1221dcf8ea97b64aa9a97d76f5c1c8a88de7');
   assert.equal(surface(),pre);
   const projection=sql(query);
   assert.equal(projection,'259:1:3:3ce2e8c9cd44e77678cd7fc8884035986f953de5e7fcaf9333495d2ebd17471d');
@@ -163,7 +163,7 @@ lanes: for(const lane of ['permissive','restrictive']){
   await verify();
   console.log(lane,'474 all invariants passed');
   proof.lanes.push({lane,pre,projection,prior:before.contractSha256,catalog:after.contractSha256,
-   delta:databaseSha(JSON.stringify(changes)),changes:changes.length,count:after.objectCount,priorCount:before.objectCount,protectedUnchanged:true,continuity:true,legacySettlement:true,postVerified:true});
+   delta:databaseSha(JSON.stringify(changes)),changes:changes.length,count:after.objectCount,priorCount:before.objectCount,installed,protectedUnchanged:true,continuity:true,legacySettlement:true,postVerified:true});
  }catch(e){
   console.error((e.stderr?.toString()||e.stack||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
   process.exitCode=1;break lanes;

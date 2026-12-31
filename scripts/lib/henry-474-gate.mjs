@@ -34,7 +34,8 @@ export const laneProof=lane=>({
   prior:'0b5ea58e24d2f61b509a867831861fdfcbc806f26ebc74ab87a2384fbb662965',
   catalog:'0b859a63615b5c35fead6d5cfed41fe1dad03a975cdb3e347b90c61a364fe7a0',
   delta:'2f80858082953a2898c9e4586bf915cd1bd0b49cf72c55260dd4fc8307af8a90',
-  changes:68,count:17453,removedVerified:4,priorCount:17388,protectedUnchanged:true,
+  changes:68,count:17453,removedVerified:4,priorCount:17388,
+  installed:'707cc910f7db275f406d447f493e1221dcf8ea97b64aa9a97d76f5c1c8a88de7',protectedUnchanged:true,
   continuity:true,legacySettlement:true,postVerified:true
 });
 

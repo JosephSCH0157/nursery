@@ -182,6 +182,8 @@ jobs:
           ./scripts/test-supabase-lineage-guard.ps1
       - name: Verify Henry 473 authorization refusals without credentials
         run: node --test scripts/test-henry-473-release.mjs
+      - name: Verify Henry 474 one-use migration controls offline
+        run: node --test scripts/test-henry-474-release.mjs
       - name: Verify disposable CI database setup contract
         run: node --test scripts/tests/disposable-ci-database.test.mjs
       - name: Verify exact-version Storage deployment policies

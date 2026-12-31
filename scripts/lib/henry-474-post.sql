@@ -7,7 +7,8 @@ with private_tables as (
  and proname in ('henry_authorize','henry_finish_legacy','henry_finish','henry_gate','henry_settle','henry_guard_decision')
 )
 select (exists(select from supabase_migrations.schema_migrations where version='20261231164803'
-  and name='henry_governed_model_configuration' and cardinality(statements)>0)
+  and name='henry_governed_model_configuration' and cardinality(statements)>0
+  and encode(sha256(convert_to(to_jsonb(statements)::text,'UTF8')),'hex')='707cc910f7db275f406d447f493e1221dcf8ea97b64aa9a97d76f5c1c8a88de7')
  and not exists(select from tongs.henry_model_versions)
  and not exists(select from tongs.henry_model_decisions)
  and (select count(*)=3 and bool_and(relowner='postgres'::regrole and relrowsecurity and relforcerowsecurity)

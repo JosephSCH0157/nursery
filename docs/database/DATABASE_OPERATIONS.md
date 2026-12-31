@@ -88,6 +88,9 @@ Run the certification in sections 5 and 6 before review. Do not amend an already
 
 ## 3. Apply a shared-tail migration
 
+For Henry 474 use only the [474 entrypoint and evidence procedure](HENRY_474_EXECUTION.md).
+Registration authorizes no hosted writes. The single-use owner decision is pending.
+
 The [Henry 473 entrypoint](HENRY_473_RELEASE.md) is registered for targeted
 certification only. Hosted authority remains pending a separate exact owner decision.
 
@@ -894,6 +897,17 @@ versions and the pinned 468-source inventory; legacy 446/448/449 contracts retai
 their original execution sets and cannot accept this later scope implicitly.
 
 ## 6. Test an existing historical-database upgrade
+
+### Henry 474 targeted candidate (2026-12-31)
+
+Use `scripts/invoke-henry-474-release.ps1 -Stage 474` on the exact
+development candidate. Observe uses read-only linked historical-v1 inspection
+through 473, without recovery or authorization consumption. The
+[474-only proposed amendment](HENRY_474_EXECUTION.md) specifies the fresh
+Dashboard v1 evidence, independent receipts, exclusive execution lock,
+Preflight, Apply, mandatory automatic verification and read-only PostVerify.
+Do not reuse 473 authority, bypass this entrypoint or retry dispatch.
+Sections 9–12 and the production release hold remain in force.
 
 ### Henry 473 targeted candidate (2026-12-31)
 
