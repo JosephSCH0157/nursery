@@ -32516,7 +32516,7 @@ var init_script_doc = __esm({
   }
 });
 
-// ../../packages/shared/dist/device-folders.js
+// ../../packages/shared/device-folders.ts
 function currentFolderWorkspace() {
   const query = new URLSearchParams(location.search);
   const ids = [
@@ -32530,8 +32530,7 @@ function currentFolderWorkspace() {
 }
 function folderScope(userId, workspaceId, create = false) {
   try {
-    if (!userId || !workspaceId || workspaceId === "default")
-      return null;
+    if (!userId || !workspaceId || workspaceId === "default") return null;
     let device = localStorage.getItem(DEVICE);
     if (!device && create) {
       device = crypto.randomUUID();
@@ -32554,23 +32553,19 @@ function validBinding(scope, role, side, key) {
 }
 function readDeviceRegistry(scope) {
   const raw = localStorage.getItem(registryKey(scope));
-  if (!raw)
-    return null;
+  if (!raw) return null;
   const record = JSON.parse(raw);
   if (record.workspaceId !== scope.workspaceId || !Array.isArray(record.mounts) || new Set(record.mounts.map((m) => m.role)).size !== record.mounts.length || record.mounts.some((m) => ["local", "mirror"].some((side) => {
     const key = m[side]?.vaultKey;
     return key !== void 0 && (typeof key !== "string" || !validBinding(scope, m.role, side, key));
-  })))
-    throw new Error("Verify device folders for this workspace.");
+  }))) throw new Error("Verify device folders for this workspace.");
   return record;
 }
 function selectedFolder(scope, role) {
   const entry = readDeviceRegistry(scope)?.mounts.find((m) => m.role === role);
-  if (!entry)
-    return null;
+  if (!entry) return null;
   const side = entry.target === "local" ? "local" : entry.target === "tongs_cloud" && entry.mirror?.enabled ? "mirror" : null;
-  if (!side || !entry[side]?.vaultKey)
-    return null;
+  if (!side || !entry[side]?.vaultKey) return null;
   return { side, key: entry[side].vaultKey, hint: entry[side].hint };
 }
 function clientFor(runtime) {
@@ -32589,8 +32584,7 @@ async function authorizedScope(workspaceId, runtime, expectedUser, create = fals
     throw new Error("Workspace access changed. Reopen your device settings.");
   }
   const scope = folderScope(userId, workspaceId, create);
-  if (!scope)
-    throw new Error("No device folders configured.");
+  if (!scope) throw new Error("No device folders configured.");
   return scope;
 }
 async function confirmFolder(scope, role, key, runtime) {
@@ -32616,15 +32610,13 @@ async function resolveFolder(scope, role, key, runtime) {
   await confirmFolder(scope, role, key, runtime);
   const db = await openDb();
   try {
-    if (selectedFolder(scope, role)?.key !== key || scope.workspaceId !== currentFolderWorkspace())
-      return null;
+    if (selectedFolder(scope, role)?.key !== key || scope.workspaceId !== currentFolderWorkspace()) return null;
     const record = await new Promise((resolve, reject) => {
       const request = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(key);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    if (!record || record.key !== key)
-      return null;
+    if (!record || record.key !== key) return null;
     await confirmFolder(scope, role, key, runtime);
     return record.handle;
   } finally {
@@ -32633,7 +32625,7 @@ async function resolveFolder(scope, role, key, runtime) {
 }
 var DEVICE, REGISTRY, DB_NAME, STORE_NAME, DB_VERSION;
 var init_device_folders = __esm({
-  "../../packages/shared/dist/device-folders.js"() {
+  "../../packages/shared/device-folders.ts"() {
     "use strict";
     DEVICE = "forge_folder_device_v1";
     REGISTRY = "forge_mount_registry_v3:";
