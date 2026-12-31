@@ -1,0 +1,36 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #14171a; color: #f7f2e7; font: 1.06rem/1.65 system-ui, sans-serif; }
+header, main, footer { width: min(1100px, 89%); margin: auto; }
+header, footer, footer nav, .brand { display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; }
+header, footer { justify-content: space-between; padding: 1.35rem 0; }
+header, .hero { border-bottom: 1px solid #424448; }
+.brand { color: inherit; text-decoration: none; gap: .6rem; font-weight: 750; }
+a, em, small { color: #ffb271; }
+a { text-underline-offset: .22em; overflow-wrap: anywhere; }
+a:hover { color: white; }
+:focus-visible { outline: 3px solid #f9cd78; outline-offset: 4px; }
+.skip { position: absolute; top: -10rem; background: #14171a; }
+.skip:focus { top: 0; }
+.hero { padding: clamp(2rem,6vw,5rem) 0; }
+small { font: bold .8rem/1.6 ui-monospace, monospace; text-transform: uppercase; letter-spacing: .08em; }
+h1 { font: 500 clamp(2.65rem,7vw,5.7rem)/1.04 Georgia, serif; letter-spacing: -.045em; margin: .35em 0; max-width: 18ch; }
+h2 { font-size: 1.4rem; line-height: 1.3; margin: 0 0 .6em; }
+p { color: #d2d5d7; margin: 0 0 1em; max-width: 70ch; }
+.hero p { font-size: 1.2rem; max-width: 58ch; margin: 0; }
+.home { background: radial-gradient(ellipse at 90% 55%, #43291e 0%, transparent 54%); }
+.cta { display: inline-block; background: #ffb271; color: #1a1612; border-radius: .45rem; padding: .7em 1.35em; font-weight: 700; text-decoration: none; margin-top: 1.7rem; }
+.cta:hover { background: #ffce9d; color: #14171a; }
+.layout, .steps { display: grid; gap: 5%; padding: 3rem 0; }
+.layout { grid-template-columns: 26% minmax(0,1fr); }
+.layout nav { display: grid; gap: .6rem; font-size: .93rem; align-self: start; }
+section { scroll-margin-top: 2rem; }
+article section { padding-bottom: 1.7rem; }
+.steps { grid-template-columns: repeat(3,1fr); }
+.steps h2 { margin-top: .7rem; }
+.note { background: #22272b; padding: clamp(1rem,4vw,2.5rem); border-left: 3px solid #ffb271; }
+footer { border-top: 1px solid #424448; margin-top: 3rem; color: #c0c4c6; font-size: .92rem; }
+@media (max-width: 760px) {
+  .layout, .steps { grid-template-columns: 1fr; gap: 2rem; padding: 2rem 0; }
+  header, footer nav { gap: .8rem; font-size: .92rem; }
+  .brand img { width: 28px; height: 28px; }
+}

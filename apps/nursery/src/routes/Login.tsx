@@ -320,6 +320,7 @@ export default function Login() {
 
           <p className="forge-login-card__footer">
             Need beta access? <a href="/beta/index.html">Apply for beta</a>.
+            <br /><a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a>
           </p>
         </div>
       </section>

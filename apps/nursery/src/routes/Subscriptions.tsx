@@ -1466,6 +1466,7 @@ export default function SubscriptionsRoute() {
                   <strong>YouTube connection</strong>
                   <YoutubeChannels key={user.id} ownerId={user.id} />
                   <p>Connecting a channel does not grant workspace access or publish content.</p>
+                  <p>By connecting, you agree to the <a href="/privacy">Privacy Policy</a>, <a href="/terms">Terms of Service</a> and <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>.</p>
                   <button type="button" disabled={youtubeState === "opening"} onClick={() => void connectYoutube()}>
                     {youtubeState === "opening" ? "Opening Google…" : "Connect a YouTube channel"}
                   </button>
