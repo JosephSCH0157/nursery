@@ -527,7 +527,7 @@ export default function HammerProjectLibrary(props: HammerProjectLibraryProps): 
           </div>
           <h2 className="hammer-project-library__title">Project Library</h2>
           <div className="hammer-project-library__summary">
-            {new URLSearchParams(window.location.search).get("action") === "import"
+            {typeof window !== "undefined" && new URLSearchParams(window.location.search).get("action") === "import"
               ? "Choose Import recording to start editing a file from this device."
               : "Resume an edit from Tongs or import a recording."}
           </div>

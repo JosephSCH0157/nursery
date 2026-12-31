@@ -76,7 +76,7 @@ export default function HearthEpisodesMode({
         </p>
       </header>
       <div className="hs-home-actions">
-        <button type="button" autoFocus={new URLSearchParams(window.location.search).get("action") === "new"} onClick={() => void startFromScratch()} disabled={isForging}>
+        <button type="button" autoFocus={typeof window !== "undefined" && new URLSearchParams(window.location.search).get("action") === "new"} onClick={() => void startFromScratch()} disabled={isForging}>
           New episode
         </button>
         <button type="button" onClick={() => void onCreateDraft()}>

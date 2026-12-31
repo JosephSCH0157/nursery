@@ -854,7 +854,7 @@ export default function App(props: BarstockAppProps = {}) {
                     aria-label="Spark text"
                     value={body}
                     onChange={(event) => setBody(event.target.value)}
-                    autoFocus={window.location.pathname.endsWith("/sparks/new")}
+                    autoFocus={typeof window !== "undefined" && window.location.pathname.endsWith("/sparks/new")}
                     placeholder="Type here… try #tags if you want."
                     rows={16}
                     className="barstock-mobile-textarea"
