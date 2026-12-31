@@ -155,15 +155,19 @@ function AccountUsage({lane}: {lane: AiLane}) {
   const [error, setError] = React.useState(false);
   const [usagePeriods, setUsagePeriods] = React.useState<ReturnType<typeof summarizePeriod>[] | null>([]);
 
+  const usageScope = React.useRef<AbortController | null>(null);
   const refresh = React.useCallback(async () => {
+    const signal = usageScope.current?.signal;
+    if (!signal || signal.aborted) return;
     setLoading(true);
     setError(false);
     try {
       const {data, error} = await supabase.auth.getSession();
+      if (signal.aborted) return;
       const token = data.session?.access_token;
       if (error || !token) throw new Error();
       const response = await fetch(`/api/hearth/cost-audit?lane=${encodeURIComponent(lane)}`, {
-        headers: { authorization: `Bearer ${token}` },
+        signal, headers: { authorization: `Bearer ${token}` },
       });
       const payload = await response.json();
       if (!response.ok || !Array.isArray(payload?.rows)) throw new Error();
@@ -173,7 +177,7 @@ function AccountUsage({lane}: {lane: AiLane}) {
       setCostAuditRows([]);
     }
     try {
-      if (!byo) return;
+      if (!byo || signal.aborted) return;
       const client = supabase.schema("tongs");
       setUsagePeriods(await Promise.all([1,7].map(async days => {
         const args = {p_days:days, p_lane:lane};
@@ -187,11 +191,16 @@ function AccountUsage({lane}: {lane: AiLane}) {
     } catch {
       setUsagePeriods(null);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [lane, byo]);
 
-  React.useEffect(() => { void refresh(); }, [refresh]);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    usageScope.current = controller;
+    void refresh();
+    return () => controller.abort();
+  }, [refresh]);
 
   const totals = summarizePeriod("", costAuditRows, []);
 
