@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { randomUUID } from "node:crypto";
 import { createHearthAiHandler } from "../server/hearth/create-hearth-ai-handler";
 import { HEARTH_AI_ROUTES } from "../../hearth/src/lib/hearth-ai-runtime-contract";
 import type { HearthRuntimeConfig } from "../server/hearth/hearth-runtime-config";
@@ -14,7 +15,7 @@ function config(overrides: Partial<HearthRuntimeConfig> = {}): HearthRuntimeConf
 const status={provider:"openai",provider_account_id:"account",key_label:"Own key",key_version:1,validation_mode:"lazy",status:"active",connected:true,created_at:"2026-01-01",updated_at:"2026-01-01"};
 for (const [route,method,rpc,body] of [
   [HEARTH_AI_ROUTES.aiKeysStatus,"GET","get_my_ai_key_status",undefined],
-  [HEARTH_AI_ROUTES.aiKeysConnect,"POST","connect_user_ai_key",{provider:"openai",api_key:"sk-synthetic-abcdefghijklmnopqrstuvwxyz",user_id:"foreign-user",key_label:"Own key"}],
+  [HEARTH_AI_ROUTES.aiKeysConnect,"POST","connect_user_ai_key",{provider:"openai",api_key:`sk-synthetic-${randomUUID()}`,user_id:"foreign-user",key_label:"Own key"}],
   [HEARTH_AI_ROUTES.aiKeysDisconnect,"POST","disconnect_user_ai_key",{provider:"openai",user_id:"foreign-user"}],
 ] as const) {
   for (const rpcKey of ["synthetic-public-key","synthetic-service-key"]) {
