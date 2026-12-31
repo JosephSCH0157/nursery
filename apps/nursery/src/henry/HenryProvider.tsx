@@ -61,7 +61,7 @@ function deriveLocalSubtitle(pathname: string): string {
 }
 
 async function askService(userId: string, context: ReturnType<typeof buildHenryContext>,
-  signal: AbortSignal, question?: { id: string; question: string; previous: string[] }) {
+  signal: AbortSignal, question?: { id: string; question: string; previous: string[]; activity: string[] }) {
   const { data: { session } } = await supabase.auth.getSession();
   if (session?.user.id !== userId || signal.aborted) return null;
   const response = await fetch("/api/henry", {
@@ -70,8 +70,9 @@ async function askService(userId: string, context: ReturnType<typeof buildHenryC
     body: JSON.stringify({ action: question ? "ask" : "status", workspace: context.workspaceId,
       episode: context.workpieceId, screen: context.surface, ...question }),
   });
+  if (response.status === 400) return { blocked: true };
   if (!response.ok) return null;
-  return await response.json() as { available?: boolean; text?: string };
+  return await response.json() as { available?: boolean; text?: string; local?: boolean; blocked?: boolean };
 }
 
 export function HenryProvider({ children }: { children: ReactNode }) {
@@ -94,7 +95,7 @@ export function HenryProvider({ children }: { children: ReactNode }) {
   const episodeId = useOptionalEpisodeWorkspace()?.episode.episodeId;
   const visible = canRenderHenry && userId !== undefined;
   // Only remount the disposable assistant. Never reset a recorder or editor.
-  const scope = JSON.stringify([userId, route.workspaceId, route.workpieceId ?? episodeId,
+  const scope = JSON.stringify([userId, route.workspaceId, route.workpieceId, episodeId,
     route.hasInvalidWorkspaceId || route.hasInvalidWorkpieceId ? location.search : null]);
   return (
     <HenrySettings.Provider value={visible ? { workspace: route.workspaceId, open: () => open.current?.() } : null}>
@@ -152,7 +153,15 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
   const [aiReady, setAiReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
-  useLayoutEffect(() => () => pending.current?.abort(), []);
+  const [statusRevision, refreshStatus] = useState(0);
+  useLayoutEffect(() => {
+    if (!panelOpen || !showChat) {
+      pending.current?.abort();
+      pending.current = null;
+      setBusy(false);
+    }
+    return () => pending.current?.abort();
+  }, [panelOpen, showChat]);
   useEffect(() => {
     if (!panelOpen || !showChat || !routeContext.workspaceId || !userId) return;
     const controller = new AbortController();
@@ -160,7 +169,7 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
       .then(result => { if (!controller.signal.aborted) setAiReady(result?.available === true); })
       .catch(() => { if (!controller.signal.aborted) setAiReady(false); });
     return () => controller.abort();
-  }, [henryContext, panelOpen, routeContext.workspaceId, showChat, userId]);
+  }, [henryContext, panelOpen, routeContext.workspaceId, showChat, userId, statusRevision]);
   const [chatDraft, setChatDraft] = useState("");
   const [conversation, setConversation] = useState<HenryConversationTurn[]>([]);
   const [observation, setObservation] = useState<HenryObservation | null>(null);
@@ -514,6 +523,19 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
     });
   }
 
+  const liveHints = useRef<() => string[]>(() => []);
+  useLayoutEffect(() => {
+    liveHints.current = () => {
+      const hints: string[] = readHenryActivity(henryContext);
+      if (henryContext.surface === "hearth" && hearthSignal) {
+        if (hearthSignal.hasDraft) hints.push("draft");
+        if (hearthSignal.isApprovedOrReady) hints.push("approved");
+        if (hearthSignal.tagValidationOk === false) hints.push("needsReview");
+      }
+      return [...new Set(hints)].sort();
+    };
+  }, [henryContext, hearthSignal]);
+
   async function handleSendChat(withAi = false): Promise<void> {
     const prompt = chatDraft.trim();
     if (!prompt || pending.current) return;
@@ -525,22 +547,30 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
       suggestion: deterministicSuggestion,
       hearthSignal,
     });
-    // A local answer is always available. Only an explicit AI click may
-    // transmit a question. Keep live state and protected topics local.
-    if (withAi && aiReady && userId && reply.lane !== "user_metered" &&
-        reply.needsGuidance) {
+    // Recall stays local, even if the last question was never shared.
+    const recall = /what (?:did i|was my).*(?:ask|question)|repeat my (?:last|previous)/i.test(prompt);
+    if (withAi && aiReady && userId && reply.lane !== "user_metered" && !recall) {
+      const activity = liveHints.current();
       const controller = new AbortController();
       pending.current = controller;
       setBusy(true);
       const result = await askService(userId, henryContext, controller.signal, {
         id: crypto.randomUUID(), question: prompt,
-        previous: aiQuestions.current,
+        previous: aiQuestions.current, activity,
       }).catch(() => null);
       if (controller.signal.aborted || pending.current !== controller) return;
       pending.current = null;
       setBusy(false);
-      if (typeof result?.text === "string") {
-        reply.text = result.text;
+      if (JSON.stringify(activity) !== JSON.stringify(liveHints.current())) {
+        setActionAnswer("Your screen changed while I was answering. Ask again for the current state.");
+        return;
+      }
+      if (result?.blocked || result?.local) {
+        reply.text = result.text ?? reply.text;
+      } else if (typeof result?.text === "string") {
+        reply.text = "AI · " + result.text;
+        setAiReady(false);
+        refreshStatus(n => n+1);
         aiQuestions.current = [...aiQuestions.current, prompt].slice(-2);
       } else {
         setAiReady(false);

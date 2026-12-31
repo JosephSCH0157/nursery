@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import childProcess from "node:child_process";
+import { generateKnowledge } from "./henry-knowledge.mjs";
 import { configureAnvilWorker } from "./anvil-dev-worker.mjs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import path from "node:path";
@@ -35,5 +36,6 @@ if (process.platform === "win32") {
 }
 
 const viteCliPath = path.join(path.dirname(vitePackageJsonPath), "bin", "vite.js");
+generateKnowledge();
 await configureAnvilWorker();
 await import(pathToFileURL(viteCliPath).href);

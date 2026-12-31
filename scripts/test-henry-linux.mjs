@@ -226,6 +226,9 @@ async function races(sql,pg){
  assert.equal(sql(`select amount_micros from tongs.owner_cost_valuations where attempt_id='${id}'`),'650');
  revise('active',11000);
  reject(winners[0]); const own=attempt(b);sql(own.query);
+ // 11,000 - 650 - 5,120 leaves room for a second reservation. Replaying
+ // the canonical owner's operation must fail independently of either cap.
+ reject(own,/duplicate|replay conflict|submission denied/);
  revise('paused',11000);reject(attempt(b));
  finish(own.id,"'mock2',1000,200,200,true");
  assert.equal(sql(`select amount_micros from tongs.owner_cost_valuations where attempt_id='${own.id}'`),'605');

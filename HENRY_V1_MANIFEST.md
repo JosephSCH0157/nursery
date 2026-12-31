@@ -26,8 +26,10 @@ Intended enforcement must stop additional billable AI work when the applicable
 allowance is exhausted while preserving deterministic orientation and other
 non-AI functionality. Forge funding is bounded and accountable.
 
-The [Henry implementation record](docs/ops/HENRY_READINESS.md) distinguishes
-the local candidate, isolated verification and remaining hosted requirements.
+The [conversational Henry review](docs/ops/HENRY_CONVERSATIONAL_REVIEW.md)
+describes the current development candidate, isolated verification and
+remaining hosted requirements. The [original guide record](docs/ops/HENRY_READINESS.md)
+documents the earlier implementation.
 
 ## Non-goals
 - No autonomous task execution

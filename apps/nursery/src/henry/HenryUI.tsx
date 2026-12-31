@@ -139,7 +139,7 @@ export function HenryPanel(props: HenryPanelProps) {
           <div className="henry-panel__chat">
             <p>Send uses local guidance. Changing tools, accounts, workspaces or episodes clears this chat.</p>
             <p role="status">{props.aiReady
-              ? "AI available · Ask AI shares this question, up to two previous AI questions and the tool name with OpenAI. Send keeps questions local. Leave out private details."
+              ? "AI available · Ask AI shares your question, up to two previous AI questions, the tool and limited status hints (role, episode selected and activity) with OpenAI. Send stays local. Leave out private details."
               : "AI unavailable · Local guidance still works."}</p>
             <button type="button" onClick={props.onClear}>Clear chat</button>
             <div ref={log} className="henry-panel__chat-log" aria-live="polite">

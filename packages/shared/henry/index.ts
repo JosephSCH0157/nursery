@@ -69,4 +69,4 @@ export interface HenryContext {
   workspaceResolutionState: "ready" | "resolving" | "missing";
 }
 
-export * from "./contract";
+export * from "./contract.js";

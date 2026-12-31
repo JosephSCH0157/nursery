@@ -532,3 +532,39 @@ test("Henry isolates chat and drafts on workspace changes, sign-out and late ans
   await expect(page.getByRole("button",{name:"Ask AI",exact:true})).toHaveCount(0);
   expect(asks).toBe(1);
 });
+
+test("Henry converses about known topics, retains only AI questions and rejects stale hints",async({page,baseURL})=>{
+  await fixture(page,baseURL!);
+  const submissions: string[][]=[];
+  let release!:()=>void;
+  const waiting=new Promise<void>(resolve=>{release=resolve;});
+  await page.route("**/api/henry",async route=>{
+    const data=route.request().postDataJSON();
+    if(data.action==="status") return route.fulfill({json:{available:true}});
+    submissions.push(data.previous);
+    if(submissions.length===2) await waiting;
+    return route.fulfill({json:{text:submissions.length===1?"Original conversational explanation":"Stale reply"}});
+  });
+  await page.goto("/app/settings?workspace_id="+first);
+  await page.getByLabel("Open Henry").click();
+  await page.locator(".henry-panel__chat-header button").click();
+  const input=page.getByPlaceholder("Ask Henry");
+  const ask=page.getByRole("button",{name:"Ask AI",exact:true});
+  await input.fill("Who created the Forge?");
+  await ask.click();
+  await expect(page.locator(".henry-panel__chat-log")).toContainText("AI · Original conversational explanation");
+  await input.fill("this question stays local");
+  await input.press("Enter");
+  await input.fill("What changed?");
+  await ask.click();
+  await expect.poll(()=>submissions.length).toBe(2);
+  expect(submissions).toEqual([[],["Who created the Forge?"]]);
+  await page.evaluate(()=>window.addEventListener("forge:henry:activity",event=>{
+    (event as CustomEvent).detail.facts.push("viewer","editor");
+  }));
+  release();
+  await expect(page.locator(".henry-panel__answer")).toContainText("screen changed");
+  await expect(page.locator(".henry-panel")).not.toContainText("Stale reply");
+  await page.getByRole("button",{name:"Clear chat"}).click();
+  await expect(input).toHaveValue("");
+});

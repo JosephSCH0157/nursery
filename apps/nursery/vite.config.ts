@@ -170,7 +170,7 @@ export default defineConfig({
       strict: true,
       // Preserve Vite 7.2.4's defaults (not exported by its public API) and close
       // /@fs and root-relative aliases of the separately guarded asset roots.
-      deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", ...anvilAssetFsDenyPatterns(ANVIL_ASSET_ROOTS)],
+      deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/server/henry/**", "**/scripts/henry-knowledge.mjs", ...anvilAssetFsDenyPatterns(ANVIL_ASSET_ROOTS)],
       allow: [
         resolve(__dirname, ".."),
         resolve(__dirname, "../.."),
