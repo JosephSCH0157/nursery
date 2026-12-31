@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { permittedQuestion, prepare, screenHints, validateAnswer, type Knowledge } from "./conversation";
+import { coversToolRoles } from "./grounding";
+import { publicQuestion, safePublicCandidate, type PublicProbe } from "./public-probe";
 import { guide, knownAnswer } from "../../src/henry/guide";
 import { readAdmissionGuardRuntime, readAdmissionUserToken } from "../auth/admission-enforcement";
 import { resolveOwnerRuntimeEnvironment } from "../accounting/owner-runtime-environment";
@@ -20,6 +22,7 @@ import {
 type RecordValue = Record<string, unknown>;
 export type GuideGate = {
   rehearsal?: Rehearsal;
+  publicProbe?: Pick<PublicProbe, "bind">;
   knowledge: () => Promise<Knowledge>;
   identify: (token: string) => Promise<string | null>;
   rpc: (name: string, args: RecordValue) => Promise<unknown>;
@@ -202,6 +205,32 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
     );
     if (!prepared || request.signal.aborted) return unavailable();
     const { body, evidence: references } = prepared;
+    // Only an explicitly instrumented, authenticated local probe can inspect
+    // sanitized prose. Reject any deviation before the reservation.
+    let inspect: ReturnType<PublicProbe["bind"]> = null;
+    if (gate.publicProbe) {
+      const fields = ["action", "id", "workspace", "episode", "screen", "previous", "question", "activity"];
+      if (
+        !probe ||
+        !ticket ||
+        !rehearsal ||
+        user !== participant ||
+        gate.runtime !== "development" ||
+        gate.budget !== rehearsalBudget ||
+        !config.owner ||
+        config.mode !== "test" ||
+        data.question !== publicQuestion ||
+        data.previous.length ||
+        data.episode !== null ||
+        data.screen !== "hearth" ||
+        hints.length ||
+        references.some((item) => item.kind === "screen") ||
+        Object.keys(data).some((key) => !fields.includes(key))
+      )
+        return stopped("ineligible");
+      inspect = gate.publicProbe.bind({ commit: index.commit, version: config.version, operation: data.id, body });
+      if (!inspect) return stopped("ineligible");
+    }
     if (rehearsal && (!(await rehearsal.eligible()) || !rehearsal.open() || request.signal.aborted))
       return stopped();
 
@@ -318,9 +347,17 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
             result.error == null
           ) {
             verified = true;
-            const answer = validateAnswer(result, references);
-            text = answer.text;
+            const answer = validateAnswer(result, references, inspect ?? undefined);
+            // A partial answer can help a creator. It cannot certify a model.
             rejection = answer.reason;
+            if (probe && answer.text) {
+              if (answer.partial) rejection = "answer_partial_probe";
+              else if (answer.nonAnswer) rejection = "answer_non_guidance_probe";
+              else if (inspect && !safePublicCandidate(answer.text)) rejection = "answer_non_public_probe";
+              else if (inspect && !coversToolRoles(answer.text, ["hearth", "anvil"]))
+                rejection = "answer_incomplete_comparison";
+            }
+            text = rejection ? null : answer.text;
             outcome = text
               ? "usable"
               : result.output.some((m) => m?.content?.[0]?.type === "refusal")
@@ -384,6 +421,7 @@ export async function handleHenry(
   request: Request,
   environment: unknown,
   localIndex?: () => Knowledge,
+  publicProbe?: PublicProbe,
 ): Promise<Response> {
   try {
     const runtime = resolveOwnerRuntimeEnvironment(environment);
@@ -412,6 +450,7 @@ export async function handleHenry(
     });
     return await answerHenry(request, {
       runtime,
+      publicProbe: localIndex ? publicProbe : undefined,
       rehearsal: {
         open,
         journal: () => readJournal(client),

@@ -205,6 +205,13 @@ const transition =
 // question being asked. A leading question about a feature is still a claim.
 function contextQuestion(text: string) {
   if (unsafeQuestion.test(text) || state.test(text)) return false;
+  // Open-ended questions about the creator's intent do not assert a feature.
+  if (
+    /^(?:what|which (?:part|step|stage)) (?:are you (?:hoping|trying|looking|planning) to|would you like to|do you want to) (?:accomplish|do|tackle|work on|focus on|figure out|start with)(?: next| first| right now| today)?$/.test(
+      text,
+    )
+  )
+    return true;
   if (
     /^(?:(?:can|could) you (?:tell me |clarify )?)?(?:which|what|where|how far along) (?:(?:part|step|stage|tool|screen|message|point)(?: of (?:the |your )?(?:process|workflow|episode))? )?(?:are you|you're|do you|would you like)(?: (?:currently |still )?(?:working on|looking at|using|seeing|stuck|stuck on|need help with|in the process|trying to do|on|at|in))?$/i.test(
       text,
@@ -496,99 +503,286 @@ function clauses(sentence: string) {
     .filter(Boolean);
 }
 
-// Bind each predicate to its own subject and cited contract. Different
-// claims may cite different records. Never pool their vocabulary.
-export function groundingFailure(plain: string, kind: string, cited: Evidence[]) {
+// Classification belongs to the server. The model cannot exempt a claim
+// from checking by calling it a tip, analogy or conversational aside.
+type Role = "fact" | "recommendation" | "conversation" | "uncertainty" | "clarification";
+type Context = { tool?: string };
+export type Assessment = {
+  sentence: string;
+  role: Role;
+  reason: string | null;
+  retained: boolean;
+};
+
+function classify(text: string, question: boolean): Role {
+  if (question && contextQuestion(text)) return "clarification";
+  // Non-assertive framing can vary independently of product terminology.
+  // Bound the entire discourse marker, never skip a sentence merely because
+  // it starts conversationally.
+  if (
+    !question &&
+    (transition.test(text) ||
+      /^(?:here's|here is) (?:a|the|one) (?:[a-z-]+ ){0,2}(?:difference|distinction|comparison|analogy|rule of thumb|way to (?:think about|picture|remember) (?:it|them|this))$/.test(
+        text,
+      ) ||
+      /^(?:let's|let us) (?:take|walk through|look at) (?:it|this|that|them) (?:together|step by step|one step at a time)$/.test(
+        text,
+      ))
+  )
+    return "conversation";
+  if (!question && uncertainty.test(text)) return "uncertainty";
+  if (
+    question ||
+    /^(?:(?:first|next|then|please),? )?(?:you (?:could|should|might|may want to)|i(?:'d| would) (?:suggest|start|recommend)|try|use|go to|start|open|consider|choose|look|review|check|draft|record|write|select|pick|keep|verify|click|switch|compare|relink)\b/.test(
+      text,
+    )
+  )
+    return "recommendation";
+  return "fact";
+}
+
+// One assertion at a time. A coordinated verb can inherit a tool but
+// cannot inherit the prior verb's authorization or evidence.
+function assessClause(raw: string, cited: Evidence[], ids: Set<string>, context: Context) {
+  // Guidance framing leaves the creator as actor. Strip only the
+  // framing, then validate the action that follows in full.
+  const clause = raw.replace(
+    /^i (?:can|could|will) (?:show you (?:how|where) to|guide you through|walk you through|explain how to|suggest|recommend) /,
+    "",
+  );
+  if (!clause) return "answer_sentence_support";
+  const issue = restrictions(clause, ids, cited);
+  if (issue) return issue;
+  if (navigation(clause, cited)) {
+    return null;
+  }
+  const tools: string[] =
+    clause.replace("black anvil studios", "").replace("recording settings", "").match(subjects) ?? [];
+  if (!tools.length && context.tool && /^(?:and |it |this tool |that tool )/.test(clause))
+    tools.push(context.tool);
+  if (tools.length === 1) context.tool = tools[0];
+  const active = activity(clause, cited, tools);
+  if (active === false) return "answer_screen_mismatch";
+  if (active) {
+    return null;
+  }
+  const actions = workflow.filter((r) => r.predicates.some((p) => p.test(clause)));
+  // A workshop metaphor explains a tool's role only when the tool
+  // is actually part of the comparison. A sentence about the metaphor
+  // itself does not inherit evidence for the product.
+  if (
+    actions.length &&
+    !tools.length &&
+    !/^(?:and |you |try |start |begin |record |draft |write |before |after |i )/.test(clause) &&
+    /\b(?:is|was|has|does|are|were|will)\b/.test(clause)
+  )
+    return "answer_sentence_support";
+  const related = facts.filter((r) => r.predicates.some((p) => p.test(clause)));
+  if (/\bchannel access\b/.test(clause)) {
+    const place = tools.includes("quench")
+      ? "publishing"
+      : tools.includes("settings")
+        ? "profile"
+        : "profile publishing";
+    related.push(relation(place, "settings quench"));
+  }
+  const applies = (rule: Relation) => tools.every((t) => rule.subjects.includes(t));
+  const supported = (rule: Relation) => applies(rule) && rule.witnesses.some((f) => ids.has(f));
+  if (actions.some((rule) => !applies(rule))) return "answer_tool_mismatch";
+  if (actions.some((rule) => !supported(rule))) return "answer_missing_evidence";
+  if (related.some((rule) => !supported(rule))) return "answer_missing_evidence";
+  if (!actions.length && !related.length) {
+    if (/\b(?:you can|could|might|allows?|lets?|supports?|offers?|try|check|open|feature)\b/.test(clause))
+      return "answer_unsupported_capability";
+    return "answer_sentence_support";
+  }
+
+  return null;
+}
+
+function recoverable(reason: string) {
+  return reason === "answer_sentence_support" || reason === "answer_missing_evidence";
+}
+
+function checkSentence(original: string, sentence: string, cited: Evidence[], ids: Set<string>, context: Context) {
+  // The actor may be introduced before a conjunction or a guidance preamble.
+  if (
+    /\b(?:writ(?:es?|ing)|draft(?:s|ing)?|compos(?:es?|ing)|record(?:s|ing)?|edit(?:s|ing)?|sav(?:es?|ing)|creat(?:es?|ing))\b[^.!?]*\bfor you\b/.test(
+      sentence,
+    )
+  )
+    return "answer_action_or_result";
+  if (
+    state.test(
+      sentence.replace(
+        /\b(?:once|if|when|until|after) (?:your|the) (?:script|draft) is (?:approved|ready)\b/g,
+        "",
+      ),
+    )
+  )
+    return "answer_unverified_state";
+  if (original.endsWith("?")) {
+    if (contextQuestion(sentence)) return null;
+    // A suggestion phrased as a question still needs a cited action.
+    if (
+      !/^(?:would you like to|are you trying to) (?:draft|record|write|edit)\b/.test(sentence) ||
+      unsafeQuestion.test(sentence)
+    )
+      return "answer_question_context";
+  }
+  if (
+    /\bclear(?:ing)?\b/.test(sentence) &&
+    /\barchiv/.test(sentence) &&
+    !/\b(?:all|entire|every)\b/.test(sentence)
+  )
+    return "answer_archive_scope";
+
+  const claims = clauses(sentence).filter((c) => !transition.test(c) && !uncertainty.test(c));
+  if (!claims.length) return "answer_sentence_support";
+  // A weak first clause must never conceal a later contradiction or unsafe instruction.
+  let weak: string | null = null;
+  for (const claim of claims) {
+    const failure = assessClause(claim, cited, ids, context);
+    if (!failure) continue;
+    if (!recoverable(failure)) return failure;
+    weak ??= failure;
+  }
+  return weak;
+}
+
+const fold = (text: string) => text.toLowerCase().replace(/’/g, "'");
+const informational = (role: Role) => role === "fact" || role === "recommendation";
+
+// Recover complete, independent statements only. Never reconstruct a
+// sentence out of fragments or turn conditional advice into an imperative.
+const qualification =
+  /\b(?:if|unless|except|only|provided|requires?|needs?|must|may not|depends?|otherwise|before|after|until|warning|caution|risk|permission|approval|without|don't|not|never|cannot|can't|instead|actually|correction|however|but|rather than|wrong|incorrect)\b/i;
+const dependent =
+  /^(?:and|or|so|also|then|next|finally|once|instead|as a result|that|this|it|these|those|there|the former|the latter)\b|\b(?:there|it|them|this|that|these|those|that step|same one|above|below|former|latter|other one|as mentioned)\b/i;
+// Omission needs its own proof. Favor separable descriptions or another
+// recognized, low-impact workflow step. Unknown imperatives, corrections,
+// delays and safety qualifications are never treated as disposable filler.
+function separable(unit: Assessment) {
+  const text = fold(unit.sentence);
+  if (
+    qualification.test(text) ||
+    /[?;:]|\b(?:false|invalid|misleading|unsafe|ignore|retract|disregard|wait|stop|pause|hold off|avoid|delay|danger|take back|prerequisite|first|essential|mandatory|necessary|need|advice|exception|condition|restricted)\b/.test(
+      text,
+    )
+  )
+    return false;
+  if (unit.reason === "answer_missing_evidence" && unit.role === "recommendation")
+    return (
+      independentSubject(text) &&
+      workflow.some((rule) => rule.predicates.some((p) => p.test(text))) &&
+      clauses(text).length === 1
+    );
+  if (unit.role !== "fact") return false;
+  if (/^i think of (?:them|it|the tools) as [a-z -]+[.!]?$/.test(text)) return true;
+  if (/^it (?:is|was) for /.test(text) && workflow.some((rule) => rule.predicates.some((p) => p.test(text))))
+    return true;
+  if (dependent.test(text)) return false;
+  if (unit.reason === "answer_missing_evidence") {
+    // A known feature of a different tool may be omitted. Never infer that
+    // an arbitrary state report ("Anvil is offline") is dispensable.
+    return (
+      !!text.match(subjects) &&
+      clauses(text).length === 1 &&
+      /^(?:[\w-]+ (?:has|includes|offers|is for)|in [\w-]+,)\b/.test(text)
+    );
+  }
+  // Unrecognized assertions about equipment, permissions or current
+  // conditions can reverse advice. Only discard incidental descriptions
+  // of appearance or an explicitly signalled comparison.
+  return /^(?:the|an?) (?:[a-z-]+ ){1,4}(?:(?:is|are|looks?|feels?) like (?:a|an) [a-z -]+|(?:is|are) (?:painted|decorated|styled) [a-z -]+)[.!]?$/.test(
+    text,
+  );
+}
+function independentSubject(text: string) {
+  return !dependent.test(text) && !!text.match(subjects);
+}
+function independent(unit: Assessment) {
+  return (
+    informational(unit.role) &&
+    unit.reason === null &&
+    !unit.sentence.endsWith("?") &&
+    independentSubject(unit.sentence) &&
+    !qualification.test(fold(unit.sentence))
+  );
+}
+
+export function assessGuidance(plain: string, kind: string, cited: Evidence[]) {
   const ids = new Set(cited.flatMap((e) => (e.kind === "contract" && e.fact ? [e.fact] : [])));
-  const text = plain.toLowerCase().replace(/’/g, "'");
+  const units: Assessment[] = [];
+  const reject = (reason: string) => ({ units, text: null, reason, partial: false });
   if (kind === "clarify") {
-    if (!/^[^.!?]+\?$/.test(text) || unsafeQuestion.test(text)) return "answer_clarification";
-    return contextQuestion(text.slice(0, -1)) ? null : "answer_question_context";
+    const text = fold(plain);
+    if (!/^[^.!?]+\?$/.test(text) || unsafeQuestion.test(text)) return reject("answer_clarification");
+    const reason = contextQuestion(text.slice(0, -1)) ? null : "answer_question_context";
+    units.push({ sentence: plain, role: "clarification", reason, retained: !reason });
+    return { units, text: reason ? null : plain, reason, partial: false };
   }
   if (!ids.size && !cited.some((e) => ["route", "screen", "directory"].includes(e.kind)))
-    return "answer_weak_sources";
-  let grounded = false;
-  let priorTool: string | undefined;
-  for (const part of text.match(/[^.!?]+[.!?]?/g) ?? []) {
-    const sentence = part.replace(/[.!?]$/, "").trim();
-    if (!sentence || transition.test(sentence) || uncertainty.test(sentence)) continue;
-    // The actor may be introduced before a conjunction or a guidance preamble.
-    if (
-      /\b(?:writ(?:es?|ing)|draft(?:s|ing)?|compos(?:es?|ing)|record(?:s|ing)?|edit(?:s|ing)?|sav(?:es?|ing)|creat(?:es?|ing))\b[^.!?]*\bfor you\b/.test(
-        sentence,
-      )
+    return reject("answer_weak_sources");
+  let context: Context = {};
+  // Preserve the original text if fully supported. For recovery every
+  // selected sentence must also pass in isolation, without a prior subject.
+  for (const part of plain.match(/[^.!?]+[.!?]*/g) ?? []) {
+    const original = part.trim();
+    const sentence = fold(original.replace(/[.!?]+$/, "").trim());
+    if (!sentence) continue;
+    const role = classify(sentence, original.endsWith("?"));
+    const reason = informational(role) ? checkSentence(original, sentence, cited, ids, context) : null;
+    if (reason) context = {};
+    units.push({ sentence: original, role, reason, retained: false });
+  }
+  const hard = units.find((u) => u.reason && !recoverable(u.reason));
+  if (hard?.reason) return reject(hard.reason);
+  const weak = units.find((u) => u.reason);
+  if (!units.some((u) => informational(u.role) && !u.reason))
+    return reject(weak?.reason ?? "answer_sentence_support");
+  if (!weak) {
+    for (const u of units) u.retained = true;
+    return { units, text: plain, reason: null, partial: false };
+  }
+  // A missing condition, counterexample or caution changes the meaning
+  // of what remains. Suppress the answer if independence is doubtful.
+  if (
+    /["“”‘()]|(?:^|\s)'|['’](?=\s|$)/.test(plain) ||
+    units.some((u) =>
+      u.reason
+        ? !separable(u)
+        : u.role === "uncertainty" || (informational(u.role) && qualification.test(fold(u.sentence))),
     )
-      return "answer_action_or_result";
-    if (
-      state.test(
-        sentence.replace(
-          /\b(?:once|if|when|until|after) (?:your|the) (?:script|draft) is (?:approved|ready)\b/g,
-          "",
-        ),
-      )
-    )
-      return "answer_unverified_state";
-    if (part.endsWith("?")) {
-      if (contextQuestion(sentence)) continue;
-      // A suggestion phrased as a question still needs a cited action.
-      if (
-        !/^(?:would you like to|are you trying to) (?:draft|record|write|edit)\b/.test(sentence) ||
-        unsafeQuestion.test(sentence)
-      )
-        return "answer_question_context";
-    }
-    if (
-      /\bclear(?:ing)?\b/.test(sentence) &&
-      /\barchiv/.test(sentence) &&
-      !/\b(?:all|entire|every)\b/.test(sentence)
-    )
-      return "answer_archive_scope";
-    for (const raw of clauses(sentence)) {
-      // Guidance framing leaves the creator as actor. Strip only the
-      // framing, then validate the action that follows in full.
-      const clause = raw.replace(
-        /^i (?:can|could|will) (?:show you (?:how|where) to|guide you through|walk you through|explain how to|suggest|recommend) /,
-        "",
-      );
-      if (transition.test(clause) || uncertainty.test(clause)) continue;
-      const issue = restrictions(clause, ids, cited);
-      if (issue) return issue;
-      if (navigation(clause, cited)) {
-        grounded = true;
-        continue;
+  )
+    return reject(weak.reason!);
+  for (const u of units) {
+    if (!independent(u)) continue;
+    const standalone = fold(u.sentence.replace(/[.!?]+$/, "").trim());
+    u.retained = checkSentence(u.sentence, standalone, cited, ids, {}) === null;
+  }
+  const text = units
+    .filter((u) => u.retained)
+    .map((u) => u.sentence)
+    .join(" ");
+  return text ? { units, text, reason: null, partial: true } : reject(weak.reason!);
+}
+
+// For the controlled comparison, success means both requested roles are
+// actually explained. Mere co-occurrence of two names does not establish this.
+// Call only on complete text that passed the normal evidence checks.
+export function coversToolRoles(text: string, requested: readonly string[]) {
+  const roles = new Set<string>();
+  for (const part of text.match(/[^.!?]+[.!?]*/g) ?? []) {
+    if (part.includes("?")) continue;
+    for (const clause of clauses(fold(part))) {
+      const names = clause.match(subjects) ?? [];
+      for (const relation of workflow) {
+        if (relation.predicates.some((p) => p.test(clause))) {
+          for (const name of names) if (relation.subjects.includes(name)) roles.add(name);
+        }
       }
-      const tools: string[] =
-        clause.replace("black anvil studios", "").replace("recording settings", "").match(subjects) ?? [];
-      if (!tools.length && priorTool && /^(?:and |it |this tool |that tool )/.test(clause)) tools.push(priorTool);
-      if (tools.length === 1) priorTool = tools[0];
-      const active = activity(clause, cited, tools);
-      if (active === false) return "answer_screen_mismatch";
-      if (active) {
-        grounded = true;
-        continue;
-      }
-      const actions = workflow.filter((r) => r.predicates.some((p) => p.test(clause)));
-      const related = facts.filter((r) => r.predicates.some((p) => p.test(clause)));
-      if (/\bchannel access\b/.test(clause)) {
-        const place = tools.includes("quench")
-          ? "publishing"
-          : tools.includes("settings")
-            ? "profile"
-            : "profile publishing";
-        related.push(relation(place, "settings quench"));
-      }
-      const applies = (rule: Relation) => tools.every((t) => rule.subjects.includes(t));
-      const supported = (rule: Relation) => applies(rule) && rule.witnesses.some((f) => ids.has(f));
-      if (actions.some((rule) => !applies(rule))) return "answer_tool_mismatch";
-      if (actions.some((rule) => !supported(rule))) return "answer_missing_evidence";
-      if (related.some((rule) => !supported(rule))) return "answer_missing_evidence";
-      if (!actions.length && !related.length) {
-        if (/\b(?:you can|could|might|allows?|lets?|supports?|offers?|try|check|open|feature)\b/.test(clause))
-          return "answer_unsupported_capability";
-        return "answer_sentence_support";
-      }
-      grounded = true;
     }
   }
-  return grounded ? null : "answer_sentence_support";
+  return requested.every((name) => roles.has(name));
 }

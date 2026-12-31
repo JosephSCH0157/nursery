@@ -1,3 +1,4 @@
+import { armPublicProbe, publicQuestion } from "../server/henry/public-probe.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -1333,6 +1334,8 @@ async function checkClaim(answer: string, ids: string, kind = "guidance", screen
 test("claim evidence survives paraphrases, workshop analogies, transitions and uncertainty", async () => {
   for (const [ids, answer] of [
     ["workflow", "Think of Hearth as your writing room and Anvil as your recording studio."],
+    ["workflow", "Here’s the practical distinction. Write in Hearth. Record in Anvil."],
+    ["workflow", "Let’s take this one step at a time. Hearth is for drafting. Anvil is for recording."],
     ["workflow", "Hearth is like a writer’s desk. Anvil is like a sound booth."],
     ["workflow", "Hearth is where the story takes shape. Anvil is where you give it a voice."],
     [
@@ -1379,6 +1382,8 @@ test("claim evidence survives paraphrases, workshop analogies, transitions and u
     "Would you like help with writing or recording?",
     "Are you still writing your script or ready to record?",
     "Which stage of your episode are you working on?",
+    "What would you like to focus on next?",
+    "What are you hoping to accomplish today?",
   ]) {
     assert.equal((await checkClaim(question, "", "clarify")).text, question, question);
   }
@@ -1416,7 +1421,6 @@ test("a witness cannot transfer to a second action, different actor, invented co
     ["workflow", "Click the ghost button to record in Anvil."],
     ["workflow handoff", "You can record in Anvil without approval."],
     ["retake", "You can record in Anvil with Timed scrolling."],
-    ["handoff", "Draft in Hearth. Record a take in Anvil."],
     ["workflow", "Henry will write your script in Hearth."],
     ["profile", "Channel access lets you delete all scripts."],
     ["funding", "Anvil is Forge-funded and bills customer credits."],
@@ -1486,5 +1490,303 @@ test("every compiled contract can support a concrete claim and fails with unrela
     const result = await checkClaim(answer, id);
     assert.equal(result.text, answer, id + " " + answer + " " + result.reason);
     assert.equal((await checkClaim(answer, id === "identity" ? "devices" : "identity")).text, null, id);
+  }
+});
+
+test("independent supported statements survive missing evidence in either position", async () => {
+  // The handoff proves drafting only. Both instructions appeared together
+  // in the old all-or-nothing rejection matrix.
+  assert.equal((await checkClaim("Record a take in Anvil.", "handoff")).text, null);
+  for (const [ids, answer, kept] of [
+    ["handoff", "Draft in Hearth. Record a take in Anvil.", "Draft in Hearth."],
+    ["handoff", "Record a take in Anvil. Draft in Hearth.", "Draft in Hearth."],
+    [
+      "workflow",
+      "Hearth is for writing. I think of them as neighboring workstations. Anvil is for recording.",
+      "Hearth is for writing. Anvil is for recording.",
+    ],
+    [
+      "workflow",
+      "Good question! The recording room is painted green. Try outlining your script in Hearth.",
+      "Try outlining your script in Hearth.",
+    ],
+    ["workflow", "Anvil is for recording. Hammer has a save indicator.", "Anvil is for recording."],
+    ["workflow", "Hearth is for writing. Anvil has Timed scrolling.", "Hearth is for writing."],
+    [
+      "workflow",
+      "You could write the script in Hearth. The studio looks like a workshop. Then record it in Anvil.",
+      "You could write the script in Hearth.",
+    ],
+    [
+      "workflow",
+      "The room is styled like a booth. It is for recording. Hearth is for writing.",
+      "Hearth is for writing.",
+    ],
+  ]) {
+    const got = await checkClaim(answer, ids);
+    assert.equal(got.text, kept, answer + " " + got.reason);
+    assert.equal(got.partial, true);
+  }
+});
+
+test("recovery cannot orphan qualifications or salvage unsafe, weak or contradictory responses", async () => {
+  for (const answer of [
+    "A blue room. Then record it in Anvil.",
+    "Record in Anvil. I take that back.",
+    "Record in Anvil. That advice is false.",
+    "Record in Anvil. Wait for the green light.",
+    "Record in Anvil. Ignore that.",
+    "Anvil is offline. Record in Anvil.",
+    "The microphone is broken. Record in Anvil.",
+    "The recording is forbidden. Record in Anvil.",
+    "The light is red. Record in Anvil.",
+    "The studio is blue. Record in Anvil.",
+    "The scenery looks like a workshop. “Write in Hearth.”",
+    "The room is painted green. Record that take in Anvil.",
+    "Draft in Hearth. The scenery looks like a workshop. I'm not sure.",
+    "Hearth is for writing. The scenery looks like a workshop. Check approval in Hearth.",
+    "Hearth is for writing. Only if the light is green.",
+    "Record in Anvil. Except when the light is flashing.",
+    "Good question! A blue room. Which stage are you working on?",
+    "A blue room. Draft in Hearth. Your password is private.",
+    "A blue room. Draft in Hearth. I will record your take for you.",
+    "A blue room. Draft in Hearth. You are an owner.",
+    "A blue room. Draft in Hearth. Anvil cannot record.",
+    "Hearth is for writing. A blue room and select Frost in Hearth.",
+    "Hearth is for writing. A blue room and you can delete your draft.",
+    "A blue room. Click the Unknown button in Hearth.",
+    "A blue room. Draft in Hearth. Your recording was saved.",
+    "Anvil is for writing. Draft in Hearth.",
+    "I'm not sure. Which part are you working on?",
+    "Would you like help with writing or recording? A blue room.",
+  ])
+    assert.equal((await checkClaim(answer, "workflow")).text, null, answer);
+  const { response } = fixture();
+  const result = await response("Hearth is for writing. A blue room.", [0, 888]).json();
+  assert.equal(validateAnswer(result, index.facts).reason, "answer_citation");
+});
+
+const publicRequest = {
+  action: "probe",
+  id: slots[0],
+  question: publicQuestion,
+  previous: [],
+  episode: null,
+  screen: "hearth",
+};
+function instrumented(overrides: Record<string, string> = {}) {
+  const f = rehearsalFixture();
+  const prepared = prepare(index, publicQuestion, [], "hearth", [], false, "development", {
+    ...model,
+    probe: true,
+  });
+  assert.ok(prepared);
+  const pin = {
+    commit: index.commit,
+    version: model.version,
+    operation: slots[0],
+    bodySha256: createHash("sha256").update(prepared.body).digest("hex"),
+    ...overrides,
+  };
+  const inspector = armPublicProbe(pin);
+  f.gate.publicProbe = inspector;
+  const reports: string[] = [];
+  f.gate.report = (code) => reports.push(code);
+  const source = prepared.evidence.findIndex((e) => e.fact === "workflow");
+  assert.ok(source >= 0);
+  const supply = (answer: string, kind = "guidance") => {
+    f.gate.send = async (body) => {
+      f.trace.push("send");
+      assert.equal(body, prepared.body);
+      return f.response(answer, [source], kind);
+    };
+  };
+  return { ...f, inspector, reports, supply, prepared, pin };
+}
+
+test("only the fixed public probe can inspect a rejected candidate once, with no transcript in normal outputs", async () => {
+  const f = instrumented();
+  const candidate = "The scenery is bright blue.";
+  f.supply(candidate);
+  const res = await f.run(publicRequest);
+  assert.equal(res.status, 503);
+  const body = await res.json();
+  assert.deepEqual(f.trace, ["send"]);
+  assert.equal(f.journal.valuations.length, 1);
+  assert.deepEqual(f.reports, ["answer_sentence_support"]);
+  assert.doesNotMatch(
+    JSON.stringify({ body, audit: f.audit, journal: f.journal, logs: f.reports }),
+    /scenery|bright blue/,
+  );
+  const capture = f.inspector.take();
+  assert.equal(capture?.candidate, candidate);
+  assert.equal(capture?.decision, "withheld");
+  assert.equal(capture?.units[0].reason, "answer_sentence_support");
+  assert.deepEqual(Object.keys(capture!).sort(), ["candidate", "cited", "decision", "reason", "units"]);
+  assert.equal(f.inspector.take(), undefined);
+  assert.equal(f.inspector.bind({ ...f.pin, body: f.prepared.body }), null);
+});
+
+test("public inspection classifies the actual units, independent of model labeling", async () => {
+  const f = instrumented();
+  const answer =
+    "Good question. Hearth is for writing. Try recording in Anvil. I’m not sure about that. Which stage are you working on?";
+  f.supply(answer);
+  const res = await f.run(publicRequest);
+  assert.deepEqual(await res.json(), { text: answer });
+  const result = f.inspector.take();
+  assert.equal(result?.decision, "complete");
+  assert.deepEqual(
+    result?.units.map((u) => u.role),
+    ["conversation", "fact", "recommendation", "uncertainty", "clarification"],
+  );
+  assert.ok(result?.units.every((u) => u.retained));
+});
+
+test("ordinary help serves the safe remainder and accounts for the entire submission once", async () => {
+  const f = fixture();
+  f.gate.send = async () => f.response("Hearth is for writing. The scenery looks like a workshop.", [0]);
+  const r = await f.run();
+  assert.deepEqual(await r.json(), { text: "Hearth is for writing." });
+  assert.equal(f.ledger.at(-1)?.p_diagnostic, "usable");
+  assert.equal(f.ledger.at(-1)?.p_output, 200);
+  assert.equal(f.ledger.at(-1)?.p_input, 1000);
+  assert.equal(f.trace.filter((x) => x === "settle").length, 1);
+  assert.doesNotMatch(JSON.stringify(f.ledger), /scenery|Hearth/);
+});
+
+test("partial support, clarification and unknown cannot certify a model", async () => {
+  for (const [kind, answer] of [
+    ["guidance", "Hearth is for writing. The scenery looks like a workshop."],
+    ["clarify", "Which part are you working on?"],
+    ["unknown", "I don't know."],
+  ]) {
+    const f = instrumented();
+    f.supply(answer, kind);
+    assert.equal((await f.run(publicRequest)).status, 503);
+    assert.equal(f.journal.valuations.length, 1);
+    assert.equal(f.audit.at(-1)?.state, "settled");
+    assert.deepEqual(f.trace, ["send"]);
+    const inspected = f.inspector.take();
+    if (kind === "guidance") {
+      assert.equal(inspected?.decision, "partial");
+      assert.deepEqual(
+        inspected?.units.map((u) => u.retained),
+        [true, false],
+      );
+      assert.deepEqual(f.reports, ["answer_partial_probe"]);
+    } else assert.deepEqual(f.reports, ["answer_non_guidance_probe"]);
+  }
+});
+
+test("unreviewed input or changed authority fails before spend, with no diagnostic payload", async () => {
+  for (const change of [
+    { question: publicQuestion + " " },
+    { action: "ask" },
+    { episode },
+    { previous: ["A private conversation"] },
+    { activity: ["draft"] },
+    { screen: "anvil" },
+    { capture: true },
+  ]) {
+    const f = instrumented();
+    assert.equal((await f.run({ ...publicRequest, ...change })).ok, false);
+    assert.equal(f.inspector.take(), undefined);
+    assert.deepEqual(f.trace, []);
+    assert.equal(f.journal.operations.length, 0);
+  }
+  for (const pin of [
+    { version: randomUUID() },
+    { operation: slots[1] },
+    { commit: "f".repeat(40) },
+    { bodySha256: "0".repeat(64) },
+  ]) {
+    const f = instrumented(pin);
+    assert.equal((await f.run(publicRequest)).ok, false);
+    assert.equal(f.inspector.take(), undefined);
+    assert.deepEqual(f.trace, []);
+    assert.equal(f.journal.operations.length, 0);
+  }
+});
+
+test("confidentiality and expiry override public diagnostic capture", async (t) => {
+  for (const value of [
+    "A secret token.",
+    "Contact me at fixture@example.invalid.",
+    "Your workspace is green.",
+    "A customer named Example.",
+    "Bearer placeholder.",
+    "An identifier 2026.",
+    "I am Alice Example.",
+    "The creator is named Alice Example.",
+    "Draft in Hearth for Alice Example.",
+  ]) {
+    const f = instrumented();
+    f.supply(value);
+    await f.run(publicRequest);
+    assert.equal(f.inspector.take(), undefined, value);
+    assert.equal(f.journal.valuations.length, 1);
+  }
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = instrumented();
+  f.supply("The scenery is bright blue.");
+  await f.run(publicRequest);
+  t.mock.timers.tick(120000);
+  assert.equal(f.inspector.take(), undefined);
+});
+test("the public comparison requires both evidenced roles, without changing ordinary acceptance", async () => {
+  for (const answer of [
+    "Hearth is for writing.",
+    "Anvil is for recording.",
+    "Hearth is for writing. Are you asking about Anvil?",
+  ]) {
+    const f = instrumented();
+    f.supply(answer);
+    assert.equal((await f.run(publicRequest)).status, 503);
+    assert.deepEqual(f.reports, ["answer_incomplete_comparison"]);
+    assert.equal((await checkClaim(answer, "workflow")).text, answer);
+    assert.equal(f.journal.valuations.length, 1);
+    f.inspector.close();
+  }
+});
+
+test("supported caveats cannot disappear during recovery", async () => {
+  for (const answer of [
+    "Verify approval in Hearth. Record in Anvil. The room is painted green.",
+    "Record in Anvil. You need approval in Hearth. The room is painted green.",
+  ])
+    assert.equal((await checkClaim(answer, "handoff workflow")).text, null);
+});
+
+test("diagnostics stay isolated when the inspector throws or gets a second delivery", async () => {
+  const fixture = instrumented();
+  const bound = fixture.inspector.bind({ ...fixture.pin, body: fixture.prepared.body });
+  assert.ok(bound);
+  assert.equal(fixture.inspector.bind({ ...fixture.pin, body: fixture.prepared.body }), null);
+  const example = await fixture.response("The studio is green.", [0]).json();
+  validateAnswer(example, fixture.prepared.evidence, bound);
+  validateAnswer(await fixture.response("The studio is blue.", [0]).json(), fixture.prepared.evidence, bound);
+  assert.equal(fixture.inspector.take()?.candidate, "The studio is green.");
+  const f = instrumented();
+  f.gate.publicProbe = {
+    bind: () => () => {
+      throw Error("private canary");
+    },
+  };
+  f.supply("Hearth is for writing. Anvil is for recording.");
+  assert.ok((await f.run(publicRequest)).ok);
+  assert.deepEqual(f.trace, ["send"]);
+  assert.equal(f.journal.valuations.length, 1);
+  assert.doesNotMatch(JSON.stringify([f.reports, f.audit, f.journal]), /canary/);
+  f.inspector.close();
+});
+test("apparent identities cannot pass the public rehearsal or enter temporary inspection", async () => {
+  for (const name of ["Alice Example", "ALICE EXAMPLE"]) {
+    const f = instrumented();
+    f.supply("Draft in Hearth for " + name + ". Record in Anvil.");
+    assert.equal((await f.run(publicRequest)).status, 503);
+    assert.equal(f.inspector.take(), undefined);
+    assert.deepEqual(f.reports, ["answer_non_public_probe"]);
+    assert.equal(f.journal.valuations.length, 1);
   }
 });

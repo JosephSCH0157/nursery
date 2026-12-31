@@ -45,6 +45,50 @@ The [actual system instructions](../../apps/nursery/server/henry/conversation.ts
 6. Live context is limited to the tool, an episode-selected flag and permitted role and activity hints. Hearth reports draft and readiness signals, Anvil reports handoff, Hammer reports preparation, save, conflict and render state, and Quench reports release activity. These are transient browser observations. Standalone recorder contents, file bodies, timing and completed work cannot be inferred. Unknown or conflicting evidence should lead to clarification.
 7. Chat is scoped to account, workspace, route episode, active episode and tool path. Same-scope panel reopening preserves the conversation. Closing, hiding, clearing or leaving cancels pending UI work. Changed activity invalidates late replies. Ten exchanges stay in memory. No durable transcript. Only successful explicit AI questions can join the two-question history. No local chat, draft script, media or project titles are automatically sent. The user can still type private material, so the UI warns against doing so. Filtering is defense in depth.
 
+## Offline response review and controlled public test
+
+This procedure covers the development candidate. It grants no permission to
+spend, change configuration, reopen a budget, deploy or release.
+
+1. Run the [guide suite](../../apps/nursery/tests/henry-guide.test.mts) with
+   mocked provider and financial services. Compare equivalent phrasing and
+   unrelated citations, mixed-support paragraphs, unsafe content in any
+   position, lost qualifications, incomplete comparisons and duplicate calls.
+   Exercise the one-read and expiry behavior with synthetic content.
+2. Inspect the exact committed, regenerated knowledge index. For the controlled
+   test, use the [fixed public question](../../apps/nursery/server/henry/public-probe.ts)
+   about the difference between Hearth and Anvil. Use Hearth, no episode,
+   no history and no activity. Review the exact provider input produced by
+   [prepare](../../apps/nursery/server/henry/conversation.ts) offline. Verify
+   that every evidence item concerns public product behavior. Keep identity,
+   workspace IDs, transport headers and credentials out of the provider body.
+   Compute the SHA-256 of that reviewed body before the live request.
+3. Only after separate live authorization and the usual operational checks,
+   the local operator runner can call `armPublicProbe` with the reviewed
+   commit, approved model version, authorized operation and body digest.
+   Pass that instance as the fourth argument to [handleHenry](../../apps/nursery/server/henry/guide-service.ts)
+   for the single authenticated local probe, with the local index loader.
+   The ordinary middleware and hosted function supply no inspector. A changed
+   pin or input stops the instrumented request before reservation.
+4. Inspect `take()` once in the operator process immediately after settlement.
+   The two-minute deadline starts at arming. Close in a finally block and
+   release the returned reference after review. Keep candidate text out of
+   console logs, files, HTTP diagnostics, telemetry and the financial journal.
+   The snapshot contains normalized answer prose, citation positions and
+   sentence assessments. It excludes the supplier envelope and hidden reasoning.
+   Malformed or sensitive content may leave only the standard diagnostic.
+   Treat output as untrusted data. Record only the disposition and sanitized
+   evidence. Reproduce failures with synthetic analogues offline.
+5. [Grounding](../../apps/nursery/server/henry/grounding.ts) distinguishes
+   factual claims, advice, conversational framing, uncertainty and questions.
+   Ordinary guidance may retain independently supported whole sentences after
+   another safety and evidence check. If an omission could change a condition,
+   correction or safety warning, withhold the answer. Partial replies, neutral
+   questions and unknown responses cannot certify the model. The controlled
+   comparison also requires a supported role for each tool. Check the actual
+   response, single submission, expense, release and remaining exposure before
+   any authorized verification decision. Stop on failure without a retry.
+
 ## Cost and authority
 
 GPT-5 mini remains the candidate. The existing Responses and structured-output contract supports cited prose without a new provider. Minimal reasoning and short responses target interactive latency. A conservative filter can suppress useful answers and cannot prove every sentence. No live comparison, latency, quality, reliability or cache-hit claim is supported yet.
