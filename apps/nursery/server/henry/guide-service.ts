@@ -2,7 +2,7 @@ import { diagnostic, expense, providerFailure, validModel, type PublicState } fr
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { permittedQuestion, prepare, screenHints, validatedText, type Knowledge } from "./conversation";
+import { permittedQuestion, prepare, screenHints, validateAnswer, type Knowledge } from "./conversation";
 import { guide, knownAnswer } from "../../src/henry/guide";
 import { readAdmissionGuardRuntime, readAdmissionUserToken } from "../auth/admission-enforcement";
 import { resolveOwnerRuntimeEnvironment } from "../accounting/owner-runtime-environment";
@@ -258,6 +258,7 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
       model: string | null = null,
       tier: string | null = null;
     let observed: ReturnType<typeof usage> = null;
+    let rejection: ReturnType<typeof validateAnswer>["reason"] = null;
     let reasoning: number | null = null,
       requestId: string | null = null,
       verified = false;
@@ -309,7 +310,9 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
             result.error == null
           ) {
             verified = true;
-            text = validatedText(result, references);
+            const answer = validateAnswer(result, references);
+            text = answer.text;
+            rejection = answer.reason;
             outcome = text
               ? "usable"
               : result.output.some((m) => m?.content?.[0]?.type === "refusal")
@@ -329,13 +332,13 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
     const usageReceipt = {
       latencyMs: Math.round(performance.now() - started),
       outcome,
+      ...(outcome === "unusable" && rejection ? { rejection } : {}),
       uncached: evidence ? evidence.p_input - evidence.p_cached : null,
       cached: evidence?.p_cached ?? null,
       output: evidence?.p_output ?? null,
       reasoning,
       actualMicros,
     };
-    if (!text) gate.report?.(outcome);
     try {
       await gate.rpc("henry_settle", {
         p_operation: operation,
@@ -359,6 +362,8 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
         unresolvedMicros: evidence ? 0 : reserved,
         remainingMicros: ticket.remaining - (actualMicros ?? reserved),
       });
+    // Diagnostics stay server-side. A failed logger cannot prevent settlement.
+    if (!text) gate.report?.(outcome === "unusable" && rejection ? rejection : outcome);
     return text ? reply({ text }) : unavailable();
   } catch (error) {
     const [code, state] = diagnostic(error);

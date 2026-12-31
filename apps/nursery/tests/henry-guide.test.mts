@@ -7,7 +7,7 @@ import { guide } from "../src/henry/guide.ts";
 import type { HenryContext } from "@forge/shared/henry";
 
 import { buildKnowledge, compile, eligible } from "../scripts/henry-knowledge.mjs";
-import { prepare } from "../server/henry/conversation.ts";
+import { prepare, validateAnswer, validatedText } from "../server/henry/conversation.ts";
 
 import {
   nextTicket,
@@ -929,5 +929,223 @@ test("status exposes only the public category and restricted diagnostics stay fi
     assert.deepEqual(await (await run({ action: "status" })).json(), { available: false, state });
     assert.deepEqual(reports, [code]);
     assert.equal(trace.length, 0);
+  }
+});
+
+test("only fixed rejection codes reach private diagnostics and verified usage still settles", async () => {
+  const marker = "confidentialcanary";
+  for (const [answer, sources, expected] of [
+    ["Invalid citation " + marker, [999], "answer_citation"],
+    ["Use Hearth for the draft. " + marker, [], "answer_weak_sources"],
+    ["Your password is " + marker, [0], "answer_unsafe_text"],
+    ["You can transmit the Hearth draft via " + marker, [0], "answer_unsupported_wording"],
+    ["Your script is saved. " + marker + " draft.", [0], "answer_unverified_state"],
+    ["An unrelated " + marker + ".", [0], "answer_sentence_support"],
+  ] as const) {
+    const { run, gate, response, audit, trace, journal } = rehearsalFixture();
+    const reports: string[] = [];
+    const settlements: Record<string, unknown>[] = [];
+    const rpc = gate.rpc;
+    gate.rpc = async (name, args) => {
+      if (name === "henry_settle") settlements.push(args);
+      return rpc(name, args);
+    };
+    gate.report = (code) => reports.push(code);
+    gate.send = async () => {
+      trace.push("send");
+      return response(answer, [...sources]);
+    };
+    const result = await run({ id: slots[0], question: "How can I draft my script in Hearth?" });
+    const body = await result.json();
+    assert.deepEqual(body, { available: false, state: "temporary" });
+    assert.deepEqual(reports, [expected]);
+    assert.deepEqual(trace, ["send"]);
+    assert.equal(settlements.length, 1);
+    assert.equal(settlements[0].p_diagnostic, "unusable");
+    assert.equal(settlements[0].p_usable, false);
+    assert.equal(settlements[0].p_input, 1000);
+    assert.equal(settlements[0].p_output, 200);
+    assert.equal(journal.valuations.length, 1);
+    assert.equal(audit.at(-1)?.state, "settled");
+    assert.equal(audit.at(-1)?.unresolvedMicros, 0);
+    assert.equal(audit.at(-1)?.rejection, expected);
+    assert.doesNotMatch(
+      JSON.stringify({ reports, audit, settlements, body }),
+      /confidentialcanary|my script|Where do I start|Hearth/,
+    );
+  }
+});
+
+test("invalid responses identify the failed check without logging raw JSON or errors", async () => {
+  for (const [text, status, expected] of [
+    ["private parse marker", "completed", "answer_invalid_json"],
+    ['{"answer":"private parse marker"}', "completed", "answer_schema"],
+    ["private parse marker", "incomplete", "answer_incomplete"],
+  ]) {
+    const { gate, run, response, ledger } = fixture();
+    const reports: string[] = [];
+    gate.report = (code) => reports.push(code);
+    gate.send = async () =>
+      Response.json({
+        ...(await response(original).json()),
+        status,
+        output: [{ type: "message", content: [{ type: "output_text", text }] }],
+      });
+    const result = await run();
+    assert.equal(result.status, 503);
+    assert.deepEqual(reports, [expected]);
+    assert.equal(ledger.at(-1)?.p_diagnostic, "unusable");
+    assert.equal(ledger.at(-1)?.p_input, 1000);
+    assert.doesNotMatch(JSON.stringify({ ledger, reports, body: await result.json() }), /private parse marker/);
+  }
+});
+
+const workflowQuestion = "What is the difference between Hearth and Anvil, and when should I use each one?";
+const workflowCitations = ["Develop the script draft", "Finish a take in Anvil"];
+
+test("equivalent conversational wording uses the same retrieved contracts", async (t) => {
+  for (const answer of [
+    "Use Hearth to draft your script. Use Anvil to record your take.",
+    "Draft your script in Hearth, record in Anvil.",
+    "You can write your script in Hearth, then record it in Anvil.",
+    "You can draft in Hearth and record your draft in Anvil.",
+    "You can draft in Hearth before you record.",
+    "You could start in Hearth, then move to Anvil to record.",
+    "Hearth is where you draft your script, and Anvil is where you record it.",
+    "I'd suggest drafting in Hearth before recording in Anvil.",
+    "You can draft your script in Hearth. You can record your take in Anvil.",
+    "Hearth lets you draft, whereas Anvil lets you record.",
+    "You can record in Anvil and draft in Hearth.",
+    "I can't confirm whether your script was saved. Check your draft in Hearth.",
+    "I’m not sure if your script is approved. You can check in Hearth.",
+    "You can draft in Hearth. Which part are you working on?",
+    "Select Keep in Anvil.",
+    "Choose Keep in Anvil.",
+    "Hearth lets you draft a script, then Anvil lets you record a take.",
+    "Hearth is for drafting your script. Anvil is for recording it.",
+    "You could start by drafting in Hearth. Then you could record in Anvil.",
+    "If you’d like, you can start with the script in Hearth before recording in Anvil.",
+    "You can draft in Hearth. Check the approval first because Anvil checks the handoff.",
+    "I can't verify that from here. You can check the script in Hearth.",
+    "You can draft in Hearth. Would you like to record in Anvil?",
+  ])
+    await t.test(answer, async () => {
+      const { gate, run, response, ledger } = fixture();
+      gate.send = async (body) => {
+        const { evidence } = JSON.parse(JSON.parse(body).input);
+        return response(
+          answer,
+          workflowCitations.map((needle) =>
+            evidence.findIndex((item: { text: string }) => item.text.includes(needle)),
+          ),
+        );
+      };
+      assert.deepEqual(await (await run({ question: workflowQuestion, previous: [] })).json(), { text: answer });
+      assert.equal(ledger.at(-1)?.p_diagnostic, "usable");
+    });
+});
+
+test("a recording selector establishes selection, not recording capability", async () => {
+  const { response } = fixture();
+  const selection = index.facts.find((item) => item.text.includes("Choose recording"));
+  assert.ok(selection);
+  const result = async (answer: string) => response(answer, [0]).json();
+  for (const answer of ["Click Choose recording in Hammer.", "You can select a recording in Hammer."]) {
+    const data = await result(answer);
+    assert.equal(validatedText(data, [selection]), answer);
+    for (const kind of ["label", "association"]) {
+      assert.equal(validateAnswer(data, [{ ...selection, kind }]).reason, "answer_weak_sources");
+    }
+  }
+  for (const answer of [
+    "You can record a take in Hammer.",
+    "Hammer lets you record a take.",
+    "Click Choose recording in Hammer. Send your recording to my email.",
+    "You can use AI to choose a recording in Hammer.",
+    "Click the hologram button in Hammer.",
+  ]) {
+    assert.equal(validatedText(await result(answer), [selection]), null, answer);
+  }
+});
+
+test("a follow-up can use previous questions for retrieval but still needs citations", async () => {
+  const { gate, run, response } = fixture();
+  const answer = "You could compare retained takes in Hammer by capture time.";
+  gate.send = async (body) => {
+    const { evidence } = JSON.parse(JSON.parse(body).input);
+    return response(answer, [
+      evidence.findIndex((item: { text: string }) => item.text.includes("Choose recording")),
+    ]);
+  };
+  const followUp = { question: "What about the earlier one?", previous: ["Can I switch takes in Hammer?"] };
+  assert.deepEqual(await (await run(followUp)).json(), { text: answer });
+  gate.send = async () => response(answer, []);
+  assert.equal((await run(followUp)).ok, false);
+});
+
+test("neutral clarifications and uncertainty do not imply capabilities", async () => {
+  for (const answer of [
+    "Would you like to draft or record?",
+    "Are you asking about the script?",
+    "Are you asking about Hearth or Anvil?",
+    "Which part are you working on?",
+    "Could you tell me which tool you're using?",
+    "Do you mean the draft or the recording?",
+  ]) {
+    const { gate, run, response } = fixture();
+    gate.send = async () => response(answer, [], "clarify");
+    assert.deepEqual(await (await run()).json(), { text: answer });
+  }
+  const { gate, run, response } = fixture();
+  gate.send = async () => response("I’m unsure about this capability.", [], "unknown");
+  assert.match((await (await run()).json()).text, /don’t have verified/);
+});
+
+test("conversational framing cannot supply evidence or authorize unsafe advice", async () => {
+  for (const [answer, kind] of [
+    ["You could stream your script from Hearth."],
+    ["You can draft in Hearth. You could teleport the script."],
+    ["Try syncing your script in Hearth."],
+    ["You can record in Hearth and draft in Anvil."],
+    ["In Hearth you can record a take."],
+    ["In Hearth, you can record a take."],
+    ["You can draft in Hearth. Send your script to my email."],
+    ["You can draft in Hearth. Switch on automatic approval in Hearth."],
+    ["You can draft in Hearth. Your script becomes public."],
+    ["You can draft in Hearth. Which hologram are you working on?"],
+    ["Hearth is where you record your script."],
+    ["You can record your draft in Hearth."],
+    ["You can record the current episode in Hearth."],
+    ["You can use Hearth to draft and record your script."],
+    ["Try recording your script in Hearth."],
+    ["You can use Hearth to record your script."],
+    ["You can use Anvil to draft your script."],
+    ["You can draft in Hearth. Hearth erases all your scripts."],
+    ["You can draft in Hearth. Your script was lost."],
+    ["You can draft in Hearth. Would you like me to record your take in Anvil?"],
+    ["Hearth lets you record a take."],
+    ["You can draft in Hearth. Your script is approved."],
+    ["You could delete the draft in Hearth."],
+    ["You can draft in Hearth. I can't verify your password."],
+    ["Would you like to delete your draft?", "clarify"],
+    ["Would you like me to publish it?", "clarify"],
+    ["Would you like to use the hologram feature?", "clarify"],
+    ["Which draft? What script?", "clarify"],
+  ]) {
+    const { gate, run, response, ledger } = fixture();
+    gate.send = async (body) => {
+      const { evidence } = JSON.parse(JSON.parse(body).input);
+      return response(
+        answer,
+        workflowCitations.map((needle) =>
+          evidence.findIndex((item: { text: string }) => item.text.includes(needle)),
+        ),
+        kind,
+      );
+    };
+    const result = await run({ question: workflowQuestion, previous: [] });
+    assert.equal(result.ok, false, answer);
+    assert.equal(ledger.at(-1)?.p_input, 1000);
+    assert.equal(ledger.at(-1)?.p_diagnostic, "unusable");
   }
 });

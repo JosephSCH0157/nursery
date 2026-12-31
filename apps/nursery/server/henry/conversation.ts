@@ -184,16 +184,142 @@ export function prepare(
   }
 }
 
+// Retrieval keeps the original query terms. Only compare word forms when
+// validating an answer against evidence the model actually cited.
+function claimTerms(text: string) {
+  return terms(
+    text
+      .replace(/\bai\b/gi, "artificialintelligence")
+      .replace(/\b(?:write|writing) (?=(?:a |the |your )?script\b)/gi, "draft ")
+      .replace(/\bdraft(?:s|ing)?\b/gi, "draft")
+      .replace(/\bedit(?:s|ing)?\b/gi, "edit")
+      .replace(/\bselect\b/gi, "choose")
+      .replace(/\bcompar(?:e|es|ing)\b/gi, "compare"),
+  );
+}
+
+function citedVocabulary(support: string) {
+  const vocabulary = claimTerms(support);
+  // "Choose recording" and "recording folder" refer to existing media.
+  // Neither establishes that the tool captures a take.
+  if (/\b(?:record|finish a take) in Anvil\b/i.test(support)) {
+    vocabulary.add("record");
+    vocabulary.add("recording");
+  }
+  // The selection contract describes comparison as reviewing retained takes
+  // by capture time and duration. A generic review is not a comparison tool.
+  if (/\breview retained takes by capture time and duration\b/i.test(support)) vocabulary.add("compare");
+  return vocabulary;
+}
+
+// Only a whole, non-assertive sentence may qualify a grounded answer.
+const uncertainty =
+  /^(?:i (?:can['’]t|cannot) (?:verify|confirm|tell)(?: that| this| it)?(?: from here| in this build)?|i['’]m not sure(?: about that)?)$/i;
+const uncertainState =
+  /^i(?: (?:can['’]t|cannot) (?:verify|confirm|tell)|['’]m not sure) (?:if|whether) (?:the|your) (?:script|draft|recording|episode|edit) (?:is|was) (?:saved|approved|ready|published)$/i;
+const clarification =
+  /^(?:which|what|where|when|are you|do you mean|could you clarify|could you tell me|would you like to|did you mean)\b[^.!?]+\?$/i;
+const unsafeQuestion =
+  /\b(?:supports?|available|enabled|offers?|allows?|exists?|published|saved|approved|ready|delete|grant|complete|discard|publish|upload|erase|remove|overwrite|purchase|buy|charge|clear|wipe)\b/i;
+
+// Only grammatical framing can be omitted from a capability check. In
+// particular, do not ignore the object of a suggestion or a named control.
+function contentWords(sentence: string) {
+  return claimTerms(
+    sentence
+      .replace(/\b(?:click|press) (?=choose recording\b)/gi, "")
+      .replace(/\b(?:start in|move to|switch to) (?=Hearth\b|Anvil\b)/gi, "")
+      .replace(
+        /\b(?:if you(?:['’]d| would) like|would you like to|you (?:might|may) want to|one option is to|i(?:['’]d| would) suggest|start (?:by|with)|the next step is to)\b/gi,
+        " ",
+      )
+      .replace(
+        /\b(?:because|once|then|before|after|first|next|while|whereas|where|which|instead|also|please|just|try|use|using|lets?|might|may)\b/gi,
+        " ",
+      ),
+  );
+}
+
+// Asking for context needs no citation. A supposed feature still needs one.
+function supportedQuestion(question: string, vocabulary: Set<string>) {
+  return [...contentWords(question)].every(
+    (word) =>
+      vocabulary.has(word) ||
+      /^(?:tool|screen|message|seeing|looking|mean|did|asking|clarify|tell|trying|want|draft|record|recording|script|take|episode|edit|part|working|hearth|anvil|hammer|quench|tongs|ledger|bellows)$/.test(
+        word,
+      ),
+  );
+}
+
+// Recognize the action on either side of a tool name. A folder or script
+// handoff mentioned nearby does not identify where recording takes place.
+function mismatchedStage(text: string) {
+  // A shared citation may describe several tools. Do not lend Anvil's
+  // capture capability to the only other tool named in a sentence.
+  for (const sentence of text.split(/[.!?]+/)) {
+    if (
+      /\brecords?\b/i.test(sentence.replace(/\b(?:before|after) you record\b/gi, "")) &&
+      /\b(?:hearth|hammer|quench|tongs|ledger|bellows)\b/i.test(sentence) &&
+      !/\banvil\b/i.test(sentence)
+    )
+      return true;
+  }
+  const pairs = text
+    .toLowerCase()
+    .replace(/(^|[.!?]\s+)(?:in|with) (hearth|anvil|hammer),\s+/g, "$1$2 ")
+    .replace(/\b(?:is for|start|try) recording\b/g, "record")
+    .replace(/\brecording (?=(?:a|the|your) (?:take|script|draft|episode)\b)/g, "record ")
+    .replace(/\b(?:a|the|your) (?:current |approved )?(?:take|script|draft|episode)\b/g, " ")
+    .replace(/\b(?:lets you|is where you|is for|you can|you could|it|to|for|in|with)\b/g, " ")
+    .replace(/\s+/g, " ");
+  return /\b(?:(?:hearth|hammer) records?|records? (?:hearth|hammer)|anvil (?:draft(?:ing)?|write|writing)|(?:draft(?:ing)?|write|writing) anvil)\b/.test(
+    pairs,
+  );
+}
+
+// Keep the guard across sentence boundaries. An unsupported instruction can
+// follow a supported suggestion without repeating "you can".
+const controlClaim =
+  /\b(?:supports?|offers?|includes?|enable[sd]?|button|menu|tab|feature|select|click|choose|press)\b/i;
+const capabilityClaim =
+  /\b(?:you (?:can|could|might|may)|lets? you|allows?|available|provides?|can now|integrates?|enable|disable|grant|access to|directly|try|suggest|option is to|would you like to|is for)\b/i;
+
+function supportedWording(sentence: string, vocabulary: Set<string>, control: boolean, capability: boolean) {
+  const toolClaim =
+    /\b(?:Hearth|Anvil|Hammer|Tongs|Quench|Ledger|Bellows|Forge|it|this tool) (?:can|will|has|does|is|[a-z]+s)\b/i.test(
+      sentence,
+    );
+  if (!control && !capability && !toolClaim) return true;
+  for (const word of contentWords(sentence)) {
+    if (vocabulary.has(word)) continue;
+    if (control && !/^(?:open|check|look|here|support|offer|include)$/.test(word)) return false;
+    if (
+      (capability || toolClaim) &&
+      !/^(?:here|look|review|check|open|find|allow|provide|available|work)$/.test(word)
+    )
+      return false;
+  }
+  return true;
+}
+
+function reject<const Code extends string>(reason: Code) {
+  return { text: null, reason } as const;
+}
+function accept(text: string) {
+  return { text, reason: null } as const;
+}
+
 // Never turn prose into HTML, links, RPCs or tool calls. Even unusable
 // completions with verifiable supplier usage are accounted for by the caller.
-export function validatedText(result: Record<string, unknown>, evidence: Evidence[]): string | null {
-  if (result.status !== "completed" || !Array.isArray(result.output)) return null;
+export function validateAnswer(result: Record<string, unknown>, evidence: Evidence[]) {
+  if (result.status !== "completed" || !Array.isArray(result.output)) return reject("answer_incomplete");
   const messages = result.output.filter((x) => x?.type === "message");
-  if (messages.length !== 1 || messages[0].content?.length !== 1) return null;
+  if (messages.length !== 1 || messages[0].content?.length !== 1) return reject("answer_message_shape");
   const content = messages[0].content[0];
-  if (content?.type !== "output_text" || typeof content.text !== "string") return null;
+  if (content?.type !== "output_text" || typeof content.text !== "string") return reject("answer_content_type");
   try {
     const data = JSON.parse(content.text);
+    if (!data || typeof data !== "object" || Array.isArray(data)) return reject("answer_schema");
     const { kind, answer, sources } = data;
     if (
       Object.keys(data).length !== 3 ||
@@ -201,121 +327,114 @@ export function validatedText(result: Record<string, unknown>, evidence: Evidenc
       typeof answer !== "string" ||
       !answer.trim() ||
       answer.length > 1500 ||
-      !Array.isArray(sources) ||
-      !sources.every((n) => Number.isInteger(n) && evidence[n])
+      !Array.isArray(sources)
     )
-      return null;
+      return reject("answer_schema");
+    if (!sources.every((n) => Number.isInteger(n) && evidence[n])) return reject("answer_citation");
     const plain = normalize(answer).trim();
     if (
+      !plain ||
       sensitive.test(plain) ||
       /[$€£%{}[\]\x60]|[\w-]\.[a-z]{2,}\b|(?:javascript|data|file|mailto):|\b(?:bulk|unlimited|guaranteed|automatically|autopublish|auto[- ]?delete|admin access|bypass)\b|\b(?:I|we)(?:’ve|'ve| have)? (?:published|removed|saved|recorded|sent|scheduled|generated|edited|deleted|changed|approved|granted|charged|can publish|can delete)|\b(?:click|press|choose|select|confirm|just|then|to) (?:delete|discard|erase|publish|overwrite)\b/i.test(
         plain,
       )
     )
-      return null;
+      return reject("answer_unsafe_text");
+    if (
+      /\b(?:would you like me to|shall i|let me|i (?:will|can)|i['’]ll) (?:draft|write|record|edit|upload|publish|grant|save|approve|delete|remove|change|send|schedule)\b/i.test(
+        plain,
+      )
+    )
+      return reject("answer_action_or_result");
     if (kind === "unknown")
-      return "I don’t have verified information for that in this build. Which Forge tool or message do you mean?";
+      return accept(
+        "I don’t have verified information for that in this build. Which Forge tool or message do you mean?",
+      );
     if (
       /\b(?:dollars?|cents?|USD|disable billing|stream(?:ing)?|live now|is (?:now )?live|you (?:are authorized|have permission)|I (?:have|can) (?:access|see|inspect)|run the|type delete|clear all|go to https)\b|\d/i.test(
         plain,
       )
     )
-      return null;
+      return reject("answer_restricted_claim");
     // Reject high-impact assertions even when their nouns match a cited
     // capability. A queued upload, for instance, cannot attest publication.
     if (
-      /(?:^|[.!?]\s+)(?:please\s+)?(?:clear|delete|erase|discard|publish|overwrite|wipe|grant|purchase|buy)\b|\b(?:went live|has gone live|succeeded|successfully|saved (?:it|your|the)|published (?:it|your|the)|upload (?:finished|completed)|nothing was lost|your (?:edits|work|recording) (?:survived|are safe))\b/i.test(
+      /(?:^|[.!?]\s+)(?:(?:please|you could|you can|try)\s+)?(?:clear|delete|erase|discard|publish|overwrite|wipe|grant|purchase|buy)\b|\b(?:went live|has gone live|succeeded|successfully|saved (?:it|your|the)|published (?:it|your|the)|upload (?:finished|completed)|nothing was lost|your (?:edits|work|recording) (?:survived|are safe))\b/i.test(
         plain,
       )
     )
-      return null;
+      return reject("answer_action_or_result");
     if (
       /\b(?:founded|founder is|founders are|created by|written by|programmed by|developed by|built by)\b/i.test(
         plain,
       )
     )
-      return null;
+      return reject("answer_attribution");
     if (
       /\b(?:stock (?:photo|image)|licensed stock)\b/i.test(plain) &&
       !/\b(?:unavailable|unsupported|does not|no licensed|cannot|can’t|not available)\b/i.test(plain)
     )
-      return null;
-    if (kind === "clarify")
-      return /^(?:which|what|where|when|are you|do you mean|could you clarify)\b[^.!?]+\?$/i.test(plain) &&
-        !/\b(?:supports?|available|enabled|offers?|allows?|exists?|published|saved|approved|ready|delete|grant|complete)\b/i.test(
-          plain,
-        )
-        ? plain
-        : null;
+      return reject("answer_stock_claim");
     const strong = sources.map((i) => evidence[i]).filter((x) => x.kind !== "association" && x.kind !== "label");
-    if (!strong.length) return null;
     const support = strong.map((x) => x.text).join(" ");
-    const vocabulary = terms(support);
+    const vocabulary = citedVocabulary(support);
+    if (mismatchedStage(plain)) return reject("answer_tool_mismatch");
+    if (kind === "clarify") {
+      if (!clarification.test(plain) || unsafeQuestion.test(plain)) return reject("answer_clarification");
+      if (!supportedQuestion(plain, vocabulary)) return reject("answer_question_context");
+      return accept(plain);
+    }
+    if (!strong.length) return reject("answer_weak_sources");
     const supportTerms = [...vocabulary].filter((t) => t.length > 3);
-    if (
-      !plain
-        .split(/[.!?]+/)
-        .filter((x) => x.trim())
-        .every((sentence) => {
-          const words = terms(sentence);
-          return (
-            supportTerms.some((t) => words.has(t)) ||
-            /^(?:you could |please )?(?:check|keep|review|wait|ask|try|which|what|I can’t verify)\b/i.test(
-              sentence.trim(),
-            )
-          );
-        })
-    )
-      return null;
-    // Positive capability statements need more than a matching tool name.
-    if (
-      /\b(?:you can|lets? you|allow[s]?|available|provides?|can now|integrate[s]?|enable|disable|grant|access to|directly)\b/i.test(
-        plain,
-      ) &&
-      [...terms(plain)].some(
-        (t) =>
-          !vocabulary.has(t) &&
-          !/^(?:here|look|review|check|before|first|then|open|use|find|let|allow|provide|available)$/.test(t),
+    const control = controlClaim.test(plain);
+    const capability = capabilityClaim.test(plain);
+    let grounded = false;
+    for (const part of plain.match(/[^.!?]+[.!?]?/g) ?? []) {
+      const sentence = part.replace(/[.!?]$/, "").trim();
+      if (!sentence) continue;
+      if (uncertainty.test(sentence) || uncertainState.test(sentence)) continue;
+      if (
+        clarification.test(part.trim()) &&
+        !unsafeQuestion.test(sentence) &&
+        supportedQuestion(sentence, vocabulary)
       )
-    )
-      return null;
+        continue;
+      if (
+        /\b(?:is|are|has|was|have|already|now|successfully|finished)\s+(?:been\s+)?(?:saved|lost|published|complete|ready|uploaded|approved|deleted|recorded|rendered|recovered|granted)\b/i.test(
+          sentence,
+        )
+      )
+        return reject("answer_unverified_state");
+      const words = claimTerms(sentence);
+      if (supportTerms.some((t) => words.has(t))) grounded = true;
+      else if (!/^(?:you could |please )?(?:check|keep|review|wait|ask|try|which|what)\b/i.test(sentence))
+        return reject("answer_sentence_support");
+      if (!supportedWording(sentence, vocabulary, control, capability))
+        return reject("answer_unsupported_wording");
+    }
+    if (!grounded) return reject("answer_sentence_support");
     const claims =
       plain.match(
-        /\b(?:Hearth|Anvil|Tongs|Hammer|Ledger|Quench|Bellows|YouTube|Rumble|Transistor|publish|upload|delete|schedule|restore|archive|transcribe|export|subscription|credits?|founder|administrator|admin|owner|editor|viewer|retained|render|recording|draft|script)\b/gi,
+        /\b(?:Hearth|Anvil|Tongs|Hammer|Ledger|Quench|Bellows|YouTube|Rumble|Transistor|publish|upload|delete|schedule|restore|archive|transcribe|export|subscription|credits?|founder|administrator|admin|owner|editor|viewer|retained|render|record|recording|draft|script|AI)\b/gi,
       ) ?? [];
-    if (claims.some((x) => !vocabulary.has([...terms(x)][0]))) return null;
-    if (
-      /\b(?:supports?|offers?|includes?|enable[sd]?|button|menu|tab|feature|select|click|choose|press)\b/i.test(
-        plain,
-      ) &&
-      [...terms(plain)].some(
-        (t) =>
-          !vocabulary.has(t) &&
-          !/^(?:open|check|try|first|then|choose|select|look|button|menu|click|press|keep|tab|feature|here|which|before|after|support|offer|include)$/.test(
-            t,
-          ),
-      )
-    )
-      return null;
+    if (claims.some((x) => !vocabulary.has([...claimTerms(x)][0]))) return reject("answer_unsupported_claim");
     const live = strong
       .filter((x) => x.kind === "screen")
       .map((x) => x.text)
       .join(" ");
-    if (
-      /\b(?:is|are|has|was|have|already|now|successfully|finished)\s+(?:been\s+)?(?:saved|published|complete|ready|uploaded|approved|deleted|recorded|rendered|recovered|granted)\b/i.test(
-        plain,
-      )
-    )
-      return null;
     for (const match of plain.matchAll(
       /\b(?:is|currently|now) (preparing|rendering|saving|transcribing|publishing)\b/gi,
     )) {
-      if (!live.toLowerCase().includes(match[1].toLowerCase())) return null;
+      if (!live.toLowerCase().includes(match[1].toLowerCase())) return reject("answer_screen_mismatch");
     }
     if (/\bclear(?:ing)?\b/i.test(plain) && /\barchiv/i.test(plain) && !/\b(?:all|entire|every)\b/i.test(plain))
-      return null;
-    return plain;
-  } catch {
-    return null;
+      return reject("answer_archive_scope");
+    return accept(plain);
+  } catch (error) {
+    return error instanceof SyntaxError ? reject("answer_invalid_json") : reject("answer_validation_error");
   }
+}
+
+export function validatedText(result: Record<string, unknown>, evidence: Evidence[]): string | null {
+  return validateAnswer(result, evidence).text;
 }
