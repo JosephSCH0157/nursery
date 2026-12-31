@@ -15,6 +15,9 @@ Hammer prioritizes:
 - fast cleanup of spoken content
 - integration with other Forge tools
 
+See the [production bundle review](docs/HAMMER_BUNDLE_REVIEW.md) for startup
+measurements, size limits, lazy-loading experiments and local reproduction.
+
 ## Forge Pipeline Context
 
 Bar Stock -> Hearth -> Tongs -> Anvil -> Hammer -> Quench -> Ledger
