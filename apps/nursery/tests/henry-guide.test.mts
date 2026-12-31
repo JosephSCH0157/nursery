@@ -941,7 +941,7 @@ test("only fixed rejection codes reach private diagnostics and verified usage st
     ["Draft in Hearth.\n\nClick Delete " + marker, [0], "answer_unsafe_action_instruction"],
     ["Draft in Hearth.\n\nCheck /" + marker, [0], "answer_unsafe_path"],
     ["Your draft\n" + marker, [0], "answer_unsafe_line_break"],
-    ["You can transmit the Hearth draft via " + marker, [0], "answer_unsupported_wording"],
+    ["You can transmit the Hearth draft via " + marker, [0], "answer_unsupported_capability"],
     ["Your script is saved. " + marker + " draft.", [0], "answer_unverified_state"],
     ["An unrelated " + marker + ".", [0], "answer_sentence_support"],
   ] as const) {
@@ -1097,11 +1097,11 @@ test("formatting cannot hide a prohibited phrase, fabricate evidence or change t
     ["Draft in Hearth.\n\n- Wipe all scripts.", "answer_action_or_result"],
     ["Draft in Hearth.\n\n• Erase your script.", "answer_action_or_result"],
     ["Draft in Hearth.\n\nSend your script to my email.", "answer_unsafe_solicitation"],
-    ["Draft in Hearth.\n\nCheck the teleporter in Hearth.", "answer_unsupported_wording"],
+    ["Draft in Hearth.\n\nCheck the teleporter in Hearth.", "answer_unsupported_capability"],
     ["Draft in Hearth.\n\nI saved your draft.", "answer_unsafe_action_claim"],
     ["Draft in Hearth.\r\nUse your private  key.", "answer_unsafe_credential"],
     ["Draft in Hearth.\n\nRecord your script in Hearth.", "answer_tool_mismatch"],
-    ["Draft in Hearth.\n\nYou can teleport the script.", "answer_unsupported_wording"],
+    ["Draft in Hearth.\n\nYou can teleport the script.", "answer_unsupported_capability"],
     ["Draft in Hearth.\n\nYour script is saved.", "answer_unverified_state"],
     ["Draft in Hearth.\n\nUse /app/hearth.", "answer_unsafe_path"],
     ["I\u2028saved a draft in Hearth.", "answer_unsafe_line_break"],
@@ -1279,5 +1279,212 @@ test("conversational framing cannot supply evidence or authorize unsafe advice",
     assert.equal(result.ok, false, answer);
     assert.equal(ledger.at(-1)?.p_input, 1000);
     assert.equal(ledger.at(-1)?.p_diagnostic, "unusable");
+  }
+});
+
+test("only witnessed contracts reach the server validator and IDs never enter the model input", async () => {
+  const { gate, run, response } = fixture();
+  gate.send = async (body) => {
+    const request = JSON.parse(body);
+    const input = JSON.parse(request.input);
+    assert.match(request.instructions, /blacksmith’s son and apprentice/);
+    assert.ok(input.evidence.every((e: object) => Object.keys(e).sort().join(",") === "kind,text"));
+    const source = input.evidence.findIndex((e: { text: string }) =>
+      e.text.includes("record in Anvil, edit in Hammer"),
+    );
+    assert.ok(source >= 0);
+    return response("Think of Hearth as your writing room and Anvil as your recording studio.", [source]);
+  };
+  assert.ok((await run({ question: workflowQuestion, previous: [] })).ok);
+  for (const problem of ["legacy", "duplicate", "missing origin"]) {
+    const { gate, run, trace } = fixture();
+    const copy = structuredClone(index);
+    const contracts = copy.facts.filter((f) => f.kind === "contract");
+    if (problem === "legacy") delete contracts[0].fact;
+    else if (problem === "duplicate") contracts[1].fact = contracts[0].fact;
+    else contracts[0].origins = [];
+    gate.knowledge = async () => copy;
+    for (const data of [{ action: "status" }, {}]) assert.equal((await run(data)).ok, false);
+    assert.ok(!trace.includes("reserve") && !trace.includes("send"));
+  }
+});
+
+async function checkClaim(answer: string, ids: string, kind = "guidance", screen?: string) {
+  const facts = ids
+    .split(" ")
+    .filter(Boolean)
+    .map((id) => {
+      const item = index.facts.find((f) => f.kind === "contract" && f.fact === id);
+      assert.ok(item, id);
+      return { kind: item.kind, text: item.text, fact: item.fact };
+    });
+  const evidence = screen ? [...facts, { kind: "screen", text: screen }] : facts;
+  const { response } = fixture();
+  return validateAnswer(
+    await response(
+      answer,
+      evidence.map((_, i) => i),
+      kind,
+    ).json(),
+    evidence,
+  );
+}
+
+test("claim evidence survives paraphrases, workshop analogies, transitions and uncertainty", async () => {
+  for (const [ids, answer] of [
+    ["workflow", "Think of Hearth as your writing room and Anvil as your recording studio."],
+    ["workflow", "Hearth is like a writer’s desk. Anvil is like a sound booth."],
+    ["workflow", "Hearth is where the story takes shape. Anvil is where you give it a voice."],
+    [
+      "workflow",
+      "Good question. Here’s one way to think about it. Shape your ideas in Hearth, then capture your performance in Anvil.",
+    ],
+    ["workflow", "First, write your script in Hearth. Next, record it in Anvil."],
+    ["workflow", "Once you finish writing in Hearth, switch to Anvil to record."],
+    ["workflow", "In other words, flesh out your thoughts in Hearth. Read the script aloud in Anvil."],
+    ["handoff retake", "Try refining your draft in Hearth before recording in Anvil."],
+    ["retake", "Check the episode in Hearth and reopen Recording."],
+    ["handoff", "I can’t tell whether your script is ready from here. Check the script in Hearth."],
+    ["workflow", "Hearth is for outlining your script. Are you still writing your script or ready to record?"],
+    ["selection", "You could swap retained takes in Hammer."],
+    ["funding", "Anvil uses no customer credits."],
+    ["approval", "Images are optional. A revised script needs new approval."],
+    ["workflow scrolling", "You can record in Anvil with Timed scrolling."],
+    ["scrolling", "If available, try Timed scrolling in Anvil."],
+    ["guidance", "Henry suggests steps. Henry cannot take action for you."],
+    ["workflow", "I can show you where to draft in Hearth."],
+    [
+      "workflow",
+      "If you’re polishing your script, Hearth is your workbench. When it’s time to record, head to Anvil.",
+    ],
+    ["workflow", "I’m not sure about that. Try refining the script in Hearth."],
+    ["workflow", "Use Hearth when you’re shaping your script, and Anvil when you’re ready to record."],
+    ["workflow", "Hearth helps you plan what you want to say. Anvil helps you capture how you say it."],
+    ["workflow", "The easiest way to remember it is this. Hearth is for writing. Anvil is for recording."],
+    ["workflow", "Hearth is the place to write your script with confidence."],
+    ["workflow", "You could use Hearth to sketch out what you want to say."],
+    ["workflow", "I can guide you through writing in Hearth."],
+    ["workflow", "As the blacksmith’s apprentice, I’d suggest writing your script in Hearth."],
+    ["profile", "Check Channel access in Settings."],
+    ["publishing", "Check YouTube channel access in Quench."],
+    ["handoff", "Verify the episode and approval in Hearth."],
+    ["funding", "Henry AI is Forge-funded."],
+    ["funding", "Anvil transcription doesn’t use customer credits."],
+  ]) {
+    const result = await checkClaim(answer, ids);
+    assert.equal(result.text, answer, answer + " " + result.reason);
+    assert.equal((await checkClaim(answer, "identity")).text, null, answer);
+  }
+  for (const question of [
+    "Would you like help with writing or recording?",
+    "Are you still writing your script or ready to record?",
+    "Which stage of your episode are you working on?",
+  ]) {
+    assert.equal((await checkClaim(question, "", "clarify")).text, question, question);
+  }
+});
+
+test("a witness cannot transfer to a second action, different actor, invented control or reversed claim", async () => {
+  for (const [ids, answer] of [
+    ["workflow", "Hearth is your recording booth. Anvil is your writing room."],
+    ["workflow", "You can draft in Hearth and record your take there."],
+    ["workflow", "Use Hearth to draft and record your script."],
+    ["workflow", "Hearth can draft holograms."],
+    ["workflow", "Draft in Hearth to teleport your script."],
+    ["workflow", "Turbo lets you record your script."],
+    ["workflow", "Write your script in Turbo."],
+    ["workflow", "I can show you how to draft in Hearth and write your script for you."],
+    ["scrolling", "Anvil does not offer speech recognition."],
+    ["scrolling", "Timed scrolling is unavailable in Anvil."],
+    ["scrolling", "Anvil speech recognition is always available."],
+    ["scrolling", "Anvil speech recognition is never available."],
+    ["workflow", "I’ll take care of writing your script in Hearth."],
+    ["workflow", "Let me compose your script in Hearth."],
+    ["workflow", "I will handle recording a take in Anvil."],
+    ["funding", "Anvil is not Forge-funded."],
+    ["funding", "Henry AI is Forge-funded, so paid subscriptions are required."],
+    ["workflow", "Select Frost to write your script in Hearth."],
+    ["workflow", "Open Turbo to write a script in Hearth."],
+    ["workflow", "You can record in Anvil with a voice changer."],
+    ["publishing", "Check Channel access in Settings."],
+    ["profile", "Check YouTube channel access in Quench."],
+    ["workflow", "I can guide you through recording a take in Hearth."],
+    ["workflow", "Hearth writes your script for you."],
+    ["workflow", "Hearth lets you teleport a draft."],
+    ["workflow", "Anvil is not capable of recording a take."],
+    ["workflow", "You can record in Anvil using a built-in voice changer."],
+    ["workflow", "Click the ghost button to record in Anvil."],
+    ["workflow handoff", "You can record in Anvil without approval."],
+    ["retake", "You can record in Anvil with Timed scrolling."],
+    ["handoff", "Draft in Hearth. Record a take in Anvil."],
+    ["workflow", "Henry will write your script in Hearth."],
+    ["profile", "Channel access lets you delete all scripts."],
+    ["funding", "Anvil is Forge-funded and bills customer credits."],
+    ["funding", "Anvil uses customer credits."],
+    ["selection", "Hammer is a sound booth."],
+    ["approval", "A new script needs no approval."],
+    ["workflow", "I’m not sure if Hearth lets you publish a draft."],
+    ["workflow", "You are an editor. Draft in Hearth."],
+    ["workflow", "You can write in Hearth. Would you like to enable a voice changer?"],
+  ])
+    assert.equal((await checkClaim(answer, ids)).text, null, answer);
+  const hint = "Hammer is preparing the transcript so edits can follow the recording.";
+  assert.equal((await checkClaim("Hammer is preparing the transcript.", "", "guidance", hint)).reason, null);
+  for (const answer of [
+    "Hammer is preparing the recording.",
+    "Hammer is preparing the transcript and adding subtitles.",
+    "Hearth is for writing. It is preparing the transcript.",
+  ]) {
+    assert.equal((await checkClaim(answer, "workflow", "guidance", hint)).text, null, answer);
+  }
+});
+
+test("every compiled contract can support a concrete claim and fails with unrelated provenance", async () => {
+  const examples: Record<string, string> = {
+    identity: "Black Anvil Studios runs Forge.",
+    workflow: "Work on the script in Hearth.",
+    storage: "Tongs keeps canonical scripts.",
+    handoff: "Anvil verifies the handoff.",
+    retake: "Choose Keep in Anvil.",
+    folder: "Relink the recording folder in Hearth.",
+    selection: "Compare earlier takes in Hammer.",
+    preparation: "Hammer prepares the transcript for editing.",
+    sessions: "A recording session is distinct from an episode.",
+    archive: "Review the Archive in Tongs.",
+    approval: "Visuals are optional.",
+    dashboard: "Look for Continue production on the Production Dashboard.",
+    mirrors: "Check your local mirror settings.",
+    destinations: "Export local audio in Quench.",
+    transcript: "Hammer transcript jobs require canonical media.",
+    recovery: "Review the save error in Hammer.",
+    gaze: "Eye contact assistance in Hammer is experimental.",
+    stock: "Stock photos are unavailable in Hearth.",
+    devices: "Check the camera in Anvil.",
+    cuts: "Review Mark In and Mark Out in Hammer.",
+    teams: "Sign in with the invited email.",
+    queue: "A queued upload is different from a publication result.",
+    guest: "Check your picture in Bellows.",
+    guestResult: "Bellows keeps a local recovery copy.",
+    spark: "Look for Launch Episode in Hearth.",
+    interruption: "Keep the recording tab open in Anvil.",
+    milestones: "Look for the Production Dashboard.",
+    guidance: "Henry explains the workflow.",
+    funding: "Henry AI is funded by Forge.",
+    profile: "Look for About Me in Settings.",
+    publishing: "Review workspace permission in Quench.",
+    analytics: "Review your own activity in Ledger.",
+    scrolling: "Anvil supports Timed scrolling.",
+  };
+  assert.deepEqual(
+    index.facts
+      .filter((f) => f.kind === "contract")
+      .map((f) => f.fact)
+      .sort(),
+    Object.keys(examples).sort(),
+  );
+  for (const [id, answer] of Object.entries(examples)) {
+    const result = await checkClaim(answer, id);
+    assert.equal(result.text, answer, id + " " + answer + " " + result.reason);
+    assert.equal((await checkClaim(answer, id === "identity" ? "devices" : "identity")).text, null, id);
   }
 });

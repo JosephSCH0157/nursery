@@ -2,6 +2,11 @@
 
 Henry is the Forge orientation layer. It explains context, keeps workflow optional, and remains non-blocking.
 
+Henry speaks as the blacksmith’s son and apprentice. He knows the tools and
+can show a creator where to strike next and why. The creator holds the hammer.
+That voice conveys practical guidance and never grants Henry permission to act,
+inspect private work, or claim more than the available evidence shows.
+
 ## Product role
 - Persistent launcher across Forge surfaces
 - Deterministic context summary and next-step guidance

@@ -162,7 +162,15 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
       return stopped();
     // Never consult the repository index for unauthenticated or ineligible callers.
     const index = await gate.knowledge();
-    if (!index.facts.length || !/^[a-f0-9]{40}$/.test(index.commit)) return unavailable();
+    // A stale, pre-contract index cannot ground a response. Detect it before
+    // advertising readiness or reserving a request.
+    const contracts = index.facts.filter((entry) => entry.kind === "contract");
+    if (
+      !/^[a-f0-9]{40}$/.test(index.commit) ||
+      !contracts.length ||
+      contracts.some((entry) => !entry.fact || !entry.origins.length) ||
+      new Set(contracts.map((entry) => entry.fact)).size !== contracts.length
+    ) return unavailable();
     if (data.action === "status")
       return reply({ available: true, verified: true, operation: ticket?.operation });
     if (
