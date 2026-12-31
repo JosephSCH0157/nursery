@@ -6,6 +6,24 @@ import { decryptPublishingCredential, encryptPublishingCredential } from "../../
 import { createYoutubeConnectionHandler } from '../server/publishing/create-youtube-connection-handler';
 import { youtubeBrowserCookie } from '../server/publishing/youtube-oauth-browser-binding';
 import { startYoutubeConsent } from '../src/lib/youtube-consent';
+import { youtubeChannels } from '../src/lib/youtube-status';
+
+test("channel status joins only owned Google connections and exposes no credential metadata", () => {
+  const connection = {provider:"google", provider_connection_id:"a", state:"active", credential_state:"available", credential_generation:9};
+  const row = {connection_id:"a", display_label:"Show", external_destination_id:"UC1", state:"active", current_capability_revision_id:"cap"};
+  assert.deepEqual(youtubeChannels([connection, {...connection, provider:"spotify", provider_connection_id:"b"}],
+    [row, {...row, connection_id:"b"}, {...row, connection_id:"other"}, {...row, state:"removed"}]),
+    [{id:"UC1", name:"Show", connected:true, count:1}]);
+  assert.deepEqual(youtubeChannels([], []), []);
+  assert.throws(() => youtubeChannels(null, []));
+  for (const change of [{state:"revoked"}, {credential_state:"expired"}, {credential_state:null}]) {
+    assert.equal(youtubeChannels([{...connection,...change}], [row])[0].connected, false);
+  }
+  assert.deepEqual(youtubeChannels([connection], [row, {...row, external_destination_id:"UC2", state:"unavailable"}, {...row, external_destination_id:"UC3", current_capability_revision_id:null}])
+    .map(channel => channel.connected), [true,false,false]);
+  assert.deepEqual(youtubeChannels([connection, {...connection, provider_connection_id:"second"}],
+    [row, {...row, connection_id:"second"}]), [{id:"UC1", name:"Show", connected:true, count:2}]);
+});
 
 process.env.FORGE_PUBLISHING_CREDENTIAL_ENCRYPTION_SECRET = "test-only-publishing-secret-not-for-production";
 process.env.FORGE_PUBLISHING_CREDENTIAL_KEY_VERSION = "test-k1";

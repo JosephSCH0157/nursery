@@ -6,6 +6,7 @@ import { Link, useLocation, useOutletContext } from "react-router-dom";
 import { STRIPE_CATALOG } from "../../../../supabase/functions/_shared/stripe-catalog.ts";
 import { supabase, tongsSupabase } from "../lib/supabase";
 import { startYoutubeConsent } from "../lib/youtube-consent";
+import { youtubeChannels } from "../lib/youtube-status";
 import type { AppShellContext } from "./AppShell";
 import { readHammerLiveFundingContext } from "./hammerLiveFunding";
 import type { HammerLiveFundingContext } from "./hammerLiveFunding";
@@ -847,6 +848,39 @@ async function startBillingPortal(): Promise<void> {
   window.location.assign(url);
 }
 
+function YoutubeChannels({ ownerId }: { ownerId: string }) {
+  const [channels, setChannels] = useState<ReturnType<typeof youtubeChannels> | "error" | null>(null);
+  useEffect(() => {
+    let disposed = false;
+    async function read() {
+      const [connections, destinations] = await Promise.all([
+        tongsSupabase.rpc("get_my_publishing_connection_authorities"),
+        tongsSupabase.from("publishing_executable_destinations")
+          .select("connection_id,display_label,external_destination_id,state,current_capability_revision_id")
+          .eq("owner_user_id", ownerId).eq("provider", "google").eq("destination_kind", "channel")
+          .order("observed_at", { ascending: false }),
+      ]);
+      if (connections.error || destinations.error) throw new Error("Connection status unavailable");
+      return youtubeChannels(connections.data, destinations.data);
+    }
+    void read().then(
+      rows => { if (!disposed) setChannels(rows); },
+      () => { if (!disposed) setChannels("error"); },
+    );
+    return () => { disposed = true; };
+  }, [ownerId]);
+  if (channels === null) return <p role="status">Checking YouTube connections…</p>;
+  if (channels === "error") return <p role="alert">Could not verify YouTube connections. Refresh to try again.</p>;
+  if (!channels.length) return <p>No YouTube channels connected.</p>;
+  return <ul>{channels.map(channel => (
+    <li key={channel.id}>
+      <strong>{channel.name}</strong> · {channel.connected ? "Connected" : "Needs attention"}
+      {channel.count > 1 && ` (${channel.count} saved connections)`}
+      <br /><small>Channel ID {channel.id}</small>
+    </li>
+  ))}</ul>;
+}
+
 export default function SubscriptionsRoute() {
   const shell = useOutletContext<AppShellContext>();
   const location = useLocation();
@@ -1430,9 +1464,10 @@ export default function SubscriptionsRoute() {
               {accountOverview?.storageCapacity.platformOwner && window.location.origin === "https://podcastersforge.com" && (
                 <div className="subscriptions-status subscriptions-status--info">
                   <strong>YouTube connection</strong>
-                  <p>Choose your channel in Google. This saves a publishing credential for your account. Workspace access and publication are separate.</p>
+                  <YoutubeChannels key={user.id} ownerId={user.id} />
+                  <p>Connecting a channel does not grant workspace access or publish content.</p>
                   <button type="button" disabled={youtubeState === "opening"} onClick={() => void connectYoutube()}>
-                    {youtubeState === "opening" ? "Opening Google…" : "Connect YouTube"}
+                    {youtubeState === "opening" ? "Opening Google…" : "Connect a YouTube channel"}
                   </button>
                   {youtubeState === "failed" && <p role="alert">Could not start Google consent. Check your Forge session and try again.</p>}
                 </div>
