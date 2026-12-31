@@ -377,6 +377,7 @@ function readRpcError(payload: unknown, fallback: string): string {
 async function callTongsRpc<T>(
   fn: string,
   params: Record<string, unknown>,
+  scope?: AbortSignal,
 ): Promise<RpcSuccess<T> | RpcFailure> {
   const config = readSupabaseConfig();
   if (!config) {
@@ -388,6 +389,9 @@ async function callTongsRpc<T>(
   }
 
   const accessToken = await resolveForgeUserAccessToken();
+  // Stop future writes when the originating account or workspace panel unmounts.
+  // An already submitted write retains its original token and workspace.
+  if (scope?.aborted) return { ok: false, status: 409, error: "Workspace changed." };
   if (!accessToken) {
     return {
       ok: false,
@@ -1101,6 +1105,7 @@ export async function setMyWritingTonePreset(
 export async function addMyStyleSample(
   workspaceId: string,
   input: StyleSampleInput,
+  scope?: AbortSignal,
 ): Promise<RpcSuccess<StyleSample> | RpcFailure> {
   const normalizedWorkspaceId = normalizeUuid(workspaceId);
   if (!normalizedWorkspaceId) {
@@ -1132,11 +1137,13 @@ export async function addMyStyleSample(
       p_source_path: sourcePath,
       p_content: content,
     },
+    scope,
   );
   if (!rpc.ok) return rpc;
 
-  const sample = toStyleSample(rpc.data, normalizedWorkspaceId);
-  if (!sample) {
+  const row = Array.isArray(rpc.data) ? (rpc.data.length === 1 ? rpc.data[0] : null) : rpc.data;
+  const sample = toStyleSample(row, normalizedWorkspaceId);
+  if (!sample || normalizeUuid(row?.workspace_id) !== normalizedWorkspaceId) {
     return {
       ok: false,
       status: 502,
@@ -1154,10 +1161,12 @@ export async function addMyStyleSample(
 export async function addMyStyleSamples(
   workspaceId: string,
   inputs: readonly StyleSampleInput[],
+  scope?: AbortSignal,
 ): Promise<
   | RpcSuccess<{
       inserted: number;
       failed: number;
+      failedIndices: number[];
       errors: string[];
       samples: StyleSample[];
     }>
@@ -1170,6 +1179,7 @@ export async function addMyStyleSamples(
       data: {
         inserted: 0,
         failed: 0,
+        failedIndices: [],
         errors: [],
         samples: [],
       },
@@ -1177,12 +1187,15 @@ export async function addMyStyleSamples(
   }
 
   const samples: StyleSample[] = [];
+  const failedIndices: number[] = [];
   const errors: string[] = [];
   let fallbackFailure: RpcFailure | null = null;
 
   for (let index = 0; index < inputs.length; index += 1) {
-    const result = await addMyStyleSample(workspaceId, inputs[index]);
+    if (scope?.aborted) return { ok: false, status: 409, error: "Workspace changed." };
+    const result = await addMyStyleSample(workspaceId, inputs[index], scope);
     if (!result.ok) {
+      failedIndices.push(index);
       if (!fallbackFailure) fallbackFailure = result;
       errors.push(`Sample ${index + 1}: ${result.error}`);
       continue;
@@ -1204,6 +1217,7 @@ export async function addMyStyleSamples(
     data: {
       inserted: samples.length,
       failed: errors.length,
+      failedIndices,
       errors,
       samples,
     },

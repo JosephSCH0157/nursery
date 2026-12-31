@@ -125,12 +125,18 @@ export type AppShellContext = {
 
 export default function AppShell() {
   const nav = useNavigate();
-  const blocker = useBlocker(() => hasUnsavedChanges());
+  const [aiControlsOpen, setAiControlsOpen] = useState(false);
+  const blocker = useBlocker(() => aiControlsOpen || hasUnsavedChanges());
   useEffect(() => {
     if (blocker.state !== "blocked") return;
+    if (aiControlsOpen) {
+      window.alert("Close AI Controls before leaving this workspace.");
+      blocker.reset();
+      return;
+    }
     if (window.confirm("Leave and discard your unsaved changes?")) blocker.proceed();
     else blocker.reset();
-  }, [blocker]);
+  }, [aiControlsOpen, blocker]);
   const location = useLocation();
   const [session, setSession] = useState<SupabaseSession | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
@@ -174,7 +180,6 @@ export default function AppShell() {
   const [workspaceGateChoice, setWorkspaceGateChoice] = useState("");
   const [navOpen, setNavOpen] = useState(false);
   const [funding, setFunding] = useState<{ id: string; status: "active" | "not_owner" | "blocked" | "unknown" } | null>(null);
-  const [aiControlsOpen, setAiControlsOpen] = useState(false);
   const [invitePreview, setInvitePreview] = useState<InvitePreview | null>(null);
   const [invitePreviewLoading, setInvitePreviewLoading] = useState(false);
   const [invitePreviewError, setInvitePreviewError] = useState<string | null>(null);
@@ -1358,6 +1363,7 @@ export default function AppShell() {
           </div>
         }>
           <AiControlsPanel
+            key={fundingKey}
             backdropClass="appshell-ai-controls-backdrop"
             ownerFundingStatus={funding?.id === fundingKey ? funding.status : "unknown"}
             onClose={() => setAiControlsOpen(false)}

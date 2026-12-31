@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useUnsavedChanges } from "../../hooks/useUnsavedChanges";
 import { useDrawerFocus } from "../../nav/useDrawerFocus";
 import type {
   AiBehavior,
@@ -338,6 +339,12 @@ export function AiControlsPanel({
   ownerFundingStatus = "unknown",
 }: Props) {
   const [settings, setSettings] = React.useState(() => loadAiSettings());
+  const scope = React.useRef<AbortController | null>(null);
+  React.useLayoutEffect(() => {
+    const controller = new AbortController();
+    scope.current = controller;
+    return () => controller.abort();
+  }, []);
   const [keyDraft, setKeyDraft] = React.useState(settings.byoKey ?? "");
   const keyOk = hasByoKey();
   const [features, setFeatures] = React.useState<WorkspaceFeatures | null>(null);
@@ -1001,9 +1008,11 @@ export function AiControlsPanel({
     setSampleNotice(null);
 
     const nextSamples: PendingStyleSample[] = [];
+    const added = new Set<string>();
     const failures: string[] = [];
 
     for (const ref of selected) {
+      if (scope.current?.signal.aborted) return;
       const result = await readWorkpieceStyleSourceText(ref.workpieceId, ref.scriptPath);
       if (!result.ok) {
         failures.push(`${ref.title} (${ref.scriptPath}): ${result.error}`);
@@ -1014,6 +1023,7 @@ export function AiControlsPanel({
         failures.push(`${ref.title} (${ref.scriptPath}): empty content.`);
         continue;
       }
+      added.add(makeForgeReferenceKey(ref));
       nextSamples.push({
         id: createPendingSampleId(),
         sourceKind: "forge_script",
@@ -1027,7 +1037,7 @@ export function AiControlsPanel({
     if (nextSamples.length > 0) {
       setPendingSamples((prev) => [...prev, ...nextSamples]);
       setSampleNotice(`${nextSamples.length} Forge sample(s) added to preview.`);
-      setForgeSelection({});
+      setForgeSelection(prev => Object.fromEntries(Object.entries(prev).filter(([key]) => !added.has(key))));
     }
     if (failures.length > 0) {
       setSampleError(failures.join(" "));
@@ -1040,7 +1050,8 @@ export function AiControlsPanel({
   }
 
   async function onIngestPendingSamples() {
-    if (!workspaceId || sampleIngestBusy) return;
+    const signal = scope.current?.signal;
+    if (!workspaceId || sampleIngestBusy || sampleImportBusy || !signal || signal.aborted) return;
     if (pendingSamples.length === 0) {
       setSampleError("Add at least one sample before ingest.");
       return;
@@ -1050,14 +1061,15 @@ export function AiControlsPanel({
     setSampleError(null);
     setSampleNotice(null);
 
-    const result = await addMyStyleSamples(workspaceId, pendingSamples.map(toStyleSampleInput));
+    const result = await addMyStyleSamples(workspaceId, pendingSamples.map(toStyleSampleInput), signal);
+    if (signal.aborted) return;
     if (!result.ok) {
       setSampleError(result.error);
       setSampleIngestBusy(false);
       return;
     }
 
-    const { inserted, failed, errors } = result.data;
+    const { inserted, failed, errors, failedIndices } = result.data;
     if (errors.length > 0) {
       setSampleError(errors.join(" "));
     }
@@ -1067,9 +1079,10 @@ export function AiControlsPanel({
         : `Ingested ${inserted} style sample(s).`,
     );
     setResetNotice(`Accelerated learning corpus updated (${inserted} sample${inserted === 1 ? "" : "s"}).`);
-    setPendingSamples([]);
+    const unsaved = new Set(failedIndices);
+    setPendingSamples(pendingSamples.filter((_, index) => unsaved.has(index)));
     setSampleIngestBusy(false);
-    setAccelerateModalOpen(false);
+    if (!failed && !pasteTextDraft && !pasteLabelDraft && !selectedForgeCount) setAccelerateModalOpen(false);
   }
 
   async function onResetStyleProfile() {
@@ -1104,6 +1117,8 @@ export function AiControlsPanel({
     0,
   );
 
+  useUnsavedChanges(Boolean(keyDraft !== (settings.byoKey ?? "") || pasteTextDraft || pasteLabelDraft
+    || pendingSamples.length || selectedForgeCount || sampleImportBusy || sampleIngestBusy));
   useDrawerFocus(true, ".forge-ai-panel");
   useDrawerFocus(accelerateModalOpen, ".forge-ai-panel__learning-modal");
   function dismiss() {
@@ -1678,7 +1693,7 @@ export function AiControlsPanel({
                     <button
                       type="button"
                       onClick={() => void loadForgeReferences()}
-                      disabled={forgeRefsLoading || sampleImportBusy || sampleIngestBusy}
+                      disabled={forgeRefsLoading || sampleImportBusy || sampleIngestBusy || selectedForgeCount > 0}
                     >
                       {forgeRefsLoading ? "Loading..." : "Refresh"}
                     </button>

@@ -95,7 +95,7 @@ export default function HammerStandalone() {
   const [loadingWorkspaces, setLoadingWorkspaces] = useState(false);
   const [hasLoadedWorkspaces, setHasLoadedWorkspaces] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
-  useToolExit(() => exitReason() || (workspaceError && workspaces.length
+  useToolExit(() => aiControlsOpen ? "Close AI Controls before leaving this workspace." : exitReason() || (workspaceError && workspaces.length
     ? "Retry the workspace check before changing projects." : null));
   const [storedWorkspaceId, setStoredWorkspaceId] = useState<string | null>(() => readHammerStoredActiveWorkspaceId());
   const [inferredWorkspaceId, setInferredWorkspaceId] = useState<string | null>(null);
@@ -683,6 +683,7 @@ export default function HammerStandalone() {
           </div>
         }>
           <AiControlsPanel
+            key={[workspaceId, authUserId].join(":")}
             backdropClass="hammer-standalone__overlay hammer-standalone__overlay--panel"
             onClose={() => setAiControlsOpen(false)}
             workspaceId={workspaceId}

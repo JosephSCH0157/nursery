@@ -146,6 +146,60 @@ test("AI Controls keeps keyboard focus through nested writing samples and protec
   await expect(trigger).toBeFocused();
 });
 
+test("History cannot carry AI drafts to another workspace and partial saves keep only unsaved samples", async ({page,baseURL})=>{
+  await fixture(page,baseURL!);
+  await page.route("**/rpc/get_my_workspace_features*",route=>route.fulfill({json:[{
+    workspace_id:first, adaptive_style_alignment_enabled:true, adaptive_style_ai_accelerate_enabled:true,
+  }]}));
+  const writes:string[]=[];
+  await page.route("**/rpc/add_my_style_sample*",route=>{
+    const body=route.request().postDataJSON();
+    writes.push(body.p_workspace_id+" "+body.p_content);
+    if(writes.length===2) return route.fulfill({status:400,json:{message:"Fixture rejected"}});
+    return route.fulfill({json:[{
+      workspace_id:body.p_workspace_id,user_id:user.id,sample_id:episode,content:body.p_content,source_kind:"paste",
+    }]});
+  });
+  await page.goto("/app?workspace_id="+second);
+  await expect(page.getByText("Team session",{exact:true})).toBeVisible();
+  await page.getByRole("link",{name:"Settings",exact:true}).click();
+  await expect(page.getByText("Billing & Usage",{exact:true})).toBeVisible();
+  await page.getByRole("combobox",{name:"Workspace",exact:true}).selectOption(first);
+  await expect(page).toHaveURL(url=>url.searchParams.get("workspace_id")===first);
+  await page.getByRole("button",{name:"Open The Forge menu"}).click();
+  await page.getByRole("button",{name:"AI Controls",exact:true}).click();
+  await page.getByRole("button",{name:/Accelerate Learning/i}).click();
+  const modal=page.getByRole("dialog",{name:"Accelerate learning"});
+  await modal.getByRole("button",{name:"Paste"}).click();
+  const draft=modal.getByPlaceholder("Paste writing sample text...");
+  for(const sample of ["Accepted sample","Rejected sample"]){
+    await draft.fill(sample);
+    await modal.getByRole("button",{name:"Add To Preview"}).click();
+  }
+  await draft.fill("Unqueued draft");
+  const warnings:string[]=[];
+  page.once("dialog",async d=>{warnings.push(d.message());await d.accept();});
+  await page.evaluate(()=>history.back());
+  await expect.poll(()=>warnings).toEqual(["Close AI Controls before leaving this workspace."]);
+  await expect(page).toHaveURL(url=>url.searchParams.get("workspace_id")===first);
+  await expect(draft).toHaveValue("Unqueued draft");
+  expect(await page.evaluate(()=>!window.dispatchEvent(new Event("beforeunload",{cancelable:true})))).toBe(true);
+  const save=modal.getByRole("button",{name:"Ingest",exact:true});
+  await save.click();
+  await expect(modal.getByText("Preview (1)")).toBeVisible();
+  await expect(modal.getByText("Rejected sample",{exact:true})).toBeVisible();
+  await expect(modal.getByText(/1 failed/)).toBeVisible();
+  await save.click();
+  await expect(modal.getByText("Preview (0)")).toBeVisible();
+  await expect(draft).toHaveValue("Unqueued draft");
+  expect(writes).toEqual([first+" Accepted sample",first+" Rejected sample",first+" Rejected sample"]);
+  page.once("dialog",d=>d.accept());
+  await modal.getByRole("button",{name:"Cancel"}).click();
+  await page.getByRole("button",{name:"Done",exact:true}).click();
+  await page.goBack();
+  await expect(page.getByText("Team session",{exact:true})).toBeVisible();
+});
+
 test("Admissions access alone does not expose organization or financial operations",async ({ page,baseURL })=>{
   await fixture(page,baseURL!,"editor",true);
   await page.goto("/app/settings?workspace_id=" + first);

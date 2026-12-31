@@ -177,7 +177,7 @@ export default function HearthStandalone() {
   });
   // Hearth may resolve or correct the workspace without a React Router navigation.
   const [switchState, setSwitchState] = useState<{ workspaceId: string | null; blocked: string | null } | null>(null);
-  useToolExit(() => switchState?.blocked ?? null);
+  useToolExit(() => aiControlsOpen ? "Close AI Controls before leaving this workspace." : switchState?.blocked ?? null);
   const workspaceId = switchState ? switchState.workspaceId : routeContext.workspaceId;
 
   // Hydrate the global EpisodeWorkspaceContext from URL params so the
@@ -336,6 +336,7 @@ export default function HearthStandalone() {
           </div>
         }>
           <AiControlsPanel
+            key={[workspaceId, session?.user.id].join(":")}
             backdropClass="hearth-standalone__overlay hearth-standalone__overlay--panel"
             onClose={() => setAiControlsOpen(false)}
             workspaceId={workspaceId}
