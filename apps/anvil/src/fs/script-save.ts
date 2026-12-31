@@ -1,5 +1,6 @@
 import {
   getMappedFolder,
+  verifiedScriptsFolder,
   isMappedFolderManagedByNursery,
   refreshMappedFolder,
 } from './mapped-folder';
@@ -41,7 +42,11 @@ export async function saveCurrentScript(
 
   if (doc.fileHandle) {
     try {
-      await ensureWritePermission(doc.fileHandle);
+      if (isMappedFolderManagedByNursery() && !(await verifiedScriptsFolder(doc.fileHandle))) {
+        return { ok: false, mode: 'save', reason: 'nofolder' };
+      }
+      if (!(await ensureWritePermission(doc.fileHandle))) throw new Error('Permission denied');
+      if (isMappedFolderManagedByNursery() && !(await verifiedScriptsFolder(doc.fileHandle))) throw new Error('Folder changed');
       await writeText(doc.fileHandle, text);
       logSaveOk('save', doc.filename || safeName, bytes, true);
       notifySaveSuccess('save', doc.filename || safeName);
@@ -51,6 +56,7 @@ export async function saveCurrentScript(
       const normalized = normalizeSaveError(err);
       logSaveFail('save', doc.filename || safeName, err as Error);
       showSaveError('Save failed', normalized.message);
+      if (isMappedFolderManagedByNursery()) return { ok: false, mode: 'save', reason: 'error', error: err as Error };
       debugLog('[SAVE] falling back to Save As because saveCurrentScript failed', normalized);
     }
   }
@@ -62,7 +68,7 @@ export async function saveScriptAs(
   text: string,
   opts: { suggestedTitle?: string; folder?: FileSystemDirectoryHandle | null } = {},
 ): Promise<SaveScriptResult> {
-  const folder = opts.folder || getCurrentScriptDoc().folderHandle || getMappedFolder();
+  const folder = isMappedFolderManagedByNursery() ? await verifiedScriptsFolder() : opts.folder || getCurrentScriptDoc().folderHandle || getMappedFolder();
   const safeName = sanitizeScriptFilename(opts.suggestedTitle || scriptBaseName(getCurrentScriptDoc().filename) || 'Untitled');
   const bytes = computeByteLength(text);
 
@@ -86,8 +92,10 @@ export async function saveScriptAs(
   }
 
   try {
+    if (isMappedFolderManagedByNursery() && !(await (await verifiedScriptsFolder())?.isSameEntry(folder))) throw new Error('Folder changed');
     const handle = await folder.getFileHandle(resolved.name, { create: true });
-    await ensureWritePermission(handle);
+    if (!(await ensureWritePermission(handle))) throw new Error('Permission denied');
+    if (isMappedFolderManagedByNursery() && !(await verifiedScriptsFolder(handle))) throw new Error('Folder changed');
     await writeText(handle, text);
     setCurrentScriptHandle(handle, folder, resolved.name);
     refreshMappedFolder();
@@ -131,7 +139,7 @@ async function ensureWritePermission(handle: FileSystemFileHandle): Promise<bool
       return req === 'granted';
     }
   } catch {}
-  return true;
+  return false;
 }
 
 async function resolveFilenameWithCollision(

@@ -1,4 +1,4 @@
-import { getMappedFolder, isMappedFolderManagedByNursery, refreshMappedFolder } from './mapped-folder';
+import { verifiedScriptsFolder, isMappedFolderManagedByNursery, refreshMappedFolder } from './mapped-folder';
 import { getNurseryStorageSettingsUrl } from '../forge/nursery-mounts';
 
 function safeFilename(title: string): string {
@@ -11,7 +11,7 @@ export async function saveToMappedFolder(
   title: string,
   text: string,
 ): Promise<{ ok: boolean; name?: string; reason?: string }> {
-  const dir = getMappedFolder();
+  const dir = await verifiedScriptsFolder();
   if (!dir) {
     if (isMappedFolderManagedByNursery()) {
       return { ok: false, reason: `No Forge scripts folder linked (${getNurseryStorageSettingsUrl()})` };

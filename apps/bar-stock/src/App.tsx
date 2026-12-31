@@ -152,6 +152,7 @@ type BarstockMobilePage = {
 };
 
 type BarstockAppProps = {
+  onDirtyChange?: (dirty: boolean) => void;
   workspaceState?: WorkspaceState;
   showWorkspacePicker?: boolean;
   mobileRoute?: BarstockMobileRoute | null;
@@ -197,6 +198,9 @@ export default function App(props: BarstockAppProps = {}) {
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingBody, setEditingBody] = useState("");
+  const draftPending = Boolean(body || editingId);
+  const reportPending = props.onDirtyChange;
+  useEffect(() => { reportPending?.(draftPending); }, [draftPending, reportPending]);
   const [openMenuSparkId, setOpenMenuSparkId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const sessionUserId = session?.user.id ?? null;
@@ -834,7 +838,8 @@ export default function App(props: BarstockAppProps = {}) {
                     aria-label="Spark text"
                     value={body}
                     onChange={(event) => setBody(event.target.value)}
-                    placeholder="Type here… try #tags if you want."
+                    autoFocus={window.location.pathname.endsWith("/sparks/new")}
+            placeholder="Type here… try #tags if you want."
                     rows={16}
                     className="barstock-mobile-textarea"
                   />
@@ -1058,7 +1063,7 @@ export default function App(props: BarstockAppProps = {}) {
           children: (
             <div className="barstock-mobile-content">
               {toast ? <div className="barstock-mobile-toast">{toast}</div> : null}
-              {workspaceId ? <TopicDiscoveryPanel workspaceId={workspaceId} canWrite={canWrite} onSaved={()=>void onSyncNow()} /> : null}
+              {workspaceId ? <details><summary style={{ padding: "12px 0", cursor: "pointer" }}>Optional · Discover topics</summary><TopicDiscoveryPanel workspaceId={workspaceId} canWrite={canWrite} onSaved={()=>void onSyncNow()} /></details> : null}
               <p className="barstock-mobile-count">
                 {showGraduated
                   ? `${activeSparkCount} active • ${graduatedSparkCount} graduated`

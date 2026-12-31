@@ -1,0 +1,9 @@
+.forge-directory{margin:0 auto;width:min(100%,1160px);padding:clamp(12px,3vw,36px);box-sizing:border-box;overflow-wrap:anywhere;color:#f3f6fb}
+.forge-directory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:16px;margin-bottom:24px}
+.forge-directory-grid article{border:1px solid #3b4a60;border-radius:14px;padding:20px;background:#152234}
+.forge-directory-grid h2{font-size:19px;margin:0 0 12px}
+.forge-directory-grid p{color:#c1cddd;line-height:1.55}
+.forge-directory-grid :is(a,button),.forge-directory>a{background:none;border:none;display:block;color:#ffcb89;font:inherit;text-decoration:underline;text-underline-offset:4px;text-align:left;cursor:pointer;padding:10px 0}
+.forge-directory-grid :is(a,button):hover{color:white}
+.forge-directory [id^=writing]{scroll-margin-top:8rem}
+@media(max-width:600px){.forge-directory-grid{grid-template-columns:1fr}.forge-directory-grid article{padding:16px}}

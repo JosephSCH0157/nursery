@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { supabase } from "../lib/supabase";
@@ -169,6 +170,8 @@ export default function SettingsOrgTeams() {
     [teams, routeTeamId],
   );
 
+  const editingTeam = Boolean(newTeamName || newMemberEmail || (activeTeam && renameTeamName !== activeTeam.team_name));
+  useUnsavedChanges(editingTeam);
   const goToTeamsHome = useCallback(() => {
     navigate({
       pathname: "/app/settings/org/teams",
@@ -481,6 +484,7 @@ export default function SettingsOrgTeams() {
               id="org-team-picker"
               value={selectedOrgId}
               onChange={(event) => {
+                if (editingTeam) return;
                 setSelectedOrgId(event.target.value);
                 setNotice(null);
               }}

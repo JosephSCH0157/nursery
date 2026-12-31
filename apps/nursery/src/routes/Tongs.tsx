@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Link, Navigate, useLocation } from "react-router-dom";
+
+import type { AppShellContext } from "./AppShell";
+import { Navigate, useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import TongsCalendar from "./TongsCalendar";
 import TongsReleasePrep from "./TongsReleasePrep";
 import TongsRecordingSessions from "./TongsRecordingSessions";
@@ -57,6 +58,7 @@ function ModeButton({
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={className}
     >
@@ -68,27 +70,29 @@ function ModeButton({
 export default function TongsRoute() {
   const location = useLocation();
   const routeMode = readModeFromSearch(location.search);
-  const [mode, setMode] = useState<TongsMode>(() => (routeMode === "team" ? "sessions" : (routeMode ?? readStoredMode())));
-  const activeMode = routeMode === "team" ? "sessions" : (routeMode ?? mode);
+  const navigate = useNavigate();
+  const activeMode = routeMode ?? readStoredMode();
 
-  const orgTeamsHref = (() => {
-    const params = new URLSearchParams(location.search);
-    params.delete("mode");
-    const search = params.toString();
-    return search ? `/app/settings/org/teams?${search}` : "/app/settings/org/teams";
-  })();
-
+  const { workspaceId } = useOutletContext<AppShellContext>();
+  const orgTeamsHref = "/app/settings/org/teams" + location.search.replace(/([?&])mode=team(&|$)/, "$1");
   const setModeAndPersist = (nextMode: TongsMode) => {
-    setMode(nextMode);
+    const params = new URLSearchParams(location.search);
+    params.set("mode", nextMode);
+    navigate({ pathname: location.pathname, search: params.toString() });
     writeStoredMode(nextMode);
   };
 
+  if (!routeMode) {
+    const params = new URLSearchParams(location.search);
+    params.set("mode", activeMode);
+    return <Navigate to={{ pathname: location.pathname, search: params.toString() }} replace />;
+  }
   if (routeMode === "team") {
     return <Navigate to={orgTeamsHref} replace />;
   }
 
   return (
-    <div className="tongs-page">
+    <div className="tongs-page" key={workspaceId}>
       <div className="tongs-mode-row">
         <ModeButton
           active={activeMode === "branding"}
@@ -107,7 +111,7 @@ export default function TongsRoute() {
         />
         <ModeButton
           active={activeMode === "storage"}
-          label="Storage"
+          label="Library & storage"
           onClick={() => setModeAndPersist("storage")}
         />
         <ModeButton
@@ -115,9 +119,7 @@ export default function TongsRoute() {
           label="Release Prep"
           onClick={() => setModeAndPersist("release")}
         />
-        <Link className="tongs-mode-link" to={orgTeamsHref}>
-          Org Teams
-        </Link>
+
       </div>
       {activeMode === "calendar"
         ? <TongsCalendar />

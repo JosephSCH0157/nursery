@@ -551,6 +551,7 @@ export default function HammerProjectLibrary(props: HammerProjectLibraryProps): 
           </button>
           <button
             type="button"
+            autoFocus={new URLSearchParams(window.location.search).get("action") === "import"}
             className="hammer-project-library__button hammer-project-library__button--secondary"
             onClick={() => {
               if (props.workspaceResolutionState !== "ready" || !props.workspaceId) return;
@@ -558,7 +559,7 @@ export default function HammerProjectLibrary(props: HammerProjectLibraryProps): 
             }}
             disabled={props.workspaceResolutionState !== "ready" || !props.workspaceId || intakeBusy}
           >
-            {intakeBusy && !intakeBusyWorkpieceId ? "Importing..." : "Standalone Import"}
+            {intakeBusy && !intakeBusyWorkpieceId ? "Importing..." : "Import recording"}
           </button>
           <label className="hammer-project-library__sort-field">
             <span>Sort</span>

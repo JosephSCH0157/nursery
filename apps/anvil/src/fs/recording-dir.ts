@@ -95,13 +95,19 @@ import { getNurseryManagedDirectory } from '../forge/nursery-mounts';
   }
 
   let _dir: DirHandle = null;
+  let binding: string | undefined;
+  let generation = 0;
   let _managedByNursery = false;
   let _localPersistenceExpected = false;
   let _managedHint: string | null = null;
 
   async function syncManagedRecordingDir(): Promise<boolean> {
+    const request = ++generation;
+    binding = undefined;
     try {
       const managed = await getNurseryManagedDirectory('recordings');
+      if (request !== generation) return true;
+      binding = managed.vaultKey;
       if (!managed.managed) {
         _managedByNursery = false;
         _localPersistenceExpected = false;
@@ -115,6 +121,7 @@ import { getNurseryManagedDirectory } from '../forge/nursery-mounts';
       _dir = managed.handle ?? null;
       return true;
     } catch {
+      if (request !== generation) return true;
       // A managed lookup failure must not select a stale standalone folder.
       _managedByNursery = true;
       _localPersistenceExpected = true;
@@ -125,12 +132,15 @@ import { getNurseryManagedDirectory } from '../forge/nursery-mounts';
   }
 
   async function initRecordingDir() {
-    if (await syncManagedRecordingDir()) return;
+    _dir = null;
+    const request = generation + 1;
+    if (await syncManagedRecordingDir() || request !== generation) return;
     try {
       const h = await idbGet(KEY);
-      if (h) {
+      if (h && generation === request) {
         // @ts-ignore
         const ok = (await h.queryPermission?.({ mode: 'readwrite' })) || (await h.requestPermission?.({ mode: 'readwrite' }));
+        if (generation !== request) return;
         if (ok === 'granted' || ok === 'prompt') _dir = h;
         else _dir = h; // keep handle; permission can be re-requested on save
       }
@@ -153,7 +163,10 @@ import { getNurseryManagedDirectory } from '../forge/nursery-mounts';
     window.dispatchEvent(new CustomEvent('tp:recording-directory:changed'));
   }
   async function pickRecordingDir(): Promise<DirHandle | null> {
-    if (_managedByNursery) return _dir || null;
+    if (_managedByNursery) {
+      await syncManagedRecordingDir();
+      return _dir || null;
+    }
     if (!hasFsApi()) return null;
     try {
       // @ts-ignore
@@ -183,7 +196,7 @@ import { getNurseryManagedDirectory } from '../forge/nursery-mounts';
   };
 
   try {
-    (window as any).__tpRecDir = api;
+    (window as any).__tpRecDir = Object.assign(api, { binding: () => binding });
   } catch {}
 })();
 

@@ -10,6 +10,7 @@
   },
   "include": [
     "index.ts",
+    "device-folders.ts",
     "hearth-visual-styles.ts",
     "thumbnail-ledger-intelligence.ts",
     "brand-library.ts",

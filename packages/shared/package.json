@@ -18,6 +18,11 @@
       "import": "./dist/episode-workspace/index.js",
       "default": "./dist/episode-workspace/index.js"
     },
+    "./device-folders": {
+      "types": "./dist/device-folders.d.ts",
+      "import": "./dist/device-folders.js",
+      "default": "./dist/device-folders.js"
+    },
     "./henry": {
       "types": "./dist/henry/index.d.ts",
       "import": "./dist/henry/index.js",

@@ -1,11 +1,12 @@
 type DirectoryApi = {
+  binding?: () => string | undefined;
   init?: () => Promise<void>;
   get?: () => FileSystemDirectoryHandle | null;
   isManaged?: () => boolean;
   localPersistenceExpected?: () => boolean;
   managedHint?: () => string | null;
 };
-export type LocalDestination = { handle: FileSystemDirectoryHandle | null; expected: boolean; hint: string | null };
+export type LocalDestination = { binding?: string; handle: FileSystemDirectoryHandle | null; expected: boolean; hint: string | null };
 export type LocalWriteResult = LocalDestination & { success: boolean; errorCode: string | null; errorMessage: string | null };
 
 export async function resolveLocalRecordingDestination(): Promise<LocalDestination> {
@@ -16,7 +17,7 @@ export async function resolveLocalRecordingDestination(): Promise<LocalDestinati
   const managed = !!api.isManaged?.();
   const expected = managed ? (api.localPersistenceExpected?.() ?? true) : !!handle;
   const hint = api.managedHint?.() || handle?.name || null;
-  return { handle, expected, hint };
+  return { handle, expected, hint, binding: api.binding?.() };
 }
 
 export type LocalDestinationReadiness = { ready: boolean; message: string };
@@ -53,13 +54,23 @@ export async function requireLocalRecordingDestination(): Promise<LocalDestinati
   return destination;
 }
 
-export async function writeLocalRecording(bytes: Uint8Array, name: string, capturedDestination?: LocalDestination): Promise<LocalWriteResult> {
+export async function writeLocalRecording(bytes: Uint8Array, name: string, capturedDestination?: LocalDestination, retry = false): Promise<LocalWriteResult> {
   let destination: LocalDestination = { handle: null, expected: true, hint: null };
   let stage = 'directory_resolution_failed';
   let writable: FileSystemWritableFileStream | null = null;
   try {
     destination = capturedDestination ?? await resolveLocalRecordingDestination();
     if (!destination.handle) return { ...destination, success: false, errorCode: destination.expected ? 'missing_directory_handle' : null, errorMessage: destination.expected ? 'The Hearth recording folder is unavailable. Relink it in Hearth and retry local save.' : null };
+    if (destination.binding) {
+      const current = await resolveLocalRecordingDestination();
+      const originalScope = destination.binding.slice(0, destination.binding.lastIndexOf(':'));
+      if (!current.handle || !current.binding || (retry
+        ? current.binding.slice(0, current.binding.lastIndexOf(':')) !== originalScope
+        : current.binding !== destination.binding)) {
+        throw new Error('Recording folder changed. Verify this workspace and retry the local copy.');
+      }
+      destination = current;
+    }
     stage = 'directory_permission_not_granted';
     const handle = destination.handle as any;
     if (handle.queryPermission && await handle.queryPermission({ mode: 'readwrite' }) !== 'granted') {

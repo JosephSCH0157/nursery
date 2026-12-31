@@ -1,20 +1,14 @@
 import React, { Suspense, lazy } from "react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { createBrowserRouter, RouterProvider, Navigate, Route, Routes } from "react-router-dom";
 import "./index.css";
 import "./styles/mobile-primitives.css";
 
-import Login from "./routes/Login";
-import Signup from "./routes/Signup";
 import AppShell from "./routes/AppShell";
-import AuthCallback from "./routes/AuthCallback";
-import ResetPassword from "./routes/ResetPassword";
-import ForgeHub from "./routes/ForgeHub";
-import Placeholder from "./routes/Placeholder";
-import AnvilRoute from "./routes/Anvil";
-import IronMineRoute from "./routes/IronMine";
-import MobilePrimitivesDemo from "./routes/MobilePrimitivesDemo";
-import SubscriptionsRoute from "./routes/Subscriptions";
+
+import { CalendarAlias, Help, ToolAlias } from "./routes/Help";
+import "./routes/Directory.css";
+
 import { seedTongsRequestTokenBridge } from "./lib/tongs-request-token";
 import ForgeNoticeProvider from "./shell/notices/ForgeNoticeProvider";
 import RouteFallback from "./components/RouteFallback";
@@ -23,6 +17,15 @@ import EpisodeWorkspaceShell from "./shell/EpisodeWorkspaceShell";
 import { HenryRouteBoundary } from "./henry/HenryRouteBoundary";
 import AdmissionBoundary from "./components/AdmissionBoundary";
 
+const SubscriptionsRoute = lazy(() => import("./routes/Subscriptions"));
+const ForgeHub = lazy(() => import("./routes/ForgeHub"));
+const AnvilRoute = lazy(() => import("./routes/Anvil"));
+const IronMineRoute = lazy(() => import("./routes/IronMine"));
+const MobilePrimitivesDemo = lazy(() => import("./routes/MobilePrimitivesDemo"));
+const Login = lazy(() => import("./routes/Login"));
+const Signup = lazy(() => import("./routes/Signup"));
+const ResetPassword = lazy(() => import("./routes/ResetPassword"));
+const AuthCallback = lazy(() => import("./routes/AuthCallback"));
 const TongsRoute = lazy(() => import("./routes/Tongs"));
 const BarstockRoute = lazy(() => import("./routes/Barstock"));
 const BellowsJoin = lazy(() => import("./routes/BellowsJoin"));
@@ -59,19 +62,17 @@ function withRouteFallback(element: React.ReactNode, label: string) {
   );
 }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <BrowserRouter>
+const router = createBrowserRouter([{ path: "*", element: (
       <EpisodeWorkspaceProvider>
       <ForgeNoticeProvider>
       <HenryRouteBoundary>
         <AdmissionBoundary>
         <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/signup" element={<Signup />} />
-          <Route path="/auth/callback" element={<AuthCallback />} />
-          <Route path="/auth/callback/recovery" element={<AuthCallback />} />
-          <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/login" element={withRouteFallback(<Login />, "Opening Podcasters Forge…")} />
+          <Route path="/signup" element={withRouteFallback(<Signup />, "Opening Podcasters Forge…")} />
+          <Route path="/auth/callback" element={withRouteFallback(<AuthCallback />, "Opening Podcasters Forge…")} />
+          <Route path="/auth/callback/recovery" element={withRouteFallback(<AuthCallback />, "Opening Podcasters Forge…")} />
+          <Route path="/reset-password" element={withRouteFallback(<ResetPassword />, "Opening Podcasters Forge…")} />
           <Route path="/welcome/invitation" element={withRouteFallback(<InvitationWelcome />, "Loading invitation...")} />
           <Route path="/app/hammer/acceptance" element={withRouteFallback(<HammerAcceptanceRoute />, "Loading Hammer acceptance...")} />
 
@@ -79,24 +80,25 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
             path="/app"
             element={<AppShell />}
           >
-            <Route index element={<ForgeHub />} />
-            <Route path="anvil" element={<AnvilRoute />} />
-            <Route path="bellows" element={<Navigate to="/apps/bellows" replace />} />
-            <Route path="anvil/help" element={<Placeholder name="Anvil Help" />} />
-            <Route path="anvil/settings" element={<Placeholder name="Anvil Settings" />} />
+            <Route index element={withRouteFallback(<ForgeHub />, "Opening Podcasters Forge…")} />
+            <Route path="anvil" element={withRouteFallback(<AnvilRoute />, "Opening Podcasters Forge…")} />
+            <Route path="bellows" element={<ToolAlias to="/apps/bellows" />} />
+            <Route path="anvil/help" element={<Help />} />
+            <Route path="anvil/settings" element={<Help />} />
             <Route path="hearth" element={withRouteFallback(<HearthRoute />, "Loading Hearth...")} />
             <Route path="tongs" element={withRouteFallback(<TongsRoute />, "Loading Tongs...")} />
             <Route path="quench" element={withRouteFallback(<QuenchRoute />, "Loading Quench...")} />
             <Route path="ledger" element={withRouteFallback(<LedgerRoute />, "Loading Ledger...")} />
-            <Route path="iron-mine" element={<IronMineRoute />} />
+            <Route path="iron-mine" element={withRouteFallback(<IronMineRoute />, "Opening Podcasters Forge…")} />
             <Route path="barstock/*" element={withRouteFallback(<BarstockRoute />, "Loading Barstock...")} />
             <Route path="bar-stock/*" element={withRouteFallback(<BarstockRoute />, "Loading Barstock...")} />
-            <Route path="calendar" element={<Placeholder name="Calendar" />} />
-            <Route path="subscriptions" element={<SubscriptionsRoute />} />
-            <Route path="account" element={<SubscriptionsRoute />} />
+            <Route path="calendar" element={<CalendarAlias />} />
+            <Route path="subscriptions" element={withRouteFallback(<SubscriptionsRoute />, "Opening Podcasters Forge…")} />
+            <Route path="account" element={withRouteFallback(<SubscriptionsRoute />, "Opening Podcasters Forge…")} />
+            <Route path="help" element={<Help />} />
             <Route path="admin" element={withRouteFallback(<AdminRoute />, "Loading Admin...")} />
             <Route path="platform/admissions" element={withRouteFallback(<PlatformAdmissions />, "Loading beta admissions...")} />
-            <Route path="mobile-demo" element={<MobilePrimitivesDemo />} />
+            <Route path="mobile-demo" element={withRouteFallback(<MobilePrimitivesDemo />, "Opening Podcasters Forge…")} />
             <Route path="settings" element={withRouteFallback(<SettingsLayout />, "Loading Settings...")}>
               <Route index element={withRouteFallback(<SettingsHome />, "Loading Settings...")} />
               <Route path="org" element={withRouteFallback(<SettingsOrg />, "Loading Organization Settings...")} />
@@ -136,8 +138,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
           <Route path="/apps/bellows/join/:sessionId" element={withRouteFallback(<BellowsJoin />, "Loading Bellows guest entry...")} />
           <Route path="/apps/bellows" element={withRouteFallback(<EpisodeWorkspaceShell><BellowsStandalone /></EpisodeWorkspaceShell>, "Loading Bellows...")} />
           <Route path="/bellows/join/:sessionId" element={withRouteFallback(<BellowsJoin />, "Loading Bellows guest entry...")} />
-          <Route path="/bellows" element={<Navigate to="/apps/bellows" replace />} />
-          <Route path="/hearth" element={<Navigate to="/apps/hearth" replace />} />
+          <Route path="/bellows" element={<ToolAlias to="/apps/bellows" />} />
+          <Route path="/hearth" element={<ToolAlias to="/apps/hearth" />} />
 
           <Route path="/" element={<Navigate to="/app" replace />} />
           <Route path="*" element={<Navigate to="/app" replace />} />
@@ -146,6 +148,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       </HenryRouteBoundary>
       </ForgeNoticeProvider>
       </EpisodeWorkspaceProvider>
-    </BrowserRouter>
+)}]);
+ReactDOM.createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    <RouterProvider router={router} />
   </React.StrictMode>
 );

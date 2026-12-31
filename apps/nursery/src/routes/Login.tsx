@@ -193,7 +193,7 @@ export default function Login() {
   return (
     <main className="forge-login-page">
       <div className="forge-login-page__brand">
-        Podcaster&apos;s <span>Forge</span>
+        Podcasters <span>Forge</span>
       </div>
       <section className="forge-login-page__video-shell" aria-label="Anvil intro video">
         <iframe
@@ -208,7 +208,7 @@ export default function Login() {
 
       <section className="forge-login-page__panel">
         <div className="forge-login-card">
-          <h1 className="forge-login-card__title">Podcaster&apos;s Forge</h1>
+          <h1 className="forge-login-card__title">Podcasters Forge</h1>
           <p className="forge-login-card__subtitle">
             Forge your voice. Shape your story.
           </p>

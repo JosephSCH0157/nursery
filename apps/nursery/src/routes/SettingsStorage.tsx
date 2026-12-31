@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import type {
   MirrorPolicy,
@@ -14,8 +14,9 @@ import {
   getMountRolePolicy,
   resolveMount,
 } from "@forge/tongs";
-import { clearMountRegistry, loadMountRegistry, saveMountRegistry } from "../lib/mount-registry";
-import { removeHandle, setHandle } from "../lib/handle-vault";
+import { folderVersion, clearMountRegistry, loadMountRegistry, saveMountRegistry } from "../lib/mount-registry";
+import { folderScope, storeFolder } from "@forge/shared/device-folders";
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import { isAutoMirrorEnabled, loadLastMirrorStatus, mirrorRoleSnapshot, setAutoMirrorEnabled } from "../lib/mirror";
 import type { AppShellContext } from "./AppShell";
 import "./SettingsStorage.css";
@@ -45,10 +46,6 @@ function defaultTargetForRole(role: MountRole): MountTargetType {
   return getDefaultMountTarget(role);
 }
 
-function buildVaultKey(workspaceId: string, role: MountRole, kind: "local" | "mirror"): string {
-  return `mount:${workspaceId}:${role}:${kind}`;
-}
-
 function buildMirrorConfig(
   enabled: boolean,
   policy: MirrorPolicy,
@@ -64,41 +61,33 @@ function buildMirrorConfig(
 export default function SettingsStorage() {
   const shell = useOutletContext<AppShellContext>();
   const session = shell?.session ?? null;
-  const preferredWorkspaceId = shell?.workspaceId ?? "default";
+  const workspace = shell.workspaces.find(item => item.id === shell.workspaceId);
+  if (!session || !workspace || shell.workspaceAccessDeniedId) return <p>Sign in and select an authorized workspace to configure folders.</p>;
+  return <DeviceFolders key={session.user.id + workspace.id} userId={session.user.id} preferredWorkspaceId={workspace.id} name={workspace.name} />;
+}
+
+function DeviceFolders({ userId, preferredWorkspaceId, name }: { userId: string; preferredWorkspaceId: string; name: string }) {
 
   const initialState = useMemo(() => {
-    const res = loadMountRegistry(preferredWorkspaceId);
-    let statusMessage = "Storage registry loaded.";
+    const res = loadMountRegistry(preferredWorkspaceId, userId);
+    let statusMessage = "Device folders loaded.";
     if (!res.ok) {
-      statusMessage = `Registry reset: ${toFriendly(res.issues)}`;
+      statusMessage = `Check your device folders.  ${toFriendly(res.issues)}`;
     } else if (res.seeded) {
-      statusMessage = "Storage registry seeded with defaults.";
+      statusMessage = "No device folders selected yet.";
     }
     return { registry: res.registry, status: statusMessage };
-  }, [preferredWorkspaceId]);
+  }, [preferredWorkspaceId, userId]);
 
+  const [version, setVersion] = useState(() => folderVersion(preferredWorkspaceId, userId));
   const [registry, setRegistry] = useState<WorkspaceMountRegistry | null>(initialState.registry);
   const [status, setStatus] = useState<string | null>(initialState.status);
   const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [mirroringRole, setMirroringRole] = useState<MountRole | null>(null);
 
-  const activeWorkspaceId = shell?.workspaceId ?? registry?.workspaceId ?? null;
-
-  useEffect(() => {
-    if (!activeWorkspaceId) return;
-    if (registry?.workspaceId === activeWorkspaceId) return;
-    if (hasChanges) return;
-    const res = loadMountRegistry(activeWorkspaceId);
-    setRegistry(res.registry);
-    if (!res.ok) {
-      setStatus(`Registry reset: ${toFriendly(res.issues)}`);
-    } else if (res.seeded) {
-      setStatus("Storage registry seeded with defaults.");
-    } else {
-      setStatus("Storage registry loaded.");
-    }
-  }, [activeWorkspaceId, hasChanges, registry?.workspaceId]);
+  const activeWorkspaceId = preferredWorkspaceId;
+  useUnsavedChanges(hasChanges || isSaving || !!mirroringRole);
 
   const updateRegistryEntry = (role: MountRole, updater: (entry: MountRegistryEntry) => MountRegistryEntry) => {
     setRegistry((prev) => {
@@ -141,9 +130,11 @@ export default function SettingsStorage() {
     if (!handle) return;
 
     const workspaceId = activeWorkspaceId ?? registry.workspaceId;
-    const vaultKey = buildVaultKey(workspaceId, role, "local");
+    let vaultKey: string;
     try {
-      await setHandle(vaultKey, handle, handle.name);
+      const scope = folderScope(userId, workspaceId, true);
+      if (!scope) throw new Error("Device storage unavailable");
+      vaultKey = await storeFolder(scope, role, "local", handle);
     } catch (err) {
       setStatus(`Failed to store local handle: ${toFriendly(err)}`);
       return;
@@ -158,16 +149,7 @@ export default function SettingsStorage() {
     setStatus(`Local folder set for ${role}.`);
   };
 
-  const clearLocalFolder = async (role: MountRole, vaultKey?: string) => {
-    if (vaultKey) {
-      try {
-        await removeHandle(vaultKey);
-      } catch (err) {
-        setStatus(`Failed to clear local handle: ${toFriendly(err)}`);
-        return;
-      }
-    }
-
+  const clearLocalFolder = (role: MountRole) => {
     updateRegistryEntry(role, (entry) => ({
       ...entry,
       target: "local",
@@ -200,9 +182,11 @@ export default function SettingsStorage() {
     if (!handle) return;
 
     const workspaceId = activeWorkspaceId ?? registry.workspaceId;
-    const vaultKey = buildVaultKey(workspaceId, role, "mirror");
+    let vaultKey: string;
     try {
-      await setHandle(vaultKey, handle, handle.name);
+      const scope = folderScope(userId, workspaceId, true);
+      if (!scope) throw new Error("Device storage unavailable");
+      vaultKey = await storeFolder(scope, role, "mirror", handle);
     } catch (err) {
       setStatus(`Failed to store mirror handle: ${toFriendly(err)}`);
       return;
@@ -221,16 +205,7 @@ export default function SettingsStorage() {
     setStatus(`Mirror folder set for ${role}.`);
   };
 
-  const clearMirrorFolder = async (role: MountRole, vaultKey?: string) => {
-    if (vaultKey) {
-      try {
-        await removeHandle(vaultKey);
-      } catch (err) {
-        setStatus(`Failed to clear mirror handle: ${toFriendly(err)}`);
-        return;
-      }
-    }
-
+  const clearMirrorFolder = (role: MountRole) => {
     updateRegistryEntry(role, (entry) => ({
       ...entry,
       target: "tongs_cloud",
@@ -242,9 +217,10 @@ export default function SettingsStorage() {
   const handleSave = async () => {
     if (!registry) return;
     setIsSaving(true);
-    const result = saveMountRegistry(registry);
+    const result = await saveMountRegistry(registry, userId, version);
     setIsSaving(false);
     if (result.ok) {
+      setVersion(result.version);
       setStatus("Storage preferences saved.");
       setHasChanges(false);
       return;
@@ -252,9 +228,12 @@ export default function SettingsStorage() {
     setStatus(`Failed to save: ${toFriendly(result.error)}`);
   };
 
-  const handleReset = () => {
-    clearMountRegistry();
-    const res = loadMountRegistry(activeWorkspaceId ?? "default");
+  const handleReset = async () => {
+    setIsSaving(true);
+    try { await clearMountRegistry(activeWorkspaceId, userId, version); setVersion(null); }
+    catch (error) { setStatus(toFriendly(error)); return; }
+    finally { setIsSaving(false); }
+    const res = loadMountRegistry(activeWorkspaceId, userId);
     setRegistry(res.registry);
     setHasChanges(false);
     setStatus("Storage preferences reset to defaults.");
@@ -267,7 +246,7 @@ export default function SettingsStorage() {
     }
     setMirroringRole(role);
     try {
-      const res = await mirrorRoleSnapshot(role, activeWorkspaceId, "manual");
+      const res = await mirrorRoleSnapshot(role, activeWorkspaceId, "manual", undefined, userId);
       if (res.ok) {
         setStatus(`Mirrored ${role} to ${res.files.snapshot} (latest.json updated).`);
       } else {
@@ -285,7 +264,7 @@ export default function SettingsStorage() {
       setStatus("Pick a workspace first.");
       return;
     }
-    setAutoMirrorEnabled(activeWorkspaceId, role, enabled);
+    setAutoMirrorEnabled(userId + ":" + activeWorkspaceId, role, enabled);
     setStatus(enabled ? `Auto mirror enabled for ${role}.` : `Auto mirror disabled for ${role}.`);
   };
 
@@ -312,15 +291,11 @@ export default function SettingsStorage() {
 
   return (
     <div className="settings-storage">
-      <h3 className="settings-storage__title">Storage / Mounts</h3>
+      <h3 className="settings-storage__title">Device folders · {name}</h3>
       <p className="settings-storage__copy">
-        Choose where role-specific data lives. Every tool will read these settings automatically.
+        These folder choices apply only to you in this browser and workspace. Save before mirroring.
+        Re-select any folders from older versions to confirm ownership. Existing files and previous mappings are preserved.
       </p>
-      {!session ? (
-        <p className="settings-storage__trial-note">
-          Trial mode: storage mappings are local to this browser until you sign in.
-        </p>
-      ) : null}
 
       {status && (
         <div className="settings-storage__status">
@@ -328,6 +303,7 @@ export default function SettingsStorage() {
         </div>
       )}
 
+      <fieldset disabled={isSaving || !!mirroringRole} style={{border:0,padding:0,minWidth:0,overflowX:"auto"}}>
       <table className="settings-storage__table">
         <thead>
           <tr>
@@ -350,15 +326,15 @@ export default function SettingsStorage() {
               ? loadLastMirrorStatus(activeWorkspaceId, policy.role, mirrorVaultKey)
               : null;
             const autoMirrorEnabled = activeWorkspaceId
-              ? isAutoMirrorEnabled(activeWorkspaceId, policy.role)
+              ? isAutoMirrorEnabled(userId + ":" + activeWorkspaceId, policy.role)
               : false;
 
             return (
               <tr key={policy.role} className="settings-storage__row">
                 <td className="settings-storage__cell">
-                  {policy.label}
+                  {policy.role === 'barstock' ? 'Bar-Stock' : policy.label}
                   <span className="settings-storage__role-tag">
-                    {rolePolicy.eligibleTargets.join(" + ")}
+                    {rolePolicy.eligibleTargets.map(target => target === "local" ? "Device" : "Forge Cloud").join(" / ")}
                   </span>
                 </td>
                 <td className="settings-storage__cell">
@@ -367,9 +343,9 @@ export default function SettingsStorage() {
                   </div>
 
                   <div className="settings-storage__inline-row">
-                    <div className="settings-storage__muted">Resolved target</div>
+                    <div className="settings-storage__muted">Save location</div>
                     <select
-                      aria-label={`${policy.label} resolved target`}
+                      aria-label={`${policy.label} save location`}
                       value={resolved.canonicalTarget.target}
                       onChange={(event) => setTarget(policy.role, event.target.value as MountTargetType)}
                     >
@@ -386,9 +362,9 @@ export default function SettingsStorage() {
                       <div className="settings-storage__muted">
                         Folder: {localHint ?? "not set"}
                       </div>
-                      <button onClick={() => setLocalFolder(policy.role)}>Choose folder</button>
+                      <button onClick={() => { setIsSaving(true); void setLocalFolder(policy.role).finally(() => setIsSaving(false)); }}>Choose folder</button>
                       {localVaultKey && (
-                        <button onClick={() => clearLocalFolder(policy.role, localVaultKey)}>Clear</button>
+                        <button onClick={() => clearLocalFolder(policy.role)}>Clear</button>
                       )}
                     </div>
                   ) : null}
@@ -401,7 +377,7 @@ export default function SettingsStorage() {
                           checked={mirrorEnabled}
                           onChange={(event) => toggleMirror(policy.role, event.target.checked)}
                         />
-                        <span>Mirror to local</span>
+                        <span>Keep a device copy</span>
                       </label>
                       {mirrorEnabled && (
                         <div className="settings-storage__inline-row">
@@ -413,14 +389,14 @@ export default function SettingsStorage() {
                               Local mirror is enabled but not connected yet.
                             </div>
                           ) : null}
-                          <button onClick={() => setMirrorFolder(policy.role)}>Choose folder</button>
+                          <button onClick={() => { setIsSaving(true); void setMirrorFolder(policy.role).finally(() => setIsSaving(false)); }}>Choose folder</button>
                           {mirrorVaultKey && (
-                            <button onClick={() => clearMirrorFolder(policy.role, mirrorVaultKey)}>Clear</button>
+                            <button onClick={() => clearMirrorFolder(policy.role)}>Clear</button>
                           )}
                           {(policy.role === "barstock" || policy.role === "scripts") && (
                             <button
                               onClick={() => handleMirrorNow(policy.role)}
-                              disabled={mirroringRole === policy.role || !mirrorVaultKey}
+                              disabled={hasChanges || !!mirroringRole || !mirrorVaultKey}
                             >
                               {mirroringRole === policy.role ? "Mirroring..." : "Mirror now"}
                             </button>
@@ -458,12 +434,14 @@ export default function SettingsStorage() {
 
       <div className="settings-storage__actions">
         <button onClick={handleSave} disabled={!registry || isSaving || !hasChanges}>
-          {isSaving ? "Saving..." : "Save changes"}
+          {isSaving ? "Working…" : "Save changes"}
         </button>
         <button onClick={handleReset} disabled={isSaving}>
           Reset defaults
         </button>
+        <button onClick={() => {setRegistry(loadMountRegistry(activeWorkspaceId, userId).registry); setVersion(folderVersion(activeWorkspaceId, userId)); setHasChanges(false); setStatus("Saved device settings reloaded.");}}>Discard changes &amp; reload</button>
       </div>
+      </fieldset>
     </div>
   );
 }

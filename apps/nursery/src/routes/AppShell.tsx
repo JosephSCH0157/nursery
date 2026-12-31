@@ -1,3 +1,6 @@
+import { useBlocker } from "react-router-dom";
+import { useDrawerFocus } from "../nav/useDrawerFocus";
+import { hasUnsavedChanges } from "../hooks/useUnsavedChanges";
 import { WorkspaceSelect } from "../components/WorkspaceSelect";
 import { loadActiveWorkspaceId, saveActiveWorkspaceId } from "../lib/workspaces/activeWorkspace";
 import { Outlet, Link, useLocation, useNavigate } from "react-router-dom";
@@ -11,7 +14,6 @@ import { FORGE_NAV_ACTION_AI_CONTROLS, forgeNavTree, type ForgeNavSection } from
 import {
   buildForgeRouteHref,
   parseForgeRouteContext,
-  removeWorkspaceParams,
   warnMissingWorkspaceParamInDev,
 } from "../lib/forge-route-context";
 import { groupWorkspacesBySource, workspaceSelectOptionLabel } from "../lib/workspaces/workspaceLabel";
@@ -24,7 +26,6 @@ const AiControlsPanel = lazy(async () => {
   return { default: module.AiControlsPanel };
 });
 
-const WORKSPACE_CACHE_KEY = "forge_workspaces_cache_v1";
 const WORKSPACE_REQUIRED_APP_SEGMENTS = new Set([
   "anvil",
   "hearth",
@@ -51,25 +52,6 @@ function getAppSegment(pathname: string): string | null {
 function routeRequiresWorkspace(pathname: string): boolean {
   const appSegment = getAppSegment(pathname);
   return !!(appSegment && WORKSPACE_REQUIRED_APP_SEGMENTS.has(appSegment));
-}
-
-function loadWorkspaceCache(): Workspace[] {
-  try {
-    const raw = localStorage.getItem(WORKSPACE_CACHE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as Workspace[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveWorkspaceCache(workspaces: Workspace[]) {
-  try {
-    localStorage.setItem(WORKSPACE_CACHE_KEY, JSON.stringify(workspaces));
-  } catch {
-    // ignore
-  }
 }
 
 function getErrorMessage(error: unknown, fallback: string): string {
@@ -138,14 +120,21 @@ export type AppShellContext = {
   refreshWorkspaces: (opts?: { force?: boolean; preferId?: string | null }) => Promise<void>;
   session: SupabaseSession | null;
   cloud: ForgeCloudState;
+  openAiControls?: () => void;
 };
 
 export default function AppShell() {
   const nav = useNavigate();
+  const blocker = useBlocker(() => hasUnsavedChanges());
+  useEffect(() => {
+    if (blocker.state !== "blocked") return;
+    if (window.confirm("Leave and discard your unsaved changes?")) blocker.proceed();
+    else blocker.reset();
+  }, [blocker]);
   const location = useLocation();
   const [session, setSession] = useState<SupabaseSession | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
-  const [workspaces, setWorkspaces] = useState<Workspace[]>(() => loadWorkspaceCache());
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceId, setWorkspaceId] = useState<string | null>(() => {
     const fromUrl = typeof window !== "undefined"
       ? parseForgeRouteContext(window.location.search).workspaceId
@@ -156,6 +145,7 @@ export default function AppShell() {
   const [workspaceLoadError, setWorkspaceLoadError] = useState<string | null>(null);
   const [hasWorkspaceFetchSucceeded, setHasWorkspaceFetchSucceeded] = useState(false);
   const [workspaceAccessDeniedId, setWorkspaceAccessDeniedId] = useState<string | null>(null);
+  const workspaceEpoch = useRef(0);
   const lastSessionUserId = useRef<string | null>(null);
   const lastUrlWorkspaceRefresh = useRef<string | null>(null);
   const lastCanonicalNavTarget = useRef<string | null>(null);
@@ -183,6 +173,7 @@ export default function AppShell() {
   const [deleting, setDeleting] = useState(false);
   const [workspaceGateChoice, setWorkspaceGateChoice] = useState("");
   const [navOpen, setNavOpen] = useState(false);
+  const [funding, setFunding] = useState<{ id: string; status: "active" | "not_owner" | "blocked" | "unknown" } | null>(null);
   const [aiControlsOpen, setAiControlsOpen] = useState(false);
   const [invitePreview, setInvitePreview] = useState<InvitePreview | null>(null);
   const [invitePreviewLoading, setInvitePreviewLoading] = useState(false);
@@ -190,6 +181,16 @@ export default function AppShell() {
   const [inviteAccepting, setInviteAccepting] = useState(false);
   const invitePreviewTokenRef = useRef<string | null>(null);
 
+  const fundingKey = [workspaceId,session?.user.id].join(":");
+  useEffect(() => {
+    let active = true;
+    if (aiControlsOpen && workspaceId && session) {
+      void import("@hearth/lib/hearth-chat-api").then(m => m.fetchHearthAiStatus(workspaceId)).then(result => {
+        if (active) setFunding({ id: fundingKey, status: result.runtime?.ownerFundingStatus ?? "unknown" });
+      }).catch(() => { if (active) setFunding(null); });
+    }
+    return () => { active = false; };
+  }, [aiControlsOpen, fundingKey, session, workspaceId]);
   const urlContext = useMemo(() => parseForgeRouteContext(location.search), [location.search]);
   const urlWorkspaceId = urlContext.workspaceId;
   const inviteToken = useMemo(() => readInviteToken(location.search), [location.search]);
@@ -200,35 +201,27 @@ export default function AppShell() {
     pendingWorkspaceSelection.current.target = null;
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    void import("../lib/mount-registry").then(({ loadMountRegistry }) => {
-      if (cancelled) return;
-      const res = loadMountRegistry("default");
-      if (!res.ok) {
-        console.warn("[tongs] mount registry recovered/seeded due to issues:", res.issues);
-      } else if (res.seeded) {
-        console.log("[tongs] mount registry seeded");
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     let alive = true;
+    let observed = false;
 
     supabase.auth.getSession().then(({ data }) => {
-      if (!alive) return;
+      if (!alive || observed) return;
       setSession(data.session ?? null);
       setSessionLoading(false);
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
       if (!alive) return;
+      observed = true;
+      if (lastSessionUserId.current !== (s?.user.id ?? null)) {
+        ++workspaceEpoch.current;
+        setHasWorkspaceFetchSucceeded(false);
+        setWorkspaces([]);
+        setLoadingWorkspaces(false);
+        setAiControlsOpen(false);
+      }
       setSession(s ?? null);
       setSessionLoading(false);
     });
@@ -240,6 +233,10 @@ export default function AppShell() {
   }, []);
 
   const selectWorkspace = useCallback((id: string | null) => {
+    if (id !== workspaceId && hasUnsavedChanges()) {
+      window.alert("Save or cancel your changes before switching workspaces.");
+      return;
+    }
     pendingWorkspaceSelection.current.active = true;
     pendingWorkspaceSelection.current.target = id;
     if (id) setWorkspaceAccessDeniedId(null);
@@ -250,10 +247,11 @@ export default function AppShell() {
       return;
     }
 
+    const switching = id !== (urlContext.workspaceId ?? workspaceId) && !!(urlContext.workspaceId ?? workspaceId);
     const nextHref = buildForgeRouteHref(location.pathname, {
-      search: location.search,
+      search: switching ? "" : location.search,
       workspaceId: id,
-      workpieceId: urlContext.workpieceId,
+      workpieceId: switching ? null : urlContext.workpieceId,
     });
     const nextSearch = searchFromHref(nextHref);
     if (nextSearch === location.search) {
@@ -274,6 +272,8 @@ export default function AppShell() {
     location.search,
     location.hash,
     nav,
+    workspaceId,
+    urlContext.workspaceId,
     urlContext.workpieceId,
   ]);
 
@@ -286,19 +286,21 @@ export default function AppShell() {
     if (!session) return;
     if (workspacePolicyFatalRef.current) {
       setWorkspaceLoadError(
-        "Workspace access is temporarily unavailable (database policy recursion). Apply the workspace RLS fix migration.",
+        "Workspace access is temporarily unavailable. Try again or contact support.",
       );
       return;
     }
     if (!opts?.force && workspaces.length) return;
+    const request = ++workspaceEpoch.current;
     setLoadingWorkspaces(true);
     setWorkspaceLoadError(null);
     try {
       const { listMyWorkspaces } = await import("@barstock/lib/tongs-api");
       const ws = await listMyWorkspaces();
+      if (request !== workspaceEpoch.current || lastSessionUserId.current !== session?.user.id) return;
       workspacePolicyFatalRef.current = false;
       setWorkspaces(ws);
-      saveWorkspaceCache(ws);
+
       setHasWorkspaceFetchSucceeded(true);
 
       const preferId = opts?.preferId ?? null;
@@ -313,7 +315,7 @@ export default function AppShell() {
         setWorkspaceAccessDeniedId(urlWorkspaceId);
         if (fallbackSelection) {
           if (fallbackSelection !== workspaceId) {
-            selectWorkspace(fallbackSelection);
+            setWorkspaceId(fallbackSelection);
           } else {
             saveActiveWorkspaceId(fallbackSelection);
           }
@@ -332,17 +334,18 @@ export default function AppShell() {
         selectWorkspace(pick);
       }
     } catch (err) {
+      if (request !== workspaceEpoch.current) return;
       console.warn("[workspace] refresh failed", err);
       if (isWorkspacePolicyRecursionError(err)) {
         workspacePolicyFatalRef.current = true;
         setWorkspaceLoadError(
-          "Workspace access is temporarily unavailable (database policy recursion). Apply the workspace RLS fix migration.",
+          "Workspace access is temporarily unavailable. Try again or contact support.",
         );
       } else {
         setWorkspaceLoadError(getErrorMessage(err, "Failed loading workspaces. Try refresh."));
       }
     } finally {
-      setLoadingWorkspaces(false);
+      if (request === workspaceEpoch.current) setLoadingWorkspaces(false);
     }
   }, [session, workspaces.length, workspaceId, selectWorkspace, urlWorkspaceId]);
 
@@ -361,6 +364,8 @@ export default function AppShell() {
     }
 
     if (lastSessionUserId.current !== userId) {
+      setWorkspaces([]);
+      setHasWorkspaceFetchSucceeded(false);
       lastSessionUserId.current = userId;
       void refreshWorkspaces({ force: true, preferId: urlWorkspaceId });
       return;
@@ -433,8 +438,8 @@ export default function AppShell() {
     setWorkspaceAccessDeniedId(urlWorkspaceId);
     nav(
       {
-        pathname: location.pathname,
-        search: removeWorkspaceParams(location.search),
+        pathname: routeRequiresWorkspace(location.pathname) ? "/app" : location.pathname,
+        search: "",
         hash: location.hash,
       },
       {
@@ -508,6 +513,7 @@ export default function AppShell() {
       && workspaces.some((workspace) => workspace.id === pendingWorkspaceSelection.current.target)
         ? pendingWorkspaceSelection.current.target
         : null;
+    if (urlWorkspaceId && urlWorkspaceId !== selectedWorkspaceId && !pendingWorkspaceId) return;
     const enforceWorkspaceInUrl = routeRequiresWorkspace(location.pathname);
     const targetWorkspaceId = enforceWorkspaceInUrl
       ? (pendingWorkspaceId ?? selectedWorkspaceId)
@@ -597,6 +603,7 @@ export default function AppShell() {
   }, [inviteToken, session]);
 
   async function onSignOut() {
+    if (hasUnsavedChanges() && !window.confirm("Discard your unsaved settings and sign out?")) return;
     await supabase.auth.signOut();
     nav("/app", { replace: true });
   }
@@ -730,7 +737,7 @@ export default function AppShell() {
 
       setWorkspaces((prev) => {
         const next = prev.map((w) => (w.id === workspaceId ? { ...w, name: data.name } : w));
-        saveWorkspaceCache(next);
+
         return next;
       });
       setRenameOpen(false);
@@ -817,10 +824,10 @@ export default function AppShell() {
   }, [session]);
 
   const trialWorkspaces = useMemo<Workspace[]>(
-    () => [{ id: "default", name: "Trial Workspace" }],
+    () => [{ id: "default", name: "Preview only" }],
     [],
   );
-  const inTrialMode = !session;
+  const inTrialMode = !session && !sessionLoading;
   const visibleWorkspaces = session ? workspaces : trialWorkspaces;
   const groupedSessionWorkspaces = useMemo(
     () => groupWorkspacesBySource(workspaces),
@@ -837,7 +844,7 @@ export default function AppShell() {
   const workspaceIsValid = !!activeWorkspace;
   const appSegment = useMemo(() => getAppSegment(location.pathname), [location.pathname]);
   const routeNeedsWorkspace = !!(appSegment && WORKSPACE_REQUIRED_APP_SEGMENTS.has(appSegment));
-  const shouldBlockWorkspaceRoute = !!session && routeNeedsWorkspace && !workspaceIsValid;
+  const shouldBlockWorkspaceRoute = !!session && routeNeedsWorkspace && (!workspaceIsValid || (!!urlWorkspaceId && urlWorkspaceId !== workspaceId));
   const workspaceGateLoading = shouldBlockWorkspaceRoute
     && loadingWorkspaces
     && workspaces.length === 0;
@@ -868,6 +875,7 @@ export default function AppShell() {
     setAiControlsOpen(true);
   }
 
+  useDrawerFocus(navOpen, ".appshell-nav-drawer");
   useEffect(() => {
     if (!navOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -889,7 +897,6 @@ export default function AppShell() {
   const navExtraItems = useMemo(
     () => [
       { id: "ai-controls", label: "AI Controls", actionId: FORGE_NAV_ACTION_AI_CONTROLS },
-      { id: "forge-subscriptions", label: "Account & Billing", to: "/app/subscriptions" },
     ],
     [],
   );
@@ -898,11 +905,10 @@ export default function AppShell() {
     : null;
   const homeHref = useMemo(
     () => buildForgeRouteHref("/app", {
-      search: location.search,
       workspaceId: selectedWorkspaceId,
       workpieceId: urlContext.workpieceId,
     }),
-    [location.search, selectedWorkspaceId, urlContext.workpieceId],
+    [selectedWorkspaceId, urlContext.workpieceId],
   );
   const navTreeWithWorkspace = useMemo<ForgeNavSection[]>(
     () => forgeNavTree.map((section) => ({
@@ -910,7 +916,6 @@ export default function AppShell() {
       items: section.items.map((item) => {
         if (!item.to || !item.to.startsWith("/app")) return item;
         const nextTo = buildForgeRouteHref(item.to, {
-          search: location.search,
           workspaceId: selectedWorkspaceId,
           workpieceId: urlContext.workpieceId,
         });
@@ -925,7 +930,7 @@ export default function AppShell() {
         };
       }),
     })),
-    [location.search, selectedWorkspaceId, urlContext.workpieceId],
+    [selectedWorkspaceId, urlContext.workpieceId],
   );
 
   return (
@@ -964,9 +969,9 @@ export default function AppShell() {
             ☰
           </button>
           <Link to={homeHref} className="appshell-brand-link">
-            The Forge
+            Podcasters Forge
           </Link>
-          <div className="appshell-workspace-group">
+          <div id="workspace-management" className="appshell-workspace-group">
             <span className="appshell-workspace-label">Workspace</span>
             <div className="appshell-workspace-stack">
               <div className="appshell-workspace-controls">
@@ -974,7 +979,7 @@ export default function AppShell() {
                   workspaces={visibleWorkspaces}
                   value={workspaceValue}
                   disabled={workspaceSelectDisabled}
-                  placeholder={loadingWorkspaces ? "Loading..." : session ? "Select workspace" : "Trial workspace (read-only cloud)"}
+                  placeholder={loadingWorkspaces ? "Loading..." : session ? "Select workspace" : "Preview only"}
                   trial={!session}
                   onSelect={selectWorkspace}
                   onCreate={session ? openCreateWorkspace : undefined}
@@ -1060,7 +1065,7 @@ export default function AppShell() {
 
       {inTrialMode ? (
         <div className="appshell-trial-banner">
-          Trial mode is active. You can explore tools with limited access. Sign in to unlock cloud workspaces, calendar writes, and full persistence.
+          Preview mode · <Link to="/login">Sign in</Link> to open your productions or <a href="/beta/">request access</a>.
         </div>
       ) : null}
 
@@ -1166,8 +1171,9 @@ export default function AppShell() {
               )}
             </section>
           ) : (
-            <Outlet
+            <Outlet key={session?.user.id ?? "visitor"}
               context={{
+                openAiControls: () => setAiControlsOpen(true),
                 workspaceId,
                 workspaceAccessDeniedId,
                 workspaces,
@@ -1322,6 +1328,7 @@ export default function AppShell() {
           <div onClick={(event) => event.stopPropagation()}>
             <Suspense fallback={<div className="appshell-card">Loading AI controls...</div>}>
               <AiControlsPanel
+                ownerFundingStatus={funding?.id === fundingKey ? funding.status : "unknown"}
                 onClose={() => setAiControlsOpen(false)}
                 workspaceId={workspaceId}
                 workspaceRole={activeWorkspace?.role ?? null}

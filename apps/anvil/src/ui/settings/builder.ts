@@ -259,50 +259,9 @@ export function buildSettingsContent(rootEl: HTMLElement | null) {
       </section>
 
       <section class="settings-panel" data-settings-panel="about" data-tab-content="about" hidden>
-        <div class="settings-card anim-in" data-tab="about">
-          <h4>About Anvil</h4>
-          <div class="settings-small">
-            <p>
-              Anvil is a core tool in the Podcaster's Forge - a focused teleprompter and recording companion
-              built for creators who want fewer tabs, less chaos, and total control when the camera is on.
-            </p>
-            <p>
-              Anvil is designed to stay out of your way.
-              No cloud lock-in. No jittery scrolling. No surprise behavior mid-take.
-            </p>
-            <p>
-              Just a calm, predictable tool that does exactly what you expect - every time.
-            </p>
-            <p><strong>What Anvil Does Well</strong></p>
-            <ul>
-              <li>Smooth, deterministic scroll control that stays locked and readable.</li>
-              <li>Typography and color tuning optimized for on-camera delivery.</li>
-              <li>Scripts stay local, portable, and easy to swap during sessions.</li>
-              <li>Mirrored display support for confidence monitors.</li>
-              <li>OBS integration to keep recording perfectly in sync.</li>
-              <li>Built with a TypeScript-first, single-runtime architecture for long-term stability.</li>
-            </ul>
-            <p>
-              Anvil is part of a larger Forge ecosystem designed to take creators from
-              idea to script to recording to publishing without duct-taped workflows or mental overhead.
-            </p>
-            <p><strong>Support Development</strong></p>
-            <p>
-              If Anvil has saved you at least one cup of coffee's worth of time, you can support ongoing
-              development here:
-              <a href="https://buymeacoffee.com/podcastersforge"
-                 class="settings-link"
-                 target="_blank"
-                 rel="noopener noreferrer">
-                buymeacoffee.com/podcastersforge
-              </a>
-            </p>
-            <p>
-              Support helps fund continued work on Anvil and the rest of the Podcaster's Forge toolchain.
-            </p>
-            <p id="aboutVersion">Version: loading...</p>
-          </div>
-        </div>
+        <h4>About Anvil</h4>
+        <p id="aboutVersion">Version: loading...</p>
+        <a href="/app/help" target="_blank" rel="noopener">Help &amp; Support · About Anvil</a>
       </section>
     </div>
     </div>

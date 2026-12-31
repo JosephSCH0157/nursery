@@ -1,7 +1,7 @@
 import type { MountRole } from "@forge/tongs";
 import { resolveMount } from "@forge/tongs";
 import { loadMountRegistry } from "./mount-registry";
-import { getHandle } from "./handle-vault";
+import { authorizedScope, confirmFolder, resolveFolder } from "@forge/shared/device-folders";
 import { buildExportPayload } from "@barstock/lib/io";
 import { createSupabaseBarStockRepository } from "@barstock/lib/bar-stock-repository";
 import { supabase } from "./supabase";
@@ -83,7 +83,7 @@ async function ensurePermission(handle: FileSystemDirectoryHandle): Promise<bool
   };
   if (anyHandle.queryPermission && (await anyHandle.queryPermission(opts)) === "granted") return true;
   if (anyHandle.requestPermission && (await anyHandle.requestPermission(opts)) === "granted") return true;
-  return true;
+  return false;
 }
 
 async function writeJson(
@@ -280,11 +280,14 @@ function toActiveScript(raw: Record<string, unknown>): ScriptSnapshot | null {
   };
 }
 
-function buildScriptsSnapshot(workspaceId: string, reason: MirrorReason, meta?: Record<string, unknown>) {
+function buildScriptsSnapshot(workspaceId: string, userId: string, reason: MirrorReason, meta?: Record<string, unknown>) {
   const loaded = loadScriptsSource();
   const rawScripts = loaded.value ?? null;
   const source = loaded.source;
   const scriptsRaw = extractScriptList(rawScripts);
+  if (!scriptsRaw.length || scriptsRaw.some(row => (row.workspace_id ?? row.workspaceId) !== workspaceId || (row.user_id ?? row.userId) !== userId)) {
+    throw new Error("Use Hearth to mirror the approved script for this workspace. Local script history could not be verified.");
+  }
   const scripts = scriptsRaw.map(toScriptSummary).filter((s): s is ScriptSummary => !!s);
   const activeScriptId = extractActiveScriptId(rawScripts, source);
   const activeScriptRaw = activeScriptId
@@ -327,12 +330,14 @@ export async function mirrorRoleSnapshot(
   workspaceId: string,
   reason: MirrorReason,
   meta?: Record<string, unknown>,
+  userId?: string,
 ): Promise<MirrorResult> {
   if (!workspaceId) {
     return { ok: false, error: "Missing workspace id." };
   }
 
-  const { registry } = loadMountRegistry(workspaceId);
+  const scope = await authorizedScope(workspaceId, supabase, userId);
+  const { registry } = loadMountRegistry(workspaceId, scope.userId);
   const resolved = resolveMount(registry, role);
   const mirrorTarget = resolved.mirrorTarget;
   const baseStatus = {
@@ -349,7 +354,7 @@ export async function mirrorRoleSnapshot(
     return { ok: false, error };
   }
 
-  const handle = await getHandle(mirrorTarget.vaultKey);
+  const handle = await resolveFolder(scope, role, mirrorTarget.vaultKey, supabase);
   if (!handle) {
     const error = "Mirror folder handle not found. Choose a folder again.";
     saveLastMirrorStatus({ ...baseStatus, ok: false, error });
@@ -369,7 +374,7 @@ export async function mirrorRoleSnapshot(
     if (role === "barstock") {
       payload = await buildBarstockSnapshot(workspaceId, reason, meta);
     } else if (role === "scripts") {
-      payload = buildScriptsSnapshot(workspaceId, reason, meta);
+      payload = buildScriptsSnapshot(workspaceId, scope.userId, reason, meta);
       latestName = "scripts-latest.json";
     } else {
       const error = `Mirroring not implemented for role: ${role}.`;
@@ -383,11 +388,14 @@ export async function mirrorRoleSnapshot(
   }
 
   const timestamp = toSafeTimestamp(new Date());
+  await confirmFolder(scope, role, mirrorTarget.vaultKey, supabase);
   const snapshotsDir = await handle.getDirectoryHandle("snapshots", { create: true });
   const snapshotName = `${role}-${timestamp}.json`;
 
   try {
+    await confirmFolder(scope, role, mirrorTarget.vaultKey, supabase);
     await writeJson(snapshotsDir, snapshotName, payload);
+    await confirmFolder(scope, role, mirrorTarget.vaultKey, supabase);
     await writeJson(handle, latestName, payload);
   } catch (err) {
     const error = err instanceof Error ? err.message : "Mirror write failed.";

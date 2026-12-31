@@ -1,3 +1,4 @@
+import { isSessionRecording } from "../recording/recorderRegistry";
 type ForgeNavItem = {
   id: string;
   label: string;
@@ -55,28 +56,50 @@ const FORGE_NAV_FALLBACK: ForgeNavPayload = {
   schema: 1,
   generated_at: null,
   tree: [
-    {
-      id: "forge",
-      title: "The Forge",
-      items: [
-        { id: "home", label: "Home", to: "/app" },
-        { id: "tongs", label: "Tongs Calendar", to: "/app/tongs" },
-        { id: "anvil", label: "Anvil", href: "/anvil/teleprompter_pro.html" },
-        { id: "hearth", label: "Hearth", to: "/app/hearth" },
-        { id: "hammer", label: "Hammer", to: "/app/hammer" },
-        { id: "barstock", label: "Barstock", to: "/app/barstock" },
-        { id: "iron-mine", label: "Iron Mine", to: "/app/iron-mine" },
-      ],
-    },
-    {
-      id: "settings",
-      title: "Settings",
-      items: [
-        { id: "settings-home", label: "Settings home", to: "/app/settings" },
-        { id: "storage", label: "Storage (Mounts)", to: "/app/settings/storage" },
-      ],
-    },
-  ],
+  {
+    id: "forge",
+    title: "Podcasters Forge",
+    items: [
+      { id: "home", label: "Production Dashboard", to: "/app" }
+    ]
+  },
+  {
+    id: "plan",
+    title: "Plan & prepare",
+    items: [
+      { id: "barstock", label: "Bar-Stock · Ideas", to: "/app/barstock" },
+      { id: "hearth", label: "Hearth · Scripts & preparation", to: "/app/hearth" },
+      { id: "calendar", label: "Calendar · Recording sessions", to: "/app/tongs?mode=calendar" }
+    ]
+  },
+  {
+    id: "production",
+    title: "Production",
+    items: [
+      { id: "anvil", label: "Anvil · Recording", to: "/app/anvil" },
+      { id: "bellows", label: "Bellows · Remote recording", to: "/apps/bellows" },
+      { id: "hammer", label: "Hammer · Editing", to: "/app/hammer" }
+    ]
+  },
+  {
+    id: "delivery",
+    title: "Delivery & management",
+    items: [
+      { id: "tongs", label: "Tongs · Library & storage", to: "/app/tongs?mode=storage" },
+      { id: "quench", label: "Quench · Publishing & export", to: "/app/quench" },
+      { id: "ledger", label: "Ledger · Analytics", to: "/app/ledger" }
+    ]
+  },
+  {
+    id: "settings",
+    title: "Personal & support",
+    items: [
+      { id: "profile", label: "About Me", to: "/app/account?section=profile" },
+      { id: "settings-home", label: "Settings", to: "/app/settings" },
+      { id: "help", label: "Help & Support", to: "/app/help" }
+    ]
+  }
+],
 };
 
 function readString(value: unknown): string | null {
@@ -180,11 +203,17 @@ function resolveItemHref(item: ForgeNavItem): string {
   const to = item.to;
   if (!to) return "#";
   if (/^https?:\/\//i.test(to)) return to;
-  if (!(to === "/app" || to.startsWith("/app/"))) return "#";
+  if (!(to === "/app" || to.startsWith("/app/") || to.startsWith("/apps/"))) return "#";
 
   const hubOrigin = getForgeHubOrigin() || window.location.origin;
   try {
-    return new URL(to, hubOrigin).toString();
+    const target = new URL(to, hubOrigin);
+    const current = new URLSearchParams(location.search);
+    for (const key of ["workspace_id", "workpiece_id"]) {
+      const value = current.get(key);
+      if (value) target.searchParams.set(key, value);
+    }
+    return target.toString();
   } catch {
     return to;
   }
@@ -495,15 +524,24 @@ function openNavOverlayShell(): { panel: HTMLDivElement; closeOverlay: () => voi
     panelShell.appendChild(hint);
     root.appendChild(panelShell);
 
+    const opener = document.activeElement;
     const closeOverlay = () => {
       const state = getOverlayState();
       if (state && state.root !== root) return;
       try { document.removeEventListener("keydown", onKeydown, true); } catch {}
       try { root.remove(); } catch {}
       setOverlayState(null);
+      if (opener instanceof HTMLElement) opener.focus();
     };
 
     const onKeydown = (event: KeyboardEvent) => {
+      if (event.key === "Tab") {
+        const stops = Array.from(panelShell.querySelectorAll<HTMLElement>("button:not(:disabled),a[href]"));
+        if (!panelShell.contains(document.activeElement) || document.activeElement === (event.shiftKey ? stops[0] : stops[stops.length - 1])) {
+          event.preventDefault();
+          (event.shiftKey ? stops[stops.length - 1] : stops[0])?.focus();
+        }
+      }
       if (event.key !== "Escape") return;
       event.preventDefault();
       closeOverlay();
@@ -527,6 +565,10 @@ function openNavOverlayShell(): { panel: HTMLDivElement; closeOverlay: () => voi
 }
 
 function navigateFromOverlay(targetHref: string): void {
+  if (isSessionRecording() || (window as any).__tpRecordingActive === true || (window as any).__forgeCapturePending?.()) {
+    window.alert("Finish recording and check that the take is saved before leaving Anvil.");
+    return;
+  }
   try {
     window.location.assign(targetHref);
     return;

@@ -1,5 +1,12 @@
 import { getNurseryManagedDirectory } from '../../src/forge/nursery-mounts';
 
+jest.mock('../../src/forge/supabaseClient', () => ({
+  supabase: {
+    auth: { getUser: async () => ({ data: { user: { id: 'creator' } } }) },
+    schema: () => ({ rpc: async () => ({ data: [{ workspace_id: 'workspace-1' }] }) }),
+  },
+}));
+
 type VaultRecord = { key: string; handle: FileSystemDirectoryHandle };
 
 function installVault(records: VaultRecord[] = [], openError?: Error): jest.Mock {
@@ -36,7 +43,9 @@ function installVault(records: VaultRecord[] = [], openError?: Error): jest.Mock
 }
 
 function setRegistry(mounts: unknown[]): void {
-  localStorage.setItem('forge_mount_registry_v2', JSON.stringify({
+  localStorage.setItem('forge_workspace_id_v1', 'workspace-1');
+  localStorage.setItem('forge_folder_device_v1', 'browser');
+  localStorage.setItem('forge_mount_registry_v3:browser:creator:workspace-1', JSON.stringify({
     workspaceId: 'workspace-1',
     mounts,
   }));
@@ -47,20 +56,33 @@ describe('Nursery managed directory resolution', () => {
     localStorage.clear();
   });
 
+  test('never opens an unverified legacy handle or a mismatched binding', async () => {
+    const get = installVault();
+    localStorage.setItem('forge_mount_registry_v2', JSON.stringify({ workspaceId: 'workspace-1', mounts: [] }));
+    expect((await getNurseryManagedDirectory('scripts')).handle).toBeNull();
+    for (const key of ['mount:workspace-1:scripts:mirror', 'forge_mount_registry_v3:browser:other:workspace-1:scripts:mirror:x',
+      'forge_mount_registry_v3:browser:creator:other:scripts:mirror:x', 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:mirror:x']) {
+      setRegistry([{ role: 'scripts', target: 'tongs_cloud', mirror: { enabled: true, vaultKey: key } }]);
+      expect((await getNurseryManagedDirectory('scripts')).handle).toBeNull();
+    }
+    expect(get).not.toHaveBeenCalled();
+    expect(localStorage.getItem('forge_mount_registry_v2')).toBeTruthy();
+  });
+
   test('cloud-canonical Recordings resolves the enabled recordings:mirror handle before a stale local handle', async () => {
     const localHandle = { name: 'OldLocal' } as FileSystemDirectoryHandle;
     const mirrorHandle = { name: 'ConfiguredRecordings' } as FileSystemDirectoryHandle;
     const get = installVault([
-      { key: 'mount:workspace-1:recordings:local', handle: localHandle },
-      { key: 'mount:workspace-1:recordings:mirror', handle: mirrorHandle },
+      { key: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:local:chosen', handle: localHandle },
+      { key: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:mirror:chosen', handle: mirrorHandle },
     ]);
     setRegistry([{
       role: 'recordings',
       target: 'tongs_cloud',
-      local: { vaultKey: 'mount:workspace-1:recordings:local', hint: 'OldLocal' },
+      local: { vaultKey: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:local:chosen', hint: 'OldLocal' },
       mirror: {
         enabled: true,
-        vaultKey: 'mount:workspace-1:recordings:mirror',
+        vaultKey: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:mirror:chosen',
         hint: 'ConfiguredRecordings',
       },
     }]);
@@ -68,24 +90,24 @@ describe('Nursery managed directory resolution', () => {
     await expect(getNurseryManagedDirectory('recordings')).resolves.toEqual(expect.objectContaining({
       managed: true,
       localPersistenceExpected: true,
-      vaultKey: 'mount:workspace-1:recordings:mirror',
+      vaultKey: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:mirror:chosen',
       hint: 'ConfiguredRecordings',
       handle: mirrorHandle,
     }));
     expect(get).toHaveBeenCalledTimes(1);
-    expect(get).toHaveBeenCalledWith('mount:workspace-1:recordings:mirror');
+    expect(get).toHaveBeenCalledWith('forge_mount_registry_v3:browser:creator:workspace-1:recordings:mirror:chosen');
   });
 
   test('cloud-canonical Recordings with its mirror disabled does not resolve either stored local handle', async () => {
     const get = installVault([
-      { key: 'mount:workspace-1:recordings:local', handle: { name: 'OldLocal' } as FileSystemDirectoryHandle },
-      { key: 'mount:workspace-1:recordings:mirror', handle: { name: 'DisabledMirror' } as FileSystemDirectoryHandle },
+      { key: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:local:chosen', handle: { name: 'OldLocal' } as FileSystemDirectoryHandle },
+      { key: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:mirror:chosen', handle: { name: 'DisabledMirror' } as FileSystemDirectoryHandle },
     ]);
     setRegistry([{
       role: 'recordings',
       target: 'tongs_cloud',
-      local: { vaultKey: 'mount:workspace-1:recordings:local' },
-      mirror: { enabled: false, vaultKey: 'mount:workspace-1:recordings:mirror' },
+      local: { vaultKey: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:local:chosen' },
+      mirror: { enabled: false, vaultKey: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:mirror:chosen' },
     }]);
 
     await expect(getNurseryManagedDirectory('recordings')).resolves.toEqual(expect.objectContaining({
@@ -98,23 +120,23 @@ describe('Nursery managed directory resolution', () => {
 
   test('enabled cloud-canonical Recordings reports a missing mirror handle without falling back to recordings:local', async () => {
     const get = installVault([
-      { key: 'mount:workspace-1:recordings:local', handle: { name: 'OldLocal' } as FileSystemDirectoryHandle },
+      { key: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:local:chosen', handle: { name: 'OldLocal' } as FileSystemDirectoryHandle },
     ]);
     setRegistry([{
       role: 'recordings',
       target: 'tongs_cloud',
-      local: { vaultKey: 'mount:workspace-1:recordings:local' },
-      mirror: { enabled: true, hint: 'ConfiguredRecordings' },
+      local: { vaultKey: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:local:chosen' },
+      mirror: { enabled: true, vaultKey: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:mirror:chosen', hint: 'ConfiguredRecordings' },
     }]);
 
     await expect(getNurseryManagedDirectory('recordings')).resolves.toEqual(expect.objectContaining({
       localPersistenceExpected: true,
-      vaultKey: 'mount:workspace-1:recordings:mirror',
+      vaultKey: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:mirror:chosen',
       hint: 'ConfiguredRecordings',
       handle: null,
     }));
-    expect(get).toHaveBeenCalledWith('mount:workspace-1:recordings:mirror');
-    expect(get).not.toHaveBeenCalledWith('mount:workspace-1:recordings:local');
+    expect(get).toHaveBeenCalledWith('forge_mount_registry_v3:browser:creator:workspace-1:recordings:mirror:chosen');
+    expect(get).not.toHaveBeenCalledWith('forge_mount_registry_v3:browser:creator:workspace-1:recordings:local:chosen');
   });
 
   test('an inaccessible handle vault is reported as an unavailable enabled mirror without throwing', async () => {
@@ -124,14 +146,14 @@ describe('Nursery managed directory resolution', () => {
       target: 'tongs_cloud',
       mirror: {
         enabled: true,
-        vaultKey: 'mount:workspace-1:recordings:mirror',
+        vaultKey: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:mirror:chosen',
         hint: 'ConfiguredRecordings',
       },
     }]);
 
     await expect(getNurseryManagedDirectory('recordings')).resolves.toEqual(expect.objectContaining({
       localPersistenceExpected: true,
-      vaultKey: 'mount:workspace-1:recordings:mirror',
+      vaultKey: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:mirror:chosen',
       hint: 'ConfiguredRecordings',
       handle: null,
     }));
@@ -141,28 +163,28 @@ describe('Nursery managed directory resolution', () => {
     const recordingsHandle = { name: 'LocalRecordings' } as FileSystemDirectoryHandle;
     const scriptsHandle = { name: 'MirroredScripts' } as FileSystemDirectoryHandle;
     installVault([
-      { key: 'mount:workspace-1:recordings:local', handle: recordingsHandle },
-      { key: 'mount:workspace-1:scripts:mirror', handle: scriptsHandle },
+      { key: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:local:chosen', handle: recordingsHandle },
+      { key: 'forge_mount_registry_v3:browser:creator:workspace-1:scripts:mirror:chosen', handle: scriptsHandle },
     ]);
     setRegistry([
       {
         role: 'recordings',
         target: 'local',
-        local: { vaultKey: 'mount:workspace-1:recordings:local', hint: 'LocalRecordings' },
+        local: { vaultKey: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:local:chosen', hint: 'LocalRecordings' },
       },
       {
         role: 'scripts',
         target: 'tongs_cloud',
-        mirror: { enabled: true, vaultKey: 'mount:workspace-1:scripts:mirror', hint: 'MirroredScripts' },
+        mirror: { enabled: true, vaultKey: 'forge_mount_registry_v3:browser:creator:workspace-1:scripts:mirror:chosen', hint: 'MirroredScripts' },
       },
     ]);
 
     await expect(getNurseryManagedDirectory('recordings')).resolves.toEqual(expect.objectContaining({
-      vaultKey: 'mount:workspace-1:recordings:local',
+      vaultKey: 'forge_mount_registry_v3:browser:creator:workspace-1:recordings:local:chosen',
       handle: recordingsHandle,
     }));
     await expect(getNurseryManagedDirectory('scripts')).resolves.toEqual(expect.objectContaining({
-      vaultKey: 'mount:workspace-1:scripts:mirror',
+      vaultKey: 'forge_mount_registry_v3:browser:creator:workspace-1:scripts:mirror:chosen',
       handle: scriptsHandle,
     }));
   });

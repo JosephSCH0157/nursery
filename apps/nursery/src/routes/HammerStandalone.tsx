@@ -1,3 +1,7 @@
+import { useToolExit } from "../hooks/useToolExit";
+import { useDrawerFocus } from "../nav/useDrawerFocus";
+import { ForgeNav } from "../nav/ForgeNav";
+import { forgeNavTree } from "../nav/forgeNavTree";
 import type { User } from "@supabase/supabase-js";
 import type { EpisodeWorkspaceReadModel } from "@forge/shared/episode-workspace";
 import { listMyWorkspaces, type Workspace } from "@barstock/lib/tongs-api";
@@ -8,11 +12,10 @@ import {
   persistHammerStoredActiveWorkspaceId,
   readHammerRouteWorkspaceId,
   readHammerStoredActiveWorkspaceId,
-  readHammerWorkspaceCache,
   resolveHammerRouteWorkpieceId,
 } from "@hammer/app/hammerRuntimeData";
 import { buildHammerEditorHref, buildHammerRouteState, resolveHammerRouteSelection } from "@hammer/app/hammerNavigation";
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { buildForgeRouteHref } from "../lib/forge-route-context";
 import { useWorkspaceBootstrap } from "../hooks/useWorkspaceBootstrap";
@@ -35,7 +38,7 @@ const AiControlsPanel = lazy(async () => {
   return { default: module.AiControlsPanel };
 });
 
-const WORKSPACE_CACHE_KEY = "forge_workspaces_cache_v1";
+
 
 function describeUser(user: User | null): string {
   if (!user) return "Guest";
@@ -62,15 +65,6 @@ function searchFromHref(href: string): string {
   return q >= 0 ? href.slice(q) : "";
 }
 
-function saveWorkspaceCache(workspaces: HammerShellWorkspaceOption[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(WORKSPACE_CACHE_KEY, JSON.stringify(workspaces));
-  } catch {
-    // ignore storage errors
-  }
-}
-
 function toHammerWorkspaceOptions(workspaces: Workspace[]): HammerShellWorkspaceOption[] {
   return workspaces.map((workspace) => ({
     id: workspace.id,
@@ -85,14 +79,20 @@ function isAccessibleWorkspaceId(
   hasLoadedWorkspaces: boolean,
 ): string | null {
   if (!workspaceId) return null;
-  if (!hasLoadedWorkspaces) return workspaceId;
+  if (!hasLoadedWorkspaces) return null;
   return workspaces.some((workspace) => workspace.id === workspaceId) ? workspaceId : null;
 }
 
+function exitReason() {
+  return window.dispatchEvent(new Event("hammer:request-exit", { cancelable: true })) ? null : "Save or resolve the pending edit before leaving Hammer.";
+}
 export default function HammerStandalone() {
+  useToolExit(exitReason);
+  const requests = useRef(0);
+  const account = useRef<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [aiControlsOpen, setAiControlsOpen] = useState(false);
-  const [workspaces, setWorkspaces] = useState<HammerShellWorkspaceOption[]>(() => readHammerWorkspaceCache());
+  const [workspaces, setWorkspaces] = useState<HammerShellWorkspaceOption[]>([]);
   const [loadingWorkspaces, setLoadingWorkspaces] = useState(false);
   const [hasLoadedWorkspaces, setHasLoadedWorkspaces] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
@@ -151,6 +151,7 @@ export default function HammerStandalone() {
   const currentOutput = projectOutputs.find((output) => output.id === currentOutputId) ?? projectOutputs[0] ?? null;
 
   const refreshWorkspaces = useCallback(async () => {
+    const request = ++requests.current;
     if (!isAuthenticated) {
       setWorkspaces([]);
       setWorkspaceError(null);
@@ -159,17 +160,18 @@ export default function HammerStandalone() {
     }
 
     setLoadingWorkspaces(true);
-    setHasLoadedWorkspaces(false);
+
     setWorkspaceError(null);
     try {
       const nextWorkspaces = toHammerWorkspaceOptions(await listMyWorkspaces());
+      if (request !== requests.current) return;
       setWorkspaces(nextWorkspaces);
-      saveWorkspaceCache(nextWorkspaces);
     } catch (error) {
+      if (request !== requests.current) return;
+      setWorkspaces([]);
       setWorkspaceError(getErrorMessage(error, "Hammer could not load workspace context."));
     } finally {
-      setLoadingWorkspaces(false);
-      setHasLoadedWorkspaces(true);
+      if (request === requests.current) { setLoadingWorkspaces(false); setHasLoadedWorkspaces(true); }
     }
   }, [isAuthenticated]);
 
@@ -178,17 +180,26 @@ export default function HammerStandalone() {
 
     const applyUser = (user: User | null) => {
       if (!active) return;
+      if (account.current !== (user?.id ?? null)) {
+        ++requests.current;
+        account.current = user?.id ?? null;
+        setHasLoadedWorkspaces(false);
+        setWorkspaces([]);
+        setInferredWorkspaceId(null);
+      }
       setAuthUserId(user?.id ?? null);
       setViewerLabel(describeUser(user));
       setIsAuthenticated(Boolean(user));
       setAuthResolved(true);
     };
 
+    let authObserved = false;
     void supabase.auth.getUser().then(({ data }) => {
-      applyUser(data.user ?? null);
+      if (!authObserved) applyUser(data.user ?? null);
     });
 
     const { data: subscription } = supabase.auth.onAuthStateChange((_event, session) => {
+      authObserved = true;
       applyUser(session?.user ?? null);
     });
 
@@ -217,7 +228,7 @@ export default function HammerStandalone() {
     if (typeof window === "undefined") return undefined;
     const syncWorkspaceContext = () => {
       setStoredWorkspaceId(readHammerStoredActiveWorkspaceId());
-      setWorkspaces(isAuthenticated ? readHammerWorkspaceCache() : []);
+      if (isAuthenticated) void refreshWorkspaces();
     };
     window.addEventListener("storage", syncWorkspaceContext);
     window.addEventListener("focus", syncWorkspaceContext);
@@ -225,7 +236,7 @@ export default function HammerStandalone() {
       window.removeEventListener("storage", syncWorkspaceContext);
       window.removeEventListener("focus", syncWorkspaceContext);
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, refreshWorkspaces]);
 
   const accessibleRouteWorkspaceId = useMemo(
     () => isAccessibleWorkspaceId(routeWorkspaceId, workspaces, hasLoadedWorkspaces),
@@ -238,7 +249,7 @@ export default function HammerStandalone() {
     [hasLoadedWorkspaces, isAuthenticated, storedWorkspaceId, workspaces],
   );
   const shouldInferWorkspaceFromWorkpiece = Boolean(
-    workpieceId && !accessibleRouteWorkspaceId,
+    workpieceId && !routeWorkspaceId && isAuthenticated && hasLoadedWorkspaces,
   );
 
   useEffect(() => {
@@ -255,7 +266,7 @@ export default function HammerStandalone() {
     void loadHammerWorkpieceManifestContext(workpieceId)
       .then((manifestContext) => {
         if (!active) return;
-        setInferredWorkspaceId(manifestContext.workspaceId);
+        setInferredWorkspaceId(isAccessibleWorkspaceId(manifestContext.workspaceId, workspaces, hasLoadedWorkspaces));
         setResolvingInferredWorkspace(false);
       })
       .catch(() => {
@@ -267,12 +278,10 @@ export default function HammerStandalone() {
     return () => {
       active = false;
     };
-  }, [shouldInferWorkspaceFromWorkpiece, workpieceId]);
+  }, [shouldInferWorkspaceFromWorkpiece, workpieceId, workspaces, hasLoadedWorkspaces]);
 
-  const workspaceId = inferredWorkspaceId
-    ?? accessibleRouteWorkspaceId
-    ?? accessibleStoredWorkspaceId;
-  const workspaceResolutionState: HammerWorkspaceResolutionState = resolvingInferredWorkspace
+  const workspaceId = routeWorkspaceId ? accessibleRouteWorkspaceId : workpieceId ? inferredWorkspaceId : accessibleStoredWorkspaceId;
+  const workspaceResolutionState: HammerWorkspaceResolutionState = !authResolved || !hasLoadedWorkspaces || resolvingInferredWorkspace
     ? "resolving"
     : workspaceId
     ? "ready"
@@ -428,20 +437,29 @@ export default function HammerStandalone() {
   );
   useEpisodeWorkspaceReadModel(hammerEpisodeReadModel);
 
-  const selectWorkspace = useCallback((nextWorkspaceId: string | null) => {
-    persistHammerStoredActiveWorkspaceId(nextWorkspaceId);
-    setStoredWorkspaceId(nextWorkspaceId);
-    setInferredWorkspaceId(null);
+  const selectWorkspace = useCallback(async (nextWorkspaceId: string | null) => {
+    const reason = exitReason();
+    if (reason) { window.alert(reason); return; }
+    if (!nextWorkspaceId || nextWorkspaceId === workspaceId) return;
+    const request = ++requests.current;
+    try {
+      const rows = toHammerWorkspaceOptions(await listMyWorkspaces());
+      if (request !== requests.current) return;
+      setWorkspaces(rows);
+      if (!rows.some(row => row.id === nextWorkspaceId)) throw new Error("Access changed");
+    } catch {
+      setWorkspaceError("Could not verify workspace access. Refresh and try again.");
+      return;
+    }
 
     const boundWorkspaceId = inferredWorkspaceId ?? accessibleRouteWorkspaceId;
-    const shouldDropWorkpiece = location.pathname.startsWith("/app/hammer/editor")
-      && Boolean(workpieceId)
+    const shouldDropWorkpiece = Boolean(workpieceId)
       && Boolean(nextWorkspaceId)
       && Boolean(boundWorkspaceId)
       && boundWorkspaceId !== nextWorkspaceId;
     const nextPathname = shouldDropWorkpiece ? "/app/hammer" : location.pathname;
     const nextHref = buildForgeRouteHref(nextPathname, {
-      search: location.search,
+      search: "",
       workspaceId: nextWorkspaceId,
       workpieceId: shouldDropWorkpiece ? null : workpieceId,
     });
@@ -450,8 +468,8 @@ export default function HammerStandalone() {
   }, [
     accessibleRouteWorkspaceId,
     inferredWorkspaceId,
+    workspaceId,
     location.pathname,
-    location.search,
     navigate,
     workpieceId,
   ]);
@@ -548,6 +566,7 @@ export default function HammerStandalone() {
     [location.search, workspaceId, workpieceId],
   );
 
+  useDrawerFocus(menuOpen, ".hammer-standalone__drawer");
   useEffect(() => {
     if (!menuOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -572,6 +591,8 @@ export default function HammerStandalone() {
   }
 
   async function handleAuthAction() {
+    const reason = exitReason();
+    if (reason) { window.alert(reason); return; }
     if (!isAuthenticated) {
       navigate("/login");
       return;
@@ -625,7 +646,7 @@ export default function HammerStandalone() {
                   <NavLink to={relinkHref} onClick={() => setMenuOpen(false)}>Dev Relink</NavLink>
                 </>
               ) : null}
-              <NavLink to={storageHref} onClick={() => setMenuOpen(false)}>Storage Mounts</NavLink>
+              <NavLink to={storageHref} onClick={() => setMenuOpen(false)}>Device folders</NavLink>
               <button
                 type="button"
                 className="hammer-standalone__drawer-action"
@@ -643,6 +664,11 @@ export default function HammerStandalone() {
                 Back to Forge
               </Link>
             </nav>
+            <ForgeNav tree={forgeNavTree.map(group => ({
+              ...group, items: group.items.map(item => ({
+                ...item, to: item.to && buildForgeRouteHref(item.to, { workspaceId, workpieceId })
+              }))
+            }))} onNavigate={() => setMenuOpen(false)} />
           </section>
         </div>
       ) : null}
@@ -759,7 +785,7 @@ export default function HammerStandalone() {
           isEditorRoute ? "hammer-standalone__main--editor" : "",
         ].filter(Boolean).join(" ")}
       >
-        <Outlet
+        <Outlet key={authUserId}
           context={{
             workspaceId,
             workspaceName,

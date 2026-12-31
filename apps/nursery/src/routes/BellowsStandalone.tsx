@@ -1,3 +1,4 @@
+import { useToolExit } from "../hooks/useToolExit";
 import type { User } from "@supabase/supabase-js";
 import { createBellowsPresenceConnection, type BellowsPresenceConnection } from "../lib/bellows/bellowsPresenceConnection";
 import type { EpisodeWorkspaceReadModel } from "@forge/shared/episode-workspace";
@@ -1656,6 +1657,8 @@ export default function BellowsStandalone() {
     };
   }, [currentHostParticipantId, currentSessionId, routeContext.workpieceId, workspaceId]);
 
+  useToolExit(() => ["recording", "uploading", "recoverable"].includes(recordOnlyStatus.phase)
+    ? "Finish saving or recover the recording before leaving Bellows." : null);
   useEffect(() => {
     const unsafe = recordOnlyStatus.phase === "recording"
       || recordOnlyStatus.phase === "uploading"
@@ -2549,10 +2552,10 @@ export default function BellowsStandalone() {
           <div className="bellows-standalone__eyebrow">Forge Tool Surface</div>
           <div className="bellows-standalone__title-row">
             <h1 className="bellows-standalone__title">Bellows</h1>
-            <span className="bellows-standalone__title-badge">Record-Only Gate A</span>
+            <span className="bellows-standalone__title-badge">Recording setup</span>
           </div>
           <p className="bellows-standalone__subtitle">
-            Thin operator console over the real Bellows runtime, rehydrated from canonical Tongs recovery truth.
+            Choose a workspace to start or resume a remote recording.
           </p>
         </div>
 
@@ -2588,7 +2591,7 @@ export default function BellowsStandalone() {
             <div className="bellows-standalone__panel-header">
               <div>
                 <h2>Sign In Required</h2>
-                <p>Bellows now reads canonical recovery truth from Tongs, so this surface requires an authenticated workspace session.</p>
+                <p>Sign in to your workspace to start or recover a recording.</p>
               </div>
               <Link to={loginHref} className="bellows-standalone__back-link">
                 Sign In
@@ -2618,7 +2621,7 @@ export default function BellowsStandalone() {
           <section className="bellows-standalone__panel bellows-standalone__panel--wide">
             <div className="bellows-standalone__panel-header">
               <div>
-                <h2>Runtime Bootstrap</h2>
+                <h2>Opening your session</h2>
                 <p>Bellows is resolving persisted session truth for the active workspace.</p>
               </div>
               <button
@@ -2639,7 +2642,7 @@ export default function BellowsStandalone() {
           <section className="bellows-standalone__panel bellows-standalone__panel--wide">
             <div className="bellows-standalone__panel-header">
               <div>
-                <h2>Runtime Status</h2>
+                <h2>Session status</h2>
                 <p>Bellows is running real engine transitions over a runtime restored from Tongs-backed recovery checkpoints.</p>
               </div>
               <div className="bellows-standalone__header-actions">

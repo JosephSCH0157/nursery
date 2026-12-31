@@ -75,7 +75,9 @@ export function parseForgeRouteContext(search: string): ForgeRouteContext {
 }
 
 export function buildForgeRouteHref(pathname: string, options: ForgeRouteHrefOptions): string {
+  const [path, query] = pathname.split("?", 2);
   const params = new URLSearchParams(options.search ?? "");
+  new URLSearchParams(query).forEach((value, key) => params.set(key, value));
   deleteParams(params, WORKSPACE_PARAM_KEYS);
   deleteParams(params, WORKPIECE_PARAM_KEYS);
 
@@ -90,7 +92,7 @@ export function buildForgeRouteHref(pathname: string, options: ForgeRouteHrefOpt
   }
 
   const nextSearch = params.toString();
-  return nextSearch ? `${pathname}?${nextSearch}` : pathname;
+  return nextSearch ? `${path}?${nextSearch}` : path;
 }
 
 export function removeWorkspaceParams(search: string): string {

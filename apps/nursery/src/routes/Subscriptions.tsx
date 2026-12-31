@@ -1,3 +1,5 @@
+import { buildForgeRouteHref, parseForgeRouteContext } from "../lib/forge-route-context";
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import { parseStorageCapacity, formatStorageBytes, type StorageCapacity } from "./storageCapacity";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -861,6 +863,9 @@ async function readYoutubeChannels(ownerId: string) {
 }
 
 function YoutubeChannels({ ownerId }: { ownerId: string }) {
+  const shell = useOutletContext<AppShellContext>();
+  const workspace = shell.workspaces.find(row => row.id === shell.workspaceId);
+  const [grants, setGrants] = useState<string[] | null>(null);
   const [channels, setChannels] = useState<YoutubeChannel[] | "error" | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -883,6 +888,7 @@ function YoutubeChannels({ ownerId }: { ownerId: string }) {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session || session.user.id !== ownerId) throw new Error("Session changed");
       const result = await disconnectChannel(channel, session.access_token);
+      setGrants(null);
       const updated = await readYoutubeChannels(ownerId);
       setChannels(updated);
       if (!result.complete || updated.some(row => row.id === channel.id)) {
@@ -907,6 +913,20 @@ function YoutubeChannels({ ownerId }: { ownerId: string }) {
       setYoutubeState("failed");
     }
   }
+  useEffect(() => {
+    let active = true;
+    if (workspace && Array.isArray(channels)) {
+      void tongsSupabase.rpc("get_workspace_publishing_destination_authorities", {p_workspace_id: workspace.id}).then(({ data, error }) => {
+        if (!active || error || !Array.isArray(data)) return;
+        setGrants(channels.filter(channel => data.some(entry => {
+          const grant = entry as Record<string, unknown>;
+          return grant.workspace_id === workspace.id && grant.provider === "google" && grant.destination_kind === "channel"
+            && grant.external_destination_id === channel.id && channel.connectionIds.includes(String(grant.provider_connection_id));
+        })).map(channel => channel.id));
+      });
+    }
+    return () => { active = false; };
+  }, [workspace, channels]);
   return <>
     {channels === null && <p role="status">Checking YouTube connections…</p>}
     {channels === "error" && <p role="alert">Could not verify YouTube connections. Refresh to try again.</p>}
@@ -916,6 +936,8 @@ function YoutubeChannels({ ownerId }: { ownerId: string }) {
           <strong>{channel.name}</strong> · {channel.connected ? "Connected" : "Needs attention"}
           {channel.connectionIds.length > 1 && ` (${channel.connectionIds.length} saved connections)`}
           <br /><small>Channel ID {channel.id}</small>
+          {workspace && <p>{workspace.name} · {grants === null ? "Workspace permission unverified" :
+            grants.includes(channel.id) ? "Workspace grant found. Confirm this release in Quench." : "No active workspace grant found"}</p>}
         </div>
         <button className="subscriptions-button subscriptions-button--ghost" type="button"
           aria-label={`Remove ${channel.name} from Forge`} disabled={busy} onClick={() => void remove(channel)}>
@@ -1175,6 +1197,15 @@ export default function SubscriptionsRoute() {
     || normalizeString(user?.user_metadata?.full_name)
     || normalizeString(user?.email)
     || "No display name";
+  useUnsavedChanges((profileEditOpen && profileDraftName.trim() !== displayName)
+    || (passwordFormOpen && Boolean(passwordDraft || passwordConfirmDraft || passwordReauthCode))
+    || profileSavePending || passwordUpdatePending);
+  const section = new URLSearchParams(location.search).get("section");
+  useEffect(() => {
+    if (!user || !section || !["profile", "security", "plan", "usage", "storage", "credits", "connections"].includes(section)) return;
+    const target = document.getElementById("account-" + section);
+    if (target) { target.tabIndex = -1; target.focus(); target.scrollIntoView({ block: "center" }); }
+  }, [section, user, accountOverviewLoading]);
   const founderAccessLabel = getFounderAccessLabel(profile?.tier);
   const founderAccessOnly = Boolean(founderAccessLabel && !accountOverview?.planItemId);
   const currentPlanLabel = accountOverview?.planItemId
@@ -1223,7 +1254,7 @@ export default function SubscriptionsRoute() {
     : accountOverviewLoading
     ? "Loading membership entitlement..."
     : !aiAccessEligible
-    ? "Active Creator, Pro, Studio, or Founder membership is required for AI access (including BYO lane)."
+    ? accountOverview?.storageCapacity.platformOwner ? "Customer credit purchases require an eligible plan. Owner access is separate." : "Active Creator, Pro, Studio, or Founder membership is required for AI access (including BYO lane)."
     : aiLoading
     ? "Loading AI billing mode..."
     : aiError
@@ -1437,7 +1468,7 @@ export default function SubscriptionsRoute() {
         <div>
           <h2 className="subscriptions-page__title">Account &amp; Billing</h2>
           <p className="subscriptions-page__copy">
-            Manage your account, subscription, storage, and AI usage in one place.
+            Manage your profile, plan and usage. <Link to={buildForgeRouteHref("/app/settings", { workspaceId: shell.workspaceId, workpieceId: parseForgeRouteContext(location.search).workpieceId })}>All settings</Link>
           </p>
         </div>
       </header>
@@ -1482,7 +1513,7 @@ export default function SubscriptionsRoute() {
 
           <div className="subscriptions-grid">
             <article className="subscriptions-card">
-              <h3>Account</h3>
+              <h3 id="account-profile">About Me</h3>
               <div className="subscriptions-account-header">
                 {avatarUrl ? (
                   <img
@@ -1502,10 +1533,13 @@ export default function SubscriptionsRoute() {
                 </div>
               </div>
 
+              {section === "connections" && !accountOverviewLoading && !(accountOverview?.storageCapacity.platformOwner && window.location.origin === "https://podcastersforge.com") &&
+                <p id="account-connections">YouTube channel management is currently available to the platform owner on podcastersforge.com. Workspace publishing permission is separate.</p>}
               {accountOverview?.storageCapacity.platformOwner && window.location.origin === "https://podcastersforge.com" && (
                 <div className="subscriptions-status subscriptions-status--info">
-                  <strong>YouTube connection</strong>
-                  <YoutubeChannels key={user.id} ownerId={user.id} />
+                  <strong id="account-connections">YouTube connection</strong>
+                  <p>Connecting a channel does not grant workspace publishing access. Confirm the exact destination in Quench.</p>
+                  <YoutubeChannels key={user.id + shell.workspaceId} ownerId={user.id} />
                 </div>
               )}
 
@@ -1519,7 +1553,7 @@ export default function SubscriptionsRoute() {
                   <dd>{profileLoading ? "Loading..." : displayName}</dd>
                 </div>
                 <div>
-                  <dt>Profile actions</dt>
+                  <dt id="account-security">Account security</dt>
                   <dd>Use the forms below to update your profile and password.</dd>
                 </div>
               </dl>
@@ -1661,7 +1695,7 @@ export default function SubscriptionsRoute() {
             </article>
 
             <article className="subscriptions-card">
-              <h3>Plan</h3>
+              <h3 id="account-plan">Plan</h3>
               <p className="subscriptions-card__copy">
                 Creator and Pro are paid individual plans. Studio remains the team/org tier. Seat add-ons are billed as explicit Stripe offers in workspace billing flows.
               </p>
@@ -1742,7 +1776,7 @@ export default function SubscriptionsRoute() {
             </article>
 
             <article className="subscriptions-card subscriptions-card--wide">
-              <h3>Storage</h3>
+              <h3 id="account-storage">Storage</h3>
               <p className="subscriptions-card__copy">
                 Storage add-ons are stackable and billed monthly. Eligible subscribed accounts include 5 GiB. Retained files and revisions count once against the workspace owner; temporary processing files and database rows do not count.
               </p>
@@ -1835,9 +1869,9 @@ export default function SubscriptionsRoute() {
             </article>
 
             <article className="subscriptions-card subscriptions-card--wide">
-              <h3>Forge Credits</h3>
+              <h3 id="account-credits">Forge Credits</h3>
               <p className="subscriptions-card__copy">
-                AI access requires active membership (Creator, Pro, Studio, or Founder), including BYO lane.
+                {accountOverview?.storageCapacity.platformOwner ? "Platform owner access is independent of customer credits. Forge funding limits still apply." : "AI access requires active membership (Creator, Pro, Studio, or Founder), including BYO lane."}
               </p>
 
               {hammerLiveFunding ? (
@@ -1879,7 +1913,7 @@ export default function SubscriptionsRoute() {
 
               <dl className="subscriptions-facts subscriptions-facts--compact">
                 <div>
-                  <dt>Anvil recognition</dt>
+                  <dt id="account-usage">Anvil recognition · {shell.workspaces.find(item => item.id === shell.workspaceId)?.name ?? "Select a workspace"}</dt>
                   <dd>
                     {recognition || "Select a workspace to see usage"}
                     {recognitionUsage.length > 0 && (

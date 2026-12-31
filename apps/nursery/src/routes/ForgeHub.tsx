@@ -1,187 +1,213 @@
-import { useEffect, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
-import type { ForgeAppId } from "@forge/tongs";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useOutletContext } from "react-router-dom";
+import { listCalendarEvents, type CalendarEventRow } from "@forge/tongs";
+import { buildForgeRouteHref, parseForgeRouteContext } from "../lib/forge-route-context";
+import { supabase, tongsSupabase } from "../lib/supabase";
+import { tongsApiRequest } from "../lib/tongs-api";
+import { forgeNavTree } from "../nav/forgeNavTree";
 import type { AppShellContext } from "./AppShell";
-import { tongsSupabase } from "../lib/supabase";
 import "./ForgeHub.css";
 
-type HubLink = {
-  to?: string;
-  href?: string;
-  name: string;
-  hint: string;
-  desc: string;
-  underConstruction?: boolean;
+type Workspace = AppShellContext["workspaces"][number];
+type Episode = {
+  workspace_id: string; id: string; label: string | null; updated_at: string; archived_at?: string | null;
+  recording_decision_status?: string; canonical_recording?: unknown; latest_kept_take?: unknown;
 };
-
-const TOOL_META: Record<ForgeAppId, Omit<HubLink, "to" | "href">> = {
-  nursery: {
-    name: "The Forge",
-    hint: "Authentication Hub",
-    desc: "Sign in once to unlock the Forge tools.",
-  },
-  anvil: {
-    name: "Anvil",
-    hint: "Teleprompter & Recording",
-    desc: "Read scripts, record clean audio/video, run sessions.",
-  },
-  hearth: {
-    name: "Hearth",
-    hint: "Script Builder",
-    desc: "Draft, refine, and structure scripts.",
-  },
-  hammer: {
-    name: "Hammer",
-    hint: "Editing & Shorts",
-    desc: "Edit episodes, pull clips, produce shorts.",
-  },
-  quench: {
-    name: "Quench",
-    hint: "Publishing & Distribution",
-    desc: "Export, schedule, and publish to platforms.",
-  },
-  ledger: {
-    name: "Ledger",
-    hint: "Analytics & Growth",
-    desc: "Track performance, CTR, retention, and insights.",
-  },
-  barstock: {
-    name: "Barstock",
-    hint: "Ideas & Captures",
-    desc: "Catch sparks and turn them into real work.",
-  },
+type Script = {
+  workspace_id: string; workpiece_id: string; script_revision: number; script_hash: string;
+  primary_script_path: string; transition_id: string;
 };
+type Work = {
+  episodes: Episode[];
+  scripts: Script[] | null;
+  events: CalendarEventRow[] | null;
+};
+function nextStep(row: Episode, work: Work) {
+  if (row.recording_decision_status === "completed_pending") return {
+    label: "Recording decision pending", path: "/app/help", action: "Recovery help", attention: true,
+  };
+  if (row.canonical_recording) return {
+    label: "Recording selected", path: "/app/hammer/editor", action: "Open edit",
+  };
+  if (row.latest_kept_take) return {
+    label: "Take saved", path: "/app/hammer", action: "Choose take",
+  };
+  const script = work.scripts?.find(item => item.workpiece_id === row.id);
+  if (script) return {
+    label: "Ready to record · Revision " + script.script_revision,
+    path: "/app/anvil?script_path=" + encodeURIComponent(script.primary_script_path), action: "Open Anvil",
+  };
+  return { label: work.scripts ? "Episode saved" : "Script readiness unknown", path: "/app/hearth", action: "Review script" };
+}
 
-function linkFor(appId: ForgeAppId): HubLink {
+async function readWork(workspace: Workspace, userId: string): Promise<Work> {
+  const { listMyWorkspaces } = await import("@barstock/lib/tongs-api");
+  const id = workspace.id;
+  async function verify() {
+    const { data, error } = await supabase.auth.getUser();
+    if (error || data.user?.id !== userId || !(await listMyWorkspaces()).some(w => w.id === id && w.role === workspace.role)) {
+      throw new Error("Access changed");
+    }
+  }
+  await verify();
+  const base = "/tongs/workspaces/" + encodeURIComponent(id);
+  const start = Date.now();
+  const [result, ready, events] = await Promise.all([
+    tongsApiRequest<{ episodes: Episode[] }>(base + "/episodes", { method: "GET" }),
+    tongsApiRequest<{ scripts: Script[] }>(base + "/ready-scripts?unrecorded=1", { method: "GET" }).catch(() => null),
+    listCalendarEvents(tongsSupabase, id, {
+      startAt: new Date(start).toISOString(), endAt: new Date(start + 30 * 86400000).toISOString(),
+    }).catch(() => null),
+  ]);
+  await verify();
+  if (!Array.isArray(result.episodes) || result.episodes.some(row => row.workspace_id !== id)) throw new Error("Check workspace");
   return {
-    to: `/app/${appId}`,
-    ...TOOL_META[appId],
+    episodes: result.episodes.filter(row => !row.archived_at && parseForgeRouteContext("?workpiece_id=" + row.id).workpieceId === row.id)
+      .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
+    scripts: Array.isArray(ready?.scripts) ? ready.scripts.filter(row => row.workspace_id === id && row.script_revision > 0
+      && row.transition_id && row.primary_script_path && /^[a-f0-9]{64}$/i.test(row.script_hash)) : null,
+    events: events?.filter(row => row.workspace_id === id && Date.parse(row.start_at) >= start)
+      .sort((a,b) => Date.parse(a.start_at) - Date.parse(b.start_at)) ?? null,
   };
 }
 
-const LINKS: HubLink[] = [
-  linkFor("barstock"),
-  {
-    to: "/app/hearth",
-    ...TOOL_META.hearth,
-  },
-  {
-    to: "/app/tongs",
-    name: "Tongs (Calendar)",
-    hint: "Storage & Sessions",
-    desc: "Plan recordings, manage mounts, and move work between tools.",
-  },
-  {
-    to: "/app/anvil",
-    ...TOOL_META.anvil,
-  },
-  {
-    to: "/apps/bellows",
-    name: "Bellows",
-    hint: "Remote Production Studio",
-    desc: "Record locally with recovery custody and verified Hammer handoff. Desktop Chromium certification is in progress.",
-    underConstruction: false,
-  },
-  {
-    ...linkFor("hammer"),
-    underConstruction: true,
-  },
-  {
-    ...linkFor("quench"),
-  },
-  {
-    ...linkFor("ledger"),
-    underConstruction: true,
-  },
-  {
-    to: "/app/iron-mine",
-    name: "Iron Mine",
-    hint: "Community forum (Discord)",
-    desc: "Join the Podcaster's Forge community in Discord.",
-  },
-];
+function date(value: string) {
+  return Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "Time unavailable";
+}
+
+function Production({ workspace, userId, secondary = false }: { workspace: Workspace; userId: string; secondary?: boolean }) {
+  const { search } = useLocation();
+  const [data, setData] = useState<Work | null | undefined>(undefined);
+  const [all, setAll] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const generation = useRef(0);
+  useEffect(() => {
+    function refresh() {
+      const token = ++generation.current;
+      setData(undefined);
+      setChecking(false);
+      if (document.hidden) return;
+      void readWork(workspace, userId).then(value => {
+        if (token === generation.current) setData(value);
+      }, () => { if (token === generation.current) setData(null); });
+    }
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("pageshow", refresh);
+    return () => {
+      generation.current += 1;
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("pageshow", refresh);
+    };
+  }, [workspace, userId]);
+
+  if (data === undefined) return <p role="status">Checking production…</p>;
+  if (!data) return <p role="alert">Couldn’t verify workspace access or load production. <button onClick={() => window.location.reload()}>Check again</button></p>;
+  const work = data;
+  const current = parseForgeRouteContext(search).workpieceId;
+  const lead = (!secondary && work.episodes.find(item => item.id === current)) || work.episodes[0];
+  const others = work.episodes.filter(item => item !== lead);
+  const attention = work.episodes.filter(row => nextStep(row, work).attention);
+  const href = (path: string, workpieceId?: string) => buildForgeRouteHref(path, { workspaceId: workspace.id, workpieceId: workpieceId ?? null });
+  async function enter(row?: Episode) {
+    const token = ++generation.current;
+    setChecking(true);
+    try {
+      const fresh = await readWork(workspace, userId);
+      if (token !== generation.current) return;
+      const match = row && fresh.episodes.find(item => item.id === row.id);
+      if (row && !match) { setData(fresh); setChecking(false); return; }
+      window.location.assign(match ? href(nextStep(match, fresh).path, match.id) : href("/app"));
+    } catch { if (token === generation.current) setData(null); }
+  }
+  function action(row: Episode) {
+    const step = nextStep(row, work);
+    const name = step.action + " · " + (row.label || "Untitled episode");
+    return secondary ? <button aria-label={name} disabled={checking} onClick={() => void enter(row)}>{step.action}</button>
+      : <Link aria-label={name} to={href(step.path, row.id)}>{step.action} →</Link>;
+  }
+  function line(row: Episode) {
+    return <li key={row.id}><div><strong>{row.label || "Untitled episode"}</strong><small>{nextStep(row, work).label} · {date(row.updated_at)}</small></div>{action(row)}</li>;
+  }
+  if (secondary) return <details>
+    <summary>{workspace.name} · {workspace.role} · {work.episodes.length} episodes · {attention.length} pending decisions</summary>
+    <ul>{work.episodes.map(line)}</ul>
+    <button disabled={checking} onClick={() => void enter()}>Open {workspace.name}</button>
+  </details>;
+  return <div className="production-columns">
+    <div>
+      <article className="production-lead">
+        <span className="production-label">{lead ? "Continue production" : "Your first episode"}</span>
+        <h2>{lead ? lead.label || "Untitled episode" : "Start where you are"}</h2>
+        {lead ? <>
+          <p>{nextStep(lead, work).label} · Updated {date(lead.updated_at)}</p>
+          <div className="production-actions">{action(lead)}
+            <Link to={href("/app/hearth",lead.id)}>Hearth</Link>
+            <Link to={href("/app/hammer",lead.id)}>Hammer</Link>
+            <Link to={href("/app/quench",lead.id)}>Check release</Link>
+          </div>
+        </> : <p>Save a thought in Bar-Stock, start a script in Hearth or import a recording directly into Hammer.</p>}
+      </article>
+      {others.length > 0 && <article><h2>Recent episodes</h2>
+        <ul>{(all ? others : others.slice(0,4)).map(line)}</ul>
+        {others.length > 4 && <button onClick={() => setAll(!all)}>{all ? "Show recent" : "Show all episodes"}</button>}
+      </article>}
+    </div>
+    <div>
+      <article><h2>Upcoming · 30 days</h2>
+        {!work.events ? <p>Calendar unavailable.</p> : !work.events.length ? <p>No upcoming events in this period.</p> :
+          <ul>{work.events.slice(0,4).map(event => {
+            const day = new Date(event.start_at);
+            const key = [day.getFullYear(), String(day.getMonth()+1).padStart(2,"0"), String(day.getDate()).padStart(2,"0")].join("-");
+            return <li key={event.id}><Link to={href("/app/tongs?mode=calendar&date=" + key)}>{event.title}<small>{event.session_id ? "Recording · " : ""}{date(event.start_at)}</small></Link></li>;
+          })}</ul>}
+        <Link to={href("/app/tongs?mode=calendar")}>Open Calendar →</Link>
+      </article>
+      <article><h2>Needs attention</h2>
+        {attention.length ? <ul>{attention.map(line)}</ul> : <p>No pending recording decisions reported.</p>}
+        <small>Only saved records appear here. For interrupted uploads, keep the recording tab open and check recovery there.</small>
+        <Link to={href("/app/help")}>Recording help</Link>
+      </article>
+    </div>
+  </div>;
+}
 
 export default function ForgeHub() {
   const shell = useOutletContext<AppShellContext>();
-  const session = shell?.session ?? null;
-  const showBackdrop = !!session;
-  const [platformOperator, setPlatformOperator] = useState(false);
-
-  useEffect(() => {
-    if (!session) return;
-    const client = tongsSupabase as unknown as {
-      rpc: (name: string, args: Record<string, unknown>) => Promise<{ error: unknown }>;
-    };
-    client.rpc("list_beta_invitation_applications", {
-      p_state: null,
-      p_before_submitted_at: null,
-      p_before_application_id: null,
-      p_limit: 1,
-    }).then(({ error }) => setPlatformOperator(!error));
-  }, [session]);
-
-  return (
-    <div className={`forge-hub${showBackdrop ? " is-backed" : ""}`}>
-      {showBackdrop ? (
-        <div aria-hidden className="forge-hub__backdrop" />
-      ) : null}
-      <div className="forge-hub__content">
-      <h1 className="forge-hub__title">Podcaster's Forge</h1>
-      <p className="forge-hub__subtitle">Choose a tool to get started.</p>
-      {!session ? (
-        <div className="forge-hub__trial-banner">
-          Anonymous trial mode: explore the workspace and tools with limited access.{" "}
-          <Link to={`/login?next=${encodeURIComponent("/app")}`}>Sign in</Link> to unlock full features.
-        </div>
-      ) : null}
-
-      <div className="forge-hub__grid">
-        {platformOperator ? (
-          <Link to="/app/platform/admissions" className="forge-hub__card">
-            <div className="forge-hub__card-header">
-              <div className="forge-hub__card-title">Beta admissions</div>
-              <div className="forge-hub__card-hint">Platform operator</div>
-            </div>
-            <div className="forge-hub__card-desc">Approve applicants, reconcile Auth identities, and dispatch invitations.</div>
-          </Link>
-        ) : null}
-        {LINKS.map((x) => (
-          x.href ? (
-            <a
-              key={x.href}
-              href={x.href}
-              title={x.hint}
-              className="forge-hub__card"
-            >
-              <div className="forge-hub__card-header">
-                <div className="forge-hub__card-title">{x.name}</div>
-                <div className="forge-hub__card-hint">{x.hint}</div>
-              </div>
-              {x.underConstruction ? (
-                <div className="forge-hub__card-status" aria-label="Under Construction" title="Under Construction">UC</div>
-              ) : null}
-              <div className="forge-hub__card-desc">{x.desc}</div>
-            </a>
-          ) : (
-            <Link
-              key={x.to}
-              to={x.to ?? "/app"}
-              title={x.hint}
-              className="forge-hub__card"
-            >
-              <div className="forge-hub__card-header">
-                <div className="forge-hub__card-title">{x.name}</div>
-                <div className="forge-hub__card-hint">{x.hint}</div>
-              </div>
-              {x.underConstruction ? (
-                <div className="forge-hub__card-status" aria-label="Under Construction" title="Under Construction">UC</div>
-              ) : null}
-              <div className="forge-hub__card-desc">{x.desc}</div>
-            </Link>
-          )
-        ))}
-      </div>
-      </div>
+  const { search } = useLocation();
+  const [expanded, setExpanded] = useState(false);
+  const active = shell.workspaces.find(item => item.id === shell.workspaceId);
+  const others = shell.workspaces.filter(item => item.id !== shell.workspaceId);
+  const userId = shell.session?.user.id;
+  const href = (path: string, resume = false) => buildForgeRouteHref(path, {
+    workspaceId: active?.id ?? null, workpieceId: resume ? parseForgeRouteContext(search).workpieceId : null,
+  });
+  return <section className="production-dashboard">
+    <header><div>
+      <span className="production-label">{active ? active.name + " · " + active.role : "Podcasters Forge"}</span>
+      <h1>Production Dashboard</h1>
     </div>
-  );
+    {userId && active && ["admin","owner","editor"].includes(active.role ?? "") && <div className="production-actions">
+      <Link to={href("/app/barstock/sparks/new")}>New idea</Link>
+      <Link to={href("/app/hearth?action=new")}>New episode</Link>
+      <Link to={href("/app/hammer?action=import")}>Import recording</Link>
+    </div>}</header>
+    {!userId ? <article><h2>Welcome to Podcasters Forge</h2>
+      <p>Explore the tools below. Sign in with an admitted account to save work and access production.</p>
+      <Link to="/login">Sign in</Link> · <a href="/beta/">Request access</a></article>
+      : shell.loadingWorkspaces ? <p role="status">Loading workspaces…</p> : !shell.hasWorkspaceFetchSucceeded ?
+        <button onClick={() => void shell.refreshWorkspaces({ force: true })}>Retry workspace access</button>
+      : !active ? <article><h2>Choose or create a workspace above</h2><p>For team access, open the invitation from your administrator.</p></article>
+      : <>
+        <Production key={active.id} workspace={active} userId={userId} />
+        {others.length > 0 && <div className="other-productions">
+          <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Hide" : "Show"} other workspaces</button>
+          {expanded && others.map(workspace => <Production key={workspace.id} secondary workspace={workspace} userId={userId} />)}
+        </div>}
+      </>}
+    <nav aria-label="Production tools">{forgeNavTree.filter(group => group.id !== "forge").map(group =>
+      <div key={group.id}><h2>{group.title}</h2>
+        {group.items.map(item => item.to && <Link key={item.id} to={href(item.to, true)}>{item.label}</Link>)}
+      </div>)}</nav>
+  </section>;
 }

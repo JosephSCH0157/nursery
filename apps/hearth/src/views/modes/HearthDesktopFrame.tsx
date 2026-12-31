@@ -42,7 +42,7 @@ export default function HearthDesktopFrame({
           ) : null}
           {workpieceId ? (
             <div className="hs-rail-meta">
-              Workpiece {workpieceId.slice(0, 8)}
+              Episode {workpieceId.slice(0, 8)}
             </div>
           ) : null}
         </div>
@@ -50,7 +50,7 @@ export default function HearthDesktopFrame({
         <div className="hs-rail-section">
           <div className="hs-rail-heading">Primary actions</div>
           <button type="button" onClick={() => void onStartFromScratch()} disabled={isForging}>
-            New Workpiece
+            New episode
           </button>
           <button type="button" onClick={() => void onCreateDraft()}>
             New Draft

@@ -44,7 +44,7 @@ export function initRecordingDestinationWarning() {
   };
   const onRefresh = () => { void refresh(); };
   const onStorage = (event: StorageEvent) => {
-    if (!event.key || ['forge_mount_registry_v2', 'forge_workspace_id_v1', 'barstock_workspace_id'].includes(event.key)) onRefresh();
+    if (!event.key || event.key.startsWith("forge_mount_registry_v3:") || ['forge_mount_registry_v2', 'forge_workspace_id_v1', 'barstock_workspace_id'].includes(event.key)) onRefresh();
   };
   const events = ['focus', 'pageshow', 'tp:recording-directory:changed', 'tp:recording-settings:changed', 'tp:settings:rendered'];
   events.forEach((name) => window.addEventListener(name, onRefresh));

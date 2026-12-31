@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useOutletContext } from "react-router-dom";
 import type {
@@ -393,6 +394,8 @@ export default function TongsBranding() {
   useEffect(() => {
     if (requestedSection === "style" && tab === "style") styleSectionRef.current?.focus();
   }, [requestedSection, tab]);
+  const editing = Boolean((creating && newName.trim()) || (revisions[0] && JSON.stringify(revisions[0].rules) !== JSON.stringify(draft)));
+  useUnsavedChanges(editing || busy);
   const capabilities = useMemo(
     () => (selectedId ? capabilityReadiness(draft, library, selectedId) : []),
     [draft, library, selectedId],
@@ -566,6 +569,10 @@ export default function TongsBranding() {
                   <button
                     type="button"
                     onClick={() => {
+                      if ((editing || busy) && profile.id !== selectedId) {
+                        window.alert("Save or cancel your brand changes before switching profiles.");
+                        return;
+                      }
                       setSelectedId(profile.id);
                       setTab("overview");
                     }}

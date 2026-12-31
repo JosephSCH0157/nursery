@@ -114,10 +114,10 @@ async function ensureReadPermission(handle: FileSystemHandle): Promise<boolean> 
     const h: any = handle as any;
     const hasQuery = typeof h?.queryPermission === 'function';
     const hasRequest = typeof h?.requestPermission === 'function';
-    if (!hasQuery && !hasRequest) return true;
+    if (!hasQuery && !hasRequest) return false;
     const state = hasQuery ? await h.queryPermission({ mode: 'read' }) : null;
     if (state === 'granted') return true;
-    if (!hasRequest) return true;
+    if (!hasRequest) return false;
     const req = await h.requestPermission({ mode: 'read' });
     return req === 'granted';
   } catch {
@@ -146,10 +146,11 @@ export const ScriptStore = {
 
   async get(id: string): Promise<ScriptRecord | null> {
     const existing = scriptsById.get(id);
-    if (existing && hasUsableReadyScriptContent(existing.content)) return existing;
+    if (existing && existing.source !== 'mapped' && hasUsableReadyScriptContent(existing.content)) return existing;
 
     const mapped = mappedHandles.get(id);
     if (!mapped) {
+      if (existing?.source === 'mapped') return null;
       const ready = readyRefsById.get(id);
       if (!ready) return hasUsableReadyScriptContent(existing?.content) ? existing : null;
 
@@ -197,14 +198,21 @@ export const ScriptStore = {
     }
 
     try {
+      const folders = await import('../fs/mapped-folder');
+      const valid = async () => !folders.isMappedFolderManagedByNursery()
+        || Boolean(await folders.verifiedScriptsFolder(mapped.handle as FileSystemFileHandle));
+      if (!(await valid())) return null;
       const ok = await ensureReadPermission(mapped.handle);
       if (!ok) {
         hudLog('script:permission:denied', { id });
         try { (window as any).toast?.('Allow folder access to load scripts, then try Refresh.', { type: 'warning' }); } catch {}
-        return hasUsableReadyScriptContent(existing?.content) ? existing : null;
+        scriptsById.delete(id);
+      return null;
       }
+      if (!(await valid()) || mapped !== mappedHandles.get(id)) return null;
       const file = await (mapped.handle as any).getFile();
       const text = await readMappedFile(file);
+      if (!(await valid()) || mapped !== mappedHandles.get(id)) return null;
       const rec: ScriptRecord = {
         id: mapped.id,
         title: mapped.title,
@@ -217,7 +225,8 @@ export const ScriptStore = {
       return rec;
     } catch (err) {
       try { console.warn('[scripts-store] failed to load mapped script', err); } catch {}
-      return hasUsableReadyScriptContent(existing?.content) ? existing : null;
+      scriptsById.delete(id);
+      return null;
     }
   },
 
@@ -287,7 +296,7 @@ export const ScriptStore = {
 
   syncMapped(entries: { id: string; title: string; handle: FileSystemHandle }[]): void {
     const fingerprint = computeFingerprint(entries);
-    if (fingerprint && fingerprint === lastMappedFingerprint) {
+    if (fingerprint && fingerprint === lastMappedFingerprint && entries.every(e => mappedHandles.get(e.id)?.handle === e.handle)) {
       scriptStoreLog('[SCRIPT-STORE] syncMapped skipped (unchanged)', { fingerprint, count: entries.length });
       return;
     }
@@ -295,7 +304,7 @@ export const ScriptStore = {
     scriptStoreLog('[SCRIPT-STORE] syncMapped entries', entries);
 
     for (const [id, rec] of scriptsById.entries()) {
-      if (rec.source === 'mapped' && !entries.some((entry) => entry.id === id)) {
+      if (rec.source === 'mapped' && !entries.some((entry) => entry.id === id && mappedHandles.get(id)?.handle === entry.handle)) {
         scriptsById.delete(id);
       }
     }

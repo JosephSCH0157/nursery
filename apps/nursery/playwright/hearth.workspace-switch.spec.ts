@@ -55,10 +55,10 @@ test("Hearth checks access, protects edits and synchronizes the Forge workspace"
   await page.reload();
   await expect(selector).toHaveValue(second);
   await page.getByRole("button", { name: "Open The Forge menu" }).click();
-  for (const name of ["Home", "Barstock"]) {
+  for (const name of ["Production Dashboard", "Bar-Stock · Ideas"]) {
     await expect(page.getByRole("link", { name, exact: true })).toHaveAttribute("href", new RegExp("workspace_id=" + second));
   }
-  await page.getByRole("link", { name: "Barstock", exact: true }).click();
+  await page.getByRole("link", { name: "Bar-Stock · Ideas", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/bar-?stock\?.*workspace_id=22222222-2222-4222-8222-222222222222/);
   await expect(selector).toHaveValue(second);
   await selector.selectOption(first);

@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MOUNT_ROLE_POLICY } from "@forge/tongs";
 import type { ResolvedMount, CalendarEventRow } from "@forge/tongs";
@@ -12,7 +13,7 @@ import { MobilePage, useLayoutMode } from "@forge/ui-mobile";
 import { useMountRegistry } from "../hooks/useMountRegistry";
 import { supabase, tongsSupabase } from "../lib/supabase";
 import { tongsApiRequest } from "../lib/tongs-api";
-import { Link, useLocation, useOutletContext } from "react-router-dom";
+import { Link, useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import type { AppShellContext } from "./AppShell";
 import WorkspaceRequiredNotice from "./WorkspaceRequiredNotice";
 import "./TongsCalendar.css";
@@ -187,11 +188,11 @@ function toDateKey(date: Date): string {
 }
 
 function parseDateKey(key: string): Date | null {
-  const match = /^\\d{4}-\\d{2}-\\d{2}$/.test(key);
+  const match = /^\d{4}-\d{2}-\d{2}$/.test(key);
   if (!match) return null;
   const [year, month, day] = key.split("-").map(Number);
   const date = new Date(year, month - 1, day);
-  return Number.isNaN(date.getTime()) ? null : date;
+  return Number.isNaN(date.getTime()) || toDateKey(date) !== key ? null : date;
 }
 
 function formatDateLabel(date: Date): string {
@@ -348,16 +349,23 @@ export default function TongsCalendar() {
   const canDeleteCalendar = workspaceRole ? workspaceRoleAtLeast(workspaceRole, "admin") : false;
   const layoutMode = useLayoutMode();
   const isMobile = layoutMode === "mobile";
-  const { resolveMount } = useMountRegistry("default");
+  const { resolveMount } = useMountRegistry(workspaceId ?? "default", workspaceRole ? session?.user.id : undefined);
 
   const todayIso = useMemo(() => toDateKey(new Date()), []);
   const [view, setView] = useLocalStorageState<CalendarView>(VIEW_KEY, "week");
-  const [cursorDayIso, setCursorDayIso] = useLocalStorageState<string>(CURSOR_KEY, todayIso);
+  const [cachedDay, setCursorDayIso] = useLocalStorageState<string>(CURSOR_KEY, todayIso);
+  const navigate = useNavigate();
+  const requestedDay = new URLSearchParams(routeLocation.search).get("date") ?? "";
+  const cursorDayIso = parseDateKey(requestedDay) ? requestedDay : cachedDay;
   const [cursorDate, setCursorDate] = useState(() => parseDateKey(cursorDayIso) ?? new Date());
   const setViewDate = useCallback((nextDate: Date) => {
     setCursorDate(nextDate);
-    setCursorDayIso(toDateKey(nextDate));
-  }, [setCursorDayIso]);
+    const day = toDateKey(nextDate);
+    setCursorDayIso(day);
+    const params = new URLSearchParams(routeLocation.search);
+    params.set("date", day);
+    navigate({ search: params.toString() });
+  }, [navigate, routeLocation.search, setCursorDayIso]);
 
   useEffect(() => {
     const parsed = parseDateKey(cursorDayIso);
@@ -374,6 +382,7 @@ export default function TongsCalendar() {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
+  useUnsavedChanges(showNew);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
 
   const [recordingSessions, setRecordingSessions] = useState<RecordingSessionOption[]>([]);

@@ -11,6 +11,7 @@ import { transitionRecordingDiscarded, transitionRecordingKept } from '../forge/
 export type ObsStopResult = { adapter: 'obs'; stopped: boolean; outputPath?: string };
 
 type ImportState = {
+  binding?: string;
   authority: AnvilCaptureAuthority | null;
   running: Promise<void> | null;
   lastStop: ObsStopResult | null;
@@ -31,10 +32,11 @@ export function relativeObsOutputPath(outputPath: string, directoryName: string)
   return parts.slice(rootAt + 1);
 }
 
-async function resolveFromLinkedDirectory(outputPath: string): Promise<File | null> {
+async function resolveFromLinkedDirectory(outputPath: string, workspaceId: string): Promise<File | null> {
   await (window as any).__tpRecDir?.init?.();
   const root = (window as any).__tpRecDir?.get?.() as FileSystemDirectoryHandle | null;
-  if (!root) return null;
+  const binding = (window as any).__tpRecDir?.binding?.();
+  if (!root || !binding || binding !== state.binding || binding.split(':')[3] !== workspaceId) return null;
   const permission = await (root as any).queryPermission?.({ mode: 'read' });
   if (permission !== 'granted') return null;
   const relative = relativeObsOutputPath(outputPath, root.name);
@@ -42,7 +44,9 @@ async function resolveFromLinkedDirectory(outputPath: string): Promise<File | nu
   let directory = root;
   for (const part of relative.slice(0, -1)) directory = await directory.getDirectoryHandle(part);
   const handle = await directory.getFileHandle(relative[relative.length - 1]!);
-  return handle.getFile();
+  const file = await handle.getFile();
+  await (window as any).__tpRecDir?.init?.();
+  return binding === state.binding && binding === (window as any).__tpRecDir?.binding?.() ? file : null;
 }
 
 async function selectFinishedFile(): Promise<File | null> {
@@ -63,6 +67,14 @@ function announce(name: string, detail: Record<string, unknown>): void {
 export async function prepareObsRecordingImport(): Promise<boolean> {
   const target = await ensureRecordingCaptureTarget();
   state.authority = target.ok ? target.captureAuthority : null;
+  state.binding = undefined;
+  state.selectedFile = null;
+  if (target.ok) {
+    try {
+      await (window as any).__tpRecDir?.init?.();
+      state.binding = (window as any).__tpRecDir?.binding?.();
+    } catch { /* Ask for explicit file selection at stop. */ }
+  }
   return target.ok;
 }
 
@@ -84,7 +96,7 @@ export async function importFinishedObsRecording(result: ObsStopResult): Promise
   }
   let file: File | null = state.selectedFile;
   state.selectedFile = null;
-  if (!file) try { file = await resolveFromLinkedDirectory(result.outputPath); } catch {}
+  if (!file) try { file = await resolveFromLinkedDirectory(result.outputPath, captureAuthority.workspaceId); } catch {}
   if (!file) {
     report({ phase: 'needs-file', reason: 'local_file_permission_required', retryAvailable: true });
     return;

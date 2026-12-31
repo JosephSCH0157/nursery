@@ -1,3 +1,5 @@
+import { useToolExit } from "../hooks/useToolExit";
+import { useDrawerFocus } from "../nav/useDrawerFocus";
 import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import type { EpisodeWorkspaceReadModel } from "@forge/shared/episode-workspace";
 import { Link, useLocation } from "react-router-dom";
@@ -175,6 +177,7 @@ export default function HearthStandalone() {
   });
   // Hearth may resolve or correct the workspace without a React Router navigation.
   const [switchState, setSwitchState] = useState<{ workspaceId: string | null; blocked: string | null } | null>(null);
+  useToolExit(() => switchState?.blocked ?? null);
   const workspaceId = switchState ? switchState.workspaceId : routeContext.workspaceId;
 
   // Hydrate the global EpisodeWorkspaceContext from URL params so the
@@ -189,9 +192,8 @@ export default function HearthStandalone() {
       items: section.items.map((item) => {
         if (!item.to || !item.to.startsWith("/app")) return item;
         const nextTo = buildForgeRouteHref(item.to, {
-          search: location.search,
           workspaceId,
-          workpieceId: routeContext.workpieceId,
+          workpieceId: episodeReadModel?.episodeId ?? routeContext.workpieceId,
         });
         warnMissingWorkspaceParamInDev({
           source: `HearthStandalone:${section.id}:${item.id}`,
@@ -204,7 +206,7 @@ export default function HearthStandalone() {
         };
       }),
     })),
-    [location.search, workspaceId, routeContext.workpieceId],
+    [episodeReadModel?.episodeId, workspaceId, routeContext.workpieceId],
   );
 
   const loginHref = useMemo(() => {
@@ -216,6 +218,7 @@ export default function HearthStandalone() {
 
   const displayName = useMemo(() => pickDisplayName(session), [session]);
 
+  useDrawerFocus(navOpen, ".hearth-standalone__menu");
   useEffect(() => {
     if (!navOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -234,6 +237,7 @@ export default function HearthStandalone() {
 
   async function onLogout() {
     if (loggingOut) return;
+    if (switchState?.blocked) { window.alert(switchState.blocked); return; }
     setLoggingOut(true);
     try {
       await supabase.auth.signOut();
@@ -272,7 +276,6 @@ export default function HearthStandalone() {
   const navExtraItems = useMemo(
     () => [
       { id: "ai-controls", label: "AI Controls", actionId: FORGE_NAV_ACTION_AI_CONTROLS },
-      { id: "forge-subscriptions", label: "Account & Billing", to: "/app/subscriptions" },
     ],
     [],
   );
@@ -305,7 +308,13 @@ export default function HearthStandalone() {
                 ×
               </button>
             </div>
-            <div className="hearth-standalone__menu-body">
+            <div className="hearth-standalone__menu-body" onClickCapture={event => {
+              if (switchState?.blocked && event.target instanceof Element && event.target.closest("a")) {
+                event.preventDefault();
+                event.stopPropagation();
+                window.alert(switchState.blocked);
+              }
+            }}>
               <ForgeNav
                 tree={navTreeWithContext}
                 extraItems={navExtraItems}

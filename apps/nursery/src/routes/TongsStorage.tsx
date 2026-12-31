@@ -14,7 +14,7 @@ import {
 } from "@forge/tongs";
 import { useMountRegistry } from "../hooks/useMountRegistry";
 import { buildForgeRouteHref, parseForgeRouteContext } from "../lib/forge-route-context";
-import { getHandle } from "../lib/handle-vault";
+import { authorizedScope, resolveFolder, confirmFolder } from "@forge/shared/device-folders";
 import { loadLastMirrorStatus, type MirrorLastStatus } from "../lib/mirror";
 import { tongsApiRequest } from "../lib/tongs-api";
 import type { AppShellContext } from "./AppShell";
@@ -50,6 +50,10 @@ type TreeState = {
   nodes: StorageTreeNode[];
   message: string | null;
 };
+
+function storageLabel(target: string) {
+  return target === "local" ? "Device folder" : "Forge Cloud";
+}
 
 type RootViewModel = {
   role: MountRole;
@@ -216,7 +220,7 @@ function describeEmptyRoleRootListing(root: RootViewModel, source: ListingSource
     if (source?.kind === "mirror") {
       return "Local mirror connected, but no mirrored files are visible here yet. Canonical cloud files may still exist outside this local inspection view.";
     }
-    return "Cloud-backed role root. Local inspection is not currently available.";
+    return "This folder uses Forge Cloud.";
   }
   return "This root is currently empty.";
 }
@@ -585,7 +589,7 @@ export default function TongsStorage() {
     () => normalizeWorkspaceRole(activeWorkspace?.role ?? null),
     [activeWorkspace?.role],
   );
-  const { seeded, issues, reload, resolveMount } = useMountRegistry(workspaceId ?? "default");
+  const { seeded, issues, reload, resolveMount } = useMountRegistry(workspaceId ?? "default", workspaceRole ? shell.session?.user.id : undefined);
   const layoutMode = useLayoutMode();
   const isMobile = layoutMode === "mobile";
   const [selectedRole, setSelectedRole] = useState<MountRole>(ALL_MOUNT_ROLES[0]);
@@ -636,7 +640,7 @@ export default function TongsStorage() {
       const mirrorVaultKey = resolved.mirrorTarget?.vaultKey;
       return {
         role,
-        label: policy?.label ?? role,
+        label: role === "barstock" ? "Bar-Stock" : policy?.label ?? role,
         resolvedTargetType: resolved.canonicalTarget.target,
         eligibleTargets: rolePolicy.eligibleTargets,
         canonicalKind: resolved.canonicalTarget.type,
@@ -873,7 +877,9 @@ export default function TongsStorage() {
 
     void (async () => {
       try {
-        const handle = await getHandle(sourceVaultKey);
+        if (cancelled || !workspaceId || !shell.session) return;
+        const scope = await authorizedScope(workspaceId, undefined, shell.session.user.id);
+        const handle = await resolveFolder(scope, selectedRoot.role, sourceVaultKey);
         if (!handle) {
           if (!cancelled) {
             applyRoleRootTreeState({
@@ -887,7 +893,9 @@ export default function TongsStorage() {
           return;
         }
 
+        if (cancelled) return;
         const nodes = await listDirectoryTree(handle, selectedRoot.role, 0);
+        await confirmFolder(scope, selectedRoot.role, sourceVaultKey);
         if (cancelled) return;
         applyRoleRootTreeState({
           status: "ready",
@@ -912,7 +920,7 @@ export default function TongsStorage() {
     return () => {
       cancelled = true;
     };
-  }, [applyRoleRootTreeState, selectedRoot, workspaceId, refreshNonce]);
+  }, [applyRoleRootTreeState, selectedRoot, workspaceId, refreshNonce, shell.session]);
 
   useEffect(() => {
     if (!workspaceId || selectedRoot?.role !== "recordings") {
@@ -972,7 +980,7 @@ export default function TongsStorage() {
           nodes: [],
           message: readErrorMessage(
             error,
-            "Canonical recording inventory could not be loaded for this workspace.",
+            "The recording list could not be loaded for this workspace.",
           ),
         });
       }
@@ -1000,9 +1008,9 @@ export default function TongsStorage() {
   }
 
   const diagnostics = issues
-    ? `Mount registry diagnostics: ${toFriendly(issues)}`
+    ? `Device folder settings need attention. ${toFriendly(issues)}`
     : seeded
-    ? "Mount registry was seeded with canonical defaults for this workspace."
+    ? "Using default storage. Choose device folders to keep local copies."
     : null;
 
   const workpieceRootPath = workpieceId
@@ -1024,7 +1032,7 @@ export default function TongsStorage() {
     ? (workpieceTreeState.nodes.length > 0 ? "Contents loaded" : "No contents yet")
     : workpieceTreeState.status === "error"
     ? "Unable to load contents"
-    : "Workpiece context required";
+    : "Choose an episode";
   const activeWorkpieceSummary = workpieceId
     ? workspaceEpisodes.find((episode) => episode.id === workpieceId) ?? null
     : null;
@@ -1032,7 +1040,7 @@ export default function TongsStorage() {
     .filter((episode) => episode.archived_at && !isDeletedWorkpieceSummary(episode))
     .sort((left, right) => (right.updated_at ?? "").localeCompare(left.updated_at ?? ""));
   const workpieceArchiveStatusLabel = !workpieceId
-    ? "No workpiece selected"
+    ? "No episode selected"
     : activeWorkpieceSummary?.archived_at
       ? "Episode archived"
       : "Episode active";
@@ -1245,9 +1253,9 @@ export default function TongsStorage() {
     <section className={`tongs-storage${isMobile ? " tongs-storage--mobile" : ""}`}>
       <header className="tongs-storage__header">
         <div className="tongs-storage__title-wrap">
-          <h2 className="tongs-storage__title">Tongs Storage</h2>
+          <h2 className="tongs-storage__title">Tongs · Library &amp; storage</h2>
           <p className="tongs-storage__subtitle">
-            Canonical workpiece storage is shown first when a workpiece is selected. Workspace role roots remain available as a separate read-only topology view.
+            Browse saved episodes, kept recordings and workspace folders. Check capacity under Settings → Billing &amp; Usage.
           </p>
         </div>
         <div className="tongs-storage__header-actions">
@@ -1257,7 +1265,7 @@ export default function TongsStorage() {
           </div>
           <button type="button" onClick={reload}>Refresh Mounts</button>
           <button type="button" onClick={() => void copyDiagnosticsToClipboard()}>Copy diagnostics</button>
-          <Link className="tongs-storage__action-link" to={mountSettingsHref}>Open mount settings</Link>
+          <Link className="tongs-storage__action-link" to={mountSettingsHref}>Manage device folders</Link>
         </div>
       </header>
 
@@ -1527,7 +1535,7 @@ export default function TongsStorage() {
       <section className="tongs-storage__panel">
         <div className="tongs-storage__panel-header">
           <div>
-            <h3 className="tongs-storage__panel-title">Workspace Role Roots</h3>
+            <h3 className="tongs-storage__panel-title">Workspace Workspace folders</h3>
             <p className="tongs-storage__panel-subtitle">
               Separate read-only view of workspace-level storage topology and mount policy.
             </p>
@@ -1538,9 +1546,9 @@ export default function TongsStorage() {
           <section className="tongs-storage__panel tongs-storage__panel--roots">
             <div className="tongs-storage__panel-header">
               <h4 className="tongs-storage__panel-title">Role Roots</h4>
-              <span className="tongs-storage__panel-subtitle">Six canonical roles from Tongs policy</span>
+              <span className="tongs-storage__panel-subtitle">Browse by purpose</span>
             </div>
-            <div className="tongs-storage__roots-list" aria-label="Tongs workspace role roots">
+            <div className="tongs-storage__roots-list" aria-label="Workspace library folders">
               {roots.map((root) => {
                 const isActive = root.role === selectedRoot.role;
                 return (
@@ -1552,10 +1560,10 @@ export default function TongsStorage() {
                   >
                     <div className="tongs-storage__root-title-row">
                       <span className="tongs-storage__root-title">{root.label}</span>
-                      <span className="tongs-storage__root-target">{root.resolvedTargetType}</span>
+                      <span className="tongs-storage__root-target">{storageLabel(root.resolvedTargetType)}</span>
                     </div>
                     <div className="tongs-storage__root-meta-row">
-                      <span className="tongs-storage__root-meta">Targets: {root.eligibleTargets.join(" + ")}</span>
+                      <span className="tongs-storage__root-meta">{root.eligibleTargets.map(storageLabel).join(" / ")}</span>
                       <span className="tongs-storage__root-meta">
                         {root.mirrorEnabled ? "Mirror on" : "Mirror off"}
                       </span>
@@ -1572,61 +1580,61 @@ export default function TongsStorage() {
                 <h4 className="tongs-storage__panel-title">{selectedRoot.label}</h4>
                 <p className="tongs-storage__panel-subtitle">
                   {selectedRoot.role === "recordings"
-                    ? "Canonical kept takes are shown first from workpiece storage. Workspace role-root contents remain below as a separate topology view."
-                    : `Workspace role root view. Canonical target: ${selectedRoot.resolvedTargetType}`}
+                    ? "Kept takes appear above the workspace folder listing."
+                    : storageLabel(selectedRoot.resolvedTargetType)}
                 </p>
               </div>
             </div>
 
             <div className="tongs-storage__detail-groups">
               <section className="tongs-storage__detail-group">
-                <h5 className="tongs-storage__detail-group-title">Routing</h5>
+                <h5 className="tongs-storage__detail-group-title">Storage</h5>
                 <div className="tongs-storage__meta-grid">
                   <div className="tongs-storage__meta-card">
-                    <div className="tongs-storage__meta-label">Role</div>
-                    <div className="tongs-storage__meta-value">{selectedRoot.role}</div>
+                    <div className="tongs-storage__meta-label">Purpose</div>
+                    <div className="tongs-storage__meta-value">{selectedRoot.label}</div>
                   </div>
                   <div className="tongs-storage__meta-card">
-                    <div className="tongs-storage__meta-label">Resolved target</div>
-                    <div className="tongs-storage__meta-value">{selectedRoot.resolvedTargetType}</div>
+                    <div className="tongs-storage__meta-label">Save location</div>
+                    <div className="tongs-storage__meta-value">{storageLabel(selectedRoot.resolvedTargetType)}</div>
                   </div>
                   <div className="tongs-storage__meta-card">
-                    <div className="tongs-storage__meta-label">Eligible targets</div>
-                    <div className="tongs-storage__meta-value">{selectedRoot.eligibleTargets.join(", ")}</div>
+                    <div className="tongs-storage__meta-label">Supported locations</div>
+                    <div className="tongs-storage__meta-value">{selectedRoot.eligibleTargets.map(storageLabel).join(", ")}</div>
                   </div>
                 </div>
               </section>
               <section className="tongs-storage__detail-group">
-                <h5 className="tongs-storage__detail-group-title">Policy + Mirror</h5>
+                <h5 className="tongs-storage__detail-group-title">Local copies</h5>
                 <div className="tongs-storage__meta-grid">
                   <div className="tongs-storage__meta-card">
-                    <div className="tongs-storage__meta-label">Policy class</div>
-                    <div className="tongs-storage__meta-value">Mount configuration + entitlement</div>
+                    <div className="tongs-storage__meta-label">Availability</div>
+                    <div className="tongs-storage__meta-value">Depends on folder access and workspace permissions</div>
                   </div>
                   <div className="tongs-storage__meta-card">
                     <div className="tongs-storage__meta-label">Mirror status</div>
                     <div className="tongs-storage__meta-value">{summarizeMirrorStatus(selectedRoot)}</div>
                   </div>
                   <div className="tongs-storage__meta-card">
-                    <div className="tongs-storage__meta-label">Canonical hint</div>
+                    <div className="tongs-storage__meta-label">Primary folder name</div>
                     <div className="tongs-storage__meta-value">{selectedRoot.canonicalHint ?? "Not available"}</div>
                   </div>
                   <div className="tongs-storage__meta-card">
-                    <div className="tongs-storage__meta-label">Mirror hint</div>
+                    <div className="tongs-storage__meta-label">Copy folder name</div>
                     <div className="tongs-storage__meta-value">{selectedRoot.mirrorHint ?? "Not available"}</div>
                   </div>
                 </div>
               </section>
               <section className="tongs-storage__detail-group">
-                <h5 className="tongs-storage__detail-group-title">Vault Keys</h5>
+                <h5 className="tongs-storage__detail-group-title">Folder connections</h5>
                 <div className="tongs-storage__meta-grid">
                   <div className="tongs-storage__meta-card">
-                    <div className="tongs-storage__meta-label">Canonical vault key</div>
-                    <div className="tongs-storage__meta-value">{selectedRoot.canonicalVaultKey ?? "Not available"}</div>
+                    <div className="tongs-storage__meta-label">Primary folder</div>
+                    <div className="tongs-storage__meta-value">{selectedRoot.canonicalVaultKey ? "Configured" : "Not available"}</div>
                   </div>
                   <div className="tongs-storage__meta-card">
-                    <div className="tongs-storage__meta-label">Mirror vault key</div>
-                    <div className="tongs-storage__meta-value">{selectedRoot.mirrorVaultKey ?? "Not available"}</div>
+                    <div className="tongs-storage__meta-label">Mirror folder</div>
+                    <div className="tongs-storage__meta-value">{selectedRoot.mirrorVaultKey ? "Configured" : "Not available"}</div>
                   </div>
                 </div>
               </section>
@@ -1641,13 +1649,13 @@ export default function TongsStorage() {
                 </div>
               ))}
               <StorageListingPanel
-                title="Canonical Workpiece Recordings"
+                title="Kept episode recordings"
                 treeState={canonicalRecordingsTreeState}
                 emptyMessage={describeEmptyCanonicalRecordingListing()}
                 loadingPlaceholder="Loading canonical kept-take inventory..."
                 errorPlaceholder="Canonical recording inventory could not be loaded for this workspace."
-                unavailablePlaceholder="Select the Recordings role root to inspect canonical kept takes."
-                footnote="These recordings come from canonical workpiece kept-take truth. Workspace role-root contents remain a separate read-only topology view below."
+                unavailablePlaceholder="Open Recordings to see kept takes."
+                footnote="Kept takes are saved with each episode. Device copies are listed separately."
               />
               </>
             ) : null}

@@ -36,7 +36,7 @@ export type HearthShellIdentityState = {
 
 export function useHearthShellIdentityState(): HearthShellIdentityState {
   const [incomingBarStockIntakeRoute] = useState<boolean>(() => hasIncomingBarStockIntakeQuery());
-  const [mode, setMode] = useState<HearthMode>("sparks");
+  const [mode, setMode] = useState<HearthMode>(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("action") === "new" ? "episodes" : "sparks");
   const [focusTab, setFocusTab] = useState<FocusTab>("draft");
   const [workspaceId, setWorkspaceId] = useState<string | null>(() => resolveWorkspaceId());
   const [uiDensity, setUiDensity] = useState<UiDensity>(() => readWorkspaceUiDensity(resolveWorkspaceId()));

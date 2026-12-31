@@ -30,7 +30,7 @@ export default function WorkspaceRequiredNotice({
       <p className="workspace-required-notice__copy">
         {workspaceAccessDenied
           ? "You don't have access to this workspace. Go to Home and select a workspace you belong to before continuing."
-          : "Workspace ID is missing. Go to Home and select a workspace before continuing."}
+          : "Sign in to open an existing workspace. New to Forge? Request an invitation."}
       </p>
       {workspaceAccessDenied && deniedWorkspaceId ? (
         <p className="workspace-required-notice__meta">
@@ -38,7 +38,8 @@ export default function WorkspaceRequiredNotice({
         </p>
       ) : null}
       <div>
-        <Link to="/app">Go to Home and Select Workspace</Link>
+        {workspaceAccessDenied ? <Link to="/app">Choose another workspace</Link> :
+          <><Link to="/login">Sign in</Link> · <a href="/beta/">Request access</a></>}
       </div>
     </section>
   );

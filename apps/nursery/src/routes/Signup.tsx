@@ -11,7 +11,7 @@ export default function Signup() {
   const next = nextPath(location.search);
   return (
     <main className="forge-login-page">
-      <div className="forge-login-page__brand">Podcaster&apos;s <span>Forge</span></div>
+      <div className="forge-login-page__brand">Podcasters <span>Forge</span></div>
       <section className="forge-login-page__video-shell" aria-label="Anvil intro video">
         <iframe
           src="https://www.youtube-nocookie.com/embed/lH1E6ojjSsg?rel=0&modestbranding=1"

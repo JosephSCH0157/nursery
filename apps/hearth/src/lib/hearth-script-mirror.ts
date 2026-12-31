@@ -1,3 +1,4 @@
+import { authorizedScope, confirmFolder, resolveFolder, selectedFolder } from "@forge/shared/device-folders";
 type MirrorWriteFailureReason =
   | "missing_workpiece_id"
   | "missing_script_path"
@@ -21,126 +22,10 @@ export type MirrorApprovedScriptResult =
       message: string;
     };
 
-const REGISTRY_KEY = "forge_mount_registry_v2";
-const VAULT_DB_NAME = "forge_handle_vault";
-const VAULT_STORE_NAME = "handles";
-const WORKSPACE_KEYS = ["forge_workspace_id_v1", "barstock_workspace_id"] as const;
-
-type VaultRecord = {
-  key?: unknown;
-  handle?: FileSystemDirectoryHandle;
-};
-
-type MountSide = {
-  vaultKey?: unknown;
-  hint?: unknown;
-} | null;
-
-type MountEntry = {
-  role?: unknown;
-  target?: unknown;
-  local?: MountSide;
-  mirror?: (MountSide & {
-    enabled?: unknown;
-    policy?: unknown;
-  }) | null;
-};
-
-type RegistryShape = {
-  workspaceId?: unknown;
-  mounts?: unknown;
-};
-
 function readString(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed.length ? trimmed : null;
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object";
-}
-
-function resolveWorkspaceId(workspaceId?: string | null): string {
-  const explicit = readString(workspaceId);
-  if (explicit) return explicit;
-
-  if (typeof window !== "undefined") {
-    for (const key of WORKSPACE_KEYS) {
-      try {
-        const value = readString(window.localStorage.getItem(key));
-        if (value) return value;
-      } catch {
-        // ignore
-      }
-    }
-  }
-
-  return "default";
-}
-
-function readMountRegistry(workspaceId: string): RegistryShape | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(REGISTRY_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!isObject(parsed)) return null;
-    if (!Array.isArray(parsed["mounts"])) return null;
-    return {
-      ...(parsed as RegistryShape),
-      workspaceId,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function getScriptsMountEntry(registry: RegistryShape): MountEntry | null {
-  const mounts = Array.isArray(registry.mounts) ? registry.mounts : [];
-  for (const mount of mounts) {
-    if (!isObject(mount)) continue;
-    const entry = mount as MountEntry;
-    if (readString(entry.role) === "scripts") return entry;
-  }
-  return null;
-}
-
-function resolveScriptsTargetVaultKey(entry: MountEntry | null): string | null {
-  const mirrorEnabled = entry?.mirror?.enabled === true;
-  const mirrorVaultKey = readString(entry?.mirror?.vaultKey);
-  const localVaultKey = readString(entry?.local?.vaultKey);
-  if (mirrorEnabled && mirrorVaultKey) return mirrorVaultKey;
-  if (localVaultKey) return localVaultKey;
-  if (mirrorVaultKey) return mirrorVaultKey;
-  return null;
-}
-
-function openVaultDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(VAULT_DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(VAULT_STORE_NAME)) {
-        db.createObjectStore(VAULT_STORE_NAME, { keyPath: "key" });
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function getHandleFromVault(vaultKey: string): Promise<FileSystemDirectoryHandle | null> {
-  const db = await openVaultDb();
-  return await new Promise<FileSystemDirectoryHandle | null>((resolve, reject) => {
-    const tx = db.transaction(VAULT_STORE_NAME, "readonly");
-    const request = tx.objectStore(VAULT_STORE_NAME).get(vaultKey);
-    request.onsuccess = () => {
-      const record = request.result as VaultRecord | undefined;
-      resolve(record?.handle ?? null);
-    };
-    request.onerror = () => reject(request.error);
-  });
 }
 
 async function ensureWritePermission(handle: FileSystemDirectoryHandle): Promise<boolean> {
@@ -151,7 +36,7 @@ async function ensureWritePermission(handle: FileSystemDirectoryHandle): Promise
   };
   if (anyHandle.queryPermission && (await anyHandle.queryPermission(opts)) === "granted") return true;
   if (anyHandle.requestPermission && (await anyHandle.requestPermission(opts)) === "granted") return true;
-  return true;
+  return false;
 }
 
 function sanitizePathSegment(segment: string): string {
@@ -201,7 +86,7 @@ export async function mirrorApprovedScriptToLocal(args: {
   scriptPath: string;
   scriptText: string;
 }): Promise<MirrorApprovedScriptResult> {
-  const workspaceId = resolveWorkspaceId(args.workspaceId);
+  const workspaceId = args.workspaceId ?? "";
   const workpieceId = readString(args.workpieceId);
   const scriptPath = readString(args.scriptPath);
 
@@ -222,18 +107,11 @@ export async function mirrorApprovedScriptToLocal(args: {
     };
   }
 
-  const registry = readMountRegistry(workspaceId);
-  if (!registry) {
-    return {
-      ok: false,
-      workspaceId,
-      reason: "missing_registry",
-      message: "Storage registry not found.",
-    };
-  }
-
-  const mountEntry = getScriptsMountEntry(registry);
-  const targetVaultKey = resolveScriptsTargetVaultKey(mountEntry);
+  const scope = await authorizedScope(workspaceId).catch(() => null);
+  if (!scope) return { ok: false, workspaceId, reason: "missing_registry", message: "Verify your workspace and device folders." };
+  let targetVaultKey: string | undefined;
+  try { targetVaultKey = selectedFolder(scope, "scripts")?.key; }
+  catch { return { ok: false, workspaceId, reason: "missing_registry", message: "Reselect the scripts folder." }; }
   if (!targetVaultKey) {
     return {
       ok: false,
@@ -245,7 +123,7 @@ export async function mirrorApprovedScriptToLocal(args: {
 
   let handle: FileSystemDirectoryHandle | null = null;
   try {
-    handle = await getHandleFromVault(targetVaultKey);
+    handle = await resolveFolder(scope, "scripts", targetVaultKey);
   } catch (err) {
     return {
       ok: false,
@@ -284,6 +162,7 @@ export async function mirrorApprovedScriptToLocal(args: {
   }
 
   try {
+    await confirmFolder(scope, "scripts", targetVaultKey);
     await writeMirrorFile(handle, relativePath, args.scriptText);
     return {
       ok: true,

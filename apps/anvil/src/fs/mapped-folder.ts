@@ -15,6 +15,7 @@ const KEY = 'scriptsRoot';
 const BCAST = 'tp-mapped-folder';
 const STORAGE_KEY = 'tp_mapped_folder_bcast';
 
+let binding: string | undefined;
 let _dir: FileSystemDirectoryHandle | null = null;
 let _bc: BroadcastChannel | null = null;
 const _listeners = new Set<(_h: FileSystemDirectoryHandle | null, _why: 'init'|'pick'|'clear'|'sync'|'error') => void>();
@@ -123,13 +124,16 @@ async function syncManagedFromNursery(why: 'init'|'sync'): Promise<boolean> {
       return false;
     }
     _managedByNursery = true;
+    binding = managed.vaultKey;
     _managedHint = managed.hint ?? null;
     _dir = managed.handle ?? null;
     ensureBroadcast();
     emit(why);
     return true;
   } catch {
-    return false;
+    _dir = null;
+    _managedByNursery = true;
+    return true;
   }
 }
 
@@ -190,9 +194,20 @@ export async function clearMappedFolder(): Promise<void> {
   _dir = null; await idbDel(KEY); broadcast(); emit('clear');
 }
 
+// Never replace a captured script directory with a newly selected one.
+export async function verifiedScriptsFolder(file?: FileSystemFileHandle | null) {
+  if (!_managedByNursery) return _dir;
+  const original = binding;
+  if (!original) return null;
+  const current = await getNurseryManagedDirectory('scripts');
+  if (binding !== original || current.vaultKey !== original || !current.handle) return null;
+  if (file && !(await current.handle.resolve(file))) return null;
+  return current.handle;
+}
+
 export async function listScripts(extensions = ['.txt', '.docx', '.doc', '.md']): Promise<ScriptEntry[]> {
   const out: ScriptEntry[] = [];
-  const dir = _dir; if (!dir) return out;
+  const dir = await verifiedScriptsFolder(); if (!dir) return out;
   try {
     if (!(await verifyPermission(dir, 'read'))) {
       return out;

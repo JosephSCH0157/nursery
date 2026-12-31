@@ -24,30 +24,45 @@ export function composeNav(base: ForgeNavSection[], extras?: ForgeNavSection[]) 
 export const forgeNavTree: ForgeNavSection[] = [
   {
     id: "forge",
-    title: "The Forge",
+    title: "Podcasters Forge",
     items: [
-      { id: "home", label: "Home", to: "/app" },
-      { id: "barstock", label: "Barstock", to: "/app/barstock" },
-      { id: "hearth", label: "Hearth", to: "/app/hearth" },
-      { id: "tongs", label: "Tongs", to: "/app/tongs" },
-      { id: "anvil", label: "Anvil", to: "/app/anvil" },
-      { id: "bellows", label: "Bellows", to: "/apps/bellows", badge: "UC" },
-      { id: "hammer", label: "Hammer", to: "/app/hammer", badge: "UC" },
-      { id: "quench", label: "Quench", to: "/app/quench" },
-      { id: "ledger", label: "Ledger", to: "/app/ledger", badge: "UC" },
-      { id: "iron-mine", label: "Iron Mine", to: "/app/iron-mine" },
-    ],
+      { id: "home", label: "Production Dashboard", to: "/app" }
+    ]
+  },
+  {
+    id: "plan",
+    title: "Plan & prepare",
+    items: [
+      { id: "barstock", label: "Bar-Stock · Ideas", to: "/app/barstock" },
+      { id: "hearth", label: "Hearth · Scripts & preparation", to: "/app/hearth" },
+      { id: "calendar", label: "Calendar · Recording sessions", to: "/app/tongs?mode=calendar" }
+    ]
+  },
+  {
+    id: "production",
+    title: "Production",
+    items: [
+      { id: "anvil", label: "Anvil · Recording", to: "/app/anvil" },
+      { id: "bellows", label: "Bellows · Remote recording", to: "/apps/bellows" },
+      { id: "hammer", label: "Hammer · Editing", to: "/app/hammer" }
+    ]
+  },
+  {
+    id: "delivery",
+    title: "Delivery & management",
+    items: [
+      { id: "tongs", label: "Tongs · Library & storage", to: "/app/tongs?mode=storage" },
+      { id: "quench", label: "Quench · Publishing & export", to: "/app/quench" },
+      { id: "ledger", label: "Ledger · Analytics", to: "/app/ledger" }
+    ]
   },
   {
     id: "settings",
-    title: "Settings",
+    title: "Personal & support",
     items: [
-      { id: "settings-home", label: "Settings home", to: "/app/settings" },
-      { id: "org", label: "Organization", to: "/app/settings/org" },
-      { id: "org-teams", label: "Org Teams", to: "/app/settings/org/teams" },
-      { id: "storage", label: "Storage (Mounts)", to: "/app/settings/storage" },
-      { id: "admin", label: "Admin Panel", to: "/app/admin" },
-      { id: "mobile-demo", label: "Mobile Demo", to: "/app/mobile-demo" },
-    ],
-  },
+      { id: "profile", label: "About Me", to: "/app/account?section=profile" },
+      { id: "settings-home", label: "Settings", to: "/app/settings" },
+      { id: "help", label: "Help & Support", to: "/app/help" }
+    ]
+  }
 ];

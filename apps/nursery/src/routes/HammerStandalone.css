@@ -6,7 +6,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 .hammer-standalone__overlay {
@@ -73,7 +73,7 @@
 }
 
 .hammer-standalone__drawer-body {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   display: grid;
   align-content: flex-start;
   gap: 8px;

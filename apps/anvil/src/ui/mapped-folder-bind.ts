@@ -2,7 +2,7 @@
 // Bind Choose Folder button + Scripts <select> to mapped-folder SSOT.
 // Safe no-op if elements are missing.
 
-import { getMappedFolder, initMappedFolder, listScripts, onMappedFolder, pickMappedFolder } from '../fs/mapped-folder';
+import { verifiedScriptsFolder, getMappedFolder, initMappedFolder, listScripts, onMappedFolder, pickMappedFolder } from '../fs/mapped-folder';
 import {
   getMappedFolderManagerHint,
   isMappedFolderManagedByNursery,
@@ -426,11 +426,12 @@ export async function bindMappedFolderUI(opts: BindOpts): Promise<() => void> {
           if (!hasQuery && !hasRequest) return true;
           const q = hasQuery ? await h.queryPermission({ mode: 'read' }) : undefined;
           if (q === 'granted') return true;
-          if (!hasRequest) return true;
+          if (!hasRequest) return false;
           const r = await h.requestPermission({ mode: 'read' });
           return r === 'granted';
-        } catch { return true; }
+        } catch { return false; }
       };
+      if (handle && isMappedFolderManagedByNursery() && !(await verifiedScriptsFolder(handle))) return;
       if (handle && !(await ensureReadPermission(handle))) {
         try { hudLog('folder:permission:denied', { id: sel.id }); } catch {}
         toast(
@@ -441,6 +442,7 @@ export async function bindMappedFolderUI(opts: BindOpts): Promise<() => void> {
         return;
       }
       if (handle || file) {
+        if (handle && isMappedFolderManagedByNursery() && !(await verifiedScriptsFolder(handle))) return;
         const { name, text } = await readHandleOrFile(handle || file);
         try { (window as any).__tpCurrentName = name; } catch {}
         try { localStorage.setItem('tp_last_script_name', name); } catch {}

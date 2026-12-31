@@ -28,7 +28,7 @@ test("capture_auth_state", async ({ page, baseURL }) => {
   }
 
   await page.goto("/login");
-  await expect(page.getByRole("heading", { name: "Podcaster's Forge" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Podcasters Forge" })).toBeVisible();
 
   console.log("[playwright-auth] Log in in the opened browser window. Waiting for /app redirect...");
   await page.waitForURL((url) => url.pathname.startsWith("/app"), {

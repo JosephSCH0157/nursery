@@ -1,4 +1,5 @@
 module.exports = {
+        moduleNameMapper: { '^@forge/shared/device-folders$': '<rootDir>/../../packages/shared/device-folders.ts' },
 	testEnvironment: 'jsdom',
 	testMatch: [
 		'**/tests/ui/**/*.test.ts',

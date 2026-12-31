@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import { useEffect, useMemo, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import type { AppShellContext } from "./AppShell";
@@ -41,6 +42,7 @@ export default function SettingsHome() {
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
 
+  useUnsavedChanges(dirty || profileDirty || profileSaving || saving);
   const canEdit = canManageWorkspaceFeatures(activeWorkspace?.role ?? null);
   const adminOnlyTooltip = !canEdit ? "Admins only" : undefined;
 
@@ -189,26 +191,19 @@ export default function SettingsHome() {
     setProfileSaving(false);
   }
 
-  if (!workspaceId) {
-    return (
-      <WorkspaceRequiredNotice
-        toolName="Settings"
-        accessDeniedWorkspaceId={workspaceAccessDeniedId}
-      />
-    );
-  }
+  if (!workspaceId) return workspaceAccessDeniedId ? <WorkspaceRequiredNotice toolName="Workspace settings" accessDeniedWorkspaceId={workspaceAccessDeniedId} /> : null;
 
   return (
     <section className="settings-home">
       <article className="settings-home__panel">
-        <h3 className="settings-home__title">Workspace Settings</h3>
+        <h3 className="settings-home__title">Writing · {activeWorkspace?.name}</h3>
         <p className="settings-home__copy">
-          Storage decisions live under <strong>Storage (Mounts)</strong>. Pick your storage path per workspace role and every tool obeys it.
+          Writing policy applies to everyone in this workspace. Only owners and administrators can change it.
         </p>
 
         <div className="settings-home__divider" />
 
-        <h4 className="settings-home__subtitle">Adaptive Style Alignment</h4>
+        <h4 id="writing-policy" className="settings-home__subtitle">Adaptive Style Alignment</h4>
         <p className="settings-home__copy">
           Keep this off by default. Turn on per workspace when you are ready for profile learning at Ready checkpoints.
         </p>
@@ -245,7 +240,7 @@ export default function SettingsHome() {
 
         {!canEdit ? (
           <p className="settings-home__hint">
-            Admin or Owner role is required to update workspace feature flags.
+            Admin or Owner role is required to update workspace writing policy.
           </p>
         ) : null}
 
@@ -259,15 +254,15 @@ export default function SettingsHome() {
             onClick={() => void onSaveFeatures()}
             disabled={!canEdit || saving || loading || !dirty}
           >
-            {saving ? "Saving..." : "Save Feature Flags"}
+            {saving ? "Saving..." : "Save writing policy"}
           </button>
         </div>
 
         <div className="settings-home__divider" />
 
-        <h4 className="settings-home__subtitle">Writing Profile</h4>
+        <h4 id="writing" className="settings-home__subtitle">My writing profile · {activeWorkspace?.name}</h4>
         <p className="settings-home__copy">
-          Optional workspace defaults for audience and structure. Hearth applies these automatically when generating
+          Your personal defaults in this workspace for audience and structure. Hearth applies these automatically when generating
           outlines and drafts.
         </p>
 

@@ -1,5 +1,6 @@
+import { buildForgeRouteHref, parseForgeRouteContext } from "../lib/forge-route-context";
 import { useEffect, useMemo, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { Link, useLocation, useOutletContext } from "react-router-dom";
 import { supabase, tongsSupabase } from "../lib/supabase";
 import { loadThumbnailLedgerIntelligence } from "../lib/thumbnail-ledger";
 import {
@@ -130,6 +131,15 @@ function purchaseLabel(purchase: OwnerPurchaseActivity): string {
 
 export default function LedgerRoute() {
   const shell = useOutletContext<AppShellContext>();
+  const { search } = useLocation();
+  const view = new URLSearchParams(search).get("view");
+  return <LedgerView key={[shell.workspaceId,view].join(":")} view={view} shell={shell} />;
+}
+
+function LedgerView({ view, shell }: { view: string | null; shell: AppShellContext }) {
+  const { search } = useLocation();
+  const finance = view === "finance";
+  const usage = view === "usage";
   const workspaceId = shell.workspaceId;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,6 +157,7 @@ export default function LedgerRoute() {
   const [ownerError, setOwnerError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!finance) return;
     let cancelled = false;
     const loadOwnerPurchases = async () => {
       setOwnerLoading(true);
@@ -184,16 +195,16 @@ export default function LedgerRoute() {
     };
     void loadOwnerPurchases();
     return () => { cancelled = true; };
-  }, [ownerMode]);
+  }, [ownerMode, finance]);
 
   useEffect(() => {
-    if (!workspaceId) return;
+    if (!workspaceId || finance) return;
     let cancelled = false;
 
     const load = async () => {
       setLoading(true);
       setError(null);
-      void loadThumbnailLedgerIntelligence(workspaceId)
+      if (!usage) void loadThumbnailLedgerIntelligence(workspaceId)
         .then((value) => {
           if (!cancelled) {
             setThumbnailIntelligence(value);
@@ -204,6 +215,7 @@ export default function LedgerRoute() {
           if (!cancelled) setThumbnailError(reason instanceof Error ? reason.message : "Thumbnail intelligence is unavailable.");
         });
 
+      if (!usage) return;
       const bounds = rangeBounds(timeRange);
       const ledgerClient = tongsSupabase as unknown as BillingLedgerRpcClient;
       const { data, error: queryError } = await ledgerClient.rpc("read_workspace_billing_ledger", {
@@ -255,7 +267,7 @@ export default function LedgerRoute() {
 
     void load();
     return () => { cancelled = true; };
-  }, [timeRange, workspaceId]);
+  }, [timeRange, workspaceId, usage, finance]);
 
   const settledCredits = useMemo(() => operations.reduce(
     (sum, operation) => sum + Math.max(0, Number(operation.settled_customer_charge_credits ?? 0)),
@@ -291,10 +303,11 @@ export default function LedgerRoute() {
     <section className="ledger-route">
       <header className="ledger-route__header">
         <div>
-          <h2 className="ledger-route__title">Ledger</h2>
-          <p className="ledger-route__subtitle">Customer charges and payment status for this workspace.</p>
+          <h2 className="ledger-route__title">{finance ? "Platform finance" : usage ? "Billing & Usage" : "Ledger · Analytics"}</h2>
+          <p className="ledger-route__subtitle">{usage ? "Customer charges and payment status for this workspace." : finance ? "Restricted financial operations" : "Verified thumbnail observations for this workspace."}</p>
         </div>
-        <div className="ledger-route__filters" role="group" aria-label="Ledger time range">
+        <Link to={buildForgeRouteHref("/app/settings", { workspaceId, workpieceId: parseForgeRouteContext(search).workpieceId })}>Settings · Billing &amp; Usage</Link>
+        {usage && <div className="ledger-route__filters" role="group" aria-label="Ledger time range">
           {RANGE_OPTIONS.map((option) => (
             <button
               key={option.value}
@@ -305,8 +318,9 @@ export default function LedgerRoute() {
               {option.label}
             </button>
           ))}
-        </div>
+        </div>}
       </header>
+      {usage && <>
 
       {error ? <div className="ledger-route__error">{error}</div> : null}
 
@@ -368,7 +382,7 @@ export default function LedgerRoute() {
       </section>
 
       <section className="ledger-route__episodes">
-        <div className="ledger-route__episodes-head"><h3>Top Episodes</h3><span>By settled customer charge</span></div>
+        <div className="ledger-route__episodes-head"><h3>Highest episode charges</h3><span>By settled customer charge</span></div>
         {topEpisodes.length === 0 ? <p className="ledger-route__empty">No settled episode charges in this range.</p> : (
           <ul className="ledger-route__episode-list">
             {topEpisodes.map(([workpieceId, credits]) => (
@@ -381,7 +395,9 @@ export default function LedgerRoute() {
         )}
       </section>
 
-      {ownerAccess === "operator" ? (
+      </>}
+      {finance && ownerAccess !== "operator" && <p>{ownerAccess === "checking" ? "Checking access…" : "Access unavailable."}</p>}
+      {finance && ownerAccess === "operator" ? (
         <>
         <section className="ledger-route__episodes" aria-label="Owner purchase activity">
           <div className="ledger-route__owner-head">
@@ -435,10 +451,10 @@ export default function LedgerRoute() {
         </>
       ) : null}
 
-      <section className="ledger-route__episodes" aria-label="Thumbnail intelligence">
+      {!usage && !finance && <section className="ledger-route__episodes" aria-label="Thumbnail intelligence">
         <div className="ledger-route__episodes-head"><h3>Thumbnail Intelligence</h3><span>{thumbnailIntelligence?.analysis.freshness.state ?? "unavailable"}</span></div>
-        {thumbnailError ? <p className="ledger-route__empty">Thumbnail evidence is unavailable: {thumbnailError}</p> : <>
-          <p className="ledger-card__hint">Provider-neutral historical evidence. Ledger observes; it never edits or publishes a thumbnail.</p>
+        {!thumbnailIntelligence && !thumbnailError ? <p>Checking observations…</p> : thumbnailError ? <p className="ledger-route__empty">Thumbnail evidence is unavailable: {thumbnailError}</p> : <>
+          <p className="ledger-card__hint">These observations describe thumbnail history. Audience rankings are unavailable.</p>
           <div className="ledger-route__grid">
             <article className="ledger-card"><h4 className="ledger-card__label">Launch intervals</h4><p className="ledger-card__value">{thumbnailIntelligence?.launchIntervals.length ?? 0}</p></article>
             <article className="ledger-card"><h4 className="ledger-card__label">Platform observations</h4><p className="ledger-card__value">{thumbnailIntelligence?.performanceObservations.length ?? 0}</p></article>
@@ -446,7 +462,7 @@ export default function LedgerRoute() {
           </div>
           <p className="ledger-card__hint">Last collection: {thumbnailIntelligence?.analysis.freshness.last_collected_at ?? "No provider observations yet"}</p>
         </>}
-      </section>
+      </section>}
     </section>
   );
 }

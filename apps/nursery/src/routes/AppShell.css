@@ -415,3 +415,12 @@
     padding: 8px;
   }
 }
+
+@media(max-width:640px){
+  .appshell-header{flex-wrap:wrap;gap:8px}
+  .appshell-header-left{flex:1;flex-wrap:wrap;gap:8px}
+  .appshell-workspace-group{flex:1 1 135px}
+  .appshell-workspace-select{max-width:100%;width:100%}
+  .appshell-workspace-stack,.appshell-workspace-controls{width:100%}
+  .appshell-auth-button{white-space:nowrap}
+}

@@ -10,18 +10,18 @@ type UseMountRegistryResult = {
   resolveMount: (role: MountRole) => ResolvedMount;
 };
 
-export function useMountRegistry(workspaceId = "default"): UseMountRegistryResult {
+export function useMountRegistry(workspaceId = "default", userId = ""): UseMountRegistryResult {
   const [reloadToken, bumpReload] = useReducer((value) => value + 1, 0);
 
   const snapshot = useMemo(() => {
     void reloadToken;
-    const res = loadMountRegistry(workspaceId);
+    const res = loadMountRegistry(workspaceId, userId);
     return {
       registry: res.registry,
       seeded: res.seeded,
       issues: res.ok ? null : res.issues,
     };
-  }, [workspaceId, reloadToken]);
+  }, [workspaceId, userId, reloadToken]);
 
   const reload = useCallback(() => {
     bumpReload();

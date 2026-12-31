@@ -866,34 +866,34 @@ export default function BellowsJoin() {
           <div className="bellows-join__panel-header">
             <div>
               <h3>Join Progress</h3>
-              <p>Bellows establishes entry in the same order the operator needs to see it.</p>
+              <p>Keep this tab open while you join.</p>
             </div>
           </div>
 
           <ol className="bellows-join__steps">
             <li className="bellows-join__step" data-state={resolvedLink ? "done" : phase === "error" ? "error" : "active"}>
               <strong>Validate token</strong>
-              <span>Resolve the session id and access token against canonical Tongs truth.</span>
+              <span>Check your invitation.</span>
             </li>
             <li className="bellows-join__step" data-state={presenceConnected ? "done" : phase === "connecting" ? "active" : "pending"}>
               <strong>Connect presence</strong>
-              <span>Attach to the Bellows Realtime session before device prompts slow the flow down.</span>
+              <span>Connect to the recording room.</span>
             </li>
             <li className="bellows-join__step" data-state={phase === "permissions" ? "active" : phase === "waiting" || phase === "signaled" || localMedia.readiness.overall === "blocked" ? "done" : "pending"}>
               <strong>Request devices</strong>
-              <span>Bring microphone and camera into a real ready or blocked state, then publish that truth.</span>
+              <span>Allow microphone and camera access when prompted.</span>
             </li>
             <li className="bellows-join__step" data-state={localMedia.hasPreview ? "done" : phase === "permissions" ? "active" : "pending"}>
               <strong>Show preview</strong>
-              <span>Confirm the local camera feed and microphone activity before recording exists.</span>
+              <span>Check your picture and microphone level.</span>
             </li>
             <li className="bellows-join__step" data-state={phase === "signaled" ? "done" : phase === "waiting" ? "active" : "pending"}>
               <strong>Wait for host</strong>
-              <span>Hold in the guest waiting state until Bellows receives a real host-side room or start signal.</span>
+              <span>Wait for the host to open the room.</span>
             </li>
             <li className="bellows-join__step" data-state={hasGuestAdvancingHostSignal(hostSignal) ? "done" : phase === "waiting" ? "active" : "pending"}>
               <strong>Receive host signal</strong>
-              <span>Leave the waiting state only when the host publishes live Bellows session-state signaling.</span>
+              <span>Bellows will show you when the host starts.</span>
             </li>
           </ol>
         </section>
@@ -902,7 +902,7 @@ export default function BellowsJoin() {
           <div className="bellows-join__panel-header">
             <div>
               <h3>Join Details</h3>
-              <p>Canonical access truth plus the same-tab continuation guard.</p>
+              <p>Use your original tab to stay connected.</p>
             </div>
           </div>
 

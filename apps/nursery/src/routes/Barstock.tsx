@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
+import { useMemo, useState } from "react";
 import { useLocation, useNavigate, useOutletContext } from "react-router-dom";
 import BarstockApp from "@barstock/App";
 import { MobilePage, useLayoutMode } from "@forge/ui-mobile";
@@ -21,6 +22,8 @@ function parseBarstockMobileRoute(pathname: string): BarstockMobileRoute {
 }
 
 export default function BarstockRoute() {
+  const [dirty, setDirty] = useState(false);
+  useUnsavedChanges(dirty);
   const ctx = useOutletContext<AppShellContext>();
   const location = useLocation();
   const navigate = useNavigate();
@@ -37,11 +40,11 @@ export default function BarstockRoute() {
   };
 
   if (!ctx.workspaceId) {
-    return <WorkspaceRequiredNotice toolName="Barstock" />;
+    return <WorkspaceRequiredNotice toolName="Bar-Stock" />;
   }
 
   return (
-    <BarstockApp
+    <BarstockApp key={ctx.workspaceId} onDirtyChange={setDirty}
       workspaceState={{
         workspaces: ctx.workspaces,
         workspaceId: ctx.workspaceId,

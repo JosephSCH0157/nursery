@@ -8172,16 +8172,16 @@ var init_RealtimeChannel = __esm({
       _on(type, filter, callback) {
         const typeLower = type.toLocaleLowerCase();
         const ref = this.channelAdapter.on(type, callback);
-        const binding = {
+        const binding2 = {
           type: typeLower,
           filter,
           callback,
           ref
         };
         if (this.bindings[typeLower]) {
-          this.bindings[typeLower].push(binding);
+          this.bindings[typeLower].push(binding2);
         } else {
-          this.bindings[typeLower] = [binding];
+          this.bindings[typeLower] = [binding2];
         }
         this._updateFilterMessage();
         return this;
@@ -8204,13 +8204,13 @@ var init_RealtimeChannel = __esm({
       }
       /** @internal */
       _updateFilterMessage() {
-        this.channelAdapter.updateFilterBindings((binding, payload, ref) => {
+        this.channelAdapter.updateFilterBindings((binding2, payload, ref) => {
           var _a, _b, _c, _d, _e, _f, _g;
-          const typeLower = binding.event.toLocaleLowerCase();
+          const typeLower = binding2.event.toLocaleLowerCase();
           if (this._notThisChannelEvent(typeLower, ref)) {
             return false;
           }
-          const bind = (_a = this.bindings[typeLower]) === null || _a === void 0 ? void 0 : _a.find((bind2) => bind2.ref === binding.ref);
+          const bind = (_a = this.bindings[typeLower]) === null || _a === void 0 ? void 0 : _a.find((bind2) => bind2.ref === binding2.ref);
           if (!bind) {
             return true;
           }
@@ -32516,101 +32516,138 @@ var init_script_doc = __esm({
   }
 });
 
-// src/forge/nursery-mounts.ts
-function readString2(value) {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed.length ? trimmed : null;
+// ../../packages/shared/dist/device-folders.js
+function currentFolderWorkspace() {
+  const query = new URLSearchParams(location.search);
+  const ids = [
+    ...query.getAll("workspace_id"),
+    ...query.getAll("workspaceId"),
+    ...query.getAll("workspace"),
+    localStorage.getItem("forge_workspace_id_v1"),
+    localStorage.getItem("barstock_workspace_id")
+  ].filter(Boolean);
+  return ids.length && ids.every((id) => id === ids[0]) ? ids[0] : null;
 }
-function readRegistry() {
+function folderScope(userId, workspaceId, create = false) {
   try {
-    const raw = localStorage.getItem(REGISTRY_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : null;
+    if (!userId || !workspaceId || workspaceId === "default")
+      return null;
+    let device = localStorage.getItem(DEVICE);
+    if (!device && create) {
+      device = crypto.randomUUID();
+      localStorage.setItem(DEVICE, device);
+    }
+    return device && [device, userId, workspaceId].every((id) => /^[\w-]+$/.test(id)) ? { userId, workspaceId, device } : null;
   } catch {
     return null;
   }
 }
-function getActiveWorkspaceId(registry3) {
-  for (const key of ACTIVE_WORKSPACE_KEYS) {
-    try {
-      const value = readString2(localStorage.getItem(key));
-      if (value) return value;
-    } catch {
-    }
-  }
-  return readString2(registry3?.workspaceId) ?? "default";
+function registryKey(scope) {
+  return REGISTRY + [scope.device, scope.userId, scope.workspaceId].join(":");
 }
-function getMountEntry(registry3, role) {
-  const mounts = Array.isArray(registry3?.mounts) ? registry3?.mounts : [];
-  for (const mount of mounts) {
-    if (!mount || typeof mount !== "object") continue;
-    const entry = mount;
-    if (readString2(entry.role) === role) return entry;
-  }
-  return null;
+function folderPrefix(scope, role, side) {
+  return registryKey(scope) + ":" + role + ":" + side + ":";
 }
-function buildFallbackVaultKey(workspaceId, role, side = "local") {
-  return `mount:${workspaceId ?? "default"}:${role}:${side}`;
+function validBinding(scope, role, side, key) {
+  const prefix = folderPrefix(scope, role, side);
+  return key.startsWith(prefix) && /^[\w-]+$/.test(key.slice(prefix.length));
 }
-function pickVaultAndHint(role, workspaceId, entry) {
-  const localVaultKey = readString2(entry?.local?.vaultKey);
-  const localHint = readString2(entry?.local?.hint) ?? void 0;
-  const mirrorVaultKey = readString2(entry?.mirror?.vaultKey);
-  const mirrorHint = readString2(entry?.mirror?.hint) ?? void 0;
-  const mirrorEnabled = entry?.mirror?.enabled === true;
-  const target = readString2(entry?.target);
-  if (role === "recordings" && target === "tongs_cloud") {
-    if (!mirrorEnabled) {
-      return { localPersistenceExpected: false };
-    }
-    return {
-      vaultKey: mirrorVaultKey ?? buildFallbackVaultKey(workspaceId, role, "mirror"),
-      hint: mirrorHint,
-      localPersistenceExpected: true
-    };
-  }
-  if (localVaultKey) {
-    return { vaultKey: localVaultKey, hint: localHint ?? mirrorHint, localPersistenceExpected: true };
-  }
-  if (role === "scripts" && mirrorVaultKey && (mirrorEnabled || !localVaultKey)) {
-    return { vaultKey: mirrorVaultKey, hint: mirrorHint ?? localHint, localPersistenceExpected: true };
-  }
-  return {
-    vaultKey: buildFallbackVaultKey(workspaceId, role),
-    hint: localHint ?? mirrorHint,
-    localPersistenceExpected: true
-  };
+function readDeviceRegistry(scope) {
+  const raw = localStorage.getItem(registryKey(scope));
+  if (!raw)
+    return null;
+  const record = JSON.parse(raw);
+  if (record.workspaceId !== scope.workspaceId || !Array.isArray(record.mounts) || new Set(record.mounts.map((m) => m.role)).size !== record.mounts.length || record.mounts.some((m) => ["local", "mirror"].some((side) => {
+    const key = m[side]?.vaultKey;
+    return key !== void 0 && (typeof key !== "string" || !validBinding(scope, m.role, side, key));
+  })))
+    throw new Error("Verify device folders for this workspace.");
+  return record;
 }
-function openVaultDb() {
+function selectedFolder(scope, role) {
+  const entry = readDeviceRegistry(scope)?.mounts.find((m) => m.role === role);
+  if (!entry)
+    return null;
+  const side = entry.target === "local" ? "local" : entry.target === "tongs_cloud" && entry.mirror?.enabled ? "mirror" : null;
+  if (!side || !entry[side]?.vaultKey)
+    return null;
+  return { side, key: entry[side].vaultKey, hint: entry[side].hint };
+}
+function clientFor(runtime) {
+  return runtime ?? globalThis.__forge_supabase_client__;
+}
+async function authorizedScope(workspaceId, runtime, expectedUser, create = false) {
+  const client = clientFor(runtime);
+  const identity = await client.auth.getUser();
+  const userId = identity.data.user?.id;
+  if (identity.error || !userId || expectedUser && expectedUser !== userId || workspaceId !== currentFolderWorkspace()) {
+    throw new Error("Sign in and verify the active workspace first.");
+  }
+  const result = await client.schema("tongs").rpc("list_my_workspace_access");
+  const again = await client.auth.getUser();
+  if (result.error || !Array.isArray(result.data) || !result.data.some((row) => row.workspace_id === workspaceId) || again.error || again.data.user?.id !== userId || currentFolderWorkspace() !== workspaceId) {
+    throw new Error("Workspace access changed. Reopen your device settings.");
+  }
+  const scope = folderScope(userId, workspaceId, create);
+  if (!scope)
+    throw new Error("No device folders configured.");
+  return scope;
+}
+async function confirmFolder(scope, role, key, runtime) {
+  const current4 = await authorizedScope(scope.workspaceId, runtime, scope.userId);
+  if (current4.device !== scope.device || selectedFolder(current4, role)?.key !== key) {
+    throw new Error("Device folder changed. Select it again.");
+  }
+}
+function openDb() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(VAULT_DB_NAME, 1);
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains(VAULT_STORE_NAME)) {
-        db.createObjectStore(VAULT_STORE_NAME, { keyPath: "key" });
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME, { keyPath: "key" });
       }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
 }
-async function getHandleFromVault(key) {
+async function resolveFolder(scope, role, key, runtime) {
+  await confirmFolder(scope, role, key, runtime);
+  const db = await openDb();
   try {
-    const db = await openVaultDb();
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(VAULT_STORE_NAME, "readonly");
-      const request = tx.objectStore(VAULT_STORE_NAME).get(key);
-      request.onsuccess = () => {
-        const result = request.result;
-        resolve(result?.handle ?? null);
-      };
+    if (selectedFolder(scope, role)?.key !== key || scope.workspaceId !== currentFolderWorkspace())
+      return null;
+    const record = await new Promise((resolve, reject) => {
+      const request = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(key);
+      request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-  } catch {
-    return null;
+    if (!record || record.key !== key)
+      return null;
+    await confirmFolder(scope, role, key, runtime);
+    return record.handle;
+  } finally {
+    db.close?.();
   }
+}
+var DEVICE, REGISTRY, DB_NAME, STORE_NAME, DB_VERSION;
+var init_device_folders = __esm({
+  "../../packages/shared/dist/device-folders.js"() {
+    "use strict";
+    DEVICE = "forge_folder_device_v1";
+    REGISTRY = "forge_mount_registry_v3:";
+    DB_NAME = "forge_handle_vault";
+    STORE_NAME = "handles";
+    DB_VERSION = 1;
+  }
+});
+
+// src/forge/nursery-mounts.ts
+function readString2(value) {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length ? trimmed : null;
 }
 function getForgeHubOrigin() {
   try {
@@ -32633,46 +32670,59 @@ function getNurseryStorageSettingsUrl() {
   }
 }
 async function getNurseryManagedDirectory(role) {
-  const registry3 = readRegistry();
-  if (!registry3) {
+  const unavailable = { role, managed: true, localPersistenceExpected: false, workspaceId: null, handle: null };
+  try {
+    const workspaceId = currentFolderWorkspace();
+    if (!workspaceId) {
+      const standalone = !localStorage.getItem("forge_mount_registry_v2") && !localStorage.getItem("forge_workspace_id_v1") && !localStorage.getItem("barstock_workspace_id") && !localStorage.getItem("forge-auth") && !location.search;
+      return { ...unavailable, managed: !standalone };
+    }
+    if (!localStorage.getItem("forge_folder_device_v1")) return { ...unavailable, workspaceId };
+    const scope = await authorizedScope(workspaceId, supabase);
+    const folder = selectedFolder(scope, role);
+    if (!folder) return { ...unavailable, workspaceId };
+    const handle = await resolveFolder(scope, role, folder.key, supabase).catch(() => null);
     return {
-      managed: false,
-      localPersistenceExpected: false,
       role,
-      workspaceId: null,
-      handle: null
+      scope,
+      managed: true,
+      localPersistenceExpected: true,
+      workspaceId,
+      vaultKey: folder.key,
+      hint: folder.hint,
+      handle
     };
+  } catch {
+    return { ...unavailable, localPersistenceExpected: true };
   }
-  const workspaceId = getActiveWorkspaceId(registry3);
-  const entry = getMountEntry(registry3, role);
-  const { vaultKey, hint, localPersistenceExpected } = pickVaultAndHint(role, workspaceId, entry);
-  const handle = vaultKey ? await getHandleFromVault(vaultKey) : null;
-  return {
-    managed: true,
-    localPersistenceExpected,
-    role,
-    workspaceId,
-    vaultKey,
-    hint,
-    handle
-  };
 }
-var REGISTRY_KEY, ACTIVE_WORKSPACE_KEYS, VAULT_DB_NAME, VAULT_STORE_NAME;
 var init_nursery_mounts = __esm({
   "src/forge/nursery-mounts.ts"() {
     "use strict";
-    REGISTRY_KEY = "forge_mount_registry_v2";
-    ACTIVE_WORKSPACE_KEYS = ["forge_workspace_id_v1", "barstock_workspace_id"];
-    VAULT_DB_NAME = "forge_handle_vault";
-    VAULT_STORE_NAME = "handles";
+    init_device_folders();
+    init_supabaseClient();
   }
 });
 
 // src/fs/mapped-folder.ts
+var mapped_folder_exports = {};
+__export(mapped_folder_exports, {
+  _internals: () => _internals,
+  clearMappedFolder: () => clearMappedFolder,
+  getMappedFolder: () => getMappedFolder,
+  getMappedFolderManagerHint: () => getMappedFolderManagerHint,
+  initMappedFolder: () => initMappedFolder,
+  isMappedFolderManagedByNursery: () => isMappedFolderManagedByNursery,
+  listScripts: () => listScripts,
+  onMappedFolder: () => onMappedFolder,
+  pickMappedFolder: () => pickMappedFolder,
+  refreshMappedFolder: () => refreshMappedFolder,
+  verifiedScriptsFolder: () => verifiedScriptsFolder
+});
 function openDB() {
   return new Promise((resolve, reject) => {
     try {
-      const req = indexedDB.open(DB_NAME, 1);
+      const req = indexedDB.open(DB_NAME2, 1);
       req.onupgradeneeded = () => {
         try {
           const db = req.result;
@@ -32795,13 +32845,16 @@ async function syncManagedFromNursery(why) {
       return false;
     }
     _managedByNursery = true;
+    binding = managed.vaultKey;
     _managedHint = managed.hint ?? null;
     _dir = managed.handle ?? null;
     ensureBroadcast();
     emit(why);
     return true;
   } catch {
-    return false;
+    _dir = null;
+    _managedByNursery = true;
+    return true;
   }
 }
 async function initMappedFolder() {
@@ -32885,9 +32938,18 @@ async function clearMappedFolder() {
   broadcast();
   emit("clear");
 }
+async function verifiedScriptsFolder(file) {
+  if (!_managedByNursery) return _dir;
+  const original = binding;
+  if (!original) return null;
+  const current4 = await getNurseryManagedDirectory("scripts");
+  if (binding !== original || current4.vaultKey !== original || !current4.handle) return null;
+  if (file && !await current4.handle.resolve(file)) return null;
+  return current4.handle;
+}
 async function listScripts(extensions = [".txt", ".docx", ".doc", ".md"]) {
   const out = [];
-  const dir = _dir;
+  const dir = await verifiedScriptsFolder();
   if (!dir) return out;
   try {
     if (!await verifyPermission(dir, "read")) {
@@ -32960,12 +33022,12 @@ function broadcast() {
   } catch {
   }
 }
-var DB_NAME, STORE, KEY2, BCAST, STORAGE_KEY3, _dir, _bc, _listeners, _initPromise, _managedByNursery, _managedHint;
+var DB_NAME2, STORE, KEY2, BCAST, STORAGE_KEY3, binding, _dir, _bc, _listeners, _initPromise, _managedByNursery, _managedHint, _internals;
 var init_mapped_folder = __esm({
   "src/fs/mapped-folder.ts"() {
     "use strict";
     init_nursery_mounts();
-    DB_NAME = "tp-db";
+    DB_NAME2 = "tp-db";
     STORE = "fs-handles";
     KEY2 = "scriptsRoot";
     BCAST = "tp-mapped-folder";
@@ -32987,6 +33049,7 @@ var init_mapped_folder = __esm({
       };
     } catch {
     }
+    _internals = { _listeners };
   }
 });
 
@@ -33026,7 +33089,11 @@ async function saveCurrentScript(text, opts = {}) {
   const safeName = sanitizeScriptFilename(opts.suggestedTitle || doc.filename || "Untitled");
   if (doc.fileHandle) {
     try {
-      await ensureWritePermission(doc.fileHandle);
+      if (isMappedFolderManagedByNursery() && !await verifiedScriptsFolder(doc.fileHandle)) {
+        return { ok: false, mode: "save", reason: "nofolder" };
+      }
+      if (!await ensureWritePermission(doc.fileHandle)) throw new Error("Permission denied");
+      if (isMappedFolderManagedByNursery() && !await verifiedScriptsFolder(doc.fileHandle)) throw new Error("Folder changed");
       await writeText(doc.fileHandle, text);
       logSaveOk("save", doc.filename || safeName, bytes, true);
       notifySaveSuccess("save", doc.filename || safeName);
@@ -33036,13 +33103,14 @@ async function saveCurrentScript(text, opts = {}) {
       const normalized = normalizeSaveError(err);
       logSaveFail("save", doc.filename || safeName, err);
       showSaveError("Save failed", normalized.message);
+      if (isMappedFolderManagedByNursery()) return { ok: false, mode: "save", reason: "error", error: err };
       debugLog("[SAVE] falling back to Save As because saveCurrentScript failed", normalized);
     }
   }
   return saveScriptAs(text, { ...opts, suggestedTitle: safeName });
 }
 async function saveScriptAs(text, opts = {}) {
-  const folder = opts.folder || getCurrentScriptDoc().folderHandle || getMappedFolder();
+  const folder = isMappedFolderManagedByNursery() ? await verifiedScriptsFolder() : opts.folder || getCurrentScriptDoc().folderHandle || getMappedFolder();
   const safeName = sanitizeScriptFilename(opts.suggestedTitle || scriptBaseName(getCurrentScriptDoc().filename) || "Untitled");
   const bytes = computeByteLength(text);
   if (!folder) {
@@ -33063,8 +33131,10 @@ async function saveScriptAs(text, opts = {}) {
     return { ok: false, mode: "saveAs", reason: "cancelled", name: safeName };
   }
   try {
+    if (isMappedFolderManagedByNursery() && !await (await verifiedScriptsFolder())?.isSameEntry(folder)) throw new Error("Folder changed");
     const handle = await folder.getFileHandle(resolved.name, { create: true });
-    await ensureWritePermission(handle);
+    if (!await ensureWritePermission(handle)) throw new Error("Permission denied");
+    if (isMappedFolderManagedByNursery() && !await verifiedScriptsFolder(handle)) throw new Error("Folder changed");
     await writeText(handle, text);
     setCurrentScriptHandle(handle, folder, resolved.name);
     refreshMappedFolder();
@@ -33104,7 +33174,7 @@ async function ensureWritePermission(handle) {
     }
   } catch {
   }
-  return true;
+  return false;
 }
 async function resolveFilenameWithCollision(folder, name) {
   try {
@@ -87012,13 +87082,13 @@ var init_recording_dir = __esm({
     "use strict";
     init_nursery_mounts();
     (function() {
-      const DB_NAME2 = "tp-db";
+      const DB_NAME3 = "tp-db";
       const STORE2 = "fs-handles";
       const KEY6 = "recordingDir";
       async function openDB2() {
         return await new Promise((resolve, reject) => {
           try {
-            const req = indexedDB.open(DB_NAME2, 1);
+            const req = indexedDB.open(DB_NAME3, 1);
             req.onupgradeneeded = () => {
               try {
                 const db = req.result;
@@ -87093,12 +87163,18 @@ var init_recording_dir = __esm({
         }
       }
       let _dir2 = null;
+      let binding2;
+      let generation = 0;
       let _managedByNursery2 = false;
       let _localPersistenceExpected = false;
       let _managedHint2 = null;
       async function syncManagedRecordingDir() {
+        const request = ++generation;
+        binding2 = void 0;
         try {
           const managed = await getNurseryManagedDirectory("recordings");
+          if (request !== generation) return true;
+          binding2 = managed.vaultKey;
           if (!managed.managed) {
             _managedByNursery2 = false;
             _localPersistenceExpected = false;
@@ -87112,6 +87188,7 @@ var init_recording_dir = __esm({
           _dir2 = managed.handle ?? null;
           return true;
         } catch {
+          if (request !== generation) return true;
           _managedByNursery2 = true;
           _localPersistenceExpected = true;
           _managedHint2 = "Hearth recording folder unavailable";
@@ -87120,11 +87197,14 @@ var init_recording_dir = __esm({
         }
       }
       async function initRecordingDir() {
-        if (await syncManagedRecordingDir()) return;
+        _dir2 = null;
+        const request = generation + 1;
+        if (await syncManagedRecordingDir() || request !== generation) return;
         try {
           const h = await idbGet2(KEY6);
-          if (h) {
+          if (h && generation === request) {
             const ok = await h.queryPermission?.({ mode: "readwrite" }) || await h.requestPermission?.({ mode: "readwrite" });
+            if (generation !== request) return;
             if (ok === "granted" || ok === "prompt") _dir2 = h;
             else _dir2 = h;
           }
@@ -87148,7 +87228,10 @@ var init_recording_dir = __esm({
         window.dispatchEvent(new CustomEvent("tp:recording-directory:changed"));
       }
       async function pickRecordingDir() {
-        if (_managedByNursery2) return _dir2 || null;
+        if (_managedByNursery2) {
+          await syncManagedRecordingDir();
+          return _dir2 || null;
+        }
         if (!hasFsApi()) return null;
         try {
           const dir = await window.showDirectoryPicker({ mode: "readwrite", id: "tp-recordings" });
@@ -87174,7 +87257,7 @@ var init_recording_dir = __esm({
         managedHint: () => _managedHint2
       };
       try {
-        window.__tpRecDir = api;
+        window.__tpRecDir = Object.assign(api, { binding: () => binding2 });
       } catch {
       }
     })();
@@ -87551,10 +87634,11 @@ function relativeObsOutputPath(outputPath, directoryName) {
   if (rootAt < 0 || rootAt === parts.length - 1) return null;
   return parts.slice(rootAt + 1);
 }
-async function resolveFromLinkedDirectory(outputPath) {
+async function resolveFromLinkedDirectory(outputPath, workspaceId) {
   await window.__tpRecDir?.init?.();
   const root = window.__tpRecDir?.get?.();
-  if (!root) return null;
+  const binding2 = window.__tpRecDir?.binding?.();
+  if (!root || !binding2 || binding2 !== state5.binding || binding2.split(":")[3] !== workspaceId) return null;
   const permission = await root.queryPermission?.({ mode: "read" });
   if (permission !== "granted") return null;
   const relative = relativeObsOutputPath(outputPath, root.name);
@@ -87562,7 +87646,9 @@ async function resolveFromLinkedDirectory(outputPath) {
   let directory = root;
   for (const part of relative.slice(0, -1)) directory = await directory.getDirectoryHandle(part);
   const handle = await directory.getFileHandle(relative[relative.length - 1]);
-  return handle.getFile();
+  const file = await handle.getFile();
+  await window.__tpRecDir?.init?.();
+  return binding2 === state5.binding && binding2 === window.__tpRecDir?.binding?.() ? file : null;
 }
 async function selectFinishedFile() {
   const picker = window.showOpenFilePicker;
@@ -87583,6 +87669,15 @@ function announce(name, detail) {
 async function prepareObsRecordingImport() {
   const target = await ensureRecordingCaptureTarget();
   state5.authority = target.ok ? target.captureAuthority : null;
+  state5.binding = void 0;
+  state5.selectedFile = null;
+  if (target.ok) {
+    try {
+      await window.__tpRecDir?.init?.();
+      state5.binding = window.__tpRecDir?.binding?.();
+    } catch {
+    }
+  }
   return target.ok;
 }
 async function importFinishedObsRecording(result) {
@@ -87604,7 +87699,7 @@ async function importFinishedObsRecording(result) {
   let file = state5.selectedFile;
   state5.selectedFile = null;
   if (!file) try {
-    file = await resolveFromLinkedDirectory(result.outputPath);
+    file = await resolveFromLinkedDirectory(result.outputPath, captureAuthority.workspaceId);
   } catch {
   }
   if (!file) {
@@ -89645,10 +89740,16 @@ function resolveItemHref(item) {
   const to = item.to;
   if (!to) return "#";
   if (/^https?:\/\//i.test(to)) return to;
-  if (!(to === "/app" || to.startsWith("/app/"))) return "#";
+  if (!(to === "/app" || to.startsWith("/app/") || to.startsWith("/apps/"))) return "#";
   const hubOrigin = getForgeHubOrigin2() || window.location.origin;
   try {
-    return new URL(to, hubOrigin).toString();
+    const target = new URL(to, hubOrigin);
+    const current4 = new URLSearchParams(location.search);
+    for (const key of ["workspace_id", "workpiece_id"]) {
+      const value = current4.get(key);
+      if (value) target.searchParams.set(key, value);
+    }
+    return target.toString();
   } catch {
     return to;
   }
@@ -89937,6 +90038,7 @@ function openNavOverlayShell() {
     panelShell.appendChild(body);
     panelShell.appendChild(hint);
     root.appendChild(panelShell);
+    const opener = document.activeElement;
     const closeOverlay = () => {
       const state9 = getOverlayState();
       if (state9 && state9.root !== root) return;
@@ -89949,8 +90051,16 @@ function openNavOverlayShell() {
       } catch {
       }
       setOverlayState(null);
+      if (opener instanceof HTMLElement) opener.focus();
     };
     const onKeydown2 = (event) => {
+      if (event.key === "Tab") {
+        const stops = Array.from(panelShell.querySelectorAll("button:not(:disabled),a[href]"));
+        if (!panelShell.contains(document.activeElement) || document.activeElement === (event.shiftKey ? stops[0] : stops[stops.length - 1])) {
+          event.preventDefault();
+          (event.shiftKey ? stops[stops.length - 1] : stops[0])?.focus();
+        }
+      }
       if (event.key !== "Escape") return;
       event.preventDefault();
       closeOverlay();
@@ -89974,6 +90084,10 @@ function openNavOverlayShell() {
   }
 }
 function navigateFromOverlay(targetHref) {
+  if (isSessionRecording() || window.__tpRecordingActive === true || window.__forgeCapturePending?.()) {
+    window.alert("Finish recording and check that the take is saved before leaving Anvil.");
+    return;
+  }
   try {
     window.location.assign(targetHref);
     return;
@@ -90088,6 +90202,7 @@ var FORGE_NAV_BUTTON_ID, FORGE_NAV_WRAPPER_ID, DEFAULT_MOUNT_ID, FORGE_NAV_READY
 var init_forge_nav = __esm({
   "src/forge/forge-nav.ts"() {
     "use strict";
+    init_recorderRegistry();
     FORGE_NAV_BUTTON_ID = "forgeNavBtn";
     FORGE_NAV_WRAPPER_ID = "forgeNavWrap";
     DEFAULT_MOUNT_ID = "forge-menu-slot";
@@ -90103,23 +90218,45 @@ var init_forge_nav = __esm({
       tree: [
         {
           id: "forge",
-          title: "The Forge",
+          title: "Podcasters Forge",
           items: [
-            { id: "home", label: "Home", to: "/app" },
-            { id: "tongs", label: "Tongs Calendar", to: "/app/tongs" },
-            { id: "anvil", label: "Anvil", href: "/anvil/teleprompter_pro.html" },
-            { id: "hearth", label: "Hearth", to: "/app/hearth" },
-            { id: "hammer", label: "Hammer", to: "/app/hammer" },
-            { id: "barstock", label: "Barstock", to: "/app/barstock" },
-            { id: "iron-mine", label: "Iron Mine", to: "/app/iron-mine" }
+            { id: "home", label: "Production Dashboard", to: "/app" }
+          ]
+        },
+        {
+          id: "plan",
+          title: "Plan & prepare",
+          items: [
+            { id: "barstock", label: "Bar-Stock \xB7 Ideas", to: "/app/barstock" },
+            { id: "hearth", label: "Hearth \xB7 Scripts & preparation", to: "/app/hearth" },
+            { id: "calendar", label: "Calendar \xB7 Recording sessions", to: "/app/tongs?mode=calendar" }
+          ]
+        },
+        {
+          id: "production",
+          title: "Production",
+          items: [
+            { id: "anvil", label: "Anvil \xB7 Recording", to: "/app/anvil" },
+            { id: "bellows", label: "Bellows \xB7 Remote recording", to: "/apps/bellows" },
+            { id: "hammer", label: "Hammer \xB7 Editing", to: "/app/hammer" }
+          ]
+        },
+        {
+          id: "delivery",
+          title: "Delivery & management",
+          items: [
+            { id: "tongs", label: "Tongs \xB7 Library & storage", to: "/app/tongs?mode=storage" },
+            { id: "quench", label: "Quench \xB7 Publishing & export", to: "/app/quench" },
+            { id: "ledger", label: "Ledger \xB7 Analytics", to: "/app/ledger" }
           ]
         },
         {
           id: "settings",
-          title: "Settings",
+          title: "Personal & support",
           items: [
-            { id: "settings-home", label: "Settings home", to: "/app/settings" },
-            { id: "storage", label: "Storage (Mounts)", to: "/app/settings/storage" }
+            { id: "profile", label: "About Me", to: "/app/account?section=profile" },
+            { id: "settings-home", label: "Settings", to: "/app/settings" },
+            { id: "help", label: "Help & Support", to: "/app/help" }
           ]
         }
       ]
@@ -93740,7 +93877,7 @@ async function resolveLocalRecordingDestination() {
   const managed = !!api.isManaged?.();
   const expected = managed ? api.localPersistenceExpected?.() ?? true : !!handle;
   const hint = api.managedHint?.() || handle?.name || null;
-  return { handle, expected, hint };
+  return { handle, expected, hint, binding: api.binding?.() };
 }
 async function readLocalDestinationReadiness() {
   try {
@@ -93768,13 +93905,21 @@ async function requireLocalRecordingDestination() {
   }
   return destination;
 }
-async function writeLocalRecording(bytes, name, capturedDestination) {
+async function writeLocalRecording(bytes, name, capturedDestination, retry2 = false) {
   let destination = { handle: null, expected: true, hint: null };
   let stage = "directory_resolution_failed";
   let writable = null;
   try {
     destination = capturedDestination ?? await resolveLocalRecordingDestination();
     if (!destination.handle) return { ...destination, success: false, errorCode: destination.expected ? "missing_directory_handle" : null, errorMessage: destination.expected ? "The Hearth recording folder is unavailable. Relink it in Hearth and retry local save." : null };
+    if (destination.binding) {
+      const current4 = await resolveLocalRecordingDestination();
+      const originalScope = destination.binding.slice(0, destination.binding.lastIndexOf(":"));
+      if (!current4.handle || !current4.binding || (retry2 ? current4.binding.slice(0, current4.binding.lastIndexOf(":")) !== originalScope : current4.binding !== destination.binding)) {
+        throw new Error("Recording folder changed. Verify this workspace and retry the local copy.");
+      }
+      destination = current4;
+    }
     stage = "directory_permission_not_granted";
     const handle = destination.handle;
     if (handle.queryPermission && await handle.queryPermission({ mode: "readwrite" }) !== "granted") {
@@ -93853,7 +93998,7 @@ function initRecordingDestinationWarning() {
     void refresh();
   };
   const onStorage = (event) => {
-    if (!event.key || ["forge_mount_registry_v2", "forge_workspace_id_v1", "barstock_workspace_id"].includes(event.key)) onRefresh();
+    if (!event.key || event.key.startsWith("forge_mount_registry_v3:") || ["forge_mount_registry_v2", "forge_workspace_id_v1", "barstock_workspace_id"].includes(event.key)) onRefresh();
   };
   const events = ["focus", "pageshow", "tp:recording-directory:changed", "tp:recording-settings:changed", "tp:settings:rendered"];
   events.forEach((name) => window.addEventListener(name, onRefresh));
@@ -96096,10 +96241,10 @@ async function ensureReadPermission(handle) {
     const h = handle;
     const hasQuery = typeof h?.queryPermission === "function";
     const hasRequest = typeof h?.requestPermission === "function";
-    if (!hasQuery && !hasRequest) return true;
+    if (!hasQuery && !hasRequest) return false;
     const state9 = hasQuery ? await h.queryPermission({ mode: "read" }) : null;
     if (state9 === "granted") return true;
-    if (!hasRequest) return true;
+    if (!hasRequest) return false;
     const req = await h.requestPermission({ mode: "read" });
     return req === "granted";
   } catch {
@@ -96174,9 +96319,10 @@ var init_scripts_store = __esm({
       },
       async get(id) {
         const existing = scriptsById.get(id);
-        if (existing && hasUsableReadyScriptContent(existing.content)) return existing;
+        if (existing && existing.source !== "mapped" && hasUsableReadyScriptContent(existing.content)) return existing;
         const mapped = mappedHandles.get(id);
         if (!mapped) {
+          if (existing?.source === "mapped") return null;
           const ready = readyRefsById.get(id);
           if (!ready) return hasUsableReadyScriptContent(existing?.content) ? existing : null;
           try {
@@ -96231,6 +96377,9 @@ var init_scripts_store = __esm({
           }
         }
         try {
+          const folders = await Promise.resolve().then(() => (init_mapped_folder(), mapped_folder_exports));
+          const valid = async () => !folders.isMappedFolderManagedByNursery() || Boolean(await folders.verifiedScriptsFolder(mapped.handle));
+          if (!await valid()) return null;
           const ok = await ensureReadPermission(mapped.handle);
           if (!ok) {
             hudLog("script:permission:denied", { id });
@@ -96238,10 +96387,13 @@ var init_scripts_store = __esm({
               window.toast?.("Allow folder access to load scripts, then try Refresh.", { type: "warning" });
             } catch {
             }
-            return hasUsableReadyScriptContent(existing?.content) ? existing : null;
+            scriptsById.delete(id);
+            return null;
           }
+          if (!await valid() || mapped !== mappedHandles.get(id)) return null;
           const file = await mapped.handle.getFile();
           const text = await readMappedFile(file);
+          if (!await valid() || mapped !== mappedHandles.get(id)) return null;
           const rec2 = {
             id: mapped.id,
             title: mapped.title,
@@ -96257,7 +96409,8 @@ var init_scripts_store = __esm({
             console.warn("[scripts-store] failed to load mapped script", err);
           } catch {
           }
-          return hasUsableReadyScriptContent(existing?.content) ? existing : null;
+          scriptsById.delete(id);
+          return null;
         }
       },
       getReadyReference(id) {
@@ -96318,14 +96471,14 @@ var init_scripts_store = __esm({
       },
       syncMapped(entries) {
         const fingerprint = computeFingerprint(entries);
-        if (fingerprint && fingerprint === lastMappedFingerprint) {
+        if (fingerprint && fingerprint === lastMappedFingerprint && entries.every((e) => mappedHandles.get(e.id)?.handle === e.handle)) {
           scriptStoreLog("[SCRIPT-STORE] syncMapped skipped (unchanged)", { fingerprint, count: entries.length });
           return;
         }
         lastMappedFingerprint = fingerprint;
         scriptStoreLog("[SCRIPT-STORE] syncMapped entries", entries);
         for (const [id, rec2] of scriptsById.entries()) {
-          if (rec2.source === "mapped" && !entries.some((entry) => entry.id === id)) {
+          if (rec2.source === "mapped" && !entries.some((entry) => entry.id === id && mappedHandles.get(id)?.handle === entry.handle)) {
             scriptsById.delete(id);
           }
         }
@@ -97137,6 +97290,14 @@ var init_local_auto = __esm({
       let active = false;
       let activeDestination = null;
       let stopping = null;
+      const capturePending = () => active || Boolean(stopping) || !!document.getElementById("retryLocalRecordingSave");
+      window.__forgeCapturePending = capturePending;
+      window.addEventListener("beforeunload", (event) => {
+        if (capturePending()) {
+          event.preventDefault();
+          event.returnValue = true;
+        }
+      });
       let activeMode = null;
       let currentStream = null;
       let audioCtx2 = null;
@@ -97823,6 +97984,9 @@ var init_local_auto = __esm({
             showRecorderToast("Recording cannot start until this page is bound to a canonical episode and Tongs acknowledges capture authority.", "error");
             throw new Error(captureTarget.reason);
           }
+          if (activeDestination.binding && activeDestination.binding.split(":")[3] !== captureTarget.captureAuthority.workspaceId) {
+            throw new Error("Recording workspace changed. Reopen this episode before recording.");
+          }
           activeSaveIdentity = { ...captureRecordingSaveIdentity(), captureAuthority: captureTarget.captureAuthority };
           activeStrategy = strategy;
           if (recordingMode === "audio" && strategy.mechanism === "pcm-wav-fallback") {
@@ -97999,7 +98163,8 @@ var init_local_auto = __esm({
           if (isCurrentTake()) showRecorderToast(...args);
         };
         let cloudSettled = false;
-        const localWrite = writeLocalRecording(bytes, name, activeDestination ?? void 0);
+        const capturedDestination = activeDestination ?? void 0;
+        const localWrite = writeLocalRecording(bytes, name, capturedDestination);
         showRecordingFinalizeIndicator({ takeName: name });
         let committed = false;
         let commitResultOk = null;
@@ -98111,7 +98276,7 @@ var init_local_auto = __esm({
           retry2.textContent = "Retry local recording save";
           retry2.addEventListener("click", async () => {
             retry2.disabled = true;
-            const result = await writeLocalRecording(bytes, name);
+            const result = await writeLocalRecording(bytes, name, capturedDestination?.binding ? capturedDestination : void 0, true);
             retry2.disabled = false;
             if (result.success) {
               localMirrorSucceeded = true;
@@ -103396,50 +103561,9 @@ function buildSettingsContent(rootEl2) {
       </section>
 
       <section class="settings-panel" data-settings-panel="about" data-tab-content="about" hidden>
-        <div class="settings-card anim-in" data-tab="about">
-          <h4>About Anvil</h4>
-          <div class="settings-small">
-            <p>
-              Anvil is a core tool in the Podcaster's Forge - a focused teleprompter and recording companion
-              built for creators who want fewer tabs, less chaos, and total control when the camera is on.
-            </p>
-            <p>
-              Anvil is designed to stay out of your way.
-              No cloud lock-in. No jittery scrolling. No surprise behavior mid-take.
-            </p>
-            <p>
-              Just a calm, predictable tool that does exactly what you expect - every time.
-            </p>
-            <p><strong>What Anvil Does Well</strong></p>
-            <ul>
-              <li>Smooth, deterministic scroll control that stays locked and readable.</li>
-              <li>Typography and color tuning optimized for on-camera delivery.</li>
-              <li>Scripts stay local, portable, and easy to swap during sessions.</li>
-              <li>Mirrored display support for confidence monitors.</li>
-              <li>OBS integration to keep recording perfectly in sync.</li>
-              <li>Built with a TypeScript-first, single-runtime architecture for long-term stability.</li>
-            </ul>
-            <p>
-              Anvil is part of a larger Forge ecosystem designed to take creators from
-              idea to script to recording to publishing without duct-taped workflows or mental overhead.
-            </p>
-            <p><strong>Support Development</strong></p>
-            <p>
-              If Anvil has saved you at least one cup of coffee's worth of time, you can support ongoing
-              development here:
-              <a href="https://buymeacoffee.com/podcastersforge"
-                 class="settings-link"
-                 target="_blank"
-                 rel="noopener noreferrer">
-                buymeacoffee.com/podcastersforge
-              </a>
-            </p>
-            <p>
-              Support helps fund continued work on Anvil and the rest of the Podcaster's Forge toolchain.
-            </p>
-            <p id="aboutVersion">Version: loading...</p>
-          </div>
-        </div>
+        <h4>About Anvil</h4>
+        <p id="aboutVersion">Version: loading...</p>
+        <a href="/app/help" target="_blank" rel="noopener">Help &amp; Support \xB7 About Anvil</a>
       </section>
     </div>
     </div>
@@ -117890,13 +118014,14 @@ async function bindMappedFolderUI(opts) {
           if (!hasQuery && !hasRequest) return true;
           const q3 = hasQuery ? await h.queryPermission({ mode: "read" }) : void 0;
           if (q3 === "granted") return true;
-          if (!hasRequest) return true;
+          if (!hasRequest) return false;
           const r = await h.requestPermission({ mode: "read" });
           return r === "granted";
         } catch {
-          return true;
+          return false;
         }
       };
+      if (handle && isMappedFolderManagedByNursery() && !await verifiedScriptsFolder(handle)) return;
       if (handle && !await ensureReadPermission2(handle)) {
         try {
           hudLog("folder:permission:denied", { id: sel.id });
@@ -117908,6 +118033,7 @@ async function bindMappedFolderUI(opts) {
         return;
       }
       if (handle || file) {
+        if (handle && isMappedFolderManagedByNursery() && !await verifiedScriptsFolder(handle)) return;
         const { name, text } = await readHandleOrFile(handle || file);
         try {
           window.__tpCurrentName = name;

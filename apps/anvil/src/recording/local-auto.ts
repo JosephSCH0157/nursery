@@ -40,6 +40,11 @@ import {
   let active = false;
   let activeDestination: LocalDestination | null = null;
   let stopping: Promise<void> | null = null;
+  const capturePending = () => active || Boolean(stopping) || !!document.getElementById("retryLocalRecordingSave");
+  (window as any).__forgeCapturePending = capturePending;
+  window.addEventListener("beforeunload", event => {
+    if (capturePending()) { event.preventDefault(); event.returnValue = true; }
+  });
   let activeMode: 'av' | 'audio' | null = null;
   let currentStream: MediaStream | null = null;
   let audioCtx: AudioContext | null = null;
@@ -885,6 +890,9 @@ import {
         showRecorderToast('Recording cannot start until this page is bound to a canonical episode and Tongs acknowledges capture authority.', 'error');
         throw new Error(captureTarget.reason);
       }
+      if (activeDestination.binding && activeDestination.binding.split(':')[3] !== captureTarget.captureAuthority.workspaceId) {
+        throw new Error('Recording workspace changed. Reopen this episode before recording.');
+      }
       activeSaveIdentity = { ...captureRecordingSaveIdentity(), captureAuthority: captureTarget.captureAuthority };
       activeStrategy = strategy;
 
@@ -1038,7 +1046,8 @@ import {
     const isCurrentTake = () => generation === captureGeneration;
     const notify: typeof showRecorderToast = (...args) => { if (isCurrentTake()) showRecorderToast(...args); };
     let cloudSettled = false;
-    const localWrite = writeLocalRecording(bytes, name, activeDestination ?? undefined);
+    const capturedDestination = activeDestination ?? undefined;
+    const localWrite = writeLocalRecording(bytes, name, capturedDestination);
     showRecordingFinalizeIndicator({ takeName: name });
     let committed = false;
     let commitResultOk: Extract<RecordingCommitResult, { ok: true }> | null = null;
@@ -1153,7 +1162,7 @@ import {
       retry.textContent = 'Retry local recording save';
       retry.addEventListener('click', async () => {
         retry.disabled = true;
-        const result = await writeLocalRecording(bytes, name);
+        const result = await writeLocalRecording(bytes, name, capturedDestination?.binding ? capturedDestination : undefined, true);
         retry.disabled = false;
         if (result.success) {
           localMirrorSucceeded = true;

@@ -1,3 +1,4 @@
+import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useOutletContext } from "react-router-dom";
 import { supabase } from "../lib/supabase";
@@ -188,6 +189,10 @@ export default function SettingsOrg() {
     () => orgs.find((org) => org.org_id === selectedOrgId) ?? null,
     [orgs, selectedOrgId],
   );
+  const [orgDirty, setOrgDirty] = useState(false);
+  const [memberDirty, setMemberDirty] = useState(false);
+  const pending = orgDirty || memberDirty || orgPolicySaving || memberPolicySaving;
+  useUnsavedChanges(pending);
   const actingOrgRole = normalizeOrgRole(activeOrg?.my_org_role);
   const actingOrgRoleLabel = labelOrgRole(actingOrgRole);
   const canManageWorkspaceAccess = canManageOrgWorkspaceAccess(actingOrgRole);
@@ -314,7 +319,7 @@ export default function SettingsOrg() {
           { onConflict: "org_id" },
         );
       if (error) throw error;
-      setOrgPolicyNotice("Organization AI policy saved.");
+      setOrgDirty(false); setOrgPolicyNotice("Organization AI policy saved.");
     } catch (error: unknown) {
       setOrgPolicyError(toErrorMessage(error, "Failed saving organization AI policy."));
     } finally {
@@ -340,7 +345,7 @@ export default function SettingsOrg() {
           { onConflict: "org_id,user_id" },
         );
       if (error) throw error;
-      setMemberPolicyNotice("Member AI override saved.");
+      setMemberDirty(false); setMemberPolicyNotice("Member AI override saved.");
     } catch (error: unknown) {
       setMemberPolicyError(toErrorMessage(error, "Failed saving member AI override."));
     } finally {
@@ -554,7 +559,7 @@ export default function SettingsOrg() {
               id="org-picker"
               value={selectedOrgId}
               onChange={(event) => setSelectedOrgId(event.target.value)}
-              disabled={loadingOrgs || orgs.length === 0}
+              disabled={pending || loadingOrgs || orgs.length === 0}
               className="settings-org__select"
             >
               {orgs.length === 0 ? (
@@ -616,7 +621,7 @@ export default function SettingsOrg() {
                     onChange={(event) => {
                       const mode = normalizeAiMode(event.target.value);
                       if (!mode) return;
-                      setOrgPolicyDraft((current) => ({ ...current, defaultMode: mode }));
+                      setOrgDirty(true); setOrgPolicyDraft((current) => ({ ...current, defaultMode: mode }));
                     }}
                   >
                     {AI_MODE_OPTIONS.map((option) => (
@@ -631,7 +636,7 @@ export default function SettingsOrg() {
                     disabled={!canManageWorkspaceAccess || orgPolicyLoading || orgPolicySaving}
                     onChange={(event) => {
                       const checked = event.target.checked;
-                      setOrgPolicyDraft((current) => ({ ...current, sharedOrgAiEnabled: checked }));
+                      setOrgDirty(true); setOrgPolicyDraft((current) => ({ ...current, sharedOrgAiEnabled: checked }));
                     }}
                   />
                   <span>Shared org AI enabled</span>
@@ -643,7 +648,7 @@ export default function SettingsOrg() {
                     disabled={!canManageWorkspaceAccess || orgPolicyLoading || orgPolicySaving}
                     onChange={(event) => {
                       const checked = event.target.checked;
-                      setOrgPolicyDraft((current) => ({ ...current, memberByoAllowed: checked }));
+                      setOrgDirty(true); setOrgPolicyDraft((current) => ({ ...current, memberByoAllowed: checked }));
                     }}
                   />
                   <span>Personal BYO allowed</span>
@@ -679,12 +684,12 @@ export default function SettingsOrg() {
                         onChange={(event) => {
                           const value = event.target.value;
                           if (value === "INHERIT") {
-                            setMemberPolicyDraft((current) => ({ ...current, modeOverride: "INHERIT" }));
+                            setMemberDirty(true); setMemberPolicyDraft((current) => ({ ...current, modeOverride: "INHERIT" }));
                             return;
                           }
                           const mode = normalizeAiMode(value);
                           if (!mode) return;
-                          setMemberPolicyDraft((current) => ({ ...current, modeOverride: mode }));
+                          setMemberDirty(true); setMemberPolicyDraft((current) => ({ ...current, modeOverride: mode }));
                         }}
                       >
                         <option value="INHERIT">Inherit Org Default</option>
@@ -700,7 +705,7 @@ export default function SettingsOrg() {
                         disabled={!canManageWorkspaceAccess || memberPolicyLoading || memberPolicySaving}
                         onChange={(event) => {
                           const checked = event.target.checked;
-                          setMemberPolicyDraft((current) => ({ ...current, allowHeavyTasks: checked }));
+                          setMemberDirty(true); setMemberPolicyDraft((current) => ({ ...current, allowHeavyTasks: checked }));
                         }}
                       />
                       <span>Allow heavy tasks</span>
@@ -775,7 +780,7 @@ export default function SettingsOrg() {
                       <tr
                         key={member.userId}
                         className={member.userId === selectedMember?.userId ? "settings-org__row settings-org__row--selected" : "settings-org__row"}
-                        onClick={() => setSelectedMemberId(member.userId)}
+                        onClick={() => { if (!memberDirty && !memberPolicySaving) setSelectedMemberId(member.userId); }}
                       >
                         <td className="settings-org__td">
                           <div className="settings-org__member-cell">

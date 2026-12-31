@@ -1,3 +1,4 @@
+import { HenrySettings } from "./HenrySettings";
 import type {
   HearthHenrySignal,
   HenryConversationTurn,
@@ -548,8 +549,8 @@ export function HenryProvider({ children }: { children: ReactNode }) {
 
   return (
     <>
-      {children}
-      {canRenderHenry && preferences.showHenry ? (
+      <HenrySettings.Provider value={canRenderHenry ? { workspace: routeContext.workspaceId, open: () => setPanelOpen(true) } : null}>{children}</HenrySettings.Provider>
+      {canRenderHenry && (preferences.showHenry || panelOpen) ? (
         <>
           <HenryObservationSlot
             observation={observation}

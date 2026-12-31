@@ -66,6 +66,7 @@
     "test:playwright:org-sharing": "playwright test -c playwright.config.ts playwright/org.workspace-sharing.smoke.spec.ts --workers=1",
     "test:playwright:barstock-reconciliation": "playwright test -c playwright.config.ts playwright/barstock.reconciliation.spec.ts --workers=1",
     "test:playwright:barstock-handoff": "playwright test -c playwright.config.ts playwright/hearth.barstock-fresh-auth-handoff.spec.ts --workers=1",
+    "test:playwright:forge-navigation": "playwright test -c playwright.config.ts playwright/forge.navigation.spec.ts --workers=1",
     "test:playwright:hearth-workspace-switch": "playwright test -c playwright.config.ts playwright/hearth.workspace-switch.spec.ts --workers=1",
     "test:playwright:surgical": "playwright test -c playwright.config.ts playwright/library_to_session_switching.spec.ts",
     "test:playwright:hammer-triad-lock": "playwright test -c playwright.config.ts playwright/hammer.triad-lock.spec.ts --workers=1",

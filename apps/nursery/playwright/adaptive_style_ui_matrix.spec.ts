@@ -316,7 +316,7 @@ test("adaptive style settings ui role matrix", async ({ browser, baseURL }) => {
       if (!await alignment.isChecked()) {
         await alignment.click();
       }
-      const saveButton = page.getByRole("button", { name: "Save Feature Flags" });
+      const saveButton = page.getByRole("button", { name: "Save writing policy" });
       await saveButton.click();
       await page.getByText("Adaptive style feature settings saved.").waitFor({ state: "visible", timeout: 30_000 });
 
@@ -449,7 +449,7 @@ test("adaptive style settings ui role matrix", async ({ browser, baseURL }) => {
       if (await adminAlignment.isChecked()) {
         await adminAlignment.click();
       }
-      const adminSave = adminSettingsPage.getByRole("button", { name: "Save Feature Flags" });
+      const adminSave = adminSettingsPage.getByRole("button", { name: "Save writing policy" });
       await adminSave.click();
       await adminSettingsPage.getByText("Adaptive style feature settings saved.").waitFor({ state: "visible", timeout: 30_000 });
 
