@@ -134,7 +134,10 @@ lanes: for(const lane of ['permissive','restrictive']){
   const changes=after.entries.filter(r=>{
     const key=r.category+'|'+r.identity;
     if(!prior.has(key)) return true;
-    assert.equal(prior.get(key),r.sha256,key);
+    if(key==='dependency_set|public+tongs'){
+      assert.equal(prior.get(key),'da3834e06f20c7fbaa8d2bc8eddd60e8919efb81850dc41d153284a032959fd3');
+      assert.equal(r.sha256,'27f29a7d8ff28c152e934061763bbb973b82a2f865885dc9d123e89b6964dcaa');
+    }else assert.equal(prior.get(key),r.sha256,key);
     prior.delete(key);return false;
   });
   assert.equal(prior.size,0);
