@@ -21,15 +21,17 @@ import {
   projectEditPlanFromEditorialAuthorityGraph,
   projectEditorialAuthorityGraphFromEditPlan,
   type HammerRenderAssemblyResult,
-  type HammerRenderRuntimeCapabilities,
 } from "./hammerRenderAssembly";
 import { projectHammerCaptionsForRelease } from "./useHammerWorkspaceShellCaptions";
 import type { HammerCaptionBuildState, HammerCaptionEditedState, HammerCaptionFormattingState } from "./hammerWorkspaceShellCaptionUtils";
 import { createFallbackEditPlan } from "./hammerWorkspaceShellMediaUtils";
 import { projectHammerPackagingIntent } from "../lib/hammerPackageMediaAuthority";
+import { applyWaveformCuts } from "./hammerWaveformCuts";
+import { releaseCues } from "../lib/hammerSubtitleExports";
+import { audioBookends } from "../lib/hammerAudioBookends";
 import { checkReleaseTiming, packageReleaseTimeline } from "./hammerPackagingTiming";
 
-import { HAMMER_RELEASE_RENDER_RUNTIME_CAPABILITIES } from "./hammerReleaseRuntimeCapabilities";
+import { releaseCapabilities, HAMMER_RELEASE_RENDER_RUNTIME_CAPABILITIES } from "./hammerReleaseRuntimeCapabilities";
 export { HAMMER_RELEASE_RENDER_RUNTIME_CAPABILITIES };
 
 export interface HammerWorkspaceShellReleasePackageInput {
@@ -224,6 +226,7 @@ export function buildHammerWorkspaceShellReleasePackage(
       segments: transcriptForRelease.segments.filter((segment) => !suppressedSegmentIds.has(segment.segment_id)),
     };
   }
+  const priorOutputs = transcriptForRelease.subtitle_outputs;
   transcriptForRelease = projectHammerCaptionsForRelease({
     transcript: transcriptForRelease,
     outputLayerId: input.outputSelection.layerId,
@@ -252,27 +255,15 @@ export function buildHammerWorkspaceShellReleasePackage(
     input.previewMode,
     canonicalEditPlan.instructions,
   );
-  const runtimeCapabilities: HammerRenderRuntimeCapabilities = {
-    ...HAMMER_RELEASE_RENDER_RUNTIME_CAPABILITIES,
-    preview_supported_operation_types: [...HAMMER_RELEASE_RENDER_RUNTIME_CAPABILITIES.preview_supported_operation_types],
-    export_supported_operation_types: input.ffmpegAvailable
-      ? [...HAMMER_RELEASE_RENDER_RUNTIME_CAPABILITIES.export_supported_operation_types, "podcast_master_pass"]
-      : [...HAMMER_RELEASE_RENDER_RUNTIME_CAPABILITIES.export_supported_operation_types],
-    handoff_supported_operation_types: [...HAMMER_RELEASE_RENDER_RUNTIME_CAPABILITIES.handoff_supported_operation_types],
-    podcast_master: {
-      available: input.ffmpegAvailable,
-      preview_supported: false,
-      stages: {
-        normalize: input.ffmpegAvailable,
-        compress: input.ffmpegAvailable,
-        limit: input.ffmpegAvailable,
-        noise_cleanup_light: input.ffmpegAvailable,
-      },
-    },
-  };
-  const timing = input.packageTiming;
+  const runtimeCapabilities = releaseCapabilities(input.ffmpegAvailable);
+  const mix = input.releaseProfileAuthority?.profile === "audio_episode" ? audioBookends(input.visualTimeline) : undefined;
+  const timing = mix ? {
+    introDurationSec:(mix.find(p=>p.role==="intro")?.durationMs ?? 0)/1000,
+    outroDurationSec:(mix.find(p=>p.role==="outro")?.durationMs ?? 0)/1000,
+    issue:undefined, compositionDurationSec:(input.mediaRef?.duration_ms ?? 0)/1000 || input.packageTiming?.compositionDurationSec || 0,
+  } : input.packageTiming;
   const renderAssembly = buildHammerRenderAssembly({
-    packageTiming: timing, canonicalGraph,
+    packageTiming: timing, canonicalGraph, captionClock: "edited",
     runtimeCapabilities,
     transcriptSegments: transcriptForRelease.segments.map((segment) => ({
       segment_id: segment.segment_id,
@@ -286,8 +277,25 @@ export function buildHammerWorkspaceShellReleasePackage(
       segment_ids: [...chunk.segment_ids],
     })),
   });
+  // A current build already follows the edited transcript. Only source cues require remapping.
+  const cuts: {start_sec:number;end_sec:number}[] = priorOutputs !== transcriptForRelease.subtitle_outputs ? [] : canonicalGraph.operations.filter(op => op.lifecycle === "active").sort((a,b)=>a.sequence-b.sequence)
+    .flatMap(({instruction}) => instruction.type === "ripple_delete" ? [instruction] : []);
+  cuts.push(...applyWaveformCuts(renderAssembly,input.audioPolish?.audio_edit,canonicalGraph));
+  const intro = timing && !timing.issue ? timing.introDurationSec : 0;
+  const outputs = transcriptForRelease.subtitle_outputs;
+  if (outputs && (intro || cuts.length)) {
+    try {
+      transcriptForRelease = { ...transcriptForRelease, subtitle_outputs: { ...outputs,
+        srt: outputs.srt && releaseCues(outputs.srt,intro,cuts),
+        vtt: outputs.vtt && releaseCues(outputs.vtt,intro,cuts),
+      }};
+    } catch {
+      // Keep the editable artifacts intact. Never offer mistimed subtitles for release.
+      transcriptForRelease = { ...transcriptForRelease, subtitle_outputs: { ...outputs,srt:null,vtt:null } };
+    }
+  }
   const visualPlacements = input.visualTimeline
-    ? deriveLegacyVisualPlacementsFromTimeline(packageReleaseTimeline(input.visualTimeline, timing, renderAssembly.export_timeline.final_duration_sec))
+    ? deriveLegacyVisualPlacementsFromTimeline(packageReleaseTimeline(input.visualTimeline, timing, renderAssembly.export_timeline.final_duration_sec, renderAssembly.export_timeline.waveformCuts))
     : input.visualPlacements;
   const currentReleasePackage = buildHammerReleasePrepPackage({
     releaseProfileAuthority: input.releaseProfileAuthority,

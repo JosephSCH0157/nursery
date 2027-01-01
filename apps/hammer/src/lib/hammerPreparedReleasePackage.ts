@@ -1,3 +1,4 @@
+import { matchesBookends } from "./hammerAudioBookends";
 import { normalizeVisualTimelineForFingerprint } from "./hammerVisualEditIdentity";
 import type { HammerReleasePrepPackage } from "./hammerReleasePrepPackage";
 import type { HammerPackagingIntent } from "./hammerPackageMediaAuthority";
@@ -185,7 +186,7 @@ export function buildHammerPreparedReleasePackage(args: {
   const video = args.current.release_profile_authority.profile === "video_episode";
   const status = resolveOverallStatus(video ? [transcriptStatus, srtStatus, mediaStatus] : [transcriptStatus, mediaStatus]);
   const requiresVisuals = video || args.current.release_profile_authority.audio_visual_intent === "visual_deliverable";
-  const complete = !args.current.requires_package_mix && args.finalAudioMaster && args.exactAudioReceipt
+  const complete = matchesBookends(args.current.audio_bookends, args.exactAudioReceipt?.bookends) && !args.current.requires_package_mix && args.finalAudioMaster && args.exactAudioReceipt
     && (video ? args.finalVideoMaster?.readiness === "ready" : !args.finalVideoMaster)
     && (!requiresVisuals || (args.current.readiness.visuals === "ready" && args.current.packaging_media.readiness.state === "ready"));
   return {
@@ -292,7 +293,7 @@ export function compareHammerPreparedReleasePackageToCurrent(
     staleReasons.push("Timeline changed");
   }
   const audio = prepared.finalAudioMaster;
-  const verified = !current.requires_package_mix && audio?.readiness === "ready" && prepared.exactAudioReceipt
+  const verified = matchesBookends(current.audio_bookends, prepared.exactAudioReceipt?.bookends) && !current.requires_package_mix && audio?.readiness === "ready" && prepared.exactAudioReceipt
     && audio.workspace_id === current.identity.workspace_id && audio.workpiece_id === current.identity.workpiece_id
     && audio.recording_revision_id === prepared.recordingRevisionId
     && audio.exact_audio_receipt_fingerprint === prepared.exactAudioReceipt.receiptFingerprint

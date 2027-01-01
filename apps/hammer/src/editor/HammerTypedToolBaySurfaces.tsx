@@ -100,6 +100,10 @@ function ExportSurface(props: { context: HammerExportToolBayContext }): JSX.Elem
   return (
     <section className="hammer-tool-card" data-hammer-tool-bay-surface="export">
       <header className="hammer-tool-card__head">Quench Handoff</header>
+      {commands.downloadStandaloneAudio && <>
+        <button type="button" disabled={data.sending || data.loading} onClick={commands.downloadStandaloneAudio}>Download standalone WAV</button>
+        <p className="hammer-tool-hint">Includes the selected intro and outro soundtracks or their audio replacements.</p>
+      </>}
       {commands.downloadProgramAudio && <>
         <button type="button" disabled={data.sending || data.loading} onClick={commands.downloadProgramAudio}>Download program WAV</button>
         <p className="hammer-tool-hint">Edited recording only. Excludes intro and outro. Your video handoff stays unchanged.</p>

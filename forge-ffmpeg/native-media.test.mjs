@@ -66,6 +66,14 @@ test('actual protected routes preserve media and reject inert indirection before
     const runtime=await version.json();assert.equal(runtime.ffmpeg.version,'6.1.6');
     const probe=await send('/probe/media',media);assert.equal(probe.status,200,await probe.clone().text());
     const inspected=await probe.json();assert.equal(inspected.inspection.width,64);assert.equal(inspected.inspection.has_audio,true);
+    const extended = path.join(dir,'long-audio.mp4');
+    const longer = spawnSync('/usr/bin/ffmpeg',['-v','error','-i',file,'-f','lavfi','-i','sine=frequency=440:duration=1','-map','0:v','-map','1:a','-c:v','copy','-c:a','aac','-y',extended],{encoding:'utf8',timeout:15000});
+    assert.equal(longer.status,0,longer.stderr);
+    const longProbe = await send('/probe/media',await readFile(extended));
+    assert.equal(longProbe.status,200);
+    const {inspection} = await longProbe.json();
+    assert.equal(inspection.video_duration_ms,400);
+    assert.ok(inspection.duration_ms>=1000);
     const audio=await send('/transcode/wav',media);assert.equal(audio.status,200,await audio.clone().text());
     const wav=Buffer.from(await audio.arrayBuffer());assert.equal(wav.subarray(8,12).toString(),'WAVE');
     // Canonical media inspection remains video-only; do not weaken it for WAV.
@@ -121,6 +129,30 @@ test('actual protected routes preserve media and reject inert indirection before
     const truncated=await sendBinary(body.subarray(0,-1));
     assert.equal(truncated.status,400);
     const renderDenied=await send('/render/background-effect',JSON.stringify({plan:{},source_base64:Buffer.from('inert unsupported source').toString('base64')}));assert.equal(renderDenied.status,415);
+    // A new group of protected renders uses its own real rate window.
+    await new Promise(resolve=>setTimeout(resolve,60050));
+    for (const [kind, settings] of [["wash",{dim_amount:.9,desaturate_amount:1}],
+      ["replacement_solid",{replacement_color:"#ff0000"}],["replacement_image",{fit:"cover"}]]) {
+      await new Promise(resolve=>setTimeout(resolve,200));
+      const description = JSON.parse(header);
+      description.plan.effect_kind=kind;
+      delete description.plan.settings_v1.blur_px;
+      Object.assign(description.plan.settings_v1,settings);
+      const inputs=[...parts];
+      if(kind==="replacement_image") inputs[2]=png.stdout;
+      description.lengths=inputs.map(p=>p.length);
+      const json=Buffer.from(JSON.stringify(description)), size=Buffer.alloc(4);
+      size.writeUInt32BE(json.length);
+      const result=await sendBinary(Buffer.concat([size,json,...inputs]));
+      if(result.status!==200) assert.fail(await result.text());
+      const decoded=spawnSync('/usr/bin/ffmpeg',['-v','error','-f','mov','-i','pipe:0','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],
+        {input:Buffer.from(await result.arrayBuffer()),timeout:15000});
+      assert.equal(decoded.status,0);
+      assert.equal(decoded.stdout.length,12*64*64*3);
+      const [r,g,b]=decoded.stdout.subarray((64*50+50)*3);
+      assert.ok(kind==="wash" ? Math.max(r,g,b)<55 : kind==="replacement_solid" ? r>g && r>b : g>r && g>b,kind+" "+[r,g,b]);
+    }
+    await new Promise(resolve=>setTimeout(resolve,200));
     const binary=await sendBinary(body);
     if (binary.status !== 200) assert.fail(await binary.text());
     const proof=JSON.parse(Buffer.from(binary.headers.get('x-forge-render-evidence'),'base64url'));
@@ -149,7 +181,7 @@ test('actual protected routes preserve media and reject inert indirection before
     if (presenter.status !== 200) assert.fail(await presenter.text());
     const plainProof=JSON.parse(Buffer.from(presenter.headers.get('x-forge-render-evidence'),'base64url'));
     assert.equal(plainProof.frame_count,12);
-    assert.equal(plainProof.kernel,3);
+    assert.equal(plainProof.kernel,4);
     assert.equal(plainProof.model_sha256,null);
     const decoded=spawnSync('/usr/bin/ffmpeg',['-v','error','-f','mov','-i','pipe:0','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],
       {input:Buffer.from(await presenter.arrayBuffer()),timeout:15000});

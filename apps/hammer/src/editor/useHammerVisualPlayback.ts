@@ -179,6 +179,7 @@ export function projectPlaybackLayers(playbackLayers: ReturnType<typeof useHamme
       failed, previewOnly: media?.previewOnly,
       startSec: compositionOffsetSec + clip.start_sec,
       endSec: compositionOffsetSec + clip.end_sec,
+      extension: clip.footage_extension, sourceSeconds: media?.duration,
       localTime: Math.max(0, compositionPlayheadSec - clip.start_sec),
       preload, playing: !preload && (isPlaybackActive || isScrubbing), rate: isScrubbing ? scrubRate : 1,
       asset_path: asset?.path ?? null, asset_id: clip.asset_id,

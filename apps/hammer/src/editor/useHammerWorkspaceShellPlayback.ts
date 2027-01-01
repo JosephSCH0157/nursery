@@ -81,6 +81,7 @@ export function resolveHammerEndedTransportTime(
 export type UseHammerWorkspaceShellPlaybackArgs = {
   editableTranscriptSegments: HammerTranscriptSegment[];
   effectivePlaybackCutRegions: HammerEffectiveCutRegion[];
+  hasRippleMapping?: boolean;
   timelineDurationSec: number;
   playbackTransportDurationSec: number;
   playbackMediaDurationSec: number | null;
@@ -298,7 +299,7 @@ export function useHammerWorkspaceShellPlayback(
       if (args.cutSeekFadeRef.current.token !== token) return;
       const audio = seekArgs.audio;
       if (!audio) return;
-      if (!audio.muted) {
+      if (!audio.muted && !audio.dataset?.hammerEnvelope) {
         audio.volume = restoreVolume;
       }
       args.cutSeekFadeRef.current.timerId = null;
@@ -580,7 +581,7 @@ export function useHammerWorkspaceShellPlayback(
     }
 
     previewAudio.muted = false;
-    if (previewAudio.volume <= 0) {
+    if (previewAudio.volume <= 0 && !previewAudio.dataset?.hammerEnvelope) {
       previewAudio.volume = 1;
     }
     claimGlobalPlaybackAuthority(previewAudio);
@@ -733,7 +734,7 @@ export function useHammerWorkspaceShellPlayback(
 
     if (
       args.previewAudioRef.current
-      && (transportProgress.shouldLoop || transportProgress.shouldSyncMediaTime)
+      && (transportProgress.shouldLoop || transportProgress.shouldSyncMediaTime || args.hasRippleMapping)
       && Math.abs(
         args.previewAudioRef.current.currentTime - args.resolveMediaTimeForTransportTime(transportProgress.nextPlayheadSec),
       ) > SCRUB_SEEK_THRESHOLD_SEC
@@ -757,6 +758,7 @@ export function useHammerWorkspaceShellPlayback(
     args.previewAudioRef,
     args.resolveMediaTimeForTransportTime,
     args.resolveTransportTimeForMediaTime,
+    args.hasRippleMapping,
     args.setIsPlaybackActive,
     args.setPlaybackWindow,
     args.setPlayheadSec,
@@ -834,7 +836,7 @@ export function useHammerWorkspaceShellPlayback(
     // Deferring this play() call to a React effect causes browsers to reject it under
     // their user-activation policy, which previously looked like an immediate pause.
     previewAudio.muted = false;
-    if (previewAudio.volume <= 0) previewAudio.volume = 1;
+    if (previewAudio.volume <= 0 && !previewAudio.dataset?.hammerEnvelope) previewAudio.volume = 1;
     claimGlobalPlaybackAuthority(previewAudio);
     const atEnd = previewAudio.ended || args.playheadSec >= args.playbackTransportDurationSec;
     const activationProgress = resolvePlaybackTransportProgress(atEnd ? 0 : args.playheadSec);

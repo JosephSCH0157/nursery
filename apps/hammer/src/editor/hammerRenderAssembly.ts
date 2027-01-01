@@ -153,6 +153,8 @@ export interface HammerExportTimelineUnsupportedOperation {
 }
 
 export interface HammerExportTimelineAssembly {
+  ambiguousWaveform?: boolean;
+  waveformCuts?: import("./hammerWaveformCuts").WaveCut[];
   final_duration_sec: number;
   final_duration_ms: number;
   export_posture: HammerRenderAssemblyTruthPosture;
@@ -446,6 +448,7 @@ export function buildHammerRenderAssembly(args: {
   packageTiming?: import("./hammerPackagingTiming").PackageTiming;
   transcriptSegments?: HammerRenderAssemblyTranscriptSegmentInput[] | null;
   captionChunks?: HammerRenderAssemblyCaptionChunkInput[] | null;
+  captionClock?: "source" | "edited";
 }): HammerRenderAssemblyResult {
   const activeOperationIds = new Set(
     args.canonicalGraph.operations
@@ -585,6 +588,7 @@ export function buildHammerRenderAssembly(args: {
       operations,
       transcriptSegments: args.transcriptSegments ?? null,
       captionChunks: args.captionChunks ?? null,
+      captionClock: args.captionClock,
       exportPosture: exportPlan.posture,
       runtimeCapabilities: args.runtimeCapabilities,
     }),
@@ -663,6 +667,7 @@ function buildHammerExportTimelineAssembly(args: {
   operations: HammerRenderAssemblyOperationResolution[];
   transcriptSegments: HammerRenderAssemblyTranscriptSegmentInput[] | null;
   captionChunks: HammerRenderAssemblyCaptionChunkInput[] | null;
+  captionClock?: "source" | "edited";
   exportPosture: HammerRenderAssemblyTruthPosture;
   runtimeCapabilities: HammerRenderRuntimeCapabilities;
 }): HammerExportTimelineAssembly {
@@ -923,7 +928,7 @@ function buildHammerExportTimelineAssembly(args: {
       const remapped = applyRippleDeletesToWindow({
         start_sec: chunk.start_sec,
         end_sec: chunk.end_sec,
-        rippleDeletes,
+        rippleDeletes: args.captionClock === "edited" ? [] : rippleDeletes,
       });
       if (remapped.removed) continue;
       if (remapped.degraded) {

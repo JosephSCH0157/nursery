@@ -1,3 +1,5 @@
+import {audioBookends,checkedBookends,matchesBookends} from "../src/lib/hammerAudioBookends";
+import {releaseCues} from "../src/lib/hammerSubtitleExports";
 import assert from "node:assert/strict";
 import { createDefaultSemanticAnchor, createDefaultVisualAnimation, createDefaultVisualGeometry, createEmptyVisualTimelineState } from "../src/visuals/model/hammerVisualDefaults";
 import { normalizeVisualTimelineForFingerprint } from "../src/lib/hammerVisualEditIdentity";
@@ -65,6 +67,21 @@ for (const role of ["intro", "outro"] as const) {
     assert.equal(restored.selected_clip_id, id);
     assert.equal(restored.clips[0]?.package_end_ms, chosen);
     assert.equal(restored.clips[0]?.end_sec, span);
+    const mix = audioBookends(restored);
+    assert.equal(mix?.[0]?.durationMs,Math.round(span*1000));
+    assert.equal(mix?.[0]?.fullSource,chosen == null);
+    assert.ok(mix && matchesBookends(mix,JSON.parse(JSON.stringify(mix))));
+    const override = {id:"22222222-2222-4222-8222-222222222222",hash:"b".repeat(64),durationMs:2456};
+    const next = {...restored,clips:[{...restored.clips[0]!,audio_override:override}]};
+    const reloaded = loadHammerVisualTimelineStateFromSnapshot(JSON.parse(JSON.stringify({
+      ...buildHammerVisualTimelineSaveRequest({timeline:next}),visual_placements:{data:null},editor_session:{data:null}
+    })));
+    const replacement = audioBookends(reloaded);
+    assert.deepEqual(replacement,[{...override,role,fullSource:true,override:true}]);
+    assert.equal(matchesBookends(mix,replacement),false);
+    assert.throws(()=>checkedBookends([{...replacement?.[0],durationMs:.5}]));
+    assert.throws(()=>checkedBookends([{...replacement?.[0],hash:"invalid"}]));
+    assert.throws(()=>checkedBookends([replacement?.[0],replacement?.[0]]));
     const end = (role === "intro" ? 0 : 2) + restored.clips[0]!.end_sec;
     const timing = { introDurationSec: role === "intro" ? span : 0, outroDurationSec: role === "outro" ? span : 0, compositionDurationSec: 2 };
     assert.equal(resolvePackagingTransport({ ...timing, playheadSec: end - 0.001 }).phase, role);
@@ -73,5 +90,19 @@ for (const role of ["intro", "outro"] as const) {
     assert.notDeepEqual(normalizeVisualTimelineForFingerprint({ ...restored, clips: [{ ...restored.clips[0], end_sec: span + 1 }] }),
       normalizeVisualTimelineForFingerprint(restored));
   }
+}
+for (const format of ["srt","vtt"] as const) {
+  const srt = format === "srt";
+  const content = (srt ? "1\n" : "WEBVTT\n\n") + "00:00:01,000 --> 00:00:02,000\ndeleted\n\n"
+    + (srt ? "2\n" : "") + "00:00:03,500 --> 00:00:04,000\nkept\n";
+  const original = {format,content:srt ? content : content.replaceAll(",","."),entry_count:2,
+    source_kind:"raw" as const,generated_at:"now",source_transcript_id:"t",source_layer_id:null,
+    source_recipe_ref:null,approximate_timing:false};
+  const result = releaseCues(original,7.168,[{start_sec:1,end_sec:2}]);
+  assert.equal(result?.entry_count,1);
+  assert.equal(result?.content,srt ? "1\n00:00:09,668 --> 00:00:10,168\nkept\n"
+    : "WEBVTT\n\n00:00:09.668 --> 00:00:10.168\nkept\n");
+  assert.equal(releaseCues(original,0,[]),original);
+  assert.throws(()=>releaseCues({...original,content:"invalid"},7,[]));
 }
 console.log("Hammer packaging intent persistence tests passed.");

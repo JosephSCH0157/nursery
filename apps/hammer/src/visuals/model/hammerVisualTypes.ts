@@ -129,6 +129,8 @@ export interface HammerVisualClip {
   entry_id: string | null;
   /** Explicit creator-selected out point measured from the beginning of this package asset. */
   package_end_ms?: number;
+  footage_extension?: "hold" | "loop";
+  audio_override?: { id: string; hash: string; durationMs: number };
   system_managed?: boolean;
   system_type?: "intro" | "outro";
   system_source?: "profile" | "episode" | "manual";

@@ -8,6 +8,15 @@ test("canonical probe distinguishes video with embedded audio from silent video"
   assert.equal(parseFfprobeMedia({streams:[{codec_type:"video",width:1280,height:720}],format:{duration:"4"}}).has_audio,false);
 });
 
+test("metadata repair requires a single moving picture clock",()=>{
+  const video = {codec_type:"video",width:1280,height:720,duration:"7.168"};
+  const clock = (streams:unknown[]) => parseFfprobeMedia({streams,format:{duration:"12"}}).video_duration_ms;
+  assert.equal(clock([video,{codec_type:"audio"}]),7168);
+  assert.equal(clock([video,video]),undefined);
+  assert.equal(clock([{...video,disposition:{attached_pic:1}}]),undefined);
+  assert.equal(clock([{...video,duration:"N/A"}]),undefined);
+});
+
 test("inspection migration preserves null semantics and requires inspected new brand videos",async()=>{
   const sql=await readFile(new URL("../../../supabase/migrations/20260720123000_tongs_brand_asset_media_inspection.sql",import.meta.url),"utf8");
   assert.match(sql,/has_audio boolean null/);assert.match(sql,/p_has_audio boolean default null/);assert.match(sql,/video_intro','video_outro/);assert.match(sql,/canonical video inspection is required/);

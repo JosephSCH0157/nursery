@@ -11,6 +11,8 @@ export interface VisualPreviewOverlayModel {
   startSec?: number;
   endSec?: number;
   localTime?: number;
+  extension?: "hold" | "loop";
+  sourceSeconds?: number;
   playing?: boolean;
   rate?: number;
   failed?: boolean;
@@ -60,7 +62,9 @@ function VideoLayer({ overlay, register, report }: {
     if (!node) return;
     const sync = () => {
       if (!node.readyState) return;
-      const time = Number.isFinite(node.duration) ? Math.min(node.duration, localTime) : localTime;
+      const length = overlay.sourceSeconds || node.duration;
+      const time = overlay.extension === "loop" && length > 0 ? localTime % length
+        : Number.isFinite(node.duration) ? Math.min(node.duration, localTime) : localTime;
       if (Math.abs(node.currentTime - time) > (playing ? 0.075 : 0.001) && (!playing || !node.seeking)) node.currentTime = time;
       node.playbackRate = rate;
       if (!playing || time >= node.duration) node.pause();
@@ -71,7 +75,7 @@ function VideoLayer({ overlay, register, report }: {
     sync();
     node.addEventListener("loadedmetadata", sync);
     return () => node.removeEventListener("loadedmetadata", sync);
-  }, [localTime, playing, rate]);
+  }, [localTime, playing, rate, overlay.extension, overlay.sourceSeconds]);
   return <video ref={node => { ref.current = node; register(overlay.clip_id, node); }}
     src={overlay.src ?? undefined} muted playsInline preload="auto"
     onLoadedData={() => report(true)} onError={() => report(false)}

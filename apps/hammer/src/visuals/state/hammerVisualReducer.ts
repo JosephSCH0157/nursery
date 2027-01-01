@@ -274,6 +274,7 @@ export function hammerVisualTimelineReducer(
           const timing = normalizeSecRange(action.start_sec, action.end_sec);
           return {
             ...clip,
+            ...(action.restore ? {footage_extension:action.restore.extension} : {}),
             start_sec: timing.start_sec,
             end_sec: timing.end_sec,
             divergence: deriveDivergence(clip, timing.start_sec, timing.end_sec),

@@ -1,3 +1,4 @@
+import { visualReason } from "./hammerAudioReadiness";
 import type { HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
 import type { HammerVisualTimelineState } from "../visuals/model/hammerVisualTypes";
 import {
@@ -100,6 +101,7 @@ export function evaluateHammerReadinessGate(args: {
   visualTimeline: HammerVisualTimelineState | null;
   boundAttentionQueue: HammerBoundAttentionQueueItem[];
   unresolvedBrollSuggestionOperationIds: string[];
+  audioOnly?: boolean;
 }): HammerReadinessGateResult {
   const blocking: HammerReadinessReason[] = [];
   const review: HammerReadinessReason[] = [];
@@ -201,8 +203,9 @@ export function evaluateHammerReadinessGate(args: {
     }
   }
 
-  const blockingReasons = dedupeReasons(blocking);
-  const reviewReasons = dedupeReasons(review);
+  const relevant = (reason: HammerReadinessReason) => !args.audioOnly || !visualReason(args.renderAssembly,reason);
+  const blockingReasons = dedupeReasons(blocking.filter(relevant));
+  const reviewReasons = dedupeReasons(review.filter(relevant));
   return buildHammerReadinessVerdict({
     blockingReasons,
     reviewReasons,

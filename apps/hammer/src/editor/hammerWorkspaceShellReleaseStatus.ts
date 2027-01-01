@@ -1,8 +1,7 @@
 import { useMemo } from "react";
 import type { HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
-import type { HammerPreparedReleasePackage } from "../lib/hammerPreparedReleasePackage";
-import { compareHammerPreparedReleasePackageToCurrent } from "../lib/hammerPreparedReleasePackage";
-import type { HammerReleasePrepPackage } from "../lib/hammerReleasePrepPackage";
+import { type HammerPreparedReleasePackage, compareHammerPreparedReleasePackageToCurrent } from "../lib/hammerPreparedReleasePackage";
+import { type HammerReleasePrepPackage, isAudioOnly } from "../lib/hammerReleasePrepPackage";
 import { deriveHammerReleaseHandoffPosture } from "../lib/hammerReleaseHandoffPosture";
 import { resolvePodcastMasterUiStatus } from "./hammerPodcastMasterStatus";
 import { evaluateHammerReadinessGate } from "./hammerReadinessGate";
@@ -73,9 +72,10 @@ export function useHammerWorkspaceShellReleaseReadiness(args: {
   const readinessGate = useMemo(() => evaluateHammerReadinessGate({
     renderAssembly: args.renderAssembly, canonicalGraph: args.canonicalGraph,
     visualTimeline: args.visualTimeline,
+    audioOnly: isAudioOnly(args.currentReleasePackage),
     boundAttentionQueue: args.boundAttentionQueue,
     unresolvedBrollSuggestionOperationIds: args.unresolvedBrollSuggestions.map((item) => item.operationId),
-  }), [args.renderAssembly, args.canonicalGraph, args.visualTimeline, args.boundAttentionQueue, args.unresolvedBrollSuggestions]);
+  }), [args.currentReleasePackage, args.renderAssembly, args.canonicalGraph, args.visualTimeline, args.boundAttentionQueue, args.unresolvedBrollSuggestions]);
   const handoffPosture = useMemo(() => deriveHammerReleaseHandoffPosture({
     releasePrepPackage: args.currentReleasePackage, readinessGate,
   }), [args.currentReleasePackage, readinessGate]);

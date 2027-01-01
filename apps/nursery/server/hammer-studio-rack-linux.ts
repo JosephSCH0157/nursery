@@ -25,11 +25,17 @@ import { packAudio, unpackAudio } from "./hammer-audio-wire";
 
 export async function computeAudio(input: Buffer) {
   const { metadata, bytes } = unpackAudio(input);
+  const { lengths = [bytes.length], bookends = [] } = metadata as {lengths?: number[];bookends?: unknown[]};
+  if (!Array.isArray(lengths) || !Array.isArray(bookends) || lengths.length > 3 || lengths.length !== 1 + bookends.length
+    || lengths.some(n => !Number.isSafeInteger(n) || n <= 0) || lengths.reduce((a,b)=>a+b,0) !== bytes.length)
+    throw Error("Invalid package boundaries");
+  let offset = lengths[0]!;
+  const extras = lengths.slice(1).map(size => bytes.subarray(offset, offset += size));
   let output: Buffer | undefined;
   const result = await handleHammerStudioRackRenderRequest(metadata, {
     origin: "", authorization: null, userAuthorization: null,
     native: await loadHammerLinuxRunner(),
-    workerInput: { bytes, capture: value => { output = value; } },
+    workerInput: { bytes: bytes.subarray(0,lengths[0]), extras, capture: value => { output = value; } },
   });
   const data = result.payload.data;
   if (!output || data?.status !== "processed") throw new Error("Exact render failed.");

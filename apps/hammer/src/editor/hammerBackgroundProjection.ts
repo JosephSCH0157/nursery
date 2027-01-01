@@ -1,3 +1,4 @@
+import {cutTime, keptSpans, overlaySkips, type WaveCut} from "./hammerWaveformCuts";
 import { missingPackageRoles } from "../lib/hammerVisualEditIdentity";
 import type { HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
 import type { HammerLegacyCompositionProjectionInput } from "../composition/hammerLegacyCompositionProjection";
@@ -11,6 +12,35 @@ import { visualPlaybackId } from "../lib/hammerVisualPlayback";
 export function presenterRanges(duration: number, graph: HammerEditorialAuthorityGraph) {
   if (graph.operations.some(o => o.lifecycle === "active" && o.instruction.type === "cut_range"))
     throw Error("Review the legacy range cut before exporting. Its source mapping cannot be verified.");
+  return rippleRanges(duration,graph);
+}
+
+export function previewProgram(duration: number, graph: HammerEditorialAuthorityGraph | null) {
+  const ranges = graph ? rippleRanges(duration,graph) : [{start:0,end:duration}];
+  const length = ranges.reduce((sum,r) => sum + (r.end-r.start),0);
+  return {
+    length, changed: length < duration - .000001,
+    sourceAt(time:number) {
+      let remaining = Math.max(0,time);
+      for (const r of ranges) {
+        if (remaining < r.end-r.start-.000001) return r.start+remaining;
+        remaining = Math.max(0,remaining-(r.end-r.start));
+      }
+      return ranges.at(-1)?.end ?? 0;
+    },
+    programAt(time:number) {
+      let at = 0;
+      for (const r of ranges) {
+        if (time < r.start) return at;
+        if (time < r.end) return at+time-r.start;
+        at += r.end-r.start;
+      }
+      return at;
+    },
+  };
+}
+
+function rippleRanges(duration: number, graph: HammerEditorialAuthorityGraph) {
   let ranges = [{ start: 0, end: duration }];
   for (const operation of [...graph.operations].sort((a,b) => a.sequence-b.sequence)) {
     const cut = operation.instruction;
@@ -29,14 +59,14 @@ export function presenterRanges(duration: number, graph: HammerEditorialAuthorit
 // Build a first composition only from the acknowledged recording and saved clips.
 // Existing compositions always retain their own tracks, media and history.
 export async function projectBackgroundTracks(base: HammerLegacyCompositionProjectionInput,
-  graph: HammerEditorialAuthorityGraph, visual: HammerVisualTimelineState | null) {
+  graph: HammerEditorialAuthorityGraph, visual: HammerVisualTimelineState | null, cuts: WaveCut[] = []) {
   if (graph.operations.some(o => o.lifecycle === "active" && o.instruction.type === "overlay_graphic"))
     throw Error("Review the legacy graphic instruction before rendering. Its placement cannot be verified.");
   const missing = missingPackageRoles(visual);
   if (missing.length) throw Error(`Review the selected ${missing.join(" and ")} before rendering.`);
   const target = { workspaceId: base.workspace_id, workpieceId: base.workpiece_id };
   const media = [...base.source_media];
-  const ranges = presenterRanges(base.projected_tracks[0].clips[0].source_end_sec, graph);
+  const ranges = keptSpans(presenterRanges(base.projected_tracks[0].clips[0].source_end_sec, graph),cuts);
   const program = ranges.reduce((sum,r) => sum + r.end - r.start, 0);
   const tracks: HammerCompositionTrackV2[] = [];
   let intro = 0, introId: string | null = null, outroId: string | null = null;
@@ -62,7 +92,10 @@ export async function projectBackgroundTracks(base: HammerLegacyCompositionProje
       || !proof.mimeType?.startsWith(!clip.system_type && asset.kind === "image" ? "image/" : "video/"))
       throw new Error("Package duration or media identity is unavailable.");
     const span = clip.end_sec - clip.start_sec;
-    if ((clip.system_type || asset.kind !== "image") && (!proof.durationMs || span * 1000 > proof.durationMs + 0.5
+    const extended = !clip.system_type && asset.kind !== "image" && (clip.footage_extension === "hold" || clip.footage_extension === "loop");
+    if (clip.footage_extension && (!extended || !proof.durationMs || span*1000 <= proof.durationMs))
+      throw Error("Review the extended footage range.");
+    if ((clip.system_type || asset.kind !== "image") && (!proof.durationMs || (!extended && span * 1000 > proof.durationMs + 0.5)
         || (clip.system_type && Math.abs(span * 1000 - (clip.package_end_ms ?? proof.durationMs)) > 0.5)))
       throw new Error(`Review ${clip.label || clip.clip_id}: saved ${span.toFixed(3)}s, source ${proof.durationMs ? proof.durationMs / 1000 + "s" : "unverified"}.`);
     return { clip, asset, proof, path: asset.path, hash: proof.contentHash };
@@ -84,22 +117,27 @@ export async function projectBackgroundTracks(base: HammerLegacyCompositionProje
     tracks.push({ ...track, clips: ranges.map(({start,end},i) => {
       const at = cursor;
       cursor += end - start;
-      return { ...first, clip_id: first.clip_id + "-" + i, linked_group_id: first.linked_group_id + "-" + i,
+      const dipCuts = cuts.length && !i && graph.operations.some(o=>o.lifecycle==="active" && o.instruction.type==="dip_to_black")
+        ? {payload:{...first.payload,dip_cuts:cuts}} : {};
+      return { ...first, ...dipCuts, clip_id: first.clip_id + "-" + i, linked_group_id: first.linked_group_id + "-" + i,
         source_start_sec: start, source_end_sec: end, timeline_start_sec: at, timeline_end_sec: cursor };
     }) });
   }
   for (const {clip, asset, proof, path, hash} of registered) {
     const id = "visual:" + clip.clip_id;
-    const start = clip.system_type === "intro" ? 0 : clip.system_type === "outro" ? intro + program : intro + clip.start_sec;
-    const length = clip.system_type ? Number(clip.package_end_ms ?? proof.durationMs)/1000 : clip.end_sec-clip.start_sec;
+    const start = clip.system_type === "intro" ? 0 : clip.system_type === "outro" ? intro + program : intro + cutTime(clip.start_sec,cuts);
+    const length = clip.system_type ? Number(clip.package_end_ms ?? proof.durationMs)/1000 : cutTime(clip.end_sec,cuts)-cutTime(clip.start_sec,cuts);
+    const skips = clip.system_type ? [] : overlaySkips(clip.start_sec,clip.end_sec,cuts,intro);
+    if (!clip.system_type && length <= 0)
+      throw Error("Review the waveform cut through " + (clip.label || clip.clip_id) + " before rendering.");
     media.push({ schema_version: 1, media_id: id, canonical_asset_id: proof.canonicalAssetId,
       role: clip.system_type ?? (asset.kind === "image" ? "image" : "broll"), content_fingerprint: hash,
       canonical_path: path, mime_type: proof.mimeType ?? null, duration_ms: proof.durationMs ?? null,
       availability: "available", relinked_from_path: null, derived_from_fingerprint: null, generator_version: null });
     tracks.push({ track_id: id, role: "visual", kind: "video", locked: clip.locked, muted: false, solo: false, visible: true,
       clips: [{ clip_id: clip.clip_id, track_id: id, kind: "media", source_media_id: id, source_start_sec: 0,
-        source_end_sec: length, timeline_start_sec: start, timeline_end_sec: start + length, enabled: true,
-        linked_group_id: null, payload: { asset_ref: asset.asset_ref, saved_clip: clip, ...(clip.package_end_ms ? { package_trim: true } : {}),
+        source_end_sec: clip.footage_extension ? Number(proof.durationMs)/1000 : length, timeline_start_sec: start, timeline_end_sec: start + length, enabled: true,
+        linked_group_id: null, payload: { asset_ref: asset.asset_ref, saved_clip: clip, ...(skips.length ? {frame_skips:skips} : {}), ...(clip.package_end_ms ? { package_trim: true } : {}),
           transform: clip.geometry.width === 1 && clip.geometry.height === 1
             ? {leftPct:0,topPct:0,widthPct:100,heightPct:100} : geometryToPercentBox(clip.geometry), fit: clip.fit_mode ?? "contain" } }] });
   }

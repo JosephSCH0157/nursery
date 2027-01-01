@@ -177,7 +177,7 @@ export function updateGovernedBrollTiming(args: {
   return replaceWorkspaceVisualTimelineState({ ...args.before, editorialAuthorityGraph: synchronized }, (timeline) => ({
     ...timeline,
     clips: timeline.clips.map((item) => item.clip_id === args.clipId
-      ? { ...item, start_sec: args.startSec, end_sec: args.endSec, updated_at: args.nowIso }
+      ? { ...item, ...(args.restore ? {footage_extension:args.restore.extension} : {}), start_sec: args.startSec, end_sec: args.endSec, updated_at: args.nowIso }
       : item),
   }));
 }

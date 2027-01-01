@@ -53,6 +53,7 @@ export type HammerExactAudioRenderReceiptV1 = Readonly<{
   renderIdentity: HammerAudioRenderIdentityV1;
   operations: readonly HammerExactAudioOperationDecision[];
   ffmpegFilterPlan: string;
+  bookends?: import("../lib/hammerAudioBookends").Bookend[];
   loudness: HammerExactAudioLoudnessReceiptV1;
   output: Readonly<{
     canonicalAssetId: string | null;

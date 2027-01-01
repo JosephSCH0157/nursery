@@ -106,7 +106,7 @@ export function buildHammerReleasePrepArtifactReasonDetails(pkg: HammerReleasePr
     }) : null,
     pkg.requires_package_mix ? createHammerReadinessReason({
       code: "artifact_audio_unsupported", severity: "blocking", source: "artifact",
-      label: "Standalone audio cannot yet include the selected intro or outro. Download program WAV for the edited recording alone.",
+      label: "Check the selected intro or outro and its registered duration before preparing standalone audio. Download program WAV for the edited recording alone.",
     }) : null,
     ...blockedMedia(pkg).map(clipId => createHammerReadinessReason({
       code: "export_posture_unavailable", clipId, severity: "blocking", source: "artifact",

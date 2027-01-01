@@ -15,6 +15,7 @@ import {
   deriveAudioCutsForSubtractiveTextEdits,
   deriveAudioCutsForTimelineCompression,
 } from "./hammerCleanupExecution";
+import { rebaseWaveformEdit } from "./hammerWaveformCuts";
 import { commitAudioCutSelection } from "./hammerAudioEditOperations";
 import { buildNotStartedHammerAudioPolish, cloneHammerAudioEdit } from "../prep/hammerAudioPolish";
 import { deriveLegacyVisualPlacementsFromTimeline } from "../visuals/persistence/hammerVisualTimelineLegacyAdapter";
@@ -323,7 +324,7 @@ function applySequentialRippleDeletes(args: {
       authorityFallback: args.authorityFallback,
       nowIso: args.nowIso,
     }),
-    args.state,
+    { ...args.state, audioEdit: rebaseWaveformEdit(args.state.audioEdit,args.rippleDeletes) },
   );
 }
 

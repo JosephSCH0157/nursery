@@ -138,6 +138,8 @@ export async function executeDialogueAudioRenderWithBackend(args: {
   mimeType?: string | null;
   runtimeSummary?: HammerMediaBackboneRuntimeSummary | null;
   renderPurpose?: "preview" | "final";
+  fades?: HammerStudioRackRenderRequest["fades"];
+  bookends?: import("../lib/hammerAudioBookends").Bookend[];
   finalAudioIdentity?: HammerFinalAudioRenderIdentity | null;
   podcastMaster?: HammerStudioRackRenderRequest["podcast_master"];
   renderIdentity?: HammerAudioRenderIdentityV1;
@@ -199,6 +201,8 @@ export async function executeDialogueAudioRenderWithBackend(args: {
       dsp_plan: dspPlan,
       render_identity: renderIdentity,
       render_purpose: args.renderPurpose ?? "preview",
+      fades: args.fades,
+      bookends: args.bookends,
       final_audio_identity: args.finalAudioIdentity ?? null,
       podcast_master: args.podcastMaster ?? null,
       local_root_abs: args.localRootAbs ?? null,

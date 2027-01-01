@@ -315,12 +315,22 @@ export function unpackBackgroundRender(body, total = body.length) {
         || !Number.isInteger(clip.asset) || clip.asset < -1 || clip.asset >= t.images.length || t.images[clip.asset]) throw invalid();
     end = clip.end;
   }
+  if (t.dips !== undefined && (!Array.isArray(t.dips) || t.dips.length > 2048 || t.dips.some(d =>
+      !Number.isInteger(d?.start) || !Number.isInteger(d.end) || d.start < 0 || d.end > end || d.end-d.start < 2))) throw invalid();
   for (const layer of t.layers) {
     if (!layer || !Number.isInteger(layer.asset) || layer.asset < 0 || layer.asset >= t.images.length
         || !Number.isInteger(layer.start) || !Number.isInteger(layer.end) || layer.start < 0 || layer.end > end
         || layer.start >= layer.end || !Number.isInteger(layer.offset) || layer.offset < 0 || layer.offset >= 216000
+        || (layer.extension != null && (!["hold","loop"].includes(layer.extension) || t.images[layer.asset] || layer.offset))
         || !Array.isArray(layer.rect) || layer.rect.length !== 4
         || layer.rect.some(v => !Number.isFinite(v) || v < 0 || v > 100)) throw invalid();
+    if (layer.skips !== undefined) {
+      const steps = layer.skips;
+      if (!Array.isArray(steps) || steps.length > 1000 || steps.some((s,i) =>
+        !Number.isInteger(s?.at) || s.at <= (steps[i-1]?.at ?? -1) || s.at > layer.end-layer.start ||
+        !Number.isSafeInteger(s.frames) || s.frames <= 0)
+        || steps.reduce((sum,s)=>sum+s.frames,layer.end-layer.start)>216000) throw invalid();
+    }
   }
   return { plan: header.plan, timeline: header.timeline, parts };
 }

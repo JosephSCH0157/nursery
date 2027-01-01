@@ -118,6 +118,7 @@ export function readForgeFfmpegClientConfig(
 }
 
 export interface ForgeFfmpegMediaInspection {
+  videoDurationMs?: number;
   width: number;
   height: number;
   durationMs: number;
@@ -281,7 +282,7 @@ export async function probeMediaWithForgeFfmpeg(args: {
         responseBytes,
       });
     }
-    let payload: { inspection?: { width?: unknown; height?: unknown; duration_ms?: unknown; has_audio?: unknown } };
+    let payload: { inspection?: { width?: unknown; height?: unknown; video_duration_ms?: unknown; duration_ms?: unknown; has_audio?: unknown } };
     try {
       payload = JSON.parse(responseText) as typeof payload;
     } catch (cause) {
@@ -313,6 +314,7 @@ export async function probeMediaWithForgeFfmpeg(args: {
       width,
       height,
       durationMs,
+      ...(typeof payload.inspection?.video_duration_ms === "number" ? {videoDurationMs: payload.inspection.video_duration_ms} : {}),
       hasAudio: payload.inspection?.has_audio === true,
       requestId,
       responseStatus: response.status,

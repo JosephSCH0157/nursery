@@ -11,6 +11,15 @@ export function HammerPackageDurationControls({ context }: { context: HammerPack
       const seconds = Number(new FormData(event.currentTarget).get("seconds"));
       if (seconds > 0) apply(seconds);
     }}>
+      {data.standalone && (role === "intro" ? data.introPlaced : data.outroPlaced) &&
+        <label className="hammer-tool-field">Standalone WAV {role}
+          <select value={data.standalone[role] ?? ""} onChange={event => commands.setPackageAudio?.(role,event.currentTarget.value)}>
+            <option value="">Use original soundtrack</option>
+            {data.standalone[role] && !data.standalone.choices.some(item => item.assetId === data.standalone?.[role]) &&
+              <option value={data.standalone[role]} disabled>Check missing audio</option>}
+            {data.standalone.choices.map(item => <option key={item.assetId} value={item.assetId}>{item.name} (full audio)</option>)}
+          </select>
+        </label>}
       <label className="hammer-tool-field">Keep first seconds of {role}
         <input type="number" name="seconds" required min="0.001" step="0.001" />
       </label>

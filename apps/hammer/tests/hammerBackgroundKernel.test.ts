@@ -16,7 +16,8 @@ import { kernelSigma } from "../src/features/visual-effects/effects/backgroundBl
 import { buildHammerBaseMediaProjection } from "../src/composition/hammerBaseMediaComposition";
 import { projectLegacyHammerCompositionV2 } from "../src/composition/hammerLegacyCompositionProjection";
 import { compileHammerRenderPlan } from "../src/composition/hammerRenderPlanV1";
-import { presenterRanges, projectBackgroundTracks } from "../src/editor/hammerBackgroundProjection";
+import { applyWaveformCuts,keptSpans,overlaySkips,waveformCuts,rebaseWaveformEdit } from "../src/editor/hammerWaveformCuts";
+import { previewProgram,presenterRanges, projectBackgroundTracks } from "../src/editor/hammerBackgroundProjection";
 import { backgroundRenderBody, buildBackgroundTimeline } from "../../nursery/server/tongs/hammer-background-timeline";
 import type { HammerEditorialAuthorityGraph } from "../../../packages/contracts/hammer/editorial-authority.contract";
 
@@ -39,6 +40,11 @@ test("saved ripple edits retain source offsets and reject changed bytes", async 
   const composition = projectLegacyHammerCompositionV2(projection);
   const plan = compileHammerRenderPlan(composition);
   const timeline = buildBackgroundTimeline(composition, plan);
+  const dipGraph = {operations:[{lifecycle:"active",instruction:{type:"dip_to_black",start_sec:4,end_sec:5}}]} as unknown as HammerEditorialAuthorityGraph;
+  const projected = await projectBackgroundTracks(base,dipGraph,null,[{startSec:1,endSec:2}]);
+  const dipped = {...projectLegacyHammerCompositionV2(projected),editorial_authority:{...dipGraph}};
+  const timed = buildBackgroundTimeline(dipped,compileHammerRenderPlan(dipped));
+  assert.deepEqual(timed.dips,[{start:90,end:120}]);
   assert.deepEqual(timeline.clips.map(c => [c.start,c.end,c.offset]), [[0,60,0],[60,90,120],[90,210,180]]);
   assert.throws(() => backgroundRenderBody(timeline, {}, Buffer.from("changed"), bytes, null, []), /identity mismatch/);
   const wire = Buffer.concat(backgroundRenderBody(timeline, {}, bytes, bytes, null, []));
@@ -143,6 +149,16 @@ test("visual plan survives JSON reopening without promoting a legacy playback re
   Object.assign(clip,{placement_status:"uncertain"});
   await assert.rejects(projectBackgroundTracks(base, graph, visual), /Confirm/);
   intro = true;
+  for (const extension of ["hold","loop"] as const) {
+    const extended = {...visual!,assets:[{...visual!.assets[0]!,kind:"broll" as const}],
+      clips:[{...visual!.clips[0]!,placement_status:"placed" as const,footage_extension:extension,start_sec:0,end_sec:9}]};
+    const cut = await projectBackgroundTracks(base,graph,extended,[{startSec:1,endSec:2}]);
+    const reloaded = JSON.parse(JSON.stringify(projectLegacyHammerCompositionV2(cut)));
+    const layer = buildBackgroundTimeline(reloaded,compileHammerRenderPlan(reloaded)).layers[0]!;
+    assert.equal(layer.extension,extension);
+    assert.deepEqual(layer.skips,[{at:30,frames:30}]);
+    assert.equal(layer.end,240);
+  }
   Object.assign(clip,{placement_status:"placed",system_type:"intro",start_sec:0,end_sec:7.168});
   const intervals = async () => {
     const projected = await projectBackgroundTracks(base, graph, visual);
@@ -227,6 +243,47 @@ test("program audio keeps silence and muted time, removes only ripple cuts and s
   assert.deepEqual(plan?.activeSegments.map(s => [s.start_sec,s.end_sec,s.gain_db]),[[0,1,0],[1,2,0],[3,4,-6]]);
   assert.equal(plan?.activeSegments[1]?.gain_linear,0);
   assert.match(plan!.filterComplex,/volume=0\.000000/);
+  const laterCut = {operations:[{sequence:1,lifecycle:"active",instruction:{type:"ripple_delete",start_sec:1,end_sec:3}}]} as unknown as HammerEditorialAuthorityGraph;
+  const batch = {operations:[1,4].map((start_sec,sequence)=>({sequence,lifecycle:"active",instruction:{type:"ripple_delete",start_sec,end_sec:start_sec+1}}))} as unknown as HammerEditorialAuthorityGraph;
+  const clean = waveformCuts({version:"v1",operations:[1,5].map((start_sec,k)=>({id:"cleanup:fixture:"+k,type:"cut",start_sec,end_sec:start_sec+1}))},8,batch);
+  assert.deepEqual(clean,[]);
+  const rebased = rebaseWaveformEdit({version:"v1",operations:[{id:"audio-cut:fixture",type:"cut",start_sec:4,end_sec:5}]},[{startSec:1,endSec:3}]);
+  assert.deepEqual(waveformCuts(rebased,3,laterCut),[{startSec:2,endSec:3}]);
+  const clock = previewProgram(5,laterCut);
+  assert.equal(clock.length,3);
+  assert.equal(clock.sourceAt(1),3);
+  assert.equal(clock.sourceAt(clock.programAt(2)),3);
+  assert.equal(clock.programAt(4),2);
+  const wave = structuredClone(assembly);
+  Object.assign(wave.export_timeline,{visual_layers:[],transition_layers:[],caption_timing_map:[],final_duration_sec:10.168});
+  assert.deepEqual(overlaySkips(0,1,[{startSec:.1,endSec:.25}],7.168),[{at:3,frames:4}]);
+  for (const intro of [0,.01,.033,6,7.168]) {
+    const cuts = [{startSec:.1,endSec:.25},{startSec:.6,endSec:.69}];
+    const skipped = overlaySkips(0,1,cuts,intro).reduce((sum,s)=>sum+s.frames,0);
+    assert.equal(Math.round((intro+.76)*30)-Math.round(intro*30)+skipped,30);
+  }
+  assert.deepEqual(overlaySkips(2,5,[{startSec:1,endSec:2.5},{startSec:3,endSec:3.5},{startSec:4,endSec:6}]),
+    [{at:0,frames:15},{at:15,frames:15},{at:30,frames:30}]);
+  const manual = applyWaveformCuts(wave,{version:"v1",operations:[
+    {type:"cut",id:"composition:transcript-delete-range:0",start_sec:1,end_sec:3},
+    {type:"cut",id:"trim",start_sec:.25,end_sec:.75},
+  ]},laterCut);
+  assert.deepEqual(manual,[{start_sec:.25,end_sec:.75}]);
+  assert.equal(wave.export_timeline.final_duration_ms,9668);
+  const ranges = keptSpans(presenterRanges(5,laterCut),wave.export_timeline.waveformCuts!);
+  assert.deepEqual(ranges.map(r=>[r.start,r.end]),[[0,.25],[.75,1],[3,5]]);
+  const partial = buildProgramSegments([{start_sec:2,end_sec:3,is_disabled:true}] as Parameters<typeof buildProgramSegments>[0],wave,laterCut,5000);
+  assert.deepEqual(partial.map(s=>[s.start_sec,s.end_sec,s.is_muted]),[[0,.25,false],[.75,1,false],[3,4,false],[4,5,true]]);
+  const muted = buildProgramSegments([{start_sec:2,end_sec:3,is_disabled:true},{start_sec:1,end_sec:2,gain_db:2}] as Parameters<typeof buildProgramSegments>[0],assembly,laterCut,5000);
+  assert.deepEqual(muted.map(s=>[s.start_sec,s.end_sec,s.gain_db,s.is_muted]),[[0,1,0,false],[3,4,2,false],[4,5,-6,true]]);
+  assert.equal(canRenderProgramAudio(assembly,{blockingReasons:[{code:"broll_linked_duck_divergence"}],reviewReasons:[]}),false);
+  const review = {blockingReasons:[],reviewReasons:[{code:"podcast_master_export_only"}]};
+  assert.equal(canRenderProgramAudio(assembly,review),false);
+  const master = {kind:"podcast_master_pass",meta:{preview_mode:"export_only"},posture:"authoritative"};
+  const mastered = {export_timeline:{...assembly.export_timeline,audio_layers:[primary,master]}} as unknown as typeof assembly;
+  assert.equal(canRenderProgramAudio(mastered,review),true);
+  master.posture="degraded";
+  assert.equal(canRenderProgramAudio(mastered,review),false);
   assert.equal(canRenderProgramAudio(assembly,{blockingReasons:[{code:"operation_unavailable"}],reviewReasons:[]}),false);
   assert.equal(canRenderProgramAudio(assembly,{blockingReasons:[{code:"broll_asset_binding_mismatch"}],reviewReasons:[]}),true);
 });

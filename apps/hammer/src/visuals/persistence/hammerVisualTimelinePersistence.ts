@@ -152,6 +152,9 @@ function normalizeCanonicalTimeline(value: unknown): HammerVisualTimelineState |
           || clip.canonical_asset_state === "conflicting_evidence" ? clip.canonical_asset_state : "legacy_unresolved",
         lane_id: laneId,
         entry_id: readString(clip.entry_id),
+        ...(clip.footage_extension === "hold" || clip.footage_extension === "loop"
+          ? { footage_extension: clip.footage_extension } : {}),
+        ...(clip.audio_override != null ? { audio_override: clip.audio_override as HammerVisualClip["audio_override"] } : {}),
         ...(typeof clip.package_end_ms === "number" && Number.isSafeInteger(clip.package_end_ms) && clip.package_end_ms > 0
           ? { package_end_ms: clip.package_end_ms } : {}),
         ...(clip.system_managed === true ? { system_managed: true } : {}),
@@ -277,7 +280,7 @@ export function buildHammerVisualTimelineSaveRequest(args: {
   const persistedClips = args.timeline.clips.filter((clip) => {
     const role = clip.system_type;
     if (!role || !clip.locked || !clip.system_managed || clip.source_mode !== "packaging"
-      || clip.package_end_ms != null || clip.canonical_asset_state || clip.canonical_asset_id) return true;
+      || clip.audio_override != null || clip.package_end_ms != null || clip.canonical_asset_state || clip.canonical_asset_id) return true;
     const selected = args.timeline.packaging[`${role}_asset_id`];
     return !(selected && clip.asset_id === selected && clip.system_asset_id === selected
       && clip.entry_id === `packaging:${role}` && clip.clip_id === `${clip.entry_id}:projection`

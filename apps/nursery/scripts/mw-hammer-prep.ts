@@ -2854,6 +2854,17 @@ export function createHammerPrepMiddleware(options: HammerPrepMiddlewareOptions 
       }
 
       if (url.pathname === HAMMER_STUDIO_RACK_RENDER_ROUTE) {
+        if (body && typeof body === "object" && "bookends" in body) {
+          // Forward only canonical requests through the same protected route as production.
+          const { default: gateway } = await import("../netlify/functions/hammer-studio-rack");
+          const response = await gateway(new Request("https://localhost/api/hammer/render/studio-rack", {
+            method: "POST", headers: { "content-type": "application/json",
+              "x-forge-user-authorization": String(req.headers["x-forge-user-authorization"] ?? "") },
+            body: JSON.stringify(body),
+          }));
+          sendJson(res,response.status,await response.json());
+          return;
+        }
         const result = await handleHammerStudioRackRenderRequest(body, createHammerStudioRackRenderRequestContext(req, supabaseService ? masterRegistrar(supabaseService, String(req.headers["x-forge-user-authorization"] ?? req.headers.authorization ?? "")) : undefined, options.readLocalMedia));
         sendJson(res, result.status, result.payload);
         return;

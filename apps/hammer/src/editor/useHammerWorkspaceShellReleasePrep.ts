@@ -9,6 +9,7 @@ import { HAMMER_QUENCH_HANDOFF_PACKAGE_SAVED_MESSAGE, decideHammerQuenchHandoff,
 import type { HammerDialogueRenderExecutionResult } from "./hammerAudioProcessingBackend";
 import { buildHammerAudioDspPlan } from "./hammerAudioDspPlan";
 import { validateHammerExactAudioReleaseReceipt } from "./hammerExactAudioReceipt";
+import { audioBookends, matchesBookends } from "../lib/hammerAudioBookends";
 import { canRenderProgramAudio, executeHammerFinalAudioRender } from "./hammerFinalAudioRenderExecution";
 import type { HammerReadinessGateResult } from "./hammerReadinessGate";
 import type { HammerRenderAssemblyResult } from "./hammerRenderAssembly";
@@ -51,7 +52,7 @@ export type UseHammerWorkspaceShellReleasePrepArgs = {
 };
 
 export type SendToQuenchArgs = {
-  programOnly?: boolean;
+  programOnly?: boolean | "standalone";
   isCurrent: () => boolean;
   releasePrepPackage: HammerReleasePrepPackage;
   renderAssembly: HammerRenderAssemblyResult;
@@ -188,7 +189,11 @@ export function useHammerWorkspaceShellReleasePrep(
         || !canRenderProgramAudio(renderAssemblySnapshot, sendArgs.readinessGate)))
         throw new Error("Resolve the audio preparation issues before downloading the program WAV.");
       setRendering(true);
-      const renderExecution = await executeHammerFinalAudioRender({ workspaceId: args.workspaceId, workpieceId: args.workpieceId,
+      const standalone = sendArgs.programOnly === "standalone";
+      const bookends = standalone ? audioBookends(releasePrepPackageSnapshot.edit_evidence?.timeline)
+        : sendArgs.programOnly ? undefined : releasePrepPackageSnapshot.audio_bookends;
+      if (standalone && !bookends) throw Error("Verify the selected intro and outro soundtracks in Source Desk.");
+      const renderExecution = await executeHammerFinalAudioRender({ bookends, workspaceId: args.workspaceId, workpieceId: args.workpieceId,
         recordingRevisionId: args.recordingRevisionId, timelineRevision: sendArgs.timelineRevision, mediaRef: sendArgs.mediaRef,
         preferredPlayback: sendArgs.preferredPlayback, playbackLocalRootAbs: sendArgs.playbackLocalRootAbs,
         transcriptSegments: sendArgs.editableTranscriptSegments, studioRack: sendArgs.editableStudioRack,
@@ -197,9 +202,14 @@ export function useHammerWorkspaceShellReleasePrep(
       args.setStudioRackRenderStatus(renderExecution);
 
       const finalAudioMaster = renderExecution.rawResponse?.canonical_audio_master ?? null;
+      if (finalAudioMaster && !matchesBookends(bookends, renderExecution.exactAudioReceipt?.bookends))
+        throw Error("The returned audio does not match the selected intro and outro.");
       if (!finalAudioMaster) {
         throw new Error(renderExecution.message || "Hammer did not produce a canonical final-audio master.");
       }
+      if (bookends && !standalone && Math.abs((renderExecution.exactAudioReceipt?.output.durationMs ?? 0)
+        - renderAssemblySnapshot.export_timeline.final_duration_ms) > 2)
+        throw Error("Standalone WAV length differs from the saved episode. Check the package timing.");
       const masterOperation = canonicalGraphSnapshot?.operations.find((operation) => operation.lifecycle === "active" && operation.instruction.type === "podcast_master_pass");
       const podcastMaster = masterOperation?.instruction.type === "podcast_master_pass" ? { normalization_lufs: masterOperation.instruction.normalization_lufs, limiter_ceiling_dbtp: masterOperation.instruction.limiter_ceiling_dbtp, noise_cleanup: masterOperation.instruction.noise_cleanup, compression_amount: masterOperation.instruction.compression_amount } : null;
       const exactPlan = buildHammerAudioDspPlan(sendArgs.editableStudioRack, { podcastMaster });
@@ -216,7 +226,7 @@ export function useHammerWorkspaceShellReleasePrep(
         requireCurrent();
         const link = document.createElement("a");
         link.href = URL.createObjectURL(file);
-        link.download = args.workpieceId + "-program.wav";
+        link.download = args.workpieceId + (standalone ? "-standalone.wav" : "-program.wav");
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 60000);
         return;

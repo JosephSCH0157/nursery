@@ -1,3 +1,4 @@
+import { audioBookends, type Bookend } from "./hammerAudioBookends";
 import { missingPackageRoles } from "./hammerVisualEditIdentity";
 import type { HammerLaunchSourceMode } from "../../../../packages/contracts/hammer/launch-context.contract";
 import type { HammerPreviewMode } from "../../../../packages/contracts/hammer/edit-plan.contract";
@@ -42,14 +43,20 @@ export type HammerReleasePrepStatus =
   | "requires_future_ffmpeg";
 
 type ReleaseEditEvidence = {
+  waveform?: HammerPersistedAudioPolish["audio_edit"];
   color?: {whiteBalance:number; colorAmount:number};
   timeline?: HammerPersistenceSnapshot["visual_timeline"]["data"];
   rack?: HammerPersistedAudioPolish["studio_rack"];
   operations?: import("../../../../packages/contracts/hammer/editorial-authority.contract").HammerEditorialAuthorityGraph["operations"];
 };
 
+export function isAudioOnly(pkg: HammerReleasePrepPackage) {
+  return pkg.release_profile_authority.profile === "audio_episode" && pkg.release_profile_authority.audio_visual_intent === "none";
+}
+
 export interface HammerReleasePrepPackage {
   requires_package_mix?: boolean;
+  audio_bookends?: Bookend[];
   edit_evidence?: ReleaseEditEvidence;
   schema_version: 1;
   release_profile_authority: HammerReleaseProfileAuthority;
@@ -203,6 +210,7 @@ export function buildHammerReleasePrepPackage(
   args: BuildHammerReleasePrepPackageArgs,
 ): HammerReleasePrepPackage {
   const releaseProfileAuthority = args.releaseProfileAuthority ?? HAMMER_VIDEO_RELEASE_PROFILE_AUTHORITY;
+  const audioOnly = releaseProfileAuthority.profile === "audio_episode" && releaseProfileAuthority.audio_visual_intent === "none";
   const runtime = args.mediaBackboneRuntime ?? buildHammerMediaBackboneRuntimeSummary();
   const textOutputs = buildHammerTextOutputsPackage(args.structuredTranscript);
   const mediaPrepOutputs = buildHammerMediaPrepOutputsPackage({
@@ -236,15 +244,16 @@ export function buildHammerReleasePrepPackage(
     mediaPrepOutputs,
     audioPlan,
   });
-  // The current dialogue receipt covers the edited recording alone. Never
-  // certify that receipt as a standalone mix with selected bookends.
+  // Keep the full edit evidence. Only include assets needed by this delivery.
   const timeline = args.editEvidence?.timeline;
   const bookend = (p: { entry_id?: string | null; visual_mode?: string | null }) =>
     /^packaging:(intro|outro)$/i.test(p.entry_id?.trim() ?? "") || /^packaging_(intro|outro)$/i.test(p.visual_mode?.trim() ?? "");
-  const requiresPackageMix = releaseProfileAuthority.profile === "audio_episode" && Boolean(
+  const hasBookends = releaseProfileAuthority.profile === "audio_episode" && Boolean(
     timeline?.packaging?.intro_asset_id || timeline?.packaging?.outro_asset_id
     || timeline?.clips.some(clip => clip.enabled && (clip.system_type || bookend(clip)))
     || args.visualPlacements?.placements.some(bookend));
+  const mix = hasBookends && !timeline?.clips.some(c => c.enabled && !c.system_type && bookend(c)) ? audioBookends(timeline) : undefined;
+  const requiresPackageMix = hasBookends && !mix;
   const readinessStatuses: HammerReleasePrepStatus[] = releaseProfileAuthority.profile === "video_episode"
     ? [transcriptOutputStatus, subtitleSrtStatus, visualsStatus, audioPolishStatus]
     : [
@@ -258,7 +267,9 @@ export function buildHammerReleasePrepPackage(
     schema_version: 1,
     release_profile_authority: releaseProfileAuthority,
     ...(requiresPackageMix ? { requires_package_mix: true } : {}),
-    edit_evidence: args.editEvidence && {...args.editEvidence, color: {
+    ...(mix ? {audio_bookends: mix} : {}),
+    edit_evidence: args.editEvidence && {...args.editEvidence,
+      ...(args.audioPolish?.audio_edit?.operations.length ? {waveform:args.audioPolish.audio_edit} : {}), color: {
       whiteBalance: args.editorSession?.visual_preview?.white_balance ?? 0,
       colorAmount: args.editorSession?.visual_preview?.color_amount ?? 0,
     }},
@@ -284,7 +295,7 @@ export function buildHammerReleasePrepPackage(
     },
     text_outputs: textOutputs,
     media_prep_outputs: mediaPrepOutputs,
-    packaging_media: args.packagingMedia ?? {
+    packaging_media: (!audioOnly ? args.packagingMedia : null) ?? {
       schemaVersion: 1,
       workspaceId: args.workspaceId ?? "",
       workpieceId: args.workpieceId ?? "",

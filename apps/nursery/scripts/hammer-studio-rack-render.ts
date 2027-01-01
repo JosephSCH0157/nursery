@@ -1,3 +1,5 @@
+import { checkFades, fadeFilters } from "../../hammer/src/editor/hammerAudioFade";
+import { checkedBookends, matchesBookends, type Bookend } from "../../hammer/src/lib/hammerAudioBookends";
 import { pcmData, speechEnvelope, speechFilter } from "./hammer-speech-envelope";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
@@ -38,7 +40,8 @@ export type HammerRackNativeRunner = {
 
 export type HammerRenderRequestContext = {
   native?: HammerRackNativeRunner;
-  workerInput?: { bytes: Buffer; capture: (bytes: Buffer) => void };
+  packagePath?: (scope: {workspace_id: string; workpiece_id: string}, part: Bookend) => Promise<string>;
+  workerInput?: { extras?: Buffer[]; bytes: Buffer; capture: (bytes: Buffer) => void };
   tongs?: (url: URL, init: RequestInit) => Promise<Response>;
   origin: string;
   authorization: string | null;
@@ -370,6 +373,8 @@ export function normalizeStudioRackRenderRequest(body: unknown): NormalizedStudi
     source_sha256: readTrimmed(row.source_sha256),
     monitor_only: row.monitor_only === true && renderPurpose !== "final",
     render_purpose: renderPurpose === "final" ? "final" : "preview",
+    ...(row.fades !== undefined ? { fades: checkFades(row.fades) } : {}),
+    ...(row.bookends !== undefined ? { bookends: checkedBookends(row.bookends) } : {}),
     final_audio_identity: finalAudioIdentity,
     podcast_master: podcastMaster,
     local_root_abs: readTrimmed(row.local_root_abs),
@@ -410,6 +415,7 @@ async function renderWaveBufferWithFfmpeg(args: {
   filterComplex: string;
   outputLabel: string;
   floating?: boolean;
+  extras?: Buffer[];
   mask?: Buffer;
 }): Promise<Buffer> {
   const tempRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), "hammer-studio-rack-render-"));
@@ -421,6 +427,13 @@ async function renderWaveBufferWithFfmpeg(args: {
 
     const control = path.join(tempRoot, "control.f32");
     if (args.mask) await fsPromises.writeFile(control, args.mask);
+    const extraInputs: string[] = [];
+    for (const [index, bytes] of (args.extras ?? []).entries()) {
+      if (!args.native) throw Error("Bookends require the authenticated Linux worker");
+      const file = path.join(tempRoot, "part" + index);
+      await fsPromises.writeFile(file, bytes);
+      extraInputs.push(...args.native.input(bytes), "-i", file);
+    }
     const ffmpegArgs = [
       "-hide_banner",
       "-loglevel",
@@ -429,6 +442,7 @@ async function renderWaveBufferWithFfmpeg(args: {
       ...(args.native?.input(args.sourceBytes) ?? []),
       "-i",
       inputPath,
+      ...extraInputs,
       ...(args.mask ? ["-f", "f32le", "-ar", "48000", "-ac", "1", "-i", control] : []),
       "-vn",
       ...(args.filterComplex ? ["-filter_complex", args.filterComplex] : []),
@@ -759,7 +773,7 @@ export async function handleHammerStudioRackRenderRequest(
     };
   }
 
-  if (request.render_purpose !== "final"
+  if (request.render_purpose !== "final" && !request.fades?.length
     && (!request.rack_state.is_enabled || request.rack_state.is_bypassed || isHammerStudioRackIdentity(request.rack_state))) {
     return {
       status: 200,
@@ -871,8 +885,22 @@ export async function handleHammerStudioRackRenderRequest(
       };
     }
 
-    const seconds = timelinePlan.activeSegments.reduce((total, segment) => total + segment.end_sec - segment.start_sec, 0);
-    if (timelinePlan.activeSegments.length > 1000 || Buffer.byteLength(timelinePlan.filterComplex) > 120000
+    const parts = request.bookends ?? [];
+    if (parts.length !== (context?.workerInput?.extras?.length ?? 0) || parts.length && request.render_purpose !== "final")
+      throw Error("Unverified audio package inputs");
+    const channels = "aresample=48000,aformat=channel_layouts=stereo";
+    const packageGraph = parts.length ? [
+      `[${timelinePlan.outputLabel}]${channels},asetpts=PTS-STARTPTS[program]`,
+      ...parts.map((p,i) => `[${i+1}:a:0]${channels},atrim=end_sample=${p.durationMs*48},asetpts=PTS-STARTPTS[${p.role}]`),
+      (parts[0]?.role === "intro" ? "[intro]" : "") + "[program]" + (parts.at(-1)?.role === "outro" ? "[outro]" : "")
+        + `concat=n=${parts.length+1}:v=0:a=1[packaged]`,
+    ] : [];
+    const fade = fadeFilters(request.fades ?? [],timelinePlan.activeSegments.reduce((s,p)=>s+p.end_sec-p.start_sec,0));
+    const programGraph = fade.length ? timelinePlan.filterComplex.replace(/\[outa\]$/, ","+fade.join(",")+"[outa]") : timelinePlan.filterComplex;
+    const graph = [programGraph, ...packageGraph].join(";");
+    const label = parts.length ? "packaged" : timelinePlan.outputLabel;
+    const seconds = parts.reduce((sum,p) => sum+p.durationMs/1000,0) + timelinePlan.activeSegments.reduce((total, segment) => total + segment.end_sec - segment.start_sec, 0);
+    if (timelinePlan.activeSegments.length > 1000 || Buffer.byteLength(graph) > 120000
       || seconds * 48000 * 4 > (request.monitor_only ? 96 : 256) * 1024 * 1024) {
       throw new Error("Audio exceeds the bounded render size. Use live preview and render a shorter section.");
     }
@@ -883,8 +911,9 @@ export async function handleHammerStudioRackRenderRequest(
       sourceExtension: sourceMedia.sourceExtension,
       sourceLabel: sourceMedia.sourceLabel,
       ffmpegBin,
-      filterComplex: timelinePlan.filterComplex,
-      outputLabel: timelinePlan.outputLabel, floating: staticGain,
+      extras: context?.workerInput?.extras,
+      filterComplex: graph,
+      outputLabel: label, floating: staticGain,
     });
     const loudnessOperation = request.dsp_plan.operations.find((operation) => operation.id === "loudness_normalization" && operation.enabled) ?? null;
     const limiterOperation = request.dsp_plan.operations.find((operation) => operation.id === "output_limiter" && operation.enabled) ?? null;
@@ -944,6 +973,8 @@ export async function handleHammerStudioRackRenderRequest(
     const outputWorkpiecePath = buildArtifactRelpath(request, sourceMedia.sourceLabel);
     const outputDurationMs = readWavDurationMs(renderedWaveBytes);
     const outputContentHash = crypto.createHash("sha256").update(renderedWaveBytes).digest("hex");
+    if (parts.length && (!outputDurationMs || Math.abs(outputDurationMs - seconds*1000) > 2))
+      throw Error("Incomplete bookend audio or unexpected package duration");
     const operationDecisions = request.dsp_plan.operations.map((operation) => ({ id: operation.id, order: operation.order, state: operation.enabled ? (shouldApplyRack ? "applied" as const : "failed" as const) : "bypassed" as const, detail: operation.enabled && !shouldApplyRack ? "ffmpeg_exact_lane_not_selected" : operation.enabled ? null : operation.bypassed ? "rack_bypassed" : "operation_disabled" }));
     let exactAudioReceipt = buildHammerExactAudioRenderReceipt({
       dspImplementationVersion: request.dsp_plan.implementationVersion,
@@ -952,7 +983,8 @@ export async function handleHammerStudioRackRenderRequest(
       dspFingerprint: request.dsp_plan.dspFingerprint,
       renderIdentity: request.render_identity,
       operations: operationDecisions,
-      ffmpegFilterPlan: `${timelinePlan.filterComplex}${exactLoudnessFilter ? `;[${timelinePlan.outputLabel}]${exactLoudnessFilter}[exact_out]` : ""}`,
+      ...(parts.length ? {bookends: parts} : {}),
+      ffmpegFilterPlan: `${graph}${exactLoudnessFilter ? `;[${label}]${exactLoudnessFilter}[exact_out]` : ""}`,
       loudness: loudnessReceipt,
       output: { canonicalAssetId: null, contentHash: outputContentHash, workpiecePath: outputWorkpiecePath, mimeType: OUTPUT_MIME_TYPE, durationMs: outputDurationMs ?? 0, sampleRate: 48000, channels: 2 },
     });
@@ -1059,7 +1091,7 @@ export async function registerHammerOutput(request: NormalizedStudioRackRenderRe
     const outputContentHash = crypto.createHash("sha256").update(renderedWaveBytes).digest("hex");
     let exactAudioReceipt = data.exact_audio_receipt;
     const { total_segments, active_segments, disabled_segments_excluded, post_filter_chain_applied, seam_fade_sec, ...rackSummary } = data.settings_summary;
-    if (!exactAudioReceipt || exactAudioReceipt.output.contentHash !== outputContentHash ||
+    if (!exactAudioReceipt || !matchesBookends(request.bookends,exactAudioReceipt.bookends) || exactAudioReceipt.output.contentHash !== outputContentHash ||
         exactAudioReceipt.output.workpiecePath !== outputWorkpiecePath || !outputDurationMs ||
         exactAudioReceipt.output.durationMs !== outputDurationMs ||
         canonicalHammerAudioJson(exactAudioReceipt.renderIdentity) !== canonicalHammerAudioJson(request.render_identity))

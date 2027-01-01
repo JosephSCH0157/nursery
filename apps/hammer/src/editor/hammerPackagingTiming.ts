@@ -1,3 +1,4 @@
+import {cutTime, type WaveCut} from "./hammerWaveformCuts";
 import { useEffect, useMemo, useState } from "react";
 import type { HammerVisualTimelineState } from "../visuals/model/hammerVisualTypes";
 import { readPackageRegistration } from "../lib/hammerVisualPlayback";
@@ -142,12 +143,12 @@ export function checkReleaseTiming(pkg: import("../lib/hammerReleasePrepPackage"
 }
 
 // Release placements use program time. The editable timeline remains source-relative.
-export function packageReleaseTimeline(timeline: HammerVisualTimelineState | null, timing?: PackageTiming, renderedDuration?: number) {
-  if (!timeline || !timing || timing.issue || !(timing.introDurationSec || timing.outroDurationSec)) return timeline;
+export function packageReleaseTimeline(timeline: HammerVisualTimelineState | null, timing?: PackageTiming, renderedDuration?: number, cuts:WaveCut[]=[]) {
+  if (!timeline || !timing || timing.issue || !(timing.introDurationSec || timing.outroDurationSec || cuts.length)) return timeline;
   const compositionDurationSec = renderedDuration == null ? timing.compositionDurationSec
     : renderedDuration - timing.introDurationSec - timing.outroDurationSec;
   const t = resolvePackagingTransport({ ...timing, compositionDurationSec, playheadSec: 0 });
-  const shift = (sec: number) => compositionTimeToTransportTime(sec, t.compositionOffsetSec);
+  const shift = (sec: number) => compositionTimeToTransportTime(cutTime(sec,cuts), t.compositionOffsetSec);
   return { ...timeline, clips: timeline.clips.map(clip => {
     if (clip.system_type === "intro") return { ...clip, start_sec: 0, end_sec: t.introDurationSec };
     if (clip.system_type === "outro") return { ...clip, start_sec: t.outroStartTransportSec, end_sec: t.totalDurationSec };

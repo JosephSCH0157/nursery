@@ -1,5 +1,6 @@
+import {waveformCuts} from "./hammerWaveformCuts";
 import { normalizeVisualTimelineForFingerprint } from "../lib/hammerVisualEditIdentity";
-import { projectBackgroundTracks } from "./hammerBackgroundProjection";
+import { previewProgram, projectBackgroundTracks } from "./hammerBackgroundProjection";
 import { compileHammerRenderPlan } from "../composition/hammerRenderPlanV1";
 import { createHammerRenderJob } from "../composition/hammerRenderJobV1";
 import { createHammerCompositionHistory } from "../composition/hammerCompositionV2";
@@ -48,11 +49,14 @@ export async function executeBackgroundVideo(args: {
   if (current) readAcknowledgedHammerCompositionV2({ transaction: current, recordingRevisionId,
     acknowledgedRevision: revision.composition_revision ?? null, acknowledgedFingerprint: revision.composition_fingerprint ?? null,
     acknowledgedHistoryHeadId: revision.composition_history_head_id ?? null });
+  const duration = previewProgram((recording.media_duration_ms ?? 0)/1000,graph).length;
+  const cuts = waveformCuts(saved.audio_polish?.audio_edit,duration,graph);
+  if (stable(cuts) !== stable(timeline.waveformCuts ?? [])) throw Error("Save the current waveform edits before rendering.");
   const projected = projectLegacyHammerCompositionV2(
     await projectBackgroundTracks(buildHammerBaseMediaProjection({ ...target, recordingRevisionId, canonicalRecordingId: recording.id,
       mediaId: recording.media_id ?? recording.id, mediaPath: recording.media_path, mediaSha256: args.sourceSha,
       mimeType: recording.media_content_type ?? null, durationMs: recording.media_duration_ms ?? 0,
-      transcriptId: null, createdAt: recording.sealed_at ?? revision.updated_at }), graph, saved.visual_timeline));
+      transcriptId: null, createdAt: recording.sealed_at ?? revision.updated_at }), graph, saved.visual_timeline,cuts));
   const history = current?.history ?? createHammerCompositionHistory(projected);
   const audio = { id: audioMasterAssetId, hash: args.audioHash, mix: "program" as const };
   const projection = { tracks: projected.tracks, source_media: projected.source_media,
@@ -82,20 +86,23 @@ export async function executeBackgroundVideo(args: {
   const effects = plan.operations.filter(o => o.kind === "background_effect");
   const effect = effects[0]?.payload ?? { effect_kind: "none" };
   const ordinary = effects.length === 0;
+  const settings = effect.settings_v1 as { replacement_asset?: { canonical_asset_id?: string } } | undefined;
+  const replacementId = effect.effect_kind === "replacement_image" ? settings?.replacement_asset?.canonical_asset_id : null;
+  if (effect.effect_kind === "replacement_image" && !replacementId) throw Error("Verify the selected background image.");
   const visuals = saved.visual_timeline?.clips.filter(c => c.enabled) ?? [];
   if (effects.length > 1 || (ordinary ? plan.segmentation_authority !== null
       || timeline.visual_layers.some(layer => layer.kind === "background_effect")
-      : effect.effect_kind !== "blur" || !plan.segmentation_authority)
+      : !["blur","wash","replacement_solid","replacement_image"].includes(String(effect.effect_kind)) || !plan.segmentation_authority)
       || Math.abs(plan.duration_sec - timeline.final_duration_sec) > 1/30
-      || timeline.visual_layers.some(l => !["background_effect", "primary_video", "broll", "look_treatment", "exposure_adjustment"].includes(l.kind))
-      || timeline.transition_layers.some(l => l.kind !== "hard_cut")
+      || timeline.visual_layers.some(l => !["background_effect", "primary_video", "broll", "dip_to_black", "look_treatment", "exposure_adjustment"].includes(l.kind))
+      || timeline.transition_layers.some(l => !["hard_cut","dip_to_black","fade_audio"].includes(l.kind) || l.posture !== "authoritative")
       || visuals.some(c => !plan.operations.some(o => o.operation_id === "clip:" + c.clip_id && stable(o.payload.saved_clip) === stable(c)))
       || plan.operations.some(o => o.payload.saved_clip && !visuals.some(c => o.operation_id === "clip:" + c.clip_id))
       || (!saved.visual_timeline && saved.visual_placements?.placements.length)
       || timeline.visual_layers.some(l => l.kind === "broll" && !plan.operations.some(o =>
-        o.kind === "video" && o.start_sec === l.start_sec && o.end_sec === l.end_sec && o.payload.asset_ref === l.meta?.asset_ref)))
+        o.kind === "video" && Math.round(o.start_sec*1000) === Math.round(l.start_sec*1000) && Math.round(o.end_sec*1000) === Math.round(l.end_sec*1000) && o.payload.asset_ref === l.meta?.asset_ref)))
     throw new Error("The committed video composition does not cover the current timeline. No partial master was submitted.");
-  const rendererVersion = "hammer-kernel-v3", outputProfileId = "hammer-video-master-mp4-v1";
+  const rendererVersion = "hammer-kernel-v4", outputProfileId = "hammer-video-master-mp4-v1";
   const fingerprint = await digest({ ...target, recordingRevisionId, compositionRevision: composition.revision,
     compositionFingerprint: composition.fingerprint, renderPlanFingerprint: plan.fingerprint, audioMasterAssetId,
     plan: effect, rendererVersion, outputProfileId });
@@ -119,7 +126,7 @@ export async function executeBackgroundVideo(args: {
   const identity = { workspace_id: workspaceId, workpiece_id: workpieceId, recording_revision_id: recordingRevisionId,
     composition_revision: composition.revision, composition_fingerprint: composition.fingerprint, render_job_id: jobId,
     render_plan_fingerprint: plan.fingerprint, audio_master_asset_id: audioMasterAssetId,
-    segmentation_authority: plan.segmentation_authority, replacement_asset_id: null, background_effect_fingerprint: ordinary ? null : await digest(effect) };
+    segmentation_authority: plan.segmentation_authority, replacement_asset_id: replacementId ?? null, background_effect_fingerprint: ordinary ? null : await digest(effect) };
   let status = await createWorkpieceJob({ ...target, jobType: "hammer_final_video_render", payloadJson: {
     ...identity, operation_id: jobId, operation_fingerprint: fingerprint, background_effect_plan: effect,
     renderer_version: rendererVersion, output_profile_id: outputProfileId,
@@ -143,7 +150,7 @@ export async function executeBackgroundVideo(args: {
     || typeof asset.content_hash !== "string" || !/^[a-f0-9]{64}$/.test(asset.content_hash)
     || meta?.recording_revision_id !== recordingRevisionId || meta.composition_fingerprint !== composition.fingerprint
     || meta.composition_revision !== composition.revision || meta.render_plan_fingerprint !== plan.fingerprint
-    || meta.background_effect_fingerprint !== identity.background_effect_fingerprint || meta.audio_master_asset_id !== audioMasterAssetId
+    || (meta.replacement_asset_id ?? null) !== identity.replacement_asset_id || meta.background_effect_fingerprint !== identity.background_effect_fingerprint || meta.audio_master_asset_id !== audioMasterAssetId
     || meta.fps !== 30 || !(Number(meta.width)>0 && Number(meta.height)>0)
     || !(Math.abs(Number(meta.duration_ms) - timeline.final_duration_ms) < 35))
     throw new Error("The registered video receipt does not match the requested edit.");

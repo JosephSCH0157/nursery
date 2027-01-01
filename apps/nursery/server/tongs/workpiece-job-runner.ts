@@ -100,7 +100,7 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
   const segmentationAuthority = readJsonObject(payload.segmentation_authority);
   const effectPlan = readJsonObject(payload.background_effect_plan);
   const ordinary = effectPlan?.effect_kind === "none";
-  if (!Number.isInteger(compositionRevision) || compositionRevision <= 0 || !effectPlan ||
+  if (rendererVersion !== "hammer-kernel-v4" || !Number.isInteger(compositionRevision) || compositionRevision <= 0 || !effectPlan ||
       (ordinary ? segmentationAuthority || backgroundEffectFingerprint || replacementAssetId || Object.keys(effectPlan).length !== 1
         : !segmentationAuthority || !backgroundEffectFingerprint)) throw new Error("Final video render authority is invalid.");
   const rpc = deps.service.supabase.schema("tongs") as unknown as { rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: { message?: string } | null }> };
@@ -123,8 +123,14 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
       .select("media_path").eq("id", revisionResult.data.canonical_recording_id).eq("workspace_id", job.workspace_id).eq("workpiece_id", job.workpiece_id).maybeSingle();
     if (recordingResult.error || !recordingResult.data?.media_path) throw new Error("Canonical recording source could not be resolved.");
     const audioAsset = await resolveReadyWorkpieceAssetStorage(deps.service.supabase, job.workspace_id, job.workpiece_id, audioMasterAssetId, "hammer_audio_master");
+    const reference = readJsonObject(readJsonObject(effectPlan.settings_v1)?.replacement_asset);
+    if (effectPlan.effect_kind === "replacement_image" ? !replacementAssetId || !reference
+      || reference.canonical_asset_id !== replacementAssetId || reference.workspace_id !== job.workspace_id
+      || reference.workpiece_id !== job.workpiece_id || !readTrimmed(reference.asset_kind)
+      || !readTrimmed(reference.canonical_content_hash) || reference.readiness !== "ready"
+      : !!replacementAssetId) throw Error("Invalid replacement image authority.");
     const replacementAsset = replacementAssetId
-      ? await resolveReadyWorkpieceAssetStorage(deps.service.supabase, job.workspace_id, job.workpiece_id, replacementAssetId, null, "image/")
+      ? await resolveReadyWorkpieceAssetStorage(deps.service.supabase, job.workspace_id, job.workpiece_id, replacementAssetId, readTrimmed(reference?.asset_kind), "image/")
       : null;
     const [source, audio, replacement] = await Promise.all([
       downloadWorkpieceBytes(deps.service.supabase, "forge-workpieces", job.workpiece_id, recordingResult.data.media_path),
@@ -135,6 +141,9 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
     if (!client) throw new Error("Forge media runtime is not configured for final video rendering.");
     if (audioAsset.content_hash !== payload.audio_master_hash || crypto.createHash("sha256").update(audio).digest("hex") !== audioAsset.content_hash)
       throw new Error("Audio master identity mismatch.");
+    if (replacementAsset && (!replacement || replacementAsset.content_hash !== reference?.canonical_content_hash
+        || crypto.createHash("sha256").update(replacement).digest("hex") !== replacementAsset.content_hash))
+      throw Error("Replacement image changed.");
     const visuals: Uint8Array[] = [];
     for (const asset of timeline.assets) {
       const stored = await resolveReadyWorkpieceAssetStorage(deps.service.supabase, job.workspace_id, job.workpiece_id,
@@ -146,7 +155,7 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
     const evidence = encodedEvidence ? readJsonObject(JSON.parse(Buffer.from(encodedEvidence, "base64url").toString("utf8"))) : null;
     if (!evidence) throw new Error("Forge final video render returned no verified evidence.");
     const fps = Number(evidence.fps); const frameCount = Number(evidence.frame_count); const width = Number(evidence.width); const height = Number(evidence.height);
-    if ((rendererVersion === "hammer-kernel-v3" && evidence.kernel !== 3) || fps !== 30 || frameCount !== timeline.clips.at(-1)?.end || evidence.model_sha256 !== (ordinary ? null : segmentationAuthority?.model_sha256) || !(width > 0 && height > 0)) throw new Error("Forge final video render evidence is invalid.");
+    if (evidence.kernel !== 4 || fps !== 30 || frameCount !== timeline.clips.at(-1)?.end || evidence.model_sha256 !== (ordinary ? null : segmentationAuthority?.model_sha256) || !(width > 0 && height > 0)) throw new Error("Forge final video render evidence is invalid.");
     const contentHash = crypto.createHash("sha256").update(output).digest("hex");
     const outputPath = `hammer/renders/video/${operationId}.mp4`; const storageKey = `workpieces/${job.workpiece_id}/${outputPath}`;
     const uploaded = await deps.service.supabase.storage.from("forge-workpieces").upload(storageKey, output, { contentType: "video/mp4", upsert: false });

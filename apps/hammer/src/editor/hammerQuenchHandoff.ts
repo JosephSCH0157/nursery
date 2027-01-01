@@ -1,3 +1,4 @@
+import { onlyVisualFailures } from "./hammerAudioReadiness";
 import type { HammerRenderAssemblyResult } from "./hammerRenderAssembly";
 import type { HammerReadinessGateResult } from "./hammerReadinessGate";
 import {
@@ -143,7 +144,8 @@ export function validateHammerQuenchPacketForHandoff(args: {
       source: "packet",
     }));
   }
-  if (args.renderAssembly.export_timeline.export_posture === "unavailable") {
+  if (args.renderAssembly.export_timeline.export_posture === "unavailable" && !(profile === "audio_episode"
+    && args.releasePrepPackage.release_profile_authority.audio_visual_intent === "none" && onlyVisualFailures(args.renderAssembly))) {
     reasonDetails.push(createHammerReadinessReason({
       code: "packet_timeline_snapshot_missing",
       label: "Export posture is unavailable.",

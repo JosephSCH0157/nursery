@@ -183,6 +183,7 @@ export type UseHammerWorkspaceShellVisualEditingResult = {
     label: string;
     kind: "broll" | "reference_clip";
   }) => void;
+  setPackageAudio: (role: "intro" | "outro", id: string) => void;
   applyIntroPlacement: (seconds?: number) => void;
   applyOutroPlacement: (seconds?: number) => void;
   toggleLogoOverlay: () => void;
@@ -197,6 +198,7 @@ export type UseHammerWorkspaceShellVisualEditingResult = {
 export function useHammerWorkspaceShellVisualEditing(
   args: UseHammerWorkspaceShellVisualEditingArgs,
 ): UseHammerWorkspaceShellVisualEditingResult {
+  const programDuration = args.compositionDurationSec ?? args.transcriptDurationSec;
   const [selectedVisualFlowStep, setSelectedVisualFlowStep] = useState<HammerVisualFlowStepId>("media_map");
   const [imagePlacementTransforms, setImagePlacementTransforms] = useState<Record<string, HammerImagePlacementTransform>>({});
   const [previewCanvasDragState, setPreviewCanvasDragState] = useState<HammerPreviewCanvasDragState | null>(null);
@@ -252,14 +254,15 @@ export function useHammerWorkspaceShellVisualEditing(
     const clampedStart = Number(commitArgs.startSec.toFixed(3));
     const clampedEnd = Number(commitArgs.endSec.toFixed(3));
     if (!Number.isFinite(clampedStart + clampedEnd) || clampedStart < 0 || clampedEnd <= clampedStart
-      || clampedEnd > args.transcriptDurationSec + 0.0005) {
+      || clampedEnd > programDuration + 0.0005) {
       args.setTranscriptTimingHint("Placement must fit inside the recording.");
       return false;
     }
     const currentClip = args.editableVisualTimeline ? selectClipById(args.editableVisualTimeline, placementId) : null;
     const currentStart = currentClip?.start_sec ?? null;
     const currentEnd = currentClip?.end_sec ?? null;
-    if (currentStart === clampedStart && currentEnd === clampedEnd) {
+    if (currentStart === clampedStart && currentEnd === clampedEnd
+        && (!commitArgs.restore || currentClip?.footage_extension === commitArgs.restore.extension)) {
       return false;
     }
     const applied = args.applyHistoryMutation({
@@ -281,7 +284,7 @@ export function useHammerWorkspaceShellVisualEditing(
       args.requestDurablePersistBoundary();
     }
     return Boolean(applied);
-  }, [args]);
+  }, [args, programDuration]);
 
   const commitImagePlacementTransform = useCallback((
     placementId: string,
@@ -324,13 +327,13 @@ export function useHammerWorkspaceShellVisualEditing(
   const updateVisualPlacementTiming = useCallback((placementId: string, deltaSec: number): void => {
     const placement = args.editableVisualTimeline ? selectClipById(args.editableVisualTimeline, placementId) : null;
     if (!placement) return;
-    const window = visualWindow(placement.start_sec, placement.end_sec, deltaSec, args.transcriptDurationSec, "move");
+    const window = visualWindow(placement.start_sec, placement.end_sec, deltaSec, programDuration, "move");
     if (!window) return;
     commitVisualPlacementWindow(placementId, {
       ...window,
       label: "Adjust visual placement timing",
     });
-  }, [args.editableVisualTimeline, args.transcriptDurationSec, commitVisualPlacementWindow]);
+  }, [args.editableVisualTimeline, programDuration, commitVisualPlacementWindow]);
 
   const updateImagePlacementTransform = useCallback((
     placementId: string,
@@ -372,11 +375,11 @@ export function useHammerWorkspaceShellVisualEditing(
     const startX = event.clientX;
     const { paint, restore } = timelinePaint(placementId, args.compositionOffsetSec ?? 0, args.timelineDurationSec);
     gesture.current = beginVisualGesture(event, p => visualWindow(clip.start_sec, clip.end_sec,
-      (p.clientX - startX) * args.timelineDurationSec / width, args.transcriptDurationSec, mode, p.shiftKey),
+      (p.clientX - startX) * args.timelineDurationSec / width, programDuration, mode, p.shiftKey),
       paint, restore, value => commitVisualPlacementWindow(placementId, {
         ...value, label: mode === "move" ? "Move visual clip" : "Trim still image",
       }));
-  }, [args]);
+  }, [args, commitVisualPlacementWindow, programDuration]);
 
   const beginPreviewCanvasDrag = useCallback((
     event: MouseEvent<HTMLElement>,
@@ -489,7 +492,7 @@ export function useHammerWorkspaceShellVisualEditing(
           : Math.max(0, roundToTenth(before.playheadSec));
         const nextEnd = transcriptPlacement
           ? Math.max(nextStart + MIN_IMAGE_PLACEMENT_DURATION_SEC, anchorSegment.end_sec)
-          : Math.max(nextStart + MIN_IMAGE_PLACEMENT_DURATION_SEC, Math.min(args.transcriptDurationSec, nextStart + 3));
+          : Math.max(nextStart + MIN_IMAGE_PLACEMENT_DURATION_SEC, Math.min(programDuration, nextStart + 3));
         const visualTimeline = args.resolveCanonicalVisualTimeline(before);
         const updatedAt = insertedAt;
         const nextPlacement: HammerVisualPlacementRecord = {
@@ -572,7 +575,7 @@ export function useHammerWorkspaceShellVisualEditing(
       },
     });
     if (added) args.onOverlayAdded?.(placementId, insertedAt);
-  }, [args]);
+  }, [args, programDuration]);
 
   const addVisualAssetPlacementFromLibrary = useCallback(async (placementArgs: {
     assetPath: string;
@@ -604,7 +607,7 @@ export function useHammerWorkspaceShellVisualEditing(
           : before.transcriptSegments[0] ?? null;
         if (!anchorSegment) return before;
         const nextStart = Math.max(0, Number((before.playheadSec - (args.compositionOffsetSec ?? 0)).toFixed(3)));
-        fullVideoEnd(nextStart, verifiedDurationSec, args.transcriptDurationSec);
+        fullVideoEnd(nextStart, verifiedDurationSec, programDuration);
         const updatedAt = insertedAt;
         return createGovernedBrollPlacement({ before, placementId, canonicalAssetId: authority.canonicalAssetId, canonicalAuthority: authority, assetPath: placementArgs.assetPath,
           label: placementArgs.label, kind: placementArgs.kind, segmentId: anchorSegment.segment_id,
@@ -617,7 +620,7 @@ export function useHammerWorkspaceShellVisualEditing(
     }).catch((error) => {
       args.setTranscriptTimingHint(error instanceof Error ? error.message : "Canonical asset validation failed.");
     });
-  }, [args]);
+  }, [args, programDuration]);
 
   const upsertPackagingPlacement = useCallback((placementArgs: {
     entryId: string;
@@ -739,6 +742,7 @@ export function useHammerWorkspaceShellVisualEditing(
                 canonical_asset_id: nextClip.canonical_asset_id,
                 canonical_asset_state: nextClip.canonical_asset_state,
                 package_end_ms: nextClip.package_end_ms,
+                audio_override: clip.asset_id === assetId ? clip.audio_override : undefined,
                 start_sec: nextClip.start_sec,
                 end_sec: nextClip.end_sec,
                 entry_id: nextClip.entry_id,
@@ -843,12 +847,10 @@ export function useHammerWorkspaceShellVisualEditing(
 
   const {
     setTranscriptTimingHint,
-    transcriptDurationSec,
     workspaceId,
     workpieceId,
   } = args;
 
-  const programDuration = args.compositionDurationSec ?? transcriptDurationSec;
   const applyPackage = useCallback(async (role: "intro" | "outro", assetId: string, assetPath: string,
     source: "profile" | "episode" | "manual", restore = false, seconds?: number) => {
     const entryId = role === "intro" ? PACKAGING_INTRO_ENTRY_ID : PACKAGING_OUTRO_ENTRY_ID;
@@ -1025,7 +1027,7 @@ export function useHammerWorkspaceShellVisualEditing(
     } finally {
       setSavingWorkspaceIntroOutroDefaults(false);
     }
-  }, [args, introOutroSelection]);
+  }, [args, introOutroSelection, introOutroCandidateItemsById]);
 
   const applyIntroToTimeline = useCallback((assetId: string, source: "profile" | "episode" | "manual", seconds?: number): void => {
     const resolved = introOutroCandidateItemsById.get(assetId) ?? null;
@@ -1034,7 +1036,7 @@ export function useHammerWorkspaceShellVisualEditing(
       return;
     }
     void applyPackage("intro", assetId, resolved.path, source, false, seconds);
-  }, [args.setTranscriptTimingHint, applyPackage, introOutroCandidateItemsById]);
+  }, [args, applyPackage, introOutroCandidateItemsById]);
 
   const applyOutroToTimeline = useCallback((assetId: string, source: "profile" | "episode" | "manual", seconds?: number): void => {
     const resolved = introOutroCandidateItemsById.get(assetId) ?? null;
@@ -1043,7 +1045,24 @@ export function useHammerWorkspaceShellVisualEditing(
       return;
     }
     void applyPackage("outro", assetId, resolved.path, source, false, seconds);
-  }, [args.setTranscriptTimingHint, applyPackage, introOutroCandidateItemsById]);
+  }, [args, applyPackage, introOutroCandidateItemsById]);
+
+  const setPackageAudio = (role: "intro" | "outro", id: string) => {
+    const source = introOutroCandidateItemsById.get(id);
+    const replacement = source?.kind === "audio" && source.contentHash && source.durationMs
+      ? { id, hash: source.contentHash, durationMs: source.durationMs } : undefined;
+    if (id && !replacement) return;
+    args.applyHistoryMutation({
+      label: "Change standalone " + role + " soundtrack", kind: "visual_adjustment", toolId: "finishing",
+      immediatePersist: true, computeAfter(before) {
+        const timeline = args.resolveCanonicalVisualTimeline(before);
+        const matches = timeline.clips.filter(c => c.enabled && c.system_type === role);
+        if (matches.length !== 1 || matches[0]?.locked) return before;
+        const clips = timeline.clips.map(c => c === matches[0] ? { ...c, audio_override: replacement } : c);
+        return { ...before, visualTimeline: { ...timeline, clips } };
+      },
+    });
+  };
 
   const applyIntroPlacement = useCallback((seconds?: number): void => {
     const assetId = introOutroSelection.intro_asset_id;
@@ -1052,7 +1071,7 @@ export function useHammerWorkspaceShellVisualEditing(
       return;
     }
     applyIntroToTimeline(assetId, "manual", seconds);
-  }, [applyIntroToTimeline, args.setTranscriptTimingHint, introOutroSelection.intro_asset_id]);
+  }, [applyIntroToTimeline, args, introOutroSelection.intro_asset_id]);
 
   const applyOutroPlacement = useCallback((seconds?: number): void => {
     const assetId = introOutroSelection.outro_asset_id;
@@ -1061,7 +1080,7 @@ export function useHammerWorkspaceShellVisualEditing(
       return;
     }
     applyOutroToTimeline(assetId, "manual", seconds);
-  }, [applyOutroToTimeline, args.setTranscriptTimingHint, introOutroSelection.outro_asset_id]);
+  }, [applyOutroToTimeline, args, introOutroSelection.outro_asset_id]);
 
   useEffect(() => {
     const packaging = args.editableVisualTimeline?.packaging;
@@ -1126,12 +1145,12 @@ export function useHammerWorkspaceShellVisualEditing(
       assetId: canonicalLogoAssetId,
       label: `Logo Overlay (${position.replace("_", " ")}, ${size})`,
       startSec: 0,
-      endSec: transcriptDurationSec,
+      endSec: programDuration,
       visualMode: "overlay_graphic",
       overlayGeometry: positionFromLogoOption(position, size),
       uncertaintyFlags: ["packaging:logo", `logo_position:${position}`, `logo_size:${size}`],
     });
-  }, [packagingLogoAssetPath, packagingLogoPlacement, packagingLogoPosition, packagingLogoSize, setTranscriptTimingHint, transcriptDurationSec, upsertPackagingPlacement]);
+  }, [packagingLogoAssetPath, packagingLogoPlacement, packagingLogoPosition, packagingLogoSize, setTranscriptTimingHint, programDuration, upsertPackagingPlacement]);
 
   const flushPendingPlacementDrafts = useCallback((): void => {
     const transformDrafts = imagePlacementTransformsRef.current;
@@ -1229,6 +1248,7 @@ export function useHammerWorkspaceShellVisualEditing(
     removePackagingPlacement,
     addImagePlacementFromLibrary,
     addVisualAssetPlacementFromLibrary,
+    setPackageAudio,
     applyIntroPlacement,
     applyOutroPlacement,
     toggleLogoOverlay,

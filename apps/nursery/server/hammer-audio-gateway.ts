@@ -38,7 +38,18 @@ export async function hammerAudioGateway(req: Request, config: ForgeFfmpegClient
     const source = await loadCanonicalWorkpieceFile({ context, request, workpiecePath: request.canonical_workpiece_path });
     const digest = createHash("sha256").update(source).digest("hex");
     if (request.source_sha256 && request.source_sha256 !== digest) return error(409, "Recording changed. Reopen Hammer.");
-    const result = await transport(endpoint, { ...options, method: "POST", body: new Uint8Array(packAudio({ ...request, source_sha256: digest }, source)) });
+    const inputs = [source];
+    for (const part of request.bookends ?? []) {
+      if (!context.packagePath || !final || request.render_purpose !== "final") return error(400, "Unverified audio package.");
+      const workpiecePath = await context.packagePath(request,part);
+      const bytes = await loadCanonicalWorkpieceFile({ context, request, workpiecePath });
+      if (createHash("sha256").update(bytes).digest("hex") !== part.hash) return error(409, "Package media changed.");
+      inputs.push(bytes);
+    }
+    const lengths = inputs.map(input => input.length);
+    if (lengths.reduce((a,b) => a+b,0) > 256*1024*1024) return error(413, "Audio inputs exceed worker capacity.");
+    const body = packAudio({ ...request, source_sha256: digest, lengths }, Buffer.concat(inputs));
+    const result = await transport(endpoint, { ...options, method: "POST", body: new Uint8Array(body) });
     if (!result.ok) return error(result.status, "Linux audio processing unavailable. Check the source and render duration.");
     const packet = unpackAudio(Buffer.from(await result.arrayBuffer()));
     const data = packet.metadata as HammerStudioRackRenderResponse;

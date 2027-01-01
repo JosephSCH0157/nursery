@@ -1,3 +1,4 @@
+import { matchesBookends } from "./hammerAudioBookends";
 import type { HammerReleasePrepPackage } from "./hammerReleasePrepPackage";
 import type { HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
 import type { HammerLookPreset } from "../../../../packages/contracts/hammer/edit-instruction.contract";
@@ -312,13 +313,16 @@ export function buildHammerQuenchReleasePacket(args: {
   finalVideoMaster?: HammerFinalVideoMasterAuthority | null;
 }): HammerQuenchReleasePacketArtifacts {
   const pkg = args.releasePrepPackage;
+  if (pkg.requires_package_mix || !matchesBookends(pkg.audio_bookends,args.exactAudioReceipt?.bookends))
+    throw Error("Standalone audio package evidence is missing or stale.");
   const activeBackgroundEffect = args.renderAssembly?.export_timeline.visual_layers
     .some((layer) => layer.kind === "background_effect") ?? false;
   if (pkg.release_profile_authority.profile === "video_episode" && activeBackgroundEffect && !args.finalVideoMaster) throw new Error("final_video_master_stale");
   const transcriptText = normalizeText(pkg.text_outputs?.resolved_output.full_text ?? null);
   const srtText = normalizeText(pkg.text_outputs?.subtitles.srt.artifact?.content ?? null);
   const vttText = normalizeText(pkg.text_outputs?.subtitles.vtt.artifact?.content ?? null);
-  const visuals: HammerQuenchReleasePacketVisualPlacement[] = (pkg.media_prep_outputs.visuals.placements ?? []).map((placement) => ({
+  const visuals: HammerQuenchReleasePacketVisualPlacement[] = (pkg.release_profile_authority.profile === "audio_episode"
+    && pkg.release_profile_authority.audio_visual_intent === "none" ? [] : pkg.media_prep_outputs.visuals.placements ?? []).map((placement) => ({
     placement_id: placement.placement_id,
     anchor_segment_id: placement.anchor_segment_id,
     start_sec: placement.start_sec,

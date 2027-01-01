@@ -43,6 +43,9 @@ const final = { ...body, monitor_only: false, render_purpose: "final", final_aud
   ...id, operation_fingerprint: hash(JSON.stringify(id)), recording_revision_id: "recording", composition_revision: 1,
   renderer_version: identity.rendererVersion, output_profile_id: "hammer-audio-master-wav-v1",
 }};
+const book = execFileSync("ffmpeg",["-loglevel","error","-f","lavfi","-i","color=blue:s=64x64:r=30",
+  "-f","lavfi","-i","sine=frequency=880:sample_rate=48000","-t","7.168","-c:v","libx264","-c:a","aac",
+  "-movflags","frag_keyframe+empty_moov","-f","mp4","pipe:1"]);
 const writes: Buffer[] = [], calls: string[] = [];
 let reject = false;
 const registrar = masterRegistrar({
@@ -50,7 +53,7 @@ const registrar = masterRegistrar({
   schema: () => ({ rpc: async (name: string, args: Record<string,unknown>) => {
     calls.push(name);
     if (name === "begin_hammer_audio_render") return { data: { disposition:"started" } };
-    assert.equal(args.p_content_hash, hash(writes[0]));
+    assert.equal(args.p_content_hash, hash(writes.at(-1)!));
     return {data: {asset: { id:"asset", content_hash: args.p_content_hash, storage_key:args.p_storage_key,
       operation_id: args.p_operation_id, operation_fingerprint: args.p_operation_fingerprint,
       path:args.p_path, bytes:args.p_byte_size, mime_type:args.p_mime_type, storage_bucket:args.p_storage_bucket, workspace_id:"workspace", workpiece_id:"episode" }}};
@@ -60,9 +63,10 @@ function call(data: unknown, user: string | null = "Bearer fixture", credential 
   return hammerAudioGateway(new Request("https://app.invalid", data ? {method:"POST",body:JSON.stringify(data)} : {}),
     {baseUrl:"https://worker.invalid", serviceToken:credential, callerId:"netlify", timeoutMs:120000, maxAttempts:1,retryDelayMs:0},
     {origin:"https://app.invalid",authorization:null,userAuthorization:user,commitFinalAudioMaster:registrar,
+      packagePath: async (_,p)=>p.role === "intro" ? "intro.mp4" : "outro.wav",
       tongs:async (url, init) => {
         assert.equal(new Headers(init.headers).get("x-forge-user-authorization"), "Bearer fixture");
-        if (url.pathname.endsWith("/read-file")) return new Response(new Uint8Array(input));
+        if (url.pathname.endsWith("/read-file")) return new Response(new Uint8Array(url.searchParams.get("path")==="intro.mp4"?book:input));
         assert.equal(url.pathname, "/tongs/workpieces/episode/commit-file");
         if (reject) return new Response(null,{status:403});
         writes.push(Buffer.from(JSON.parse(String(init.body)).bytes_base64,"base64"));
@@ -103,5 +107,40 @@ try {
     return p;
   };
   assert.ok(peak(.2)>100 && peak(.95)<5 && peak(1.75)>100, "Mute must preserve time and silence only the selected interval.");
+  for (const curve of ["linear","log"]) {
+    const originalRack = createDefaultHammerStudioRackState();
+    const bypass = buildHammerAudioDspPlan(originalRack);
+    const faded = await (await call({...body,rack_state:originalRack,dsp_plan:bypass,
+      render_identity:buildHammerAudioRenderIdentity({sourceIdentity:"recording",timelineIdentity:hash(curve),historyHead:"head",dspFingerprint:bypass.dspFingerprint}),fades:[{start:.5,end:1.5,curve}]})).json();
+    assert.ok(faded.data?.monitor_wav,JSON.stringify(faded.error));
+    const data=execFileSync("ffmpeg",["-loglevel","error","-i","pipe:0","-ac","1","-f","s16le","pipe:1"],
+      {input:Buffer.from(faded.data.monitor_wav,"base64")});
+    const level=(at:number)=>Math.max(...Array.from({length:200},(_,i)=>Math.abs(data.readInt16LE(at*96+2*i))));
+    assert.ok(level(1000)<level(400)*.05 && level(1600)>level(400)*.95);
+    const ratio=level(750)/level(400);
+    assert.ok(Math.abs(ratio-(curve==="log"?Math.log10(5.5):.5))<.03);
+  }
+  const bookends = [
+    {role:"intro",id:"11111111-1111-4111-8111-111111111111",hash:hash(book),durationMs:7168,fullSource:true,override:false},
+    {role:"outro",id:"22222222-2222-4222-8222-222222222222",hash:hash(input),durationMs:2000,fullSource:true,override:true},
+  ];
+  const mixedPlan = hash(JSON.stringify(bookends));
+  const mixedId = {...id,render_plan_fingerprint:mixedPlan,render_job_id:"hammer-audio:"+mixedPlan};
+  const mix = {...final,bookends,final_audio_identity:{...final.final_audio_identity,...mixedId,operation_fingerprint:hash(JSON.stringify(mixedId))},
+    render_identity:buildHammerAudioRenderIdentity({sourceIdentity:"recording",timelineIdentity:mixedPlan,historyHead:"head",dspFingerprint:dsp.dspFingerprint})};
+  assert.equal((await call({...mix,bookends:[{...bookends[0],hash:hash("wrong")}]})).status,409);
+  const packaged = await (await call(mix)).json();
+  assert.deepEqual(packaged.data?.exact_audio_receipt?.bookends,bookends,JSON.stringify(packaged.error));
+  assert.equal(writes.length,2);
+  const pcm = execFileSync("ffmpeg",["-loglevel","error","-i","pipe:0","-ar","48000","-ac","1","-f","s16le","pipe:1"],
+    {input:writes[1],maxBuffer:2**21});
+  assert.equal(pcm.length,11168*96);
+  const hz=(ms:number)=>{
+    let changes=0;
+    for(let i=96*ms;i<96*(ms+100);i+=2) if(pcm.readInt16LE(i)<0 && pcm.readInt16LE(i+2)>=0) changes++;
+    return changes*10;
+  };
+  assert.ok(Math.abs(hz(7000)-880)<=20 && Math.abs(hz(7300)-825)<=20 && Math.abs(hz(9500)-825)<=20);
+  console.log("PASS decoded standalone 11168ms WAV with 7168ms MP4 soundtrack and independent audio override");
   console.log("PASS protected Linux audio preview, final, Tongs fixture and denials");
 } finally { server.close(); }

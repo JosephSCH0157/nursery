@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { HammerTranscriptSegment } from "../../../../packages/contracts/hammer/transcript.contract";
 import type { HammerAudioPolishAnalysisSegmentation } from "../persistence/hammerPersistenceContract";
 import { buildNotStartedHammerAudioPolish, cloneHammerAudioEdit } from "../prep/hammerAudioPolish";
-import { commitAudioCutSelection, normalizeAudioCutSelection } from "./hammerAudioEditOperations";
+import { commitAudioCutSelection, createAudioCutOperationId, normalizeAudioCutSelection } from "./hammerAudioEditOperations";
 import { isTimeRangeFullyCoveredByCuts, type HammerEffectiveCutRegion } from "./hammerAudioEditPlayback";
 import { applyDeadAirClosure, analyzeDeadAirGaps, type HammerDeadAirAnalysis } from "./hammerDeadAirClosure";
 import { deriveAudioCutsForDeadAirClosure } from "./hammerCleanupExecution";
@@ -26,6 +26,7 @@ export type UseHammerWorkspaceShellSilenceEditingArgs = {
   durationSec: number;
   effectiveCutRegions: HammerEffectiveCutRegion[];
   playheadSec: number;
+  inBookend?: boolean;
   captureState: () => HammerEditorStateSerializable | null;
   applyHistoryMutation: ApplyHistoryMutation;
   setFocusToTime: () => void;
@@ -87,7 +88,7 @@ export function useHammerWorkspaceShellSilenceEditing(args: UseHammerWorkspaceSh
       audioPolish: { ...buildNotStartedHammerAudioPolish(), audio_edit: cloneHammerAudioEdit(beforeState.audioEdit) },
       selection: { startSec, endSec },
       durationSec: args.durationSec,
-      operationId,
+      operationId: operationId ?? "program:" + createAudioCutOperationId(),
     });
     if (!committed) return false;
     const applied = args.applyHistoryMutation({
@@ -103,11 +104,11 @@ export function useHammerWorkspaceShellSilenceEditing(args: UseHammerWorkspaceSh
   }, [args]);
 
   const markAudioCutBoundary = useCallback((boundary: "start" | "end") => {
-    if (args.durationSec <= 0) return;
+    if (args.inBookend || args.durationSec <= 0) return;
     const markerTimeSec = Math.max(0, Math.min(args.durationSec, Math.round(args.playheadSec * 10) / 10));
     if (boundary === "start") setAudioCutSelectionStartSec(markerTimeSec);
     else setAudioCutSelectionEndSec(markerTimeSec);
-  }, [args.durationSec, args.playheadSec]);
+  }, [args.durationSec, args.playheadSec, args.inBookend]);
   const clearAudioCutSelection = useCallback(() => {
     setAudioCutSelectionStartSec(null);
     setAudioCutSelectionEndSec(null);
@@ -183,7 +184,7 @@ export function useHammerWorkspaceShellSilenceEditing(args: UseHammerWorkspaceSh
 
   return {
     audioCutSelection, audioCutSelectionStartSec, audioCutSelectionEndSec, audioCutSelectionStatus,
-    hasPendingAudioCutSelection, canMarkAudioCutSelection: args.durationSec > 0,
+    hasPendingAudioCutSelection, canMarkAudioCutSelection: !args.inBookend && args.durationSec > 0,
     canApplyAudioCutSelection: audioCutSelection != null && !isAudioCutSelectionCovered,
     silenceCutSuggestions, visibleSilenceCutSuggestions,
     hasSilenceSuggestionAnalysis: args.segmentation != null,

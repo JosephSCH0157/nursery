@@ -46,6 +46,11 @@ with tempfile.TemporaryDirectory() as td:
     cases = json.loads(Path(__file__).with_name("packaging.test.json").read_text())
     assert [case["duration"] for case in cases] == [7168, 6000]
     assets[1], assets[3] = assets[3], assets[1]
+    short = root / "short.mp4"
+    ff("-f", "lavfi", "-i", "color=red:s=80x48:r=30:d=0.5", "-f", "lavfi", "-i",
+       "color=lime:s=80x48:r=30:d=0.5", "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0",
+       "-c:v", "libx264", "-threads:v", "1", short)
+    assets.append({"path": str(short), "format":"mov", "image":False})
     for case, offset in [(cases[0], 0), (cases[1], 0), (cases[1], 12)]:
         ms = case["duration"]
         intro = round(ms * 30 / 1000)
@@ -56,8 +61,19 @@ with tempfile.TemporaryDirectory() as td:
                   for asset, left, top in [(2, 0, 0), (2, 75, 0), (4, 0, 75), (4, 75, 75), (4, 12.5, 0)]]
         layers.append({"asset": 4, "start": intro + 1, "end": intro + 30, "offset": 0,
                        "rect": [37.5, 37.5, 25, 25], "cover": True, "opacity": .5})
+        for i, extension in enumerate(["loop", "hold"]):
+            layers.append({"asset": 5, "start":intro,"end":intro+60,"offset":0,
+                           "rect":[i*75,35,25,25],"extension":extension})
+        if ms == 7168:
+            # On this absolute 30 fps grid a 150 ms cut leaves 26 frames.
+            # The short source has only 30, so a fifth skipped frame must fail.
+            layers.append({"asset":5,"start":intro+30,"end":intro+56,"offset":0,
+                           "rect":[75,0,25,25],"skips":[{"at":3,"frames":4}]})
         timeline = {"audioMix": "program", "clips": clips, "layers": layers, "assets": assets}
+        timeline["dips"] = [{"start":intro+40, "end":intro+50}]
         if offset:
+            # Skip eight frames after frame 5. Frame 10 must now show green.
+            layers[-2]["skips"] = [{"at":6,"frames":8}]
             timeline["color"] = [{"kind": "brightness", "value": .85}]
         plan = root / "plan.json"
         plan.write_text(json.dumps({"effect_kind": "none", "timeline": timeline}))
@@ -69,7 +85,7 @@ with tempfile.TemporaryDirectory() as td:
         assert evidence["frame_count"] == intro + 90 and evidence["model_sha256"] is None
         decoded = np.frombuffer(ff("-i", output, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"),
                                 dtype=np.uint8).reshape((-1, 96, 160, 3))
-        assert len(decoded) == intro + 90 and evidence["kernel"] == 3
+        assert len(decoded) == intro + 90 and evidence["kernel"] == 4
         if offset:
             assert 204 < decoded[intro, 48, 80, 2] < 226
         check_color(decoded[intro - 1], 80, 48, 0)
@@ -79,8 +95,19 @@ with tempfile.TemporaryDirectory() as td:
         blend = decoded[intro + 15, 48, 80]
         assert abs(int(blend[0]) - (108 if offset else 127)) < 12 and abs(int(blend[2]) - (108 if offset else 127)) < 12 and blend[1] < 20, blend
         check_color(decoded[intro + 30], 8, 8, 2)
+        for x in [16,144]:
+            check_color(decoded[intro+3],x,44,0)
+            check_color(decoded[intro+20],x,44,1)
+        check_color(decoded[intro+10],16,44,1 if offset else 0)
+        check_color(decoded[intro+35],16,44,0)
+        check_color(decoded[intro+35],144,44,1)
+        if ms == 7168:
+            check_color(decoded[intro+32],144,8,0)
+            check_color(decoded[intro+52],144,8,1)
+        assert decoded[intro+45].max() < 12
+        assert 65 < decoded[intro+42,48,80,2] < 175
         check_color(decoded[intro + 60], 80, 48, 0)
         check_audio(output, intro / 30 - 0.2, 400)
         check_audio(output, intro / 30 + 0.1, 700)
         check_audio(output, intro / 30 + 2.1, 800)
-        print("Decoded WAV, MP4, six simultaneous layers and package boundaries", ms, evidence)
+        print("Decoded WAV, MP4, eight simultaneous layers including hold and loop and package boundaries", ms, evidence)

@@ -144,11 +144,12 @@ export type CaptionCommands = Readonly<{
 }>;
 export type MetadataCommands = Readonly<{ focusTool(): void; setTag(tag: string): void }>;
 export type PackagingCommands = Readonly<{
+  setPackageAudio?(role: "intro" | "outro", id: string): void;
   focusTool(): void; applyIntro(seconds?: number): void; applyOutro(seconds?: number): void; removePlacement(id: string, label: string): void;
   updateLogoStyle(input: Readonly<{ assetPath?: string | null; position?: HammerLogoOverlayPosition; size?: HammerLogoOverlaySize }>): void; toggleLogo(): void;
 }>;
 export type FinishingCommands = Readonly<{ focusTool(): void; setReviewFlag(flag: "transcript" | "visual" | "audio", complete: boolean): void }>;
-export type ReleaseCommands = Readonly<{ focusIssue(): void; sendToQuench(): void; downloadProgramAudio?(): void }>;
+export type ReleaseCommands = Readonly<{ focusIssue(): void; sendToQuench(): void; downloadStandaloneAudio?(): void; downloadProgramAudio?(): void }>;
 export type PassCompletionCommands = Readonly<{ markPassComplete(): void }>;
 
 export type HammerBrollReferenceToolBayData = Readonly<{
@@ -260,6 +261,7 @@ export type HammerCaptionsToolBayData = Readonly<{
 }>;
 export type HammerMetadataToolBayData = Readonly<{ detailTag: string }>;
 export type HammerPackagingToolBayData = Readonly<{
+  standalone?: { choices: {assetId: string; name: string}[]; intro?: string; outro?: string };
   selectedIntroPath: string | null; selectedOutroPath: string | null; selectedIntroAssetId: string | null; selectedOutroAssetId: string | null;
   introPlaced: boolean; outroPlaced: boolean; logoAssetPath: string | null; logoPlaced: boolean; logoPosition: HammerLogoOverlayPosition; logoSize: HammerLogoOverlaySize;
   sourceImageLibraryItems: readonly Readonly<{ path: string; name: string }>[]; logoPositionOptions: readonly Readonly<{ id: HammerLogoOverlayPosition; label: string }>[];

@@ -145,5 +145,14 @@ test("explicit restoration changes the placement and duck together, retaining th
   assertAligned(trimmed);
   assert.equal(trimmed.visualTimeline?.clips[0]?.end_sec,2.555);
   assert.equal(trim(4068),after);
+  for (const extension of ["hold","loop"] as const) {
+    const extended = updateGovernedBrollTiming({before:after,operationId:clip.authority_operation_id!,
+      clipId:clip.clip_id,startSec:1,endSec:8,nowIso:NOW,restore:{
+        assetId:canonicalAssetId,seconds:4.067,extension,authority:{...canonicalAuthority,durationMs:4067}}});
+    assertAligned(extended);
+    assert.equal(extended.visualTimeline?.clips[0]?.footage_extension,extension);
+    assert.equal(extended.visualTimeline?.clips[0]?.end_sec,8);
+    assert.equal(after.visualTimeline?.clips[0]?.footage_extension,undefined);
+  }
   assert.equal(before.visualTimeline?.clips[0]?.end_sec, 4);
 });

@@ -67,7 +67,22 @@ def background(frame: np.ndarray, effect: str, settings: dict, replacement: np.n
         output[:] = rgb[::-1]
         return output
     if effect == "replacement_image" and replacement is not None:
-        return cv2.resize(replacement, (frame.shape[1], frame.shape[0]), interpolation=cv2.INTER_AREA)
+        height, width = frame.shape[:2]
+        h, w = replacement.shape[:2]
+        fit = settings.get("fit", "cover")
+        if fit not in ("cover", "contain"):
+            raise ValueError("background_effect_fit_invalid")
+        scale = (max if fit == "cover" else min)(width / w, height / h)
+        # Crop before scaling so a panoramic input cannot allocate an enormous intermediate.
+        if fit == "cover":
+            x, y = max(1, round(width / scale)), max(1, round(height / scale))
+            left, top = (w - x) // 2, (h - y) // 2
+            return cv2.resize(replacement[top:top+y, left:left+x], (width, height), interpolation=cv2.INTER_AREA)
+        x, y = max(1, round(w * scale)), max(1, round(h * scale))
+        left, top = (width - x) // 2, (height - y) // 2
+        output = np.zeros_like(frame)
+        output[top:top+y, left:left+x] = cv2.resize(replacement, (x, y), interpolation=cv2.INTER_AREA)
+        return output
     raise ValueError("background_effect_kind_unsupported")
 
 
@@ -82,6 +97,11 @@ def media_frames(asset, start, count, width, height, fps, layer=None):
     if start:
         decode += ["-ss", str(start / fps)]
     image = asset.get("image", False)
+    extension = (layer or {}).get("extension")
+    if extension and (image or start or extension not in ("hold", "loop")):
+        raise ValueError("invalid_footage_extension")
+    if extension == "loop":
+        decode += ["-stream_loop", "-1"]
     filters = f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
     channels = 4 if layer else 3
     if layer:
@@ -92,6 +112,8 @@ def media_frames(asset, start, count, width, height, fps, layer=None):
                        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black@0")
     if not image:
         filters = f"setpts=PTS-STARTPTS,fps={fps}:eof_action=pass," + filters
+        if extension == "hold":
+            filters += f",tpad=stop_mode=clone:stop={count}"
     decode += ["-noautorotate", "-i", asset["path"], "-map", "0:v:0", "-an", "-vf", filters,
                "-frames:v", str(1 if image else count), "-pix_fmt", "bgra" if layer else "bgr24", "-threads:v", "1", "-f", "rawvideo", "pipe:1"]
     with subprocess.Popen(decode, stdout=subprocess.PIPE) as source:
@@ -110,6 +132,25 @@ def media_frames(asset, start, count, width, height, fps, layer=None):
         finally:
             if source.poll() is None:
                 source.kill()
+
+
+def overlay_frames(asset, layer, width, height, fps):
+    count = layer["end"] - layer["start"]
+    skips = {s["at"]: s["frames"] for s in layer.get("skips", [])}
+    total = count + sum(skips.values())
+    if total > 216000 or total < count:
+        raise ValueError("invalid_layer_duration")
+    cursor = 0
+    output = 0
+    next_frame = skips.get(0, 0)
+    for frame in media_frames(asset, layer["offset"], total, width, height, fps, layer):
+        if cursor == next_frame:
+            yield frame, cursor, total - cursor - 1
+            output += 1
+            next_frame = cursor + 1 + skips.get(output, 0)
+        cursor += 1
+    if output != count or cursor != total:
+        raise ValueError("incomplete_layer_cut")
 
 
 def program_frames(args, timeline, fps):
@@ -251,17 +292,16 @@ def codec(args, fps, timeline):
                 if n not in layers:
                     if len(layers) >= 8:
                         raise ValueError("background_effect_layer_limit")
-                    layers[n] = media_frames(timeline["assets"][layer["asset"]], layer["offset"],
-                                             layer["end"] - index, w, h, fps, layer)
-                overlay = next(layers[n], None)
-                if overlay is None:
+                    layers[n] = overlay_frames(timeline["assets"][layer["asset"]], layer, w, h, fps)
+                decoded = next(layers[n], None)
+                if decoded is None:
                     raise ValueError("background_effect_layer_incomplete")
+                overlay, first, last = decoded
                 if not frame.flags.writeable:
                     frame = frame.copy()
                 region = frame[y:y+h, x:x+w]
                 opacity = float(layer.get("opacity", 1))
                 samples = layer.get("samples", [])
-                first, last = index - layer["start"], layer["end"] - index - 1
                 alpha_scale, width_scale, inset = 1., 1., 0.
                 if min(first, last) < len(samples):
                     alpha_scale, width_scale, inset = samples[min(first, last)][int(first > last)]
@@ -284,6 +324,11 @@ def codec(args, fps, timeline):
                         raise ValueError("background_effect_layer_overrun")
             for matrix in grade:
                 frame = cv2.transform(frame, matrix)
+            for dip in (timeline or {}).get("dips", []):
+                if dip["start"] <= index < dip["end"]:
+                    center = (dip["start"] + dip["end"]) // 2
+                    extent = center - dip["start"] if index < center else dip["end"] - center
+                    frame = cv2.convertScaleAbs(frame, alpha=abs(index-center)/extent)
             sink.stdin.write(memoryview(frame))
         try:
             yield write
@@ -416,7 +461,7 @@ def main() -> int:
     parser.add_argument("--audio")
     args = parser.parse_args()
     try:
-        print(json.dumps({"ok": True, "evidence": {**render(args), "kernel": 3}}, sort_keys=True))
+        print(json.dumps({"ok": True, "evidence": {**render(args), "kernel": 4}}, sort_keys=True))
         return 0
     except Exception as error:
         print(json.dumps({"ok": False, "error": str(error)}, sort_keys=True), file=sys.stderr)

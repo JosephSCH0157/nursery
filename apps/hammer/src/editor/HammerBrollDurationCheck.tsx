@@ -50,8 +50,16 @@ export function HammerBrollDurationCheck(props: {
       </button>
     </>}
     {original && seconds != null && props.editable && !clip.locked && <>
-      <label>Keep first seconds
-        <input type="number" min="0.001" max={seconds} step="0.001" value={trim}
+      {!clip.system_type && (["hold","loop"] as const).map(extension => {
+        const span = trim ? Number(trim) : duration;
+        return <button type="button" key={extension} disabled={!(span > seconds)}
+          onClick={() => props.commit(clip.clip_id, {startSec:clip.start_sec,endSec:clip.start_sec+span,
+            restore:{assetId:asset.asset_id,...original,extension}, label:extension === "hold" ? "Hold last frame" : "Loop footage"})}>
+          {extension === "hold" ? "Hold last frame" : "Loop footage"}{clip.footage_extension === extension ? " (selected)" : ""}
+        </button>;
+      })}
+      <label>Placement seconds
+        <input type="number" min="0.001" placeholder={String(duration)} step="0.001" value={trim}
           onChange={event => setTrim(event.currentTarget.value)} />
       </label>
       <button type="button" disabled={!(Number(trim)>0 && Number(trim)<=seconds)}
