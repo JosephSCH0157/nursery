@@ -7,12 +7,13 @@ import {strict as assert} from 'node:assert';
 const local=createRequire(new URL('../apps/nursery/node_modules/forge-r2-isolated/package.json',import.meta.url));
 const {Miniflare}=local('miniflare');
 const {tsImport}=createRequire(new URL('../apps/nursery/package.json',import.meta.url))('tsx/esm/api');
+const {coordinateCloud,cloudMediaUrl}=await tsImport('../packages/tongs/src/server/media-cloud.ts',import.meta.url);
 const {mediaTransfer,mediaPartBytes}=await tsImport('../packages/tongs/src/server/media-transfer.ts',import.meta.url);
 export async function isolatedR2(run){
  const secret=randomBytes(48).toString('hex'),scope='isolated',endpoint='https://media.invalid/transfer';
  const mf=new Miniflare({host:'127.0.0.1',modules:true,compatibilityDate:'2025-05-01',
    script:readFileSync('packages/tongs/src/server/media-r2.mjs','utf8'),r2Buckets:['MEDIA'],
-   bindings:{TONGS_KEY:secret,MEDIA_SCOPE:scope},outboundService:()=>new Response(null,{status:403})});
+   bindings:{FORGE_ORIGIN:'https://forge.invalid',TONGS_KEY:secret,MEDIA_SCOPE:scope},outboundService:()=>new Response(null,{status:403})});
  const counts={requests:0,sent:0,received:0};
  try{
   const transport=async(url,init)=>{
@@ -25,10 +26,10 @@ export async function isolatedR2(run){
    }
    return res;
   };
-  return await run({mediaTransfer,config:{secret,scope,endpoint,transport},counts});
+  return await run({browser:(u,o)=>mf.dispatchFetch(u,o),mediaTransfer,config:{secret,scope,endpoint,transport},counts});
  }finally{await mf.dispose();}
 }
-async function test({config,counts}){
+async function test({config,counts,browser}){
  const input=Buffer.alloc(mediaPartBytes+509,91);
  const digest=createHash('sha256').update(input).digest('hex');
  const operation=randomUUID(),actor=randomUUID(),id=randomUUID(),episode=randomUUID();
@@ -66,9 +67,34 @@ async function test({config,counts}){
  assert.deepEqual(Buffer.from(await new Response(slice).arrayBuffer()),input.subarray(mediaPartBytes-100,mediaPartBytes+50));
  const bad={...saved,headers:{authorization:saved.headers.authorization+'x'}};
  assert.equal((await config.transport(config.endpoint,bad)).status,401);
+ const headers={origin:'https://forge.invalid'};
+ Object.assign(process.env,{FORGE_MEDIA_ENDPOINT:config.endpoint,FORGE_MEDIA_KEY:config.secret,FORGE_MEDIA_SCOPE:config.scope});
+ const url=async()=> (await cloudMediaUrl({rpc:async()=>({data:g})},actor,media.workspace,episode,media.key,'video/mp4')).url;
+ const playback=await url();
+ assert.equal((await browser(playback,{headers:{origin:'https://bad.invalid'}})).status,403);
+ assert.equal((await browser(playback+'xyz',{headers})).status,401);
+ assert.equal((await browser(playback,{headers:{...headers,range:'bytes=0-1,2-4'}})).status,416);
+ const seek=await browser(playback,{headers:{...headers,range:'bytes=-10'}});
+ assert.equal(seek.status,206);
+ assert.equal(seek.headers.get('access-control-allow-origin'),headers.origin);
+ assert.deepEqual(Buffer.from(await seek.arrayBuffer()),input.subarray(-10));
+ assert.equal((await browser(await url(),{method:'HEAD',headers})).status,200);
  g.object_version='wrong';
  await assert.rejects(create().read(0,5,signal),/409/);
  await assert.rejects(create().read(0,input.length,signal));
+ const fresh=randomUUID();
+ const sample=Buffer.from('generated sample'),hash=createHash('sha256').update(sample).digest('hex');
+ g={...g,operation:fresh,id:randomUUID(),phase:'reserved',byte_count:sample.length,sha256:hash,part_receipts:{},object_version:undefined};
+ const step=control=>coordinateCloud({...config,transition,remoteDigest:true},actor,fresh,{...media,sha256:hash,bytes:sample.length},control,signal);
+ assert.equal((await step({action:'begin'})).offset,0);
+ const {ticket}=await step({action:'claim',offset:0,hash});
+ const send=b=>browser(config.endpoint,{method:'POST',headers:{...headers,authorization:'Bearer '+ticket,'content-length':String(b.length)},body:b});
+ assert.equal((await send(Buffer.alloc(sample.length))).status,422);
+ const {proof}=await (await send(sample)).json();
+ await assert.rejects(step({action:'ack',proof:proof+'x',offset:0}));
+ await step({action:'ack',proof,offset:0});
+ assert.equal(await step({action:'finish'}),null);
+ assert.equal(g.phase,'verified');
  console.log('R2 binding lost part, lost completion, readback, range, substitution',counts);
 }
 if(process.argv[1]?.endsWith('test-forge-r2.mjs'))await isolatedR2(test);

@@ -88,6 +88,7 @@ export async function verifyLongForm({sql,js,token,actor,otherActor,workspace,ep
  assert.equal(finishVideo().disposition,'committed');
  assert.throws(()=>finishVideo(),e=>/no rows/.test(String(e.stderr)));
  assert.equal(sql("select count(*) from tongs.assets where operation_id="+literal(successor)),'1');
+ svc("update tongs.workpiece_jobs set status='completed',completed_at=now(),lease_expires_at=null,progress_percent=100 where id="+literal(secondJob)+" and status='running' and runner_id='test' and attempt_count=1");
  console.log('VERIFIED fenced publication and unique master');
  const blob=Buffer.alloc(partSize+107,37);
  const hash=digest(blob),operation=randomUUID(),fingerprint=digest(operation);

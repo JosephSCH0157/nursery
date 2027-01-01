@@ -25,7 +25,7 @@ with rel as (
  has_function_privilege('authenticated',p.oid,'execute'),has_function_privilege('anon',p.oid,'execute'),
  has_function_privilege('service_role',p.oid,'execute'))
  from pg_proc p where p.pronamespace='tongs'::regnamespace and to_regclass('tongs.media_generations') is not null and p.proname in
- ('media_transition','_media_collision','_storage_capacity_usage','_supabase_capacity_usage','hammer_import_part','_hammer_check_transfer','hammer_picture_fence','_hammer_attempt_transition',
+ ('resolve_media_generation','media_transition','_media_collision','_storage_capacity_usage','_supabase_capacity_usage','hammer_import_part','_hammer_check_transfer','hammer_picture_fence','_hammer_attempt_transition',
   '_hammer_operation_transition','commit_hammer_fenced_master')
 )
 select encode(sha256(convert_to(coalesce(string_agg(v::text,chr(10) order by v::text collate "C"),''),'UTF8')),'hex') as successor from rows;

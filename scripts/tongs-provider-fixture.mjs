@@ -21,7 +21,10 @@ export async function verifyProvider({sql,js,token,actor,otherActor,workspace,ep
  const call=(action,more={},user=actor,operation=id)=>JSON.parse(service('select tongs.media_transition('+[user,operation,action,JSON.stringify({...data,...more})].map(q).join(',')+')'));
  const finish=()=>JSON.parse(access(actor,'select tongs.finalize_hammer_recording_import('+[id,sha256,bytes,'audio/wav'].map(q).join(',')+')'));
  deny(()=>call('reserve',{},otherActor),/Editor required|Denied/);
+ const resolve=(user=actor,k=key)=>JSON.parse(service('select coalesce(tongs.resolve_media_generation('+[user,workspace,episode,k].map(q).join(',')+"),'null'::jsonb)"));
  const held=call('reserve');
+ deny(()=>resolve(),/Unregistered/);
+ deny(()=>resolve(otherActor),/Denied/);
  assert.equal(call('reserve').id,held.id);
  assert.equal(usage().reserved_bytes,bytes);
  assert.equal(usage().used_bytes,before);
@@ -52,6 +55,8 @@ export async function verifyProvider({sql,js,token,actor,otherActor,workspace,ep
  deny(()=>call('read',{},otherActor),/Editor required|Denied/);
  assert.equal(finish().outcome,'committed');
  assert.equal(finish().outcome,'duplicate');
+ assert.equal(resolve().id,held.id);
+ assert.equal(resolve(actor,key+'.legacy'),null);
  assert.equal(usage().used_bytes,before+bytes);
  assert.equal(usage().reserved_bytes,0);
  const {isolatedR2}=await import('./test-forge-r2.mjs');
@@ -125,6 +130,7 @@ export async function verifyProvider({sql,js,token,actor,otherActor,workspace,ep
    assert.equal(finishVideo().disposition,'committed');
    assert.equal(sql('select count(*) from tongs.assets where operation_id='+q(renderId)),'1');
    assert.deepEqual(Buffer.from(await new Response(await video.read(0,body.length,signal)).arrayBuffer()),body);
+   assert.equal(resolve(actor,target).sha256,digest(body));
    console.log('R2_DB verified upload and cross-part read',JSON.stringify(counts));
  });
  console.log('VERIFIED private generation, capacity, replay, cancellation, stored proof and legacy registration');

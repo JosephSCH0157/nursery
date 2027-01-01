@@ -11,7 +11,7 @@ type Generation={id:string;operation:string;workpiece_id:string;byte_count:numbe
   scope:string;sha256:string;revision:string;phase:string;upload_id?:string;
   object_version?:string;part_receipts:Record<string,Receipt>};
 type Transition=(args:{p_actor:string;p_operation:string;p_action:string;p_data:Record<string,unknown>})=>Promise<Generation>;
-type Options={endpoint:string;secret:string;scope:string;transition:Transition;transport?:typeof fetch};
+type Options={endpoint:string;secret:string;scope:string;transition:Transition;transport?:typeof fetch;remoteDigest?:boolean};
 const hash=(data:Uint8Array)=>createHash("sha256").update(data).digest("hex");
 export const mediaPartBytes=8*1024**2;
 const check=(ok:unknown)=>{if(!ok)throw Error("Unverified media transfer.");};
@@ -88,6 +88,10 @@ export function mediaTransfer(options:Options,actor:string,operation:string,medi
    version=(await command(g,"complete",signal,Buffer.from(JSON.stringify(list)))).version;
   }
   if(!version)throw Error("Missing immutable version.");
+  if(options.remoteDigest){
+   const proof=await command(g,"digest",signal,undefined,{version});
+   check(proof.version===version&&proof.hash===media.sha256&&proof.bytes===media.bytes);
+  }else{
   const digest=createHash("sha256");
   for(let offset=0;offset<media.bytes;offset+=mediaPartBytes){
    const size=Math.min(mediaPartBytes,media.bytes-offset);
@@ -100,6 +104,7 @@ export function mediaTransfer(options:Options,actor:string,operation:string,medi
    check(n===size);
   }
   check(digest.digest("hex")===media.sha256);
+  }
   signal.throwIfAborted();
   const verified=await step("verify",{version});
   check(verified.phase==="verified"&&verified.object_version===version);

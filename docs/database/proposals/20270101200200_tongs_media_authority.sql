@@ -188,6 +188,34 @@ alter function tongs.media_transition(uuid,uuid,text,jsonb) owner to postgres;
 revoke all on function tongs.media_transition(uuid,uuid,text,jsonb) from public,anon,authenticated,service_role;
 grant execute on function tongs.media_transition(uuid,uuid,text,jsonb) to service_role;
 
+-- Called after the existing route's file-level authorization. Never sign a
+-- pending generation, a checkpoint or an unregistered object for playback.
+create function tongs.resolve_media_generation(p_actor uuid,p_workspace uuid,p_episode uuid,p_key text)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
+declare g tongs.media_generations%rowtype;
+begin
+ if auth.role() is distinct from 'service_role' or not coalesce(tongs.is_account_admitted(p_actor),false)
+  or not exists(select from tongs.workspaces w join tongs.episodes e on e.workspace_id=w.id
+   where w.id=p_workspace and e.id=p_episode and (w.created_by=p_actor or exists(
+    select from tongs.workspace_members m where m.workspace_id=w.id and m.user_id=p_actor
+      and m.role in ('owner','editor','admin','viewer'))))
+  or not coalesce(p_key like 'workpieces/'||p_episode||'/%',false) then raise exception 'Denied'; end if;
+ select * into g from tongs.media_generations where logical_key=p_key;
+ if not found then return null;end if;
+ if g.workspace_id<>p_workspace or g.workpiece_id<>p_episode or g.phase<>'verified' or not (
+  (g.purpose='import' and exists(select from tongs.hammer_recording_import_requests i where i.id=g.operation
+    and i.workspace_id=p_workspace and i.workpiece_id=p_episode and i.state='committed' and i.storage_key=p_key
+    and i.verified_media_bytes=g.byte_count and i.verified_media_hash=g.sha256))
+  or (g.purpose in ('video','asset','wave','proxy') and exists(select from tongs.assets a where
+    a.workspace_id=p_workspace and a.workpiece_id=p_episode and a.storage_key=p_key and a.bytes=g.byte_count
+    and a.content_hash=g.sha256 and a.storage_bucket='forge-workpieces')))
+ then raise exception 'Unregistered media';end if;
+ return to_jsonb(g)-'upload_id'-'claims'-'part_receipts';
+end$$;
+alter function tongs.resolve_media_generation(uuid,uuid,uuid,text) owner to postgres;
+revoke all on function tongs.resolve_media_generation(uuid,uuid,uuid,text) from public,anon,authenticated,service_role;
+grant execute on function tongs.resolve_media_generation(uuid,uuid,uuid,text) to service_role;
+
 create function tongs.hammer_import_part(p_id uuid,p_actor uuid,p_fingerprint text,p_lease uuid,
  p_action text,p_position bigint,p_handle text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
