@@ -4,7 +4,7 @@ export const guide = {
   creator: "Black Anvil Studios operates Podcaster’s Forge. I don’t have verified individual programming credits.",
   workflow: "Capture an idea in Bar-Stock, shape it in Hearth, record in Anvil, edit in Hammer and prepare delivery in Quench. Ledger helps you review the results.",
   comparison: "Hearth is where you develop and approve your script. Anvil is where you read it on the teleprompter and record your performance.",
-  profile: "Open Settings → Personal → About Me · Profile. Edit your display name there and save the change. Show branding is separate.",
+  profile: "Open Settings → Personal → My Account · Profile. Edit your display name there and save the change. Show branding is separate.",
   youtube: "On podcastersforge.com the platform owner can open Settings → Connections → YouTube · Channel access. Check the channel name, choose Remove from Forge and review any shared connections before confirming. Published videos stay on YouTube.",
   publish: "I can walk you through publishing, but I can’t publish for you. Open Quench to review the prepared media, destination and permissions before confirming a release.",
   rights: "I can’t access another customer’s recordings. Only work with assets you have permission to use in the selected workspace.",
@@ -27,7 +27,7 @@ export function knownAnswer(question: string): string | null {
   if (/re-?record|retake|another take|missing recording|recording.*(?:missing|gone|lost)|interrupted recording/.test(q))
     return "Keep Anvil open. Use the recovery action for an interrupted upload. Resolve pending saves or Keep decisions first. If the decision prompt disappeared, contact support before another take. For a failed folder copy, relink the folder in Hearth and retry local save. Check Choose recording in Hammer for retained takes. To record again, reopen Recording from the approved episode in Hearth.";
   if (/clear|delete|remove|archive/.test(q) && /episodes?|archive/.test(q))
-    return "Open Tongs → Library & storage. Archive Episode moves an episode out of active work. Review the Archive tab individually to restore or clear an archived episode. Clear Archived Episodes affects the entire archive, including anything else in it. Check what you want to keep before any permanent deletion.";
+    return "Open Tongs → Library & storage. Select the episodes you want and choose Archive selected. Under Archived Episodes, select only the ones you want to restore or delete. Check the names and retention choice before typing DELETE.";
   if (/display name|rename my (profile|account)|change my name/.test(q)) return guide.profile;
   if (/youtube/.test(q) && /disconnect|remove|unlink|revoke/.test(q)) return guide.youtube;
   if (/publish.*(?:for me|this|episode)|can you (?:upload|publish)/.test(q)) return guide.publish;

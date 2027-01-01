@@ -889,19 +889,6 @@ type HammerRecordingTruthCandidate = {
   source_kind?: string | null;
 };
 
-type HammerRecordingTruthRow = HammerRecordingTruthCandidate & {
-  workpiece_id: string | null;
-  completion_id: string | null;
-  capture_session_id: string | null;
-  media_path: string | null;
-  media_hash: string | null;
-  media_content_type: string | null;
-  media_bytes: number | null;
-  source_authority_id: string | null;
-  completion_evidence: Json | null;
-  completed_at: string | null;
-  kept_at: string | null;
-};
 
 type CanonicalMediaVerificationEvidence = {
   sha256: string;
@@ -2437,6 +2424,21 @@ export type WorkspaceSparkSummary = {
   linked_workpiece_id: string | null;
 };
 
+type EpisodeInventory = {
+  scripts:number; recordings:number; renders:number; exports:number; assets:number; other:number;
+  bytes:number|null; reusableBytes:number;
+};
+
+async function readInventoryPages<T>(read:(from:number,to:number)=>PromiseLike<{data:T[]|null;error:unknown}>) {
+  const rows:T[]=[];
+  for (;;) {
+    const {data,error} = await read(rows.length,rows.length+499);
+    if(error || !data) throw new HttpError(502,"db_read_failed","Unable to verify episode contents.");
+    rows.push(...data);
+    if(data.length<500) return rows;
+  }
+}
+
 export type WorkspaceEpisodeSummary = Pick<
   EpisodeRow,
   | "id"
@@ -2451,6 +2453,8 @@ export type WorkspaceEpisodeSummary = Pick<
   recorded: boolean;
   latest_kept_take: WorkpieceTakeReceipt | null;
   canonical_recording: WorkpieceCanonicalRecordingProjection | null;
+  inventory?: EpisodeInventory;
+  selection_unavailable?:boolean;
   recording_decision_status:
     | "none"
     | "completed_pending"
@@ -12266,6 +12270,11 @@ export class TongsCommitService {
     if (!token || !this.userClientFactory) throw new HttpError(401, "auth_required", "Sign in to select a recording.");
     await this.assertWorkspaceRoleFromAccessToken(workspaceId, "editor", token);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
+    const registered = new Set((await this.hammerCandidates([workpieceId]))
+      .filter(candidate => candidate.registered).map(candidate => candidate.row.keep_id));
+    if (selection && !registered.has(selection.keepId)) {
+      throw new HttpError(409, "recording_unavailable", "Choose a recording with a verified file.");
+    }
     const authority = this.userClientFactory(token).schema("tongs") as unknown as UntypedTongsSchemaClient;
     const result = await authority.rpc(selection ? "select_hammer_retained_take" : "list_hammer_retained_takes", {
       p_workspace_id: workspaceId, p_workpiece_id: workpieceId,
@@ -12277,6 +12286,11 @@ export class TongsCommitService {
     }
     if (selection && !["adopted", "already_current", "duplicate"].includes(String(result.data.outcome))) {
       throw new HttpError(409, "recording_changed", "The recording selection changed. Refresh the list and try again.");
+    }
+    if (!selection) {
+      if (!Array.isArray(result.data.takes)) throw new HttpError(503, "recordings_unavailable", "Refresh the recordings list.");
+      return { ...result.data, takes: result.data.takes.filter(take => isRecord(take)
+        && typeof take.keep_id === "string" && registered.has(take.keep_id)) };
     }
     return result.data;
   }
@@ -12300,6 +12314,9 @@ export class TongsCommitService {
         "auth_required",
         "Sign in is required to use a new take in Hammer.",
       );
+    }
+    if (!(await this.listLatestKeptTakeByWorkpieceIds([workpieceId])).has(workpieceId)) {
+      throw new HttpError(409, "recording_unavailable", "Choose a recording with a verified file.");
     }
     const authority = this.userClientFactory(options.userAccessToken).schema(
       "tongs",
@@ -13062,6 +13079,15 @@ export class TongsCommitService {
     return sha;
   }
 
+  private async checkHammerSelection(workspaceId:string,workpieceId:string) {
+    const selected = await this.supabase.schema("tongs").from("episodes")
+      .select("canonical_recording_id").eq("workspace_id",workspaceId).eq("id",workpieceId).single();
+    if (selected.error || !selected.data || (selected.data.canonical_recording_id ?
+      (await this.listCanonicalRecordingProjectionsByWorkpieceIds([workpieceId])).get(workpieceId)?.id !== selected.data.canonical_recording_id : !(await this.listLatestKeptTakeByWorkpieceIds([workpieceId])).has(workpieceId))) {
+      throw new HttpError(409,"recording_unverified","Check the saved take in Hammer, record another take or import a recording.");
+    }
+  }
+
   async openHammerAuthority(
     workspaceId: string,
     workpieceId: string,
@@ -13081,6 +13107,7 @@ export class TongsCommitService {
         "auth_required",
         "Sign in is required to open Hammer.",
       );
+    await this.checkHammerSelection(workspaceId,workpieceId);
     const authority = this.userClientFactory(options.userAccessToken).schema(
       "tongs",
     ) as unknown as UntypedTongsSchemaClient;
@@ -25201,83 +25228,88 @@ export class TongsCommitService {
     );
     await this.getWorkspaceOrThrow(workspaceId);
 
-    let query = this.supabase
-      .schema("tongs")
-      .from("episodes")
-      .select(
-        "id,workspace_id,label,created_at,updated_at,archived_at,archived_by,archive_reason",
-      )
-      .eq("workspace_id", workspaceId)
-      .is("deleted_at", null);
-
-    if (!options?.includeArchived) {
-      query = query.is("archived_at", null);
-    }
-
-    const { data, error } = await query
-      .order("updated_at", { ascending: false })
-      .limit(500);
-
-    if (error) {
-      throw new HttpError(
-        502,
-        "db_read_failed",
-        "Failed to list workspace episodes",
-        {
-          reason: error.message,
-        },
-      );
-    }
-
-    const rows = data ?? [];
-    const keptTakeByWorkpiece = await this.listLatestKeptTakeByWorkpieceIds(
-      rows.map((row) => row.id),
-    );
-    const canonicalByWorkpiece =
-      await this.listCanonicalRecordingProjectionsByWorkpieceIds(
-        rows.map((row) => row.id),
-      );
-    const decisionByWorkpiece = new Map<
-      string,
-      "completed_pending" | "kept" | "discarded"
-    >();
-    if (rows.length > 0) {
-      const events = await this.supabase
-        .schema("tongs")
-        .from("workpiece_events")
-        .select("workpiece_id,event_name,created_at")
-        .in(
-          "workpiece_id",
-          rows.map((row) => row.id),
-        )
-        .in("event_name", ["take_completed", "take_kept", "take_discarded"])
-        .order("created_at", { ascending: true });
-      if (events.error)
-        throw new HttpError(
-          502,
-          "db_read_failed",
-          "Failed to read recording decision state",
-          { reason: events.error.message },
-        );
-      for (const event of events.data ?? []) {
-        if (event.event_name === "take_completed")
-          decisionByWorkpiece.set(event.workpiece_id, "completed_pending");
-        else if (event.event_name === "take_kept")
-          decisionByWorkpiece.set(event.workpiece_id, "kept");
-        else if (event.event_name === "take_discarded")
-          decisionByWorkpiece.set(event.workpiece_id, "discarded");
+    const all: WorkspaceEpisodeSummary[] = [];
+    const seen = new Set<string>();
+    // Keep PostgREST IN lists below the URL limit, including large libraries.
+    for (let offset = 0; ; offset += 75) {
+      let query = this.supabase.schema("tongs").from("episodes")
+        .select("canonical_recording_id,id,workspace_id,label,created_at,updated_at,archived_at,archived_by,archive_reason")
+        .eq("workspace_id", workspaceId).is("deleted_at", null);
+      if (!options?.includeArchived) query = query.is("archived_at", null);
+      const { data: rows, error } = await query.order("id").range(offset, offset + 74);
+      if (error || !rows) throw new HttpError(502, "db_read_failed", "Could not load episodes.");
+      if (!rows.length) break;
+      const ids = rows.map(row => row.id);
+      if (ids.some(id => seen.has(id))) throw new HttpError(409, "inventory_changed", "Reload the library.");
+      ids.forEach(id => seen.add(id));
+      const [kept, selected, decisions, inventory] = await Promise.all([
+        this.listLatestKeptTakeByWorkpieceIds(ids),
+        this.listCanonicalRecordingProjectionsByWorkpieceIds(ids),
+        readInventoryPages((from, to) => this.supabase.schema("tongs").from("workpiece_events")
+          .select("workpiece_id,event_name,created_at,id,completion:payload->>completion_id")
+          .in("workpiece_id", ids).in("event_name", ["take_completed", "take_kept", "take_discarded"])
+          .order("created_at").order("id").range(from,to)),
+        options?.includeArchived ? this.episodeInventory(workspaceId,ids) : null,
+      ]);
+      const latest = new Map<string,WorkspaceEpisodeSummary["recording_decision_status"]>();
+      const pending = new Map<string,Set<string>>();
+      for (const event of decisions) {
+        const id = event.workpiece_id;
+        const open = pending.get(id) ?? new Set<string>();
+        const key = event.completion || "legacy";
+        if (event.event_name === "take_completed") open.add(key);
+        else open.delete(key);
+        pending.set(id,open);
+        latest.set(id,open.size ? "completed_pending" : event.event_name === "take_kept" ? "kept" : "discarded");
       }
+      for (const row of rows) {
+        all.push({...toWorkspaceEpisodeSummary(row as EpisodeRow,{
+          recorded: selected.has(row.id) || kept.has(row.id),
+          latest_kept_take: kept.get(row.id) ?? null,
+          canonical_recording: selected.get(row.id) ?? null,
+          recording_decision_status: latest.get(row.id) ?? "none",
+        }), selection_unavailable:Boolean(row.canonical_recording_id && !selected.has(row.id)), ...(inventory ? { inventory: inventory.get(row.id) } : {})});
+      }
+      if (rows.length < 75) break;
     }
+    await this.assertWorkspaceRoleFromAccessToken(workspaceId,"viewer",options?.userAccessToken);
+    return all.sort((a,b)=>b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id));
+  }
 
-    return rows.map((row) =>
-      toWorkspaceEpisodeSummary(row as EpisodeRow, {
-        recorded:
-          canonicalByWorkpiece.has(row.id) || keptTakeByWorkpiece.has(row.id),
-        latest_kept_take: keptTakeByWorkpiece.get(row.id) ?? null,
-        canonical_recording: canonicalByWorkpiece.get(row.id) ?? null,
-        recording_decision_status: decisionByWorkpiece.get(row.id) ?? "none",
-      }),
-    );
+  private async episodeInventory(workspaceId: string, ids:string[]) {
+    const [files, assets] = await Promise.all([
+      readInventoryPages((from,to)=>this.supabase.schema("tongs").from("workpiece_files")
+        .select("workpiece_id,path,bytes,storage_bucket,storage_key")
+        .in("workpiece_id",ids).order("workpiece_id").order("path").range(from,to)),
+      readInventoryPages((from,to)=>this.supabase.schema("tongs").from("assets")
+        .select("workpiece_id,path,bytes,storage_bucket,storage_key,metadata_json")
+        .eq("workspace_id",workspaceId).eq("status","ready").in("workpiece_id",ids).order("id").range(from,to)),
+    ]);
+    const result = new Map<string,EpisodeInventory>();
+    for (const id of ids) {
+      const objects = new Map<string,number>();
+      const reusable = new Set<string>();
+      const counts = { scripts:0, recordings:0, renders:0, exports:0, assets:0, other:0 };
+      let complete = true;
+      for(const row of [...files,...assets]) {
+        if(row.workpiece_id!==id) continue;
+        const key = JSON.stringify([row.storage_bucket,row.storage_key]);
+        if ("metadata_json" in row && this.isReusableAssetRow(row)) reusable.add(key);
+        if (!row.storage_key || !row.storage_bucket || !Number.isSafeInteger(row.bytes) || row.bytes<0
+          || (objects.has(key) && objects.get(key)!==row.bytes)) {complete=false;continue;}
+        if(objects.has(key)) continue;
+        objects.set(key,row.bytes);
+        if (row.path.split("/").includes(".emptyFolderPlaceholder")) continue;
+        const kind = "metadata_json" in row ? "assets" : /^scripts?\//i.test(row.path) ? "scripts"
+          : /^recordings?\//i.test(row.path) ? "recordings" : /(^|\/)renders?\//i.test(row.path) ? "renders"
+          : /(^|\/)exports?\//i.test(row.path) ? "exports" : "other";
+        counts[kind]++;
+      }
+      const total = [...objects.values()].reduce((n,b)=>n+b,0);
+      const retained = [...reusable].reduce((n,k)=>n+(objects.get(k)??0),0);
+      result.set(id,{...counts, bytes:complete && Number.isSafeInteger(total)?total:null, reusableBytes:retained});
+    }
+    return result;
   }
 
   private async resolveGenerationReference(
@@ -25591,7 +25623,7 @@ export class TongsCommitService {
     );
   }
 
-  private isReusableAssetRow(row: AssetRow): boolean {
+  private isReusableAssetRow(row: Pick<AssetRow,"metadata_json">): boolean {
     const metadata =
       row.metadata_json &&
       typeof row.metadata_json === "object" &&
@@ -25792,39 +25824,15 @@ export class TongsCommitService {
     const warnings: string[] = [];
     const nowIso = new Date().toISOString();
 
-    const { data: workpieceFileRows, error: workpieceFileRowsError } =
-      await this.supabase
-        .schema("tongs")
-        .from("workpiece_files")
-        .select("path,bytes,storage_bucket,storage_key")
-        .eq("workpiece_id", workpieceId);
-    if (workpieceFileRowsError) {
-      throw new HttpError(
-        502,
-        "db_read_failed",
-        "Failed to list workpiece files for deletion",
-        {
-          reason: workpieceFileRowsError.message,
-        },
-      );
-    }
-
-    const { data: assetRows, error: assetRowsError } = await this.supabase
-      .schema("tongs")
-      .from("assets")
-      .select("*")
-      .eq("workspace_id", input.workspace_id)
-      .eq("workpiece_id", workpieceId);
-    if (assetRowsError) {
-      throw new HttpError(
-        502,
-        "db_read_failed",
-        "Failed to list workpiece assets for deletion",
-        {
-          reason: assetRowsError.message,
-        },
-      );
-    }
+    // Check aliases across every registered page before retaining or deleting any object.
+    const [workpieceFileRows, assetRows] = await Promise.all([
+      readInventoryPages((from, to) => this.supabase.schema("tongs")
+        .from("workpiece_files").select("path,bytes,storage_bucket,storage_key")
+        .eq("workpiece_id", workpieceId).order("path").range(from, to)),
+      readInventoryPages((from, to) => this.supabase.schema("tongs")
+        .from("assets").select("*").eq("workspace_id", input.workspace_id)
+        .eq("workpiece_id", workpieceId).order("id").range(from, to)),
+    ]);
 
     const allAssets = assetRows ?? [];
     const retainedReusableAssets =
@@ -25836,6 +25844,11 @@ export class TongsCommitService {
         ? allAssets.filter((row) => !this.isReusableAssetRow(row))
         : allAssets;
 
+    if (retainedReusableAssets.some(kept => [...(workpieceFileRows??[]), ...assetsToDelete].some(removed =>
+      (kept.storage_bucket?.trim() || this.bucket)===(removed.storage_bucket?.trim() || this.bucket)
+      && (kept.storage_key?.trim() || buildStorageKey(workpieceId,kept.path))===(removed.storage_key?.trim() || buildStorageKey(workpieceId,removed.path))))) {
+      throw new HttpError(409,"retention_overlap","A reusable file is shared with this episode. Contact support before clearing it.");
+    }
     let retainedPerformanceStub = false;
     if (input.deletion_mode === "delete_keep_performance") {
       retainedPerformanceStub = await this.captureWorkpiecePerformanceRetention(
@@ -36875,46 +36888,47 @@ export class TongsCommitService {
     });
   }
 
+  private async hammerCandidates(workpieceIds: readonly string[]) {
+    const rows = await readInventoryPages((from,to)=>this.supabase.schema("tongs")
+      .from("current_workpiece_recorded_takes")
+      .select("workpiece_id,completion_id,keep_id,capture_session_id,media_path,media_hash,media_content_type,media_bytes,completion_evidence,completed_at,kept_at,source_kind,source_authority_id")
+      .in("workpiece_id",[...workpieceIds]).or("keep_id.not.is.null,source_kind.eq.hammer_import")
+      .order("kept_at",{ascending:false,nullsFirst:false}).order("completed_at",{ascending:false})
+      .order("source_authority_id",{ascending:false}).range(from,to));
+    const files = rows.length ? await readInventoryPages((from,to)=>this.supabase.schema("tongs").from("workpiece_files")
+      .select("workpiece_id,path,bytes,hash_algo,hash_value,storage_bucket,storage_key")
+      .in("workpiece_id",[...workpieceIds]).order("workpiece_id").order("path").range(from,to)) : [];
+    return rows.map(row => {
+      const file = files.find(f => f.workpiece_id === row.workpiece_id && f.path === row.media_path);
+      const registered = Boolean(file && positiveSafeInteger(file.bytes) && file.bytes === row.media_bytes
+        && file.hash_algo === "sha256" && /^[a-f0-9]{64}$/i.test(file.hash_value)
+        && file.hash_value.toLowerCase() === row.media_hash?.toLowerCase()
+        && file.storage_bucket === this.bucket && file.storage_key === buildStorageKey(file.workpiece_id, file.path)
+        && (row.kept_at || row.completed_at) && row.media_path && isEligibleHammerRecordingTruthCandidate(row));
+      return { row, registered };
+    });
+  }
+
   private async listLatestKeptTakeByWorkpieceIds(
     workpieceIds: readonly string[],
   ): Promise<Map<string, WorkpieceTakeReceipt>> {
     const next = new Map<string, WorkpieceTakeReceipt>();
     if (!workpieceIds.length) return next;
 
-    const { data, error } = await (
-      this.supabase.schema("tongs") as unknown as UntypedTongsSchemaClient
-    )
-      .from("current_workpiece_recorded_takes")
-      .select(
-        "workpiece_id,completion_id,keep_id,capture_session_id,media_path,media_hash,media_content_type,media_bytes,completion_evidence,completed_at,kept_at,source_kind,source_authority_id",
-      )
-      .in("workpiece_id", [...workpieceIds])
-      .or("keep_id.not.is.null,source_kind.eq.hammer_import")
-      .order("completed_at", { ascending: false });
-
-    if (error) {
-      const missing =
-        error.code === "PGRST205" ||
-        /current_workpiece_recorded_takes/i.test(error.message);
-      throw new HttpError(
-        missing ? 503 : 502,
-        missing
-          ? "anvil_recording_authority_migration_required"
-          : "db_read_failed",
-        missing
-          ? "Anvil recording authority is unavailable; migration 20260713210000 is required."
-          : "Failed to list canonical recorded takes",
-        {
-          reason: error.message,
-        },
-      );
+    if (workpieceIds.length > 75) {
+      for (let start = 0; start < workpieceIds.length; start += 75) {
+        const batch = await this.listLatestKeptTakeByWorkpieceIds(workpieceIds.slice(start, start + 75));
+        for (const [id, receipt] of batch) next.set(id, receipt);
+      }
+      return next;
     }
 
-    const rows = Array.isArray(data) ? (data as HammerRecordingTruthRow[]) : [];
-    for (const row of rows) {
-      if (!row.workpiece_id) continue;
-      if (next.has(row.workpiece_id)) continue;
-      if (!isEligibleHammerRecordingTruthCandidate(row)) continue;
+    const checked = new Set<string>();
+    for (const {row, registered} of await this.hammerCandidates(workpieceIds)) {
+      if (!row.workpiece_id || checked.has(row.workpiece_id)) continue;
+      // The automatic path must never substitute an older take for the newest.
+      checked.add(row.workpiece_id);
+      if (!registered) continue;
       const receiptCreatedAt = row.kept_at ?? row.completed_at;
       if (!receiptCreatedAt || !row.media_path) continue;
       const evidence = isRecord(row.completion_evidence)
@@ -37104,7 +37118,7 @@ export class TongsCommitService {
     const episodePointers = await this.supabase
       .schema("tongs")
       .from("episodes")
-      .select("id,canonical_recording_id")
+      .select("id,workspace_id,canonical_recording_id")
       .in("id", [...workpieceIds]);
     if (episodePointers.error) {
       throw new HttpError(
@@ -37129,7 +37143,7 @@ export class TongsCommitService {
       .schema("tongs")
       .from("canonical_recordings")
       .select(
-        "id,workpiece_id,status,media_id,media_path,media_content_type,media_bytes,media_duration_ms,sealed_at",
+        "id,workspace_id,workpiece_id,status,source_kind,source_authority_id,media_signature,media_id,media_path,media_content_type,media_bytes,media_duration_ms,sealed_at",
       )
       .in("id", canonicalIds);
     if (error) {
@@ -37142,7 +37156,30 @@ export class TongsCommitService {
         },
       );
     }
+    const files = await readInventoryPages((from,to)=>this.supabase.schema("tongs").from("workpiece_files")
+      .select("workpiece_id,path,bytes,hash_algo,hash_value,storage_bucket,storage_key")
+      .in("workpiece_id",[...workpieceIds]).order("workpiece_id").order("path").range(from,to));
+    const evidence = await readInventoryPages((from,to)=>this.supabase.schema("tongs").from("current_workpiece_recorded_takes")
+      .select("workspace_id,workpiece_id,source_kind,source_authority_id,keep_id,media_hash,media_bytes,media_path")
+      .in("workpiece_id",[...workpieceIds]).order("workpiece_id").order("source_authority_id").range(from,to));
     for (const row of data ?? []) {
+      if (!episodePointers.data?.some(ep=>ep.id===row.workpiece_id && ep.workspace_id===row.workspace_id)) continue;
+      const file = files.find(item=>item.workpiece_id===row.workpiece_id && item.path===row.media_path);
+      if (!file || file.storage_bucket!==this.bucket || file.storage_key!==buildStorageKey(row.workpiece_id,row.media_path)
+        || !positiveSafeInteger(file.bytes) || row.media_bytes!==file.bytes || file.hash_algo!=="sha256"
+        || !/^[a-f0-9]{64}$/i.test(file.hash_value) || !["draft","sealed"].includes(row.status)) continue;
+      const digest = file.hash_value.toLowerCase();
+      if (row.media_signature === null && (row.status !== "sealed" || !row.sealed_at
+        || (row.source_kind !== null && row.source_kind !== "hammer_import"))) continue;
+      if (row.media_signature!==null && row.media_signature.toLowerCase().replace(/^sha256:/,"")!==digest) continue;
+      if (row.source_kind===null) {
+        // Pre-receipt sealed originals are still readable through the registered file.
+        if (row.status!=="sealed" || !row.sealed_at || row.source_authority_id!==null) continue;
+      } else if (!row.source_authority_id || (row.source_kind==="anvil_capture" && row.media_id!=="anvil-completion:"+row.source_authority_id)
+        || !evidence.some(take=>take.workspace_id===row.workspace_id
+        && take.workpiece_id===row.workpiece_id && take.source_kind===row.source_kind
+        && take.source_authority_id===row.source_authority_id && (take.keep_id || take.source_kind==="hammer_import")
+        && take.media_path===row.media_path && take.media_bytes===file.bytes && take.media_hash?.toLowerCase()===digest)) continue;
       const mediaPath = row.media_path?.trim() ?? "";
       if (!row.workpiece_id || !mediaPath || !row.media_id) continue;
       if (canonicalIdByWorkpiece.get(row.workpiece_id) !== row.id) continue;

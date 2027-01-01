@@ -60,7 +60,7 @@ test("owner acceptance questions resolve to useful guidance or a precise boundar
     /Settings.*exact activity/,
     /Hammer.*can’t verify/,
     /Personal/,
-    /About Me/,
+    /My Account/,
     /Remove from Forge/,
     /can’t publish/,
     /publish this episode/,
@@ -334,8 +334,8 @@ test("unseen requests traverse retrieval, free generation, validation and settle
     ],
     [
       "Could I clear ten old episodes?",
-      ["ALL archived"],
-      "In Tongs, review the Archive individually. Clearing the archive affects all archived episodes.",
+      ["Archive selected"],
+      "In Tongs, archive selected episodes. Review the names before deleting them.",
     ],
     [
       "Do optional images block readiness if I change the script?",
@@ -529,7 +529,7 @@ test("a related citation never proves success, personal attribution or a disable
     ["YouTube upload queued", "queued upload", "Your queued upload went live."],
     ["Stock image provider Hearth", "image map", "Hearth has a licensed stock image provider."],
     ["Who created the Forge?", "Black Anvil Studios", "Black Anvil Studios was founded by Pat Example."],
-    ["Could I clear old episodes?", "ALL archived", "Clear every archived episode."],
+    ["Could I clear old episodes?", "Archive selected", "Clear every archived episode."],
   ]) {
     const { run, gate, ledger, response } = fixture();
     let source = -1;
@@ -1082,9 +1082,9 @@ test("each output safety rule returns a fixed content-free diagnostic", async ()
 
 test("a profile heading is not a file URI, and real URI schemes remain blocked", async () => {
   const { response } = fixture();
-  const settings = index.facts.find((fact) => fact.text.includes("About Me for personal profile"));
+  const settings = index.facts.find((fact) => fact.text.includes("My Account for personal profile"));
   assert.ok(settings);
-  const heading = "Personal profile: check About Me in Settings.";
+  const heading = "Personal profile: check My Account in Settings.";
   assert.equal(validatedText(await response(heading, [0]).json(), [settings]), heading);
   for (const scheme of ["file:", "DATA:", "mailto:", "java\u200bscript:"]) {
     const data = await response("Settings. " + scheme + "example", [0]).json();
@@ -1508,7 +1508,7 @@ test("every compiled contract can support a concrete claim and fails with unrela
     milestones: "Look for the Production Dashboard.",
     guidance: "Henry explains the workflow.",
     funding: "Henry AI is funded by Forge.",
-    profile: "Look for About Me in Settings.",
+    profile: "Look for My Account in Settings.",
     publishing: "Review workspace permission in Quench.",
     analytics: "Review your own activity in Ledger.",
     scrolling: "Anvil supports Timed scrolling.",
@@ -1867,10 +1867,10 @@ test("speech acts, examples and presentation survive retrieval, validation and o
       "Transaction history",
     ],
     [
-      "Check About Me in Settings.",
+      "Check My Account in Settings.",
       undefined,
       "Where can I see my personal profile?",
-      "About Me for personal profile",
+      "My Account for personal profile",
     ],
     [
       "Here are 2 quick steps:\n1. Draft your script in Hearth.\n2. Record a take in Anvil.",

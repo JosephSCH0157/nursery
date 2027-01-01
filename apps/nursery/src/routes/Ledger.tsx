@@ -248,7 +248,8 @@ function LedgerView({ view, shell }: { view: string | null; shell: AppShellConte
 
       const { data: episodeData, error: episodeError } = await tongsSupabase
         .from("episodes")
-        .select("id, title")
+        .select("id, title:label")
+        .eq("workspace_id",workspaceId)
         .in("id", workpieceIds)
         .returns<EpisodeRow[]>();
 
@@ -258,7 +259,7 @@ function LedgerView({ view, shell }: { view: string | null; shell: AppShellConte
       } else {
         const titles: Record<string, string> = {};
         for (const row of episodeData ?? []) {
-          titles[row.id] = row.title?.trim() || `Episode ${row.id.slice(0, 8)}`;
+          titles[row.id] = row.title?.trim() || "Untitled episode";
         }
         setEpisodeTitles(titles);
       }
@@ -387,7 +388,7 @@ function LedgerView({ view, shell }: { view: string | null; shell: AppShellConte
           <ul className="ledger-route__episode-list">
             {topEpisodes.map(([workpieceId, credits]) => (
               <li key={workpieceId} className="ledger-route__episode-row">
-                <span>{episodeTitles[workpieceId] ?? `Episode ${workpieceId.slice(0, 8)}`}</span>
+                <span>{episodeTitles[workpieceId] ?? "Untitled episode"}</span>
                 <strong>{formatCredits(credits)}</strong>
               </li>
             ))}

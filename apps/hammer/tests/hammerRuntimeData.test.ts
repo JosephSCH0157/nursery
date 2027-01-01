@@ -266,6 +266,7 @@ test("canonical media remains authoritative when a different candidate is also p
     recorded: true,
     canonical_recording: FLORIDA_CANONICAL,
     latest_kept_take: {
+      keep_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
       completion_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
       event_id: null,
       created_at: "2026-08-18T12:00:00Z",
@@ -311,4 +312,13 @@ test("readHammerStoredActiveWorkspaceId prefers Hammer-owned workspace cache bef
   } finally {
     globalThis.window = previousWindow;
   }
+});
+
+test("A completion, discard, failed source or absent media alone never opens an edit",()=>{
+  assert.equal(extractHammerWorkpieceRecordingTruth({latest_kept_take:{completion_id:"unkept",file_path:"test.wav",bytes:37}}).hasRecording,false);
+  for(const canonical_recording of [null,{}, {...FLORIDA_CANONICAL,status:"failed"},{...FLORIDA_CANONICAL,media_bytes:0}]) {
+    const truth=extractHammerWorkpieceRecordingTruth({recorded:true,canonical_recording,latest_kept_take:{},recording_decision_status:"discarded"});
+    assert.equal(truth.hasRecording,false);
+  }
+  assert.equal(extractHammerWorkpieceRecordingTruth({canonical_recording:FLORIDA_CANONICAL,recording_decision_status:"discarded"}).hasCanonicalRecording,true);
 });

@@ -603,3 +603,19 @@
     justify-content: flex-start;
   }
 }
+
+.episode-library { display:grid;gap:1rem;min-width:0;overflow-wrap:anywhere }
+.episode-library fieldset {border:0;padding:0;margin:0;min-width:0}
+.library-tools,.library-row,.library-capacity { display:flex;align-items:center;gap:.85rem;flex-wrap:wrap }
+.library-capacity>div,.library-row>div {flex:1 1 19rem;min-width:0}
+.library-capacity,.library-review {background:#201d1a;border:1px solid #71543b;padding:1rem;border-radius:12px}
+.library-review ul {max-height:12rem;overflow:auto}
+.library-row {border-top:1px solid #ffffff30;padding:.75rem 0}
+.library-row small,.library-tools label {display:grid;gap:.25rem;line-height:1.6}
+.episode-library :is(select,input:not([type=checkbox]),button),.tongs-storage summary {max-width:100%;min-height:40px;border-radius:.45rem;background:#201e1d;color:#fff5e4;border:1px solid #967758;padding:.5rem .75rem}
+.episode-library button[aria-pressed=true] {background:#f8b867;color:#21180f}
+.episode-library button:disabled {opacity:.55}
+.episode-library input[type=checkbox] {width:1.35rem;height:1.35rem;accent-color:#f8b867}
+.tongs-storage summary {cursor:pointer}
+.tongs-storage a {color:#ffcb8c}
+#episode-inspection {scroll-margin-top:6rem}

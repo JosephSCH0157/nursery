@@ -10,6 +10,7 @@ import type { Session as SupabaseSession } from "@supabase/supabase-js";
 import type { Workspace } from "@barstock/lib/tongs-api";
 import { supabase } from "../lib/supabase";
 import { createWorkspace } from "../lib/workspaces/createWorkspace";
+import { ForgeSearch } from "./ForgeSearch";
 import { ForgeNav } from "../nav/ForgeNav";
 import { FORGE_NAV_ACTION_AI_CONTROLS, forgeNavTree, type ForgeNavSection } from "../nav/forgeNavTree";
 import {
@@ -1014,6 +1015,7 @@ export default function AppShell() {
           <Link to={homeHref} className="appshell-brand-link">
             Podcasters Forge
           </Link>
+          {session && <ForgeSearch key={session.user.id+selectedWorkspaceId} user={session.user.id}/>}
           <div id="workspace-management" className="appshell-workspace-group">
             <span className="appshell-workspace-label">Workspace</span>
             <div className="appshell-workspace-stack">
@@ -1238,7 +1240,7 @@ export default function AppShell() {
             <h3 className="appshell-modal-title">Create workspace</h3>
             <div className="appshell-modal-body">
               <div className="appshell-modal-kicker">
-                This creates an ID-only workspace container.
+                Create a workspace, then choose a name you recognize.
               </div>
               {createError && (
                 <div className="appshell-modal-error">{createError}</div>

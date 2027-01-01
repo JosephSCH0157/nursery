@@ -27,6 +27,7 @@ type HammerWorkspaceEpisodeRow = {
   updated_at: string | null;
   archived_at: string | null;
   recorded: boolean;
+  selection_unavailable?:boolean;
   latest_kept_take: unknown | null;
   canonical_recording: unknown | null;
   recording_decision_status: "none" | "completed_pending" | "kept" | "discarded";
@@ -291,10 +292,11 @@ async function listHammerWorkspaceEpisodes(workspaceId: string): Promise<HammerW
       return {
         id,
         workspace_id: workspaceIdValue,
-        label: readString(row?.label) ?? "Untitled workpiece",
+        label: readString(row?.label) ?? "Untitled episode",
         created_at: readString(row?.created_at),
         updated_at: readString(row?.updated_at),
         archived_at: readString(row?.archived_at),
+        selection_unavailable:row?.selection_unavailable===true,
         recorded: row?.recorded === true,
         latest_kept_take: (row?.latest_kept_take as unknown) ?? null,
         canonical_recording: (row?.canonical_recording as unknown) ?? null,
@@ -372,7 +374,8 @@ export function extractHammerWorkpieceRecordingTruth(
   const truth = readJsonRecord(value);
   const canonicalRow = readJsonRecord(truth?.canonical_recording);
   const canonicalMediaPath = readString(canonicalRow?.media_path);
-  const canonicalRecording = canonicalRow && canonicalMediaPath
+  const canonicalRecording = canonicalRow && canonicalMediaPath && readString(canonicalRow.id) && readString(canonicalRow.media_id)
+    && ["draft","sealed"].includes(String(canonicalRow.status)) && (readFiniteNumber(canonicalRow.media_bytes) ?? 0) > 0
     ? {
       id: readString(canonicalRow.id) ?? "",
       status: readString(canonicalRow.status) ?? "unknown",
@@ -385,9 +388,10 @@ export function extractHammerWorkpieceRecordingTruth(
     }
     : null;
   const latestKeptTake = readJsonRecord(truth?.latest_kept_take);
-  const keptTake = latestKeptTake
+  const keptTake = latestKeptTake && readString(latestKeptTake.file_path) && (readFiniteNumber(latestKeptTake.bytes) ?? 0) > 0
+    && (readString(latestKeptTake.keep_id) || (!latestKeptTake.source_kind && readFiniteNumber(latestKeptTake.event_id)) || (latestKeptTake.source_kind === "hammer_import" && readString(latestKeptTake.source_authority_id)))
     ? {
-      completionId: readString(latestKeptTake.completion_id),
+      completionId: readString(latestKeptTake.completion_id) ?? readString(latestKeptTake.source_authority_id),
       eventId: readFiniteNumber(latestKeptTake.event_id),
       createdAt: readString(latestKeptTake.created_at),
       filePath: readString(latestKeptTake.file_path),
@@ -400,7 +404,7 @@ export function extractHammerWorkpieceRecordingTruth(
     }
     : null;
   return {
-    hasRecording: truth?.recorded === true || Boolean(canonicalRecording) || Boolean(keptTake),
+    hasRecording: Boolean(canonicalRecording) || Boolean(keptTake),
     hasCanonicalRecording: Boolean(canonicalRecording),
     hasKeptTake: Boolean(keptTake),
     canonicalRecording,
@@ -693,8 +697,8 @@ export async function loadHammerWorkspaceProjects(
         createdAt: episode.created_at,
         updatedAt: episode.updated_at,
         archivedAt: episode.archived_at,
-        isEditReady: editReadiness.isEditReady,
-        readiness: buildRuntimeReadiness({
+        isEditReady: !episode.selection_unavailable && editReadiness.isEditReady && recordingTruth.hasRecording,
+        readiness: episode.selection_unavailable ? {statusLabel:"Check source",tone:"blocked" as const,indicators:["Select a verified recording before editing"]} : buildRuntimeReadiness({
           editReadyReasons: editReadiness.editReadyReasons,
           prepStatus,
           editInstructionCount,

@@ -873,7 +873,7 @@ export default function TongsCalendar() {
     const ids = eventAssignmentIdsByEventId[eventId] ?? [];
     if (ids.length === 0) return null;
 
-    const labels = ids.map((id) => episodeLabelById.get(id) ?? id.slice(0, 8));
+    const labels = ids.map((id) => episodeLabelById.get(id) ?? "Untitled episode");
     if (labels.length <= 2) {
       return labels.join(", ");
     }
@@ -1044,7 +1044,7 @@ export default function TongsCalendar() {
                   </div>
                   {event.sessionId ? (
                     <div className="tongs-calendar__event-meta-line">
-                      Session: {sessionTitleById.get(event.sessionId) ?? event.sessionId.slice(0, 8)}
+                      Session: {sessionTitleById.get(event.sessionId) ?? "Recording session"}
                     </div>
                   ) : null}
                   {episodeSummary ? (
@@ -1089,7 +1089,7 @@ export default function TongsCalendar() {
                           ) : null}
                           {event.sessionId ? (
                             <div className="tongs-calendar__event-meta-line">
-                              Session: {sessionTitleById.get(event.sessionId) ?? event.sessionId.slice(0, 8)}
+                              Session: {sessionTitleById.get(event.sessionId) ?? "Recording session"}
                             </div>
                           ) : null}
                           {episodeSummary ? (
@@ -1178,7 +1178,7 @@ export default function TongsCalendar() {
                         ) : null}
                         {event.sessionId ? (
                           <span className="tongs-calendar__agenda-row-meta">
-                            Session: {sessionTitleById.get(event.sessionId) ?? event.sessionId.slice(0, 8)}
+                            Session: {sessionTitleById.get(event.sessionId) ?? "Recording session"}
                           </span>
                         ) : null}
                         <span className="tongs-calendar__agenda-row-meta">
@@ -1209,7 +1209,7 @@ export default function TongsCalendar() {
                     ) : null}
                     {event.sessionId ? (
                       <div className="tongs-calendar__events-row-meta">
-                        Session: {sessionTitleById.get(event.sessionId) ?? event.sessionId.slice(0, 8)}
+                        Session: {sessionTitleById.get(event.sessionId) ?? "Recording session"}
                       </div>
                     ) : null}
                     {episodeSummary ? (

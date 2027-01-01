@@ -598,7 +598,7 @@ export default function SettingsOrg() {
               <div><strong>Name:</strong> {activeOrg.org_name}</div>
               <div><strong>Your role:</strong> {actingOrgRoleLabel}</div>
               <div><strong>Created:</strong> {formatDate(activeOrg.created_at)}</div>
-              <div><strong>Org ID:</strong> {activeOrg.org_id}</div>
+
             </div>
           ) : null}
 

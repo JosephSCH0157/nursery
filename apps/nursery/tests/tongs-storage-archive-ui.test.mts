@@ -11,17 +11,20 @@ function readWorkspaceFile(relativePath: string): string {
 }
 
 test("Tongs storage exposes archive review flow and archive-first delete guidance", () => {
-  const source = readWorkspaceFile("../src/routes/TongsStorage.tsx");
+  const source = readWorkspaceFile("../src/routes/EpisodeLibrary.tsx")+readWorkspaceFile("../src/routes/episodeInventory.ts");
 
   assert.match(source, /Archived Episodes/);
-  assert.match(source, /Archive removes this episode from active lanes/);
+  assert.match(source, /Archive removes these episodes from active lists/);
   assert.match(source, /Restore to active/);
-  assert.match(source, /Archive this episode before deleting it\./);
-  assert.match(source, /Clear archived episode/);
-  assert.match(source, /Clear All Archived Episodes/);
+  assert.match(source, /Archive before deleting\./);
+  assert.match(source, /Delete selected/);
+  assert.match(source, /Select all matching/);
   assert.match(source, /archive_reason\?\.startsWith\("deleted:"\)/);
-  assert.match(source, /Reclaimed ~\$\{formatBytes\(totalBytesReclaimed\)/);
-  assert.match(source, /onKeyDown=\{\(event\) => \{/);
+  assert.match(source, /Estimated recoverable storage/);
+  assert.match(source, /confirm !== "DELETE"/);
+  assert.match(source, /current\.archived_at !== row\.archived_at/);
+  assert.match(source, /result\.workpiece_id !== row\.id/);
+  assert.match(source, /refresh\(\)/);
   assert.doesNotMatch(source, /Archive Episode \(Coming soon\)/);
 });
 

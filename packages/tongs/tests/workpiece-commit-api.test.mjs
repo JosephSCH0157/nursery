@@ -28,6 +28,7 @@ function hammerOpenRetryFixture(errors) {
     },
   };
   const service = new TongsCommitService({}, "forge-workpieces", null, () => ({ schema: () => authority }));
+  service.checkHammerSelection = async (ws,id) => {assert.equal(ws,workspaceId);assert.equal(id,workpieceId);};
   service.getWorkspaceOrThrow = async () => ({ id: workspaceId });
   service.assertWorkpieceInWorkspace = async () => undefined;
   service.assertWorkspaceRoleFromAccessToken = async () => undefined;
@@ -481,6 +482,7 @@ test("future canonical creation projects the server-verified completion duration
       updated_at: "2026-11-09T00:00:00.000Z", created_at: "2026-11-09T00:00:00.000Z",
       archived_at: null, archived_by: null, archive_reason: null,
     }],
+    files:[{workpiece_id:workpieceId,path:"recordings/future.webm",bytes:4096,hash_algo:"sha256",hash_value:sha,storage_bucket:"forge-workpieces",storage_key:`workpieces/${workpieceId}/recordings/future.webm`}],
     recordedRows: [{
       workpiece_id: workpieceId,
       completion_id: completionId,
@@ -565,6 +567,7 @@ test("future imported canonical creation preserves the committed import hash", a
       updated_at: "2026-11-09T00:00:00.000Z", created_at: "2026-11-09T00:00:00.000Z",
       archived_at: null, archived_by: null, archive_reason: null,
     }],
+    files:[{workpiece_id:workpieceId,path:"recordings/future.webm",bytes:4096,hash_algo:"sha256",hash_value:sha,storage_bucket:"forge-workpieces",storage_key:`workpieces/${workpieceId}/recordings/future.webm`}],
     recordedRows: [{
       workpiece_id: workpieceId,
       completion_id: completionId,
@@ -3700,6 +3703,7 @@ function createRoleGateSupabase({ userId, workspaceId, workspaceOwnerId, memberR
 function createReadyQueueSupabase({
   episodes = [],
   files = [],
+  assets = [],
   readyMeta = [],
   queueState = [],
   events = [],
@@ -3739,6 +3743,18 @@ function createReadyQueueSupabase({
       assert.equal(schemaName, "tongs");
       return {
         from(tableName) {
+          const paged=(rows)=>{
+            const result={
+              select(){return result;},
+              in(field,values){rows=rows.filter(r=>values.includes(r[field]));return result;},
+              eq(field,value){rows=rows.filter(r=>r[field]===value);return result;},
+              or(filters){assert.equal(filters,"keep_id.not.is.null,source_kind.eq.hammer_import");rows=rows.filter(r=>r.keep_id||r.source_kind==="hammer_import");return result;},
+              order(){return result;},
+              range(lo,hi){return Promise.resolve({data:rows.slice(lo,hi+1),error:null});},
+            };return result;
+          };
+          if(tableName==="assets") return paged(assets);
+          if(tableName==="current_workpiece_recorded_takes")return paged(recordedRows);
           if (tableName === "episodes") {
             return {
               select() {
@@ -3754,6 +3770,7 @@ function createReadyQueueSupabase({
                   archive_reason: row.archive_reason ?? null,
                 }));
                 const buildOrderChain = (rows) => ({
+                  async range(lo,hi){return {data:mapEpisodeRows(rows.slice(lo,hi+1)),error:null};},
                   order(nextOrderField, nextOptions) {
                     return buildOrderChain(
                       sortRows(rows, nextOrderField, nextOptions?.ascending ?? true),
@@ -3797,7 +3814,7 @@ function createReadyQueueSupabase({
                       data: episodes
                         .filter((row) => matchesFilters(row, filters) && idSet.has(row.id))
                         .map((row) => ({
-                          id: row.id,
+                          id: row.id, workspace_id:row.workspace_id,
                           canonical_recording_id: canonicalRows.find(
                             (canonical) => canonical.workpiece_id === row.id,
                           )?.id ?? null,
@@ -3861,7 +3878,8 @@ function createReadyQueueSupabase({
 
           if (tableName === "workpiece_files") {
             return {
-              select() {
+              select(cols) {
+                if(cols?.includes("storage_key"))return paged(state.fileRows);
                 let workpieceFilter = null;
                 const withWorkpieceFilter = {
                   async in(innerField, innerValues) {
@@ -4094,7 +4112,8 @@ function createReadyQueueSupabase({
                   },
                 };
               },
-              select() {
+              select(cols) {
+                if(cols?.includes("completion:"))return paged(events.map(row=>({...row,completion:row.payload?.completion_id})));
                 let workpieceFilter = null;
                 let eventNameFilter = null;
                 let ordered = events.slice();
@@ -4139,36 +4158,6 @@ function createReadyQueueSupabase({
                     assert.equal(field, "workpiece_id");
                     workpieceFilter = new Set(values);
                     return buildEventFilterChain();
-                  },
-                };
-              },
-            };
-          }
-
-          if (tableName === "current_workpiece_recorded_takes") {
-            return {
-              select() {
-                return {
-                  in(field, values) {
-                    assert.equal(field, "workpiece_id");
-                    const idSet = new Set(values);
-                    return {
-                      or(filters) {
-                        assert.equal(filters, "keep_id.not.is.null,source_kind.eq.hammer_import");
-                        return {
-                          async order(orderField, options) {
-                            assert.equal(orderField, "completed_at");
-                            return {
-                              data: sortRows(recordedRows.filter((row) => (
-                                idSet.has(row.workpiece_id)
-                                && (Boolean(row.keep_id) || row.source_kind === "hammer_import")
-                              )), "completed_at", options?.ascending ?? true),
-                              error: null,
-                            };
-                          },
-                        };
-                      },
-                    };
                   },
                 };
               },
@@ -8067,7 +8056,9 @@ test("TongsCommitService.listWorkspaceEpisodes returns workspace-scoped summarie
         archive_reason: null,
       },
     ],
+    files:[{workpiece_id:"11111111-1111-4111-8111-111111111111",path:"recordings/legacy-sealed.webm",bytes:4096,hash_algo:"sha256",hash_value:"a".repeat(64),storage_bucket:"forge-workpieces",storage_key:"workpieces/11111111-1111-4111-8111-111111111111/recordings/legacy-sealed.webm"}],
     canonicalRows: [{
+      workspace_id:workspaceId,source_kind:null,source_authority_id:null,media_signature:null,
       id: "44444444-4444-4444-8444-444444444444",
       workpiece_id: "11111111-1111-4111-8111-111111111111",
       status: "sealed",
@@ -10858,6 +10849,84 @@ test("TongsCommitService.listWorkspaceStorage returns nested canonical cloud nod
   assert.equal(result.nodes[1]?.bytes, 8192);
 });
 
+test("Deletion checks reusable aliases beyond the first 500 assets before making any change", async () => {
+  const workspace_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const workpiece_id = "11111111-1111-4111-8111-111111111111";
+  const assets = Array.from({length:501},(_,index)=>({
+    id:index, workspace_id, workpiece_id, path:"assets/"+index, storage_bucket:"forge-workpieces",
+    storage_key:"workpieces/"+workpiece_id+"/assets/"+index, metadata_json:{is_reusable:index===500},
+  }));
+  const db = createReadyQueueSupabase({assets, files:[assets[500]]});
+  const service = new TongsCommitService(db, "forge-workpieces", null);
+  service.getWorkspaceOrThrow = async()=>({id:workspace_id});
+  service.assertWorkpieceInWorkspace = async()=>({archived_at:"2026-12-01T00:00:00Z"});
+  service.assertWorkspaceRoleFromAccessToken = async()=>({role:"editor"});
+  await assert.rejects(service.deleteWorkpiece(workpiece_id,{workspace_id,deletion_mode:"delete_keep_reusable_media"}),
+    error=>error.code==="retention_overlap");
+  assert.equal(db.state.deleteCalls.length,0);
+});
+
+test("Workspace inventory spans pages, separates discarded decisions, and rechecks membership", async () => {
+  const workspaceId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const at = "2026-03-10T10:00:00.000Z";
+  const episodes = Array.from({length:173}, (_,i)=>({
+    id:"11111111-1111-4111-8111-"+String(i).padStart(12,"0"),workspace_id:workspaceId,
+    label:"Show",updated_at:at,created_at:at,archived_at:i===0?at:null,
+  }));
+  const id = episodes[172].id;
+  const events = [["take_completed","one"],["take_completed","two"],["take_discarded","two"]]
+    .map(([event_name,completion_id])=>({workpiece_id:id,event_name,payload:{completion_id}}));
+  const files=Array.from({length:503},(_,i)=>({workpiece_id:id,path:"recordings/"+i,
+    bytes:3,storage_bucket:"forge-workpieces",storage_key:"workpieces/"+id+"/recordings/"+i}));
+  const db=createReadyQueueSupabase({episodes,files,events});
+  const service=new TongsCommitService(db,"forge-workpieces",null);
+  let checks=0;
+  service.getWorkspaceOrThrow=async()=>({id:workspaceId});
+  service.assertWorkspaceRoleFromAccessToken=async(ws,role,token)=>{
+    assert.deepEqual([ws,role,token],[workspaceId,"viewer","fixture"]);checks++;
+  };
+  const list=()=>service.listWorkspaceEpisodes(workspaceId,{userAccessToken:"fixture",includeArchived:true});
+  const rows=await list();
+  assert.equal(checks,2);
+  assert.equal(rows.length,173);
+  assert.equal(rows.filter(r=>r.archived_at).length,1);
+  const last=rows.find(r=>r.id===id);
+  assert.equal(last.inventory.bytes,1509);
+  assert.equal(last.inventory.recordings,503);
+  assert.equal(last.recording_decision_status,"completed_pending");
+  assert.equal(last.recorded,false);
+  events.push({workpiece_id:id,event_name:"take_discarded",payload:{completion_id:"one"}});
+  assert.equal((await list()).find(r=>r.id===id).recording_decision_status,"discarded");
+  service.assertWorkspaceRoleFromAccessToken=async()=>{if(++checks===6)throw Error("membership revoked");};
+  await assert.rejects(list,/membership revoked/);
+});
+
+test("A missing newest take cannot replace a selected edit or hide a registered older choice", async () => {
+  const workspaceId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const id="11111111-1111-4111-8111-111111111111";
+  const hash="a".repeat(64);
+  const path="recordings/good.webm";
+  const recordedRows=["broken","good"].map(keep_id=>({workpiece_id:id,keep_id,
+    media_path:"recordings/"+keep_id+".webm",media_bytes:1234,media_hash:hash,kept_at:"2026-12-01T00:00:00Z"}));
+  const db=createReadyQueueSupabase({recordedRows,files:[{workpiece_id:id,path,bytes:1234,
+    storage_bucket:"forge-workpieces",storage_key:"workpieces/"+id+"/"+path,hash_algo:"sha256",hash_value:hash}]});
+  const calls=[];
+  const authority={rpc:async(name,args)=>{
+    calls.push(name);
+    return {data:args.p_keep_id?{outcome:"adopted"}:{takes:recordedRows.map(({keep_id})=>({keep_id}))},error:null};
+  }};
+  const service=new TongsCommitService(db,"forge-workpieces",null,()=>({schema:()=>authority}));
+  service.getWorkspaceOrThrow=async()=>({id:workspaceId});
+  service.assertWorkpieceInWorkspace=async()=>undefined;
+  service.assertWorkspaceRoleFromAccessToken=async()=>undefined;
+  const select=keepId=>service.retainedHammerTakes(workspaceId,id,"editor",{keepId,key:"one-operation",expectedId:null});
+  assert.deepEqual((await service.retainedHammerTakes(workspaceId,id,"editor")).takes,[{keep_id:"good"}]);
+  await assert.rejects(select("broken"),e=>e.code==="recording_unavailable");
+  await assert.rejects(service.adoptLatestKeptTakeForHammer(workspaceId,id,{operation_key:"operation-key"},{userAccessToken:"editor"}),e=>e.code==="recording_unavailable");
+  assert.equal((await select("good")).outcome,"adopted");
+  assert.deepEqual(calls,["list_hammer_retained_takes","select_hammer_retained_take"]);
+});
+
 test("TongsCommitService.listWorkspaceCanonicalRecordings returns kept takes grouped by workpiece", async () => {
   const workspaceId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const viewerId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -10895,12 +10964,17 @@ test("TongsCommitService.listWorkspaceCanonicalRecordings returns kept takes gro
         archive_reason: null,
       },
     ],
+    files: [
+      {workpiece_id:"11111111-1111-4111-8111-111111111111",path:"recordings/beta/episode-beta.mp4",bytes:4096},
+      {workpiece_id:"22222222-2222-4222-8222-222222222222",path:"recordings/episode-alpha.wav",bytes:2048},
+    ].map(file=>({...file,hash_algo:"sha256",hash_value:"a".repeat(64),storage_bucket:"forge-workpieces",storage_key:"workpieces/"+file.workpiece_id+"/"+file.path})),
     recordedRows: [
       {
         workpiece_id: "11111111-1111-4111-8111-111111111111",
         completion_id: "44444444-4444-4444-8444-444444444444",
         keep_id: "55555555-5555-4555-8555-555555555555",
         capture_session_id: "66666666-6666-4666-8666-666666666666",
+        media_bytes: 4096, media_hash: "a".repeat(64),
         media_path: "recordings/beta/episode-beta.mp4",
         completion_evidence: { artifact_validation: { bytes: 4096, content_type: "video/mp4", original_name: "episode-beta.mp4" } },
         completed_at: "2026-03-18T11:59:00.000Z",
@@ -10911,6 +10985,7 @@ test("TongsCommitService.listWorkspaceCanonicalRecordings returns kept takes gro
         completion_id: "77777777-7777-4777-8777-777777777777",
         keep_id: "88888888-8888-4888-8888-888888888888",
         capture_session_id: "99999999-9999-4999-8999-999999999999",
+        media_bytes: 2048, media_hash: "a".repeat(64),
         media_path: "recordings/episode-alpha.wav",
         completion_evidence: { artifact_validation: { bytes: 2048, content_type: "audio/wav", original_name: "episode-alpha.wav" } },
         completed_at: "2026-03-17T11:59:00.000Z",

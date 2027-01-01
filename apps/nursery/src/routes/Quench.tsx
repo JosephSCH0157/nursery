@@ -900,7 +900,7 @@ function ReleaseReview() {
                   </div>
                   <div className="quench-console__case-summary">{entry.summary}</div>
                   <div className="quench-console__case-meta">
-                    <span>{entry.packet.episode_id}</span>
+                    <span>{entry.packet.title || "Untitled episode"}</span>
                     <span>{entry.default_platforms.map((platform) => PLATFORM_LABELS[platform]).join(" + ")}</span>
                   </div>
                 </button>
@@ -916,7 +916,7 @@ function ReleaseReview() {
                 <div>
                   <h2>{selectedCase.packet.title}</h2>
                   <div className="quench-console__packet-subtitle">
-                    {selectedCase.packet.episode_id} · {selectedCase.packet.release_packet_id}
+                    Release package
                   </div>
                 </div>
                 <div className="quench-console__mode-switch">
@@ -989,27 +989,27 @@ function ReleaseReview() {
                   <div className="quench-console__detail-grid">
                     <div>
                       <span>Workspace</span>
-                      <strong>{selectedCase.packet.workspace_id}</strong>
+                      <strong>{shell.workspaces.find(w=>w.id===selectedCase.packet.workspace_id)?.name || "Selected workspace"}</strong>
                     </div>
                     <div>
-                      <span>Workpiece</span>
-                      <strong>{selectedCase.packet.workpiece_id}</strong>
+                      <span>Episode</span>
+                      <strong>{selectedCase.packet.title || "Untitled episode"}</strong>
                     </div>
                     <div>
                       <span>Thumbnail asset</span>
-                      <strong>{selectedCase.packet.thumbnail_asset_id ?? "none"}</strong>
+                      <strong>{selectedCase.packet.thumbnail_asset_id ? "Attached" : "None"}</strong>
                     </div>
                     <div>
                       <span>Video export</span>
-                      <strong>{selectedCase.packet.video_export_id ?? "none"}</strong>
+                      <strong>{selectedCase.packet.video_export_id ? "Attached" : "None"}</strong>
                     </div>
                     <div>
                       <span>Audio export</span>
-                      <strong>{selectedCase.packet.audio_export_id ?? "none"}</strong>
+                      <strong>{selectedCase.packet.audio_export_id ? "Attached" : "None"}</strong>
                     </div>
                     <div>
                       <span>SEO transcript</span>
-                      <strong>{selectedCase.packet.seo_metadata?.transcript_asset_id ?? "none"}</strong>
+                      <strong>{selectedCase.packet.seo_metadata?.transcript_asset_id ? "Attached" : "None"}</strong>
                     </div>
                   </div>
                   <div className="quench-console__copy-block">

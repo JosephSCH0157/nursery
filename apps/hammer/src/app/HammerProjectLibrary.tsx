@@ -41,11 +41,6 @@ function getReadinessClassName(project: HammerRuntimeProjectCard): string {
   return `hammer-project-library__status hammer-project-library__status--${project.readiness.tone}`;
 }
 
-function shortId(value: string): string {
-  if (!value) return "";
-  if (value.length <= 12) return value;
-  return `${value.slice(0, 8)}...`;
-}
 
 function formatDurationLabel(durationMs: number | null): string | null {
   if (durationMs == null || !Number.isFinite(durationMs) || durationMs <= 0) return null;
@@ -415,9 +410,7 @@ export default function HammerProjectLibrary(props: HammerProjectLibraryProps): 
                   </span>
                 </div>
                 <div className="hammer-project-library__card-title">{project.label}</div>
-                <div className="hammer-project-library__card-id">
-                  {shortId(project.workpieceId)}
-                </div>
+
                 <div className="hammer-project-library__card-meta">
                   <div>
                     <div className="hammer-project-library__label">Created</div>
@@ -425,7 +418,7 @@ export default function HammerProjectLibrary(props: HammerProjectLibraryProps): 
                   </div>
                   <div>
                     <div className="hammer-project-library__label">Workspace</div>
-                    <div>{shortId(project.workspaceId)}</div>
+                    <div>{props.workspaces.find(w=>w.id===project.workspaceId)?.name || "Current workspace"}</div>
                   </div>
                 </div>
                 <div className="hammer-project-library__indicator-row">
@@ -457,7 +450,7 @@ export default function HammerProjectLibrary(props: HammerProjectLibraryProps): 
                     >
                       Open Current Edit
                     </button>
-                  ) : project.isEditReady ? (
+                  ) : project.isEditReady && project.recording.hasKeptTake ? (
                     <button
                       type="button"
                       className="hammer-project-library__button hammer-project-library__button--primary hammer-project-library__button--card"
@@ -470,12 +463,11 @@ export default function HammerProjectLibrary(props: HammerProjectLibraryProps): 
                       Open Episode
                     </button>
                   ) : null}
-                  {project.recording.hasKeptTake || project.recording.hasCanonicalRecording ? (
-                    <RetainedTakePicker key={project.workspaceId + project.workpieceId}
+                  {!project.recording.hasRecording && <p>Check recording recovery in Anvil, record another take or import a recording with Attach Media.</p>}
+                  <RetainedTakePicker key={project.workspaceId + project.workpieceId}
                       workspaceId={project.workspaceId} workpieceId={project.workpieceId}
                       busy={takeAdoptionBusyWorkpieceId !== null}
                       onSelect={(selection) => handleUseNewTake(project, selection)} />
-                  ) : null}
                   {project.recording.hasNewerKeptTake ? (
                     <button
                       type="button"
@@ -502,8 +494,6 @@ export default function HammerProjectLibrary(props: HammerProjectLibraryProps): 
                 <details className="hammer-project-library__card-details">
                   <summary>Details</summary>
                   <div className="hammer-project-library__card-details-body">
-                    <div><span className="hammer-project-library__label">Workpiece</span> {project.workpieceId}</div>
-                    <div><span className="hammer-project-library__label">Workspace</span> {project.workspaceId}</div>
                     <div><span className="hammer-project-library__label">Indicators</span> {project.readiness.indicators.join(" • ") || "None"}</div>
                   </div>
                 </details>

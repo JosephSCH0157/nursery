@@ -36,7 +36,7 @@ async function fixture(page: Page, baseURL: string, role = "owner", operator = f
       const shared = path.includes(second);
       return json({ok:true, data:{ episodes:[{
         workspace_id: shared ? second : first, id:episode, label:shared ? "Team session" : "Harbor stories",
-        updated_at:"2026-12-01T12:00:00Z", canonical_recording: {id:episode},
+        updated_at:"2026-12-01T12:00:00Z", canonical_recording: {id:episode,status:"sealed",media_path:"recordings/source.wav",media_id:"source",media_bytes:1234},
       }]}});
     }
     if (path.endsWith("/ready-scripts")) return json({ok:true,data:{scripts:[]}});
@@ -53,7 +53,7 @@ test("Dashboard preserves episode identity and rechecks another workspace on ent
   await expect(edit).toHaveAttribute("href", "/app/hammer/editor?workspace_id=" + first + "&workpiece_id=" + episode);
   expect(state.calls.some(path => path.includes(second))).toBe(false);
   await page.getByRole("button",{name:"Show other workspaces"}).click();
-  await page.locator(".other-productions summary").click();
+  await page.locator(".other-productions > details > summary").click();
   await expect(page.getByText("Team session",{exact:true})).toBeVisible();
   await expect(page).toHaveURL(url=>url.searchParams.get("workspace_id") === first);
   state.revoke();
@@ -87,7 +87,7 @@ test("Calendar bookmarks survive Back, Forward and reload. Drawer retains keyboa
   await page.keyboard.press("Shift+Tab");
   await expect(dialog.getByRole("button",{name:"AI Controls"})).toBeFocused();
   await expect(dialog.getByText(/admin|demo/i)).toHaveCount(0);
-  await expect(dialog.getByRole("link",{name:"About Me"})).toHaveAttribute("href",/section=profile.*workpiece_id=/);
+  await expect(dialog.getByRole("link",{name:"My Account"})).toHaveAttribute("href",/section=profile.*workpiece_id=/);
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
 });
@@ -260,7 +260,8 @@ test("Four device roles survive a reload and a Studio round trip without being r
       sessionStorage.setItem("seeded","yes");
     }
   });
-  await page.goto("/app/settings/storage?workspace_id="+first);
+  await page.goto("/app/tongs?mode=storage&workspace_id="+first);
+  await page.getByText("Manage device folders",{exact:true}).click();
   const select=page.getByRole("combobox",{name:"Workspace",exact:true});
   await expect(select).toHaveValue(first);
   const table=page.locator(".settings-storage__table");
@@ -275,6 +276,8 @@ test("Four device roles survive a reload and a Studio round trip without being r
   await expect(select).toHaveValue(first);
   await page.getByRole("button",{name:"Save changes"}).click();
   await expect(page.getByText("Storage preferences saved.",{exact:false})).toBeVisible();
+  await reviewShot(page,"folders",".settings-storage__table");
+  await page.goto("/app/settings/storage?workspace_id="+first);
   await page.reload();
   await expect(table.getByText(/personal-fixture/)).toHaveCount(4);
   await select.selectOption(second);
@@ -312,7 +315,7 @@ test("Populated Hammer library selects a retained recording and reopens the curr
   const selections: unknown[]=[];
   await page.route(base+"/episodes*",route=>route.fulfill({json:{data:{episodes:[
     {workspace_id:first,id:episode,label:"Recorded interview",recorded:true,canonical_recording:{
-      id:selections.length?selected:original,media_content_type:"audio/wav",media_path:"recordings/source.wav"}},
+      id:selections.length?selected:original,status:"sealed",media_bytes:1234,media_id:"source",media_content_type:"audio/wav",media_path:"recordings/source.wav"}},
     {workspace_id:first,id:second,label:"Working outline",recorded:false},
   ]}}}));
   await page.route(hammer+"/state*",route=>route.fulfill({json:{data:{snapshot:{state:{
@@ -422,6 +425,10 @@ for (const role of ["owner","admin","editor","viewer"]) {
     await page.goto("/app?workspace_id="+second);
     await expect(page.getByText("Team · "+role,{exact:true})).toBeVisible();
     await expect(page.getByText("Team session",{exact:true})).toBeVisible();
+    if(role==="viewer"){
+      await expect(page.getByRole("link",{name:"Open edit · Team session"})).toHaveCount(0);
+      await expect(page.getByRole("link",{name:"Inspect files · Team session"})).toBeVisible();
+    }
     for(const name of ["New idea","New episode","Import recording"]) {
       const link=page.getByRole("link",{name,exact:true});
       if(role==="viewer") await expect(link).toHaveCount(0);
@@ -479,7 +486,7 @@ test("Henry isolates chat and drafts on workspace changes, sign-out and late ans
     await route.fulfill({json:{text:"late answer from Solo"}}).catch(()=>{ /* request aborted on unmount */ });
   });
   await page.goto("/app/settings?workspace_id="+first);
-  const input=page.getByPlaceholder("Ask Henry");
+  const input=page.getByLabel("Question for Henry");
   const open=async()=>{
     await page.getByLabel("Open Henry").click();
     if (!await input.isVisible()) await page.locator(".henry-panel__chat-header button").click();
@@ -488,11 +495,11 @@ test("Henry isolates chat and drafts on workspace changes, sign-out and late ans
   const close=()=>page.getByLabel("Close Henry panel").click();
   const empty=async()=>{
     await expect(input).toHaveValue("");
-    await expect(page.locator(".henry-panel__chat-log")).toHaveText("Conversation starts when you ask.");
+    await expect(page.locator(".henry-panel__chat-log")).toHaveText("I’m Henry, the blacksmith’s apprentice. How can I help you?");
     await expect(page.locator(".henry-panel")).not.toContainText(/late answer|Black Anvil|private draft/);
   };
   await open();
-  const send=page.getByRole("button",{name:"Send to AI",exact:true});
+  const send=page.getByRole("button",{name:"Send",exact:true});
   await expect(send).toBeDisabled();
   await expect(page.locator(".henry-panel__chat")).toContainText("OpenAI");
   await input.fill("What did I just ask you?");
@@ -548,8 +555,8 @@ test("Henry converses about known topics, retains only AI questions and rejects 
   });
   await page.goto("/app/settings?workspace_id="+first);
   await page.getByLabel("Open Henry").click();
-  const input=page.getByPlaceholder("Ask Henry");
-  const ask=page.getByRole("button",{name:"Send to AI",exact:true});
+  const input=page.getByLabel("Question for Henry");
+  const ask=page.getByRole("button",{name:"Send",exact:true});
   await input.fill("Who created the Forge?");
   await expect(ask).toBeEnabled();
   await input.press("Enter");
@@ -592,13 +599,18 @@ test("Henry separates financial eligibility from verified availability and keeps
     status=state==="unverified"?{available:true}:{available:false,state};
     await page.goto("/app/settings?workspace_id="+first);
     await page.getByLabel("Open Henry").click();
-    const input=page.getByPlaceholder("Ask Henry");
+    const input=page.getByLabel("Question for Henry");
     if(!await input.isVisible()) await page.locator(".henry-panel__chat-header button").click();
     await expect(page.locator(".henry-panel")).toContainText(label);
+    await input.fill("Who wrote");
+    await input.press("Shift+Enter");
+    await expect(input).toHaveValue("Who wrote\n");
+    if(state==="temporary")await reviewShot(page,"henry",".henry-panel");
     await input.fill("Who wrote this program?");
     await input.press("Enter");
     await expect(input).toHaveValue("Who wrote this program?");
-    await expect(page.getByRole("button",{name:"Send to AI"})).toBeDisabled();
+    await expect(page.locator(".henry-panel__chat [role=alert]")).toContainText("Local guide");
+    await expect(page.getByRole("button",{name:"Send"})).toBeDisabled();
     await expect(page.locator(".henry-panel__chat-log")).not.toContainText("Henry:");
     await page.getByRole("button",{name:"Explain this screen"}).click();
     await expect(page.locator(".henry-panel__answer")).toContainText("Settings");
@@ -624,9 +636,9 @@ test("Henry keeps failed drafts out of history and never simulates a reply or re
   });
   await page.goto("/app/settings?workspace_id="+first);
   await page.getByLabel("Open Henry").click();
-  const input=page.getByPlaceholder("Ask Henry");
+  const input=page.getByLabel("Question for Henry");
   const chat=page.locator(".henry-panel__chat");
-  const send=chat.getByRole("button",{name:"Send to AI"});
+  const send=chat.getByRole("button",{name:"Send"});
   for (const question of ["protected topic","old server response","What is the difference between Hearth and Anvil?"]){
     await input.fill(question);
     await send.click();
@@ -644,4 +656,126 @@ test("Henry keeps failed drafts out of history and never simulates a reply or re
   await send.click();
   await expect(chat.locator(".henry-panel__chat-log")).toContainText("Let’s start with the words");
   expect(submissions).toEqual([[],[],[],[]]);
+});
+
+async function reviewShot(page:Page, label:string, selector?:string) {
+  if (!process.env.FORGE_REVIEW_DIR) return;
+  const path=process.env.FORGE_REVIEW_DIR+"/"+label+".png";
+  if(selector) await page.locator(selector).first().screenshot({path});
+  else await page.screenshot({path});
+}
+
+test("Manage ten episodes, preserve a failed deletion and refresh measured capacity",async({page,baseURL})=>{
+  await fixture(page,baseURL!);
+  const stamp="2026-12-05T11:00:00Z";
+  const rows=Array.from({length:10},(_,i)=>({
+    id:episode.slice(0,-2)+String(i+1).padStart(2,"0"),workspace_id:first,
+    label:"Harbor interview "+(i+1),created_at:stamp,updated_at:stamp,archived_at:null as string|null,
+    inventory:{bytes:9000,reusableBytes:1000,scripts:1,recordings:2,assets:1,exports:0,renders:0,other:0},
+  }));
+  const writes:string[]=[];
+  await page.route("**/episodes?include_archived=1",route=>route.fulfill({json:{ok:true,data:{episodes:rows}}}));
+  await page.route("**/rpc/read_my_storage_capacity*",route=>{
+    const used=rows.length*9000;
+    return route.fulfill({json:{term:"forge.storage-capacity.v1",base_bytes:100000,addon_bytes:0,total_bytes:100000,used_bytes:used,remaining_bytes:100000-used,usage_complete:true,delete_only:false}});
+  });
+  await page.route(/\/workpieces\/[^/]+\/(archive|restore|delete)$/,route=>{
+    const [,id,action]=route.request().url().split("/").slice(-3);
+    const body=route.request().postDataJSON();
+    expect(body.workspace_id).toBe(first);
+    const row=rows.find(r=>r.id===id)!;
+    writes.push(action);
+    if(action==="delete"){
+      expect(row.archived_at).toBe(stamp);
+      if(id.endsWith("03"))return route.fulfill({status:409,json:{ok:false,error:"fixture conflict"}});
+      rows.splice(rows.indexOf(row),1);
+      return route.fulfill({json:{ok:true,data:{result:{workpiece_id:id,workspace_id:first,deletion_mode:body.deletion_mode,warnings:[]}}}});
+    }
+    row.archived_at=action==="archive"?stamp:null;
+    return route.fulfill({json:{ok:true,data:{workpiece:row}}});
+  });
+  await page.goto("/app/tongs?mode=storage&workspace_id="+first);
+  const panel=page.locator(".episode-library");
+  const button=(name:string)=>panel.getByRole("button",{name,exact:true});
+  await expect(panel).toContainText("10% or less");
+  await expect(panel.locator(".library-row")).toHaveCount(10);
+  await expect(button("Delete selected")).toHaveCount(0);
+  await panel.getByLabel("Find episode").fill("INTERVIEW");
+  await panel.getByLabel("Sort by").selectOption("Name");
+  await reviewShot(page,"inventory",".episode-library");
+  for (const action of ["archive","restore","archive","delete"]){
+    await button("Select all matching").click();
+    await button(action==="archive"?"Archive selected":action==="restore"?"Restore to active":"Delete selected").click();
+    await expect(panel.locator(".library-review li")).toHaveCount(10);
+    await expect(panel.locator(".library-review")).toContainText("Solo");
+    if(action==="delete"){
+      await expect(button("Confirm delete")).toBeDisabled();
+      await panel.getByLabel("Deletion mode").selectOption("delete_keep_reusable_media");
+      await reviewShot(page,"bulk",".library-review");
+      await panel.getByLabel("Type DELETE to confirm").fill("DELETE");
+    }
+    await button("Confirm "+action).click();
+    await expect(panel.locator(".library-review")).toHaveCount(0);
+    if(action!=="delete"){
+      await button(action==="archive"?"Archived Episodes":"Active episodes").click();
+      await expect(panel.locator(".library-row")).toHaveCount(10);
+    }
+  }
+  await expect(panel.locator(".library-row")).toHaveCount(1);
+  await expect(panel.locator(".library-row")).toContainText("Harbor interview 3");
+  await expect(panel).toContainText("Could not confirm");
+  await expect(panel).not.toContainText("10% or less");
+  await expect(panel).toContainText("remaining");
+  expect(writes).toHaveLength(40);
+  await reviewShot(page,"partial",".episode-library");
+});
+
+test("Dashboard retake checks script and search clears revoked results before navigation",async({page,baseURL})=>{
+  const state=await fixture(page,baseURL!);
+  await page.goto("/app?workspace_id="+first);
+  await page.getByLabel("Other actions for Harbor stories").click();
+  await page.getByRole("button",{name:/Record another take/}).click();
+  await expect(page.getByText(/approve the current script/)).toBeVisible();
+  await reviewShot(page,"retake");
+  await page.getByRole("button",{name:"Search Forge"}).click();
+  const modal=page.getByRole("dialog",{name:"Search Forge"});
+  await expect(modal.getByText("Studio",{exact:true})).toBeVisible();
+  await reviewShot(page,"search");
+  await modal.getByRole("combobox").selectOption("Episodes");
+  await modal.getByLabel("Search by name").fill("AM Ses");
+  await expect(modal.getByText("Harbor stories",{exact:true})).toHaveCount(0);
+  await page.setViewportSize({width:390,height:844});
+  await expect(modal.getByText("Team session",{exact:true})).toBeVisible();
+  expect(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await reviewShot(page,"mobile");
+  state.revoke();
+  await modal.getByText("Team session",{exact:true}).click();
+  await expect(modal.getByText(/Search unavailable/)).toBeVisible();
+  await expect(modal.getByText("Team session",{exact:true})).toHaveCount(0);
+  await expect(page).toHaveURL(url=>url.searchParams.get("workspace_id")===first);
+  await page.keyboard.press("Escape");
+  await expect(modal).not.toBeVisible();
+});
+
+test("Founder review screens",async ({page,baseURL})=>{
+  if(!process.env.FORGE_REVIEW_DIR)return;
+  await fixture(page,baseURL!);
+  for(const [label,route] of [["dashboard",""],["library","/tongs?mode=storage"],["help","/help"],["account","/settings"],["about","/about"]]){
+    await page.goto("/app"+route+(route.includes("?")?"&":"?")+"workspace_id="+first);
+    await expect(page.locator("main").first()).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await page.screenshot({path:process.env.FORGE_REVIEW_DIR+"/"+label+".png",fullPage:label!=="library"});
+  }
+});
+
+test("An approved retake goes to Anvil without mutating the current edit",async({page,baseURL})=>{
+  const state=await fixture(page,baseURL!);
+  await page.route("**/production-script",route=>route.fulfill({json:{ok:true,data:{workspace_id:first,
+    workpiece_id:episode,script_approval_id:first,ready_transition_id:second,source_file_path:"script/script.md"}}}));
+  await page.goto("/app?workspace_id="+first);
+  await page.getByLabel("Other actions for Harbor stories").click();
+  await page.getByRole("button",{name:/Record another take/}).click();
+  await expect(page).toHaveURL(url=>url.pathname==="/app/anvil" && url.searchParams.get("workspace_id")===first
+    && url.searchParams.get("workpiece_id")===episode && url.searchParams.get("script_path")==="script/script.md");
+  expect(state.calls.some(path=>path.includes("canonical-recording"))).toBe(false);
 });

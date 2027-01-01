@@ -1,3 +1,4 @@
+import { tongsApiRequest } from "../lib/tongs-api";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useOutletContext } from "react-router-dom";
 import type { HammerReleasePrepStatus } from "../../../hammer/src/lib/hammerReleasePrepPackage";
@@ -63,6 +64,15 @@ export default function TongsReleasePrep() {
   const location = useLocation();
   const routeContext = useMemo(() => parseForgeRouteContext(location.search), [location.search]);
   const workspaceId = shell.workspaceId;
+  const [episodes,setEpisodes]=useState<{id:string;workspace_id:string;label:string|null;updated_at:string}[]>([]);
+  useEffect(()=>{
+    let live=true;
+    if(workspaceId)void tongsApiRequest<{episodes:typeof episodes}>("/tongs/workspaces/"+encodeURIComponent(workspaceId)+"/episodes",{method:"GET"})
+      .then(result=>{if(live)setEpisodes(result.episodes.filter(row=>row.workspace_id===workspaceId));})
+      .catch(()=>{if(live)setEpisodes([]);});
+    return ()=>{live=false;};
+  },[workspaceId]);
+  const available=episodes.filter(row=>row.workspace_id===workspaceId);
   const [workpieceIdInput, setWorkpieceIdInput] = useState<string>(routeContext.workpieceId ?? "");
   const [loadedTarget, setLoadedTarget] = useState<HammerPersistenceTarget | null>(null);
   const [loadedSnapshot, setLoadedSnapshot] = useState<HammerPersistenceSnapshot | null>(null);
@@ -246,20 +256,18 @@ export default function TongsReleasePrep() {
         <div>
           <h2 className="tongs-release-prep__title">Tongs Release Prep</h2>
           <p className="tongs-release-prep__subtitle">
-            Downstream reader for Hammer release prep plus the canonical Tongs handoff authority verdict. This consumes persisted Hammer state only.
+            Review the saved Hammer edit and check what is ready for publishing.
           </p>
         </div>
       </div>
 
       <div className="tongs-release-prep__controls">
         <label className="tongs-release-prep__field">
-          <span className="tongs-release-prep__field-label">Workpiece ID</span>
-          <input
-            value={workpieceIdInput}
-            onChange={(event) => setWorkpieceIdInput(event.target.value)}
-            placeholder="Paste a workpiece_id"
-            className="tongs-release-prep__input"
-          />
+          <span className="tongs-release-prep__field-label">Episode</span>
+          <select value={workpieceIdInput} onChange={event=>setWorkpieceIdInput(event.target.value)} className="tongs-release-prep__input">
+            <option value="">Choose an episode</option>
+            {available.map(row=><option key={row.id} value={row.id}>{row.label||"Untitled episode"} · {new Date(row.updated_at).toLocaleDateString()}</option>)}
+          </select>
         </label>
         <button
           type="button"
@@ -348,11 +356,11 @@ export default function TongsReleasePrep() {
               <div className="tongs-release-prep__fact-grid">
                 <div>
                   <div className="tongs-release-prep__fact-label">workspace</div>
-                  <div className="tongs-release-prep__mono">{assembly.target.workspace_id}</div>
+                  <div className="tongs-release-prep__mono">{shell.workspaces.find(w=>w.id===assembly.target.workspace_id)?.name || "Selected workspace"}</div>
                 </div>
                 <div>
-                  <div className="tongs-release-prep__fact-label">workpiece</div>
-                  <div className="tongs-release-prep__mono">{assembly.target.workpiece_id}</div>
+                  <div className="tongs-release-prep__fact-label">Episode</div>
+                  <div className="tongs-release-prep__mono">{available.find(e=>e.id===assembly.target.workpiece_id)?.label || "Selected episode"}</div>
                 </div>
                 <div>
                   <div className="tongs-release-prep__fact-label">prep status</div>

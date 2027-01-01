@@ -52,6 +52,7 @@ type HenryPanelProps = {
   conversation: HenryConversationTurn[];
   preferences: HenryPreferenceState;
   aiReady: boolean;
+  localReady?: boolean;
   availability?: string;
   busy: boolean;
   notice: string;
@@ -90,6 +91,7 @@ export function HenryPanel(props: HenryPanelProps) {
     onChangeChatDraft,
     onSendChat,
   } = props;
+  const canSend=!!(props.aiReady || props.localReady) && !props.busy && Boolean(chatDraft.trim());
   return (
     <aside className="henry-panel" role="dialog" aria-modal="false" aria-label="Henry panel">
       <header className="henry-panel__header">
@@ -117,11 +119,12 @@ export function HenryPanel(props: HenryPanelProps) {
               : props.availability === "excluded" ? "AI not included or unavailable for this account"
               : props.availability === "unavailable" ? "AI unavailable"
               : "AI temporarily unavailable"}</p>
+            {props.localReady && <p>Local assistance available. Your question stays on this device.</p>}
             {!props.aiReady && !props.busy && props.availability !== "checking" && props.availability !== "no-session" &&
               <button type="button" onClick={props.onCheckStatus}>Check AI availability</button>}
             <button type="button" onClick={props.onClear}>Clear chat</button>
             <div ref={log} className="henry-panel__chat-log" aria-live="polite">
-              {conversation.length === 0 ? <p>Conversation starts when you ask.</p> : null}
+              {conversation.length === 0 ? <p>I’m Henry, the blacksmith’s apprentice. How can I help you?</p> : null}
               {conversation.map((turn, index) => (
                 <p key={`${turn.role}-${turn.timestampIso}-${index}`}>
                   <strong>{turn.role === "assistant" ? "Henry" : "You"}:</strong> {turn.text}
@@ -130,27 +133,27 @@ export function HenryPanel(props: HenryPanelProps) {
             </div>
             {props.notice && <p role="alert">{props.notice}</p>}
             <div className="henry-panel__chat-row">
-              <input
-                type="text"
+              <textarea
+                rows={2}
                 value={chatDraft}
                 onChange={(event) => onChangeChatDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key !== "Enter") return;
-                  if (event.shiftKey || event.repeat || event.nativeEvent.isComposing || !props.aiReady) return;
+                  if (event.shiftKey || event.nativeEvent.isComposing) return;
                   event.preventDefault();
-                  onSendChat();
+                  if(!event.repeat && canSend) onSendChat();
                 }}
                 disabled={props.busy}
                 maxLength={600}
                 autoComplete="off"
                 aria-label="Question for Henry"
-                placeholder="Ask Henry"
+                placeholder="Ask Henry about the Forge…"
               />
-              <button type="button" onClick={onSendChat} disabled={!props.aiReady || props.busy || !chatDraft.trim()}>
-                Send to AI
+              <button type="button" onClick={onSendChat} disabled={!canSend}>
+                Send
               </button>
             </div>
-            <p>Changing tools, accounts, workspaces or episodes clears this chat.</p>
+            <p>Shift+Enter adds a line. Changing tools, accounts, workspaces or episodes clears this chat.</p>
           </div>
         ) : null}
       </section>

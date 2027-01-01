@@ -36,7 +36,9 @@ function canonicalOpenFixtureService(signedUrl: () => string): TongsCommitServic
     source_capture_authority_id: CANONICAL_IDS.capture,
   };
   const rows: Record<string, unknown> = {
-    episodes: { canonical_recording_id: CANONICAL_IDS.recording, active_revision_id: CANONICAL_IDS.revision },
+    workpiece_files:{workpiece_id:CANONICAL_IDS.workpiece,path:canonical.media_path,bytes:canonical.media_bytes,hash_algo:"sha256",hash_value:CANONICAL_SHA,storage_bucket:"forge-workpieces",storage_key:`workpieces/${CANONICAL_IDS.workpiece}/${canonical.media_path}`},
+    current_workpiece_recorded_takes:{...canonical,keep_id:"fixture-keep",media_hash:CANONICAL_SHA},
+    episodes: { id:CANONICAL_IDS.workpiece,workspace_id:CANONICAL_IDS.workspace,canonical_recording_id: CANONICAL_IDS.recording, active_revision_id: CANONICAL_IDS.revision },
     canonical_recordings: canonical,
     recording_revisions: {
       id: CANONICAL_IDS.revision,
@@ -74,6 +76,10 @@ function canonicalOpenFixtureService(signedUrl: () => string): TongsCommitServic
       const builder = {
         select() { return builder; },
         eq() { return builder; },
+        order(){return builder;},
+        range(){return Promise.resolve({data:[rows[table]],error:null});},
+        in(){return Object.assign(Promise.resolve({data:[rows[table]],error:null}),builder);},
+        single(){return builder.maybeSingle();},
         maybeSingle() { return Promise.resolve({ data: rows[table] ?? null, error: null }); },
       };
       return builder;

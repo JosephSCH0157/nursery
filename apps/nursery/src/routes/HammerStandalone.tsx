@@ -757,7 +757,7 @@ export default function HammerStandalone() {
               <div className="hammer-standalone__more-menu-body">
                 <span className="hammer-standalone__pill">{routeStatusLabel}</span>
                 <span className="hammer-standalone__pill">{workspaceSummaryLabel}</span>
-                {workspaceId ? <span className="hammer-standalone__pill hammer-standalone__pill--mono">{workspaceId}</span> : null}
+
                 <button type="button" className="hammer-standalone__meta-button" onClick={() => { void refreshWorkspaces(); }} disabled={loadingWorkspaces}>
                   {loadingWorkspaces ? "Refreshing..." : "Refresh"}
                 </button>

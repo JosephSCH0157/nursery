@@ -6,7 +6,7 @@ import "./styles/mobile-primitives.css";
 
 import AppShell from "./routes/AppShell";
 
-import { CalendarAlias, Help, ToolAlias } from "./routes/Help";
+import { AboutForge, CalendarAlias, Help, ToolAlias } from "./routes/Help";
 import "./routes/Directory.css";
 
 import { seedTongsRequestTokenBridge } from "./lib/tongs-request-token";
@@ -95,6 +95,7 @@ const router = createBrowserRouter([{ path: "*", element: (
             <Route path="calendar" element={<CalendarAlias />} />
             <Route path="subscriptions" element={withRouteFallback(<SubscriptionsRoute />, "Opening Podcasters Forge…")} />
             <Route path="account" element={withRouteFallback(<SubscriptionsRoute />, "Opening Podcasters Forge…")} />
+            <Route path="about" element={<AboutForge />} />
             <Route path="help" element={<Help />} />
             <Route path="admin" element={withRouteFallback(<AdminRoute />, "Loading Admin...")} />
             <Route path="platform/admissions" element={withRouteFallback(<PlatformAdmissions />, "Loading beta admissions...")} />

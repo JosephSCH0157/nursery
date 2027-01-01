@@ -626,7 +626,7 @@ try {
       if (path === base + "/episodes") {
         return Response.json({data:{episodes:[{
           id:target.workpieceId, workspace_id:target.workspaceId, label:"Recorded interview", recorded:true,
-          canonical_recording:{id:active,media_path:active+".wav",media_content_type:"audio/wav"},
+          canonical_recording:{id:active,status:"sealed",media_id:active,media_bytes:1234,media_path:active+".wav",media_content_type:"audio/wav"},
         }, {id:"unrecorded",workspace_id:target.workspaceId,label:"Draft"}]}});
       }
       if (path === hammer + "/canonical-recording/retained-takes" && init?.method === "POST") {

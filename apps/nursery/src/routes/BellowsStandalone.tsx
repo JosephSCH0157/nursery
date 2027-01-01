@@ -2498,7 +2498,7 @@ export default function BellowsStandalone() {
                 {creatorWorkflow === "recover" ? (
                   <>
                     <h2>Finish saving your recording</h2>
-                    <p>{authorityNeedsRecovery ? "Bellows found an interrupted session checkpoint. It will not declare the studio ready until that interruption is resolved." : recordOnlyStatus.message} Your local recording will stay here until the canonical copy is verified.</p>
+                    <p>{authorityNeedsRecovery ? "Bellows found an interrupted session checkpoint. It will not declare the studio ready until that interruption is resolved." : recordOnlyStatus.message} Your local recording will stay here until Forge verifies the saved copy.</p>
                     {recordOnlyStatus.phase === "recoverable" ? <button type="button" className="bellows-creator__primary" onClick={() => void resumeRealCaptureUpload()}>Recover recording</button> : null}
                     {authorityNeedsRecovery && recordOnlyStatus.bytesHeldLocally === 0 ? <button type="button" onClick={startAnotherCreatorRecording}>Start another recording</button> : null}
                   </>

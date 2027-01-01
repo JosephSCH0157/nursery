@@ -54,7 +54,7 @@ export default function SettingsLayout() {
     {home ? <h1>Settings</h1> : <Link to={href("/app/settings")}>← All settings</Link>}
     {home && shell.session && <div className="forge-directory-grid">
       <article><h2>Personal</h2><p>Only you</p>
-        <Link to={account("profile")}>About Me · Profile</Link>
+        <Link to={account("profile")}>My Account · Profile</Link>
         <Link to={account("security")}>Security &amp; sign-in</Link>
         {workspace && <><p>Only you in {workspace.name}</p>
           <a href="#writing">Writing preferences</a>

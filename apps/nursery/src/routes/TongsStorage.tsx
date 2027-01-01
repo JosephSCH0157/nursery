@@ -20,6 +20,9 @@ import { tongsApiRequest } from "../lib/tongs-api";
 import type { AppShellContext } from "./AppShell";
 import WorkspaceRequiredNotice from "./WorkspaceRequiredNotice";
 import DownloadRecordingButton from "@hammer/app/DownloadRecordingButton";
+import { selectedSource,loadLibrary,type LibraryRow } from "./episodeInventory";
+import {EpisodeLibrary} from "./EpisodeLibrary";
+import SettingsStorage from "./SettingsStorage";
 import "./TongsStorage.css";
 
 type WorkspaceRole = "viewer" | "editor" | "admin" | "owner";
@@ -35,6 +38,7 @@ type StorageTreeNode = {
 };
 
 type ListingSource = {
+  episode?: string;
   kind: "local" | "mirror" | "cloud_role_root" | "cloud_workpiece" | "cloud_workpiece_recordings";
   label: string;
   badgeLabel: string;
@@ -81,67 +85,11 @@ type StorageListingPanelProps = {
   emptyAction?: ReactNode;
 };
 
-type WorkpieceDeletionMode =
-  | "full_delete"
-  | "delete_keep_performance"
-  | "delete_keep_reusable_media";
-
-type DeleteWorkpieceResult = {
-  result: {
-    workspace_id: string;
-    workpiece_id: string;
-    deletion_mode: WorkpieceDeletionMode;
-    retained_performance_stub: boolean;
-    retained_reusable_assets: number;
-    deleted_asset_rows: number;
-    deleted_workpiece_file_rows: number;
-    deleted_workpiece_event_rows: number;
-    deleted_presence_rows: number;
-    deleted_recording_links: number;
-    deleted_project_links: number;
-    bytes_removed_estimate: number;
-    warnings: string[];
-  };
-};
-
-type WorkpieceSummary = {
-  hasCanonicalRecording: boolean;
-  id: string;
-  label: string | null;
-  updated_at: string | null;
-  archived_at: string | null;
-  archive_reason: string | null;
-};
-
-type WorkpieceListResponse = {
-  episodes?: Array<{
-    id?: string;
-    archived_at?: string | null;
-    archive_reason?: string | null;
-  }>;
-};
-
-type ArchiveWorkpieceResponse = {
-  workpiece?: {
-    id?: string;
-    archived_at?: string | null;
-    archive_reason?: string | null;
-  };
-};
-
-type RestoreWorkpieceResponse = {
-  workpiece?: {
-    id?: string;
-    archived_at?: string | null;
-    archive_reason?: string | null;
-  };
-};
-
 const ROLE_POLICY_MAP = new Map(MOUNT_ROLE_POLICY.map((policy) => [policy.role, policy] as const));
 const MAX_TREE_DEPTH = 3;
 const MAX_TREE_ITEMS_PER_DIRECTORY = 80;
 const READ_ONLY_FOOTNOTE =
-  "Read-only only. Upload, rename, delete, drag/drop, and mount editing are intentionally excluded from this slice.";
+  "Preview only. Manage episodes in the library above.";
 
 function normalizeWorkspaceRole(value: unknown): WorkspaceRole | null {
   if (value === "viewer" || value === "editor" || value === "admin" || value === "owner") {
@@ -153,16 +101,6 @@ function normalizeWorkspaceRole(value: unknown): WorkspaceRole | null {
 function workspaceRoleLabel(role: WorkspaceRole | null): string {
   if (!role) return "Unknown";
   return `${role.slice(0, 1).toUpperCase()}${role.slice(1)}`;
-}
-
-function toFriendly(value: unknown): string {
-  if (value == null) return "none";
-  if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
-  }
 }
 
 function formatDateTime(value: string | null | undefined): string {
@@ -180,31 +118,6 @@ function formatBytes(bytes: number | null | undefined): string | null {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
-function normalizeWorkpieceSummary(value: unknown): WorkpieceSummary | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const row = value as {
-    id?: unknown;
-    label?: unknown;
-    updated_at?: unknown;
-    archived_at?: unknown;
-    archive_reason?: unknown;
-    canonical_recording?: { id?: unknown; media_path?: unknown } | null;
-  };
-  if (typeof row.id !== "string" || !row.id.trim()) return null;
-  return {
-    id: row.id,
-    hasCanonicalRecording: Boolean(row.canonical_recording?.id && row.canonical_recording?.media_path),
-    label: typeof row.label === "string" && row.label.trim() ? row.label : null,
-    updated_at: typeof row.updated_at === "string" && row.updated_at.trim() ? row.updated_at : null,
-    archived_at: typeof row.archived_at === "string" && row.archived_at.trim() ? row.archived_at : null,
-    archive_reason: typeof row.archive_reason === "string" && row.archive_reason.trim() ? row.archive_reason : null,
-  };
-}
-
-function isDeletedWorkpieceSummary(summary: WorkpieceSummary | null | undefined): boolean {
-  return Boolean(summary?.archive_reason?.startsWith("deleted:"));
-}
-
 function summarizeMirrorStatus(root: RootViewModel): string {
   if (!root.mirrorEnabled) return "Disabled";
   const base = `Enabled${root.mirrorPolicy ? ` (${root.mirrorPolicy})` : ""}`;
@@ -215,10 +128,10 @@ function summarizeMirrorStatus(root: RootViewModel): string {
 function describeEmptyRoleRootListing(root: RootViewModel, source: ListingSource | null): string {
   if (root.resolvedTargetType === "tongs_cloud") {
     if (source?.kind === "cloud_role_root") {
-      return "This workspace role root is currently empty.";
+      return "This workspace folder is currently empty.";
     }
     if (source?.kind === "mirror") {
-      return "Local mirror connected, but no mirrored files are visible here yet. Canonical cloud files may still exist outside this local inspection view.";
+      return "Local mirror connected, but no mirrored files are visible here yet. cloud files may still exist outside this local inspection view.";
     }
     return "This folder uses Forge Cloud.";
   }
@@ -226,11 +139,11 @@ function describeEmptyRoleRootListing(root: RootViewModel, source: ListingSource
 }
 
 function describeEmptyWorkpieceListing(): string {
-  return "This canonical workpiece root is currently empty.";
+  return "This episode root is currently empty.";
 }
 
 function describeEmptyCanonicalRecordingListing(): string {
-  return "No canonical kept takes are visible for active workpieces in this workspace yet.";
+  return "No kept takes are visible for active episodes in this workspace yet.";
 }
 
 function buildListingSource(root: RootViewModel): { source: ListingSource | null; message: string } {
@@ -238,13 +151,13 @@ function buildListingSource(root: RootViewModel): { source: ListingSource | null
     if (!root.canonicalVaultKey) {
       return {
         source: null,
-        message: "Local listing unavailable. No local folder is configured for this canonical root yet.",
+        message: "Local listing unavailable. No local folder is configured for this root yet.",
       };
     }
     return {
       source: {
         kind: "local",
-        label: "Canonical local target",
+        label: "local target",
         badgeLabel: "local",
         vaultKey: root.canonicalVaultKey,
         hint: root.canonicalHint,
@@ -268,7 +181,7 @@ function buildListingSource(root: RootViewModel): { source: ListingSource | null
 
   return {
     source: null,
-    message: "Cloud-backed role root. Local mirror is not currently connected, so local tree inspection is unavailable here.",
+    message: "Cloud-backed folder. Local mirror is not currently connected, so local tree inspection is unavailable here.",
   };
 }
 
@@ -313,6 +226,7 @@ async function listDirectoryTree(
       break;
     }
 
+    if(name===".emptyFolderPlaceholder") continue;
     const path = `${basePath}/${name}`;
     if (child.kind === "directory") {
       const node: StorageTreeNode = {
@@ -341,12 +255,12 @@ async function listDirectoryTree(
 }
 
 function readErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim()) return error.message;
+  void error;
   return fallback;
 }
 
 function buildCloudNodeNote(node: WorkspaceStorageTreeNode): string | undefined {
-  if (node.note) return node.note;
+
 
   const parts: string[] = [];
   const bytes = formatBytes(node.bytes);
@@ -356,7 +270,7 @@ function buildCloudNodeNote(node: WorkspaceStorageTreeNode): string | undefined 
 }
 
 function mapCloudNodes(nodes: WorkspaceStorageTreeNode[]): StorageTreeNode[] {
-  return nodes.map((node) => ({
+  return nodes.filter(node=>node.name!==".emptyFolderPlaceholder").map((node) => ({
     name: node.name,
     kind: node.kind,
     path: node.path,
@@ -431,6 +345,10 @@ function buildStorageUsageSummary(nodes: StorageTreeNode[]): StorageUsageSummary
   };
 }
 
+function friendlyFile(value:string){
+  return value.replace(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{32,}/gi,"Episode").replace(/_/g," ");
+}
+
 function StorageTree({ nodes, depth = 0 }: { nodes: StorageTreeNode[]; depth?: number }) {
   return (
     <ul className="tongs-storage__tree-list">
@@ -441,7 +359,7 @@ function StorageTree({ nodes, depth = 0 }: { nodes: StorageTreeNode[]; depth?: n
               <details open={depth < 1}>
                 <summary className="tongs-storage__tree-summary">
                   <span className="tongs-storage__tree-icon">Folder</span>
-                  <span>{node.name}</span>
+                  <span>{friendlyFile(node.name)}</span>
                 </summary>
                 {node.note ? <div className="tongs-storage__tree-note">{node.note}</div> : null}
                 {node.children && node.children.length > 0 ? (
@@ -458,7 +376,7 @@ function StorageTree({ nodes, depth = 0 }: { nodes: StorageTreeNode[]; depth?: n
           <li key={node.path} className="tongs-storage__tree-node tongs-storage__tree-node--file">
             <div className="tongs-storage__tree-entry">
               <span className="tongs-storage__tree-icon">File</span>
-              <span>{node.name}</span>
+              <span>{friendlyFile(node.name)}</span>
             </div>
             {node.note ? <div className="tongs-storage__tree-note">{node.note}</div> : null}
           </li>
@@ -509,8 +427,8 @@ function StorageListingPanel({
               <span>
                 {treeState.source.label}
                 {treeState.source.hint ? ` • ${treeState.source.hint}` : ""}
-                {treeState.source.bucket ? ` • ${treeState.source.bucket}` : ""}
-                {treeState.source.rootPath ? ` • ${treeState.source.rootPath}` : ""}
+
+
               </span>
             </>
           ) : (
@@ -548,9 +466,9 @@ function StorageListingPanel({
               <ul className="tongs-storage__largest-files-list">
                 {usageSummary.largestFiles.map((row) => (
                   <li key={row.path} className="tongs-storage__largest-files-item">
-                    <span className="tongs-storage__largest-files-name">{row.name}</span>
+                    <span className="tongs-storage__largest-files-name">{friendlyFile(row.name)}</span>
                     <span className="tongs-storage__largest-files-meta">
-                      {formatBytes(row.bytes) ?? "Unknown"} • {row.path}
+                      {formatBytes(row.bytes) ?? "Unknown"}
                     </span>
                   </li>
                 ))}
@@ -575,12 +493,21 @@ function StorageListingPanel({
 }
 
 export default function TongsStorage() {
+  const shell=useOutletContext<AppShellContext>();
+  const workspace=shell.workspaces.find(row=>row.id===shell.workspaceId);
+  if(!workspace || !shell.session || shell.workspaceAccessDeniedId) return <WorkspaceRequiredNotice toolName="Tongs Storage"/>;
+  return <StorageView key={shell.session.user.id+workspace.id+workspace.role}/>;
+}
+function StorageView() {
   const shell = useOutletContext<AppShellContext>();
   const location = useLocation();
   const navigate = useNavigate();
   const routeContext = useMemo(() => parseForgeRouteContext(location.search), [location.search]);
   const workspaceId = shell?.workspaceId ?? null;
-  const workpieceId = routeContext.workpieceId;
+  const [workspaceEpisodes,setWorkspaceEpisodes]=useState<LibraryRow[]>([]);
+  const [libraryState,setLibraryState]=useState<"loading"|"ready"|"error">("loading");
+  const selected=workspaceEpisodes.find(r=>r.id===routeContext.workpieceId);
+  const workpieceId=selected?.id??null;
   const activeWorkspace = useMemo(
     () => shell?.workspaces?.find((workspace) => workspace.id === workspaceId) ?? null,
     [shell?.workspaces, workspaceId],
@@ -620,18 +547,7 @@ export default function TongsStorage() {
   const applyCanonicalRecordingsTreeState = useCallback((nextState: TreeState) => {
     setCanonicalRecordingsTreeState(nextState);
   }, []);
-  const [copyNotice, setCopyNotice] = useState<string | null>(null);
-  const [refreshNonce, setRefreshNonce] = useState(0);
-  const [storageTab, setStorageTab] = useState<"storage" | "archive">("storage");
-  const [workspaceEpisodes, setWorkspaceEpisodes] = useState<WorkpieceSummary[]>([]);
-  const [archiveBusy, setArchiveBusy] = useState(false);
-  const [restoreBusyId, setRestoreBusyId] = useState<string | null>(null);
-  const [archiveNotice, setArchiveNotice] = useState<string | null>(null);
-  const [deleteMode, setDeleteMode] = useState<WorkpieceDeletionMode>("delete_keep_performance");
-  const [deleteConfirmText, setDeleteConfirmText] = useState("");
-  const [deleteBusy, setDeleteBusy] = useState(false);
-  const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
-
+  const [refreshNonce,setRefreshNonce]=useState(0);
   const roots = useMemo<RootViewModel[]>(() => {
     return ALL_MOUNT_ROLES.map((role) => {
       const policy = ROLE_POLICY_MAP.get(role);
@@ -660,36 +576,14 @@ export default function TongsStorage() {
     [roots, selectedRole],
   );
 
-  useEffect(() => {
-    if (!workspaceId || !workpieceId) {
-      if (!workspaceId) {
-        setWorkspaceEpisodes([]);
-      }
-      setArchiveBusy(false);
-      if (!workspaceId) return;
-    }
-
-    let cancelled = false;
-    void (async () => {
-      try {
-        const data = await tongsApiRequest<WorkpieceListResponse>(
-          `/tongs/workspaces/${encodeURIComponent(workspaceId)}/episodes?include_archived=1`,
-        );
-        if (cancelled) return;
-        const episodes = (data.episodes ?? [])
-          .map((episode) => normalizeWorkpieceSummary(episode))
-          .filter((episode): episode is WorkpieceSummary => !!episode);
-        setWorkspaceEpisodes(episodes);
-      } catch {
-        if (cancelled) return;
-        setWorkspaceEpisodes([]);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [workspaceId, workpieceId, refreshNonce]);
+  useEffect(()=>{
+    if(!workspaceId || !workspaceRole)return;
+    let cancelled=false;
+    void loadLibrary(workspaceId).then(rows=>{
+      if(!cancelled){setWorkspaceEpisodes(rows);setLibraryState("ready");}
+    },()=>{if(!cancelled){setWorkspaceEpisodes([]);setLibraryState("error");}});
+    return ()=>{cancelled=true;};
+  },[workspaceId, workspaceRole, refreshNonce]);
 
   useEffect(() => {
     if (!workpieceId) {
@@ -699,8 +593,8 @@ export default function TongsStorage() {
           source: null,
           nodes: [],
           message: routeContext.hasInvalidWorkpieceId
-            ? "Route contains an invalid workpiece_id. Provide a valid workpiece UUID to inspect canonical workpiece storage."
-            : "No workpiece is selected in the current route. Add workpiece_id to inspect canonical workpiece storage.",
+            ? "Select an episode from the library."
+            : "Select an episode from the library.",
         });
       });
       return;
@@ -708,8 +602,8 @@ export default function TongsStorage() {
 
     const workpieceSource: ListingSource = {
       kind: "cloud_workpiece",
-      label: "Canonical workpiece cloud target",
-      badgeLabel: "canonical workpiece",
+      label: "episode cloud target",
+      badgeLabel: "episode",
     };
 
     let cancelled = false;
@@ -718,7 +612,7 @@ export default function TongsStorage() {
         status: "loading",
         source: workpieceSource,
         nodes: [],
-        message: "Loading canonical workpiece listing...",
+        message: "Loading episode listing...",
       });
     });
 
@@ -729,10 +623,12 @@ export default function TongsStorage() {
         );
         if (cancelled) return;
 
+        if(data.listing.source.workpiece_id!==workpieceId || data.listing.source.workspace_id!==workspaceId) throw Error();
         const source: ListingSource = {
           kind: "cloud_workpiece",
-          label: "Canonical workpiece cloud target",
-          badgeLabel: "canonical workpiece",
+          episode: workpieceId,
+          label: "episode cloud target",
+          badgeLabel: "episode",
           bucket: data.listing.source.bucket,
           rootPath: data.listing.source.root_path,
         };
@@ -749,7 +645,7 @@ export default function TongsStorage() {
           status: "error",
           source: workpieceSource,
           nodes: [],
-          message: readErrorMessage(error, "Canonical workpiece listing could not be loaded for this workpiece."),
+          message: readErrorMessage(error, "episode listing could not be loaded for this episode."),
         });
       }
     })();
@@ -757,7 +653,7 @@ export default function TongsStorage() {
     return () => {
       cancelled = true;
     };
-  }, [applyWorkpieceTreeState, routeContext.hasInvalidWorkpieceId, workpieceId, refreshNonce]);
+  }, [applyWorkpieceTreeState, routeContext.hasInvalidWorkpieceId, workspaceId, workpieceId, refreshNonce]);
 
   useEffect(() => {
     if (!selectedRoot) {
@@ -766,7 +662,7 @@ export default function TongsStorage() {
           status: "unavailable",
           source: null,
           nodes: [],
-          message: "Workspace role root unavailable.",
+          message: "Workspace folder unavailable.",
         });
       });
       return;
@@ -779,7 +675,7 @@ export default function TongsStorage() {
             status: "unavailable",
             source: null,
             nodes: [],
-            message: "Workspace context is required to inspect workspace role roots.",
+            message: "Workspace context is required to inspect workspace folders.",
           });
         });
         return;
@@ -787,8 +683,8 @@ export default function TongsStorage() {
 
       const cloudSource: ListingSource = {
         kind: "cloud_role_root",
-        label: "Workspace role-root cloud target",
-        badgeLabel: "workspace role root",
+        label: "Workspace folder cloud target",
+        badgeLabel: "workspace folder",
       };
 
       let cancelled = false;
@@ -797,7 +693,7 @@ export default function TongsStorage() {
           status: "loading",
           source: cloudSource,
           nodes: [],
-          message: "Loading workspace role-root listing...",
+          message: "Loading workspace folder listing...",
         });
       });
 
@@ -810,8 +706,8 @@ export default function TongsStorage() {
 
           const source: ListingSource = {
             kind: "cloud_role_root",
-            label: "Workspace role-root cloud target",
-            badgeLabel: "workspace role root",
+            label: "Workspace folder cloud target",
+            badgeLabel: "workspace folder",
             bucket: data.listing.source.bucket,
             rootPath: data.listing.source.root_path,
           };
@@ -828,7 +724,7 @@ export default function TongsStorage() {
             status: "error",
             source: cloudSource,
             nodes: [],
-            message: readErrorMessage(error, "Workspace role-root listing could not be loaded for this root."),
+            message: readErrorMessage(error, "Workspace folder listing could not be loaded for this root."),
           });
         }
       })();
@@ -858,7 +754,7 @@ export default function TongsStorage() {
           status: "unavailable",
           source,
           nodes: [],
-          message: "Local listing is unavailable because no vault key is configured for this root.",
+          message: "Local listing is unavailable because this folder is disconnected.",
         });
       });
       return;
@@ -887,7 +783,7 @@ export default function TongsStorage() {
               source,
               nodes: [],
               message:
-                "Folder handle is not available in this browser vault. Reconnect the local folder in Settings Storage to list contents.",
+                "Reconnect this device folder to inspect its files.",
             });
           }
           return;
@@ -929,7 +825,7 @@ export default function TongsStorage() {
           status: "unavailable",
           source: null,
           nodes: [],
-          message: "Select the Recordings role root to inspect canonical kept takes across workpieces.",
+          message: "Select the Recordings folder to inspect kept takes across episodes.",
         });
       });
       return;
@@ -937,8 +833,8 @@ export default function TongsStorage() {
 
     const canonicalRecordingSource: ListingSource = {
       kind: "cloud_workpiece_recordings",
-      label: "Canonical kept takes from workpiece storage",
-      badgeLabel: "canonical kept takes",
+      label: "kept takes from episode storage",
+      badgeLabel: "kept takes",
     };
 
     let cancelled = false;
@@ -947,7 +843,7 @@ export default function TongsStorage() {
         status: "loading",
         source: canonicalRecordingSource,
         nodes: [],
-        message: "Loading canonical recording inventory...",
+        message: "Loading recording inventory...",
       });
     });
 
@@ -960,8 +856,8 @@ export default function TongsStorage() {
 
         const source: ListingSource = {
           kind: "cloud_workpiece_recordings",
-          label: "Canonical kept takes from workpiece storage",
-          badgeLabel: "canonical kept takes",
+          label: "kept takes from episode storage",
+          badgeLabel: "kept takes",
           bucket: data.listing.source.bucket,
           rootPath: data.listing.source.root_path,
         };
@@ -1008,247 +904,15 @@ export default function TongsStorage() {
   }
 
   const diagnostics = issues
-    ? `Device folder settings need attention. ${toFriendly(issues)}`
+    ? "Check your device folder settings."
     : seeded
     ? "Using default storage. Choose device folders to keep local copies."
     : null;
 
-  const workpieceRootPath = workpieceId
-    ? (workpieceTreeState.source?.rootPath ?? `workpieces/${workpieceId}`)
-    : "Not selected";
-  const mountSettingsHref = (() => {
-    const params = new URLSearchParams(location.search);
-    const nextSearch = params.toString();
-    return nextSearch ? `/app/settings/storage?${nextSearch}` : "/app/settings/storage";
-  })();
-  const hearthHref = (() => {
-    const params = new URLSearchParams(location.search);
-    const nextSearch = params.toString();
-    return nextSearch ? `/app/hearth?${nextSearch}` : "/app/hearth";
-  })();
-  const workpieceStatusLabel = workpieceTreeState.status === "loading"
-    ? "Loading contents"
-    : workpieceTreeState.status === "ready"
-    ? (workpieceTreeState.nodes.length > 0 ? "Contents loaded" : "No contents yet")
-    : workpieceTreeState.status === "error"
-    ? "Unable to load contents"
-    : "Choose an episode";
-  const activeWorkpieceSummary = workpieceId
-    ? workspaceEpisodes.find((episode) => episode.id === workpieceId) ?? null
-    : null;
-  const archivedEpisodes = workspaceEpisodes
-    .filter((episode) => episode.archived_at && !isDeletedWorkpieceSummary(episode))
-    .sort((left, right) => (right.updated_at ?? "").localeCompare(left.updated_at ?? ""));
-  const workpieceArchiveStatusLabel = !workpieceId
-    ? "No episode selected"
-    : activeWorkpieceSummary?.archived_at
-      ? "Episode archived"
-      : "Episode active";
-  const canDeleteArchivedWorkpiece = Boolean(workpieceId && activeWorkpieceSummary?.archived_at);
-
-  async function copyDiagnosticsToClipboard() {
-    const payload = [
-      `Workspace: ${activeWorkspace?.name ?? workspaceId ?? "unknown"}`,
-      `Role: ${workspaceRoleLabel(workspaceRole)}`,
-      `Selected root: ${selectedRoot.role}`,
-      `Selected workpiece: ${workpieceId ?? "none"}`,
-      diagnostics ? diagnostics : "No registry diagnostics.",
-    ].join("\n");
-    try {
-      await navigator.clipboard.writeText(payload);
-      setCopyNotice("Diagnostics copied.");
-    } catch {
-      setCopyNotice("Copy failed. Browser clipboard permissions may be blocked.");
-    }
+  function inspect(id:string|null) {
+    navigate(buildForgeRouteHref(location.pathname,{search:location.search,workspaceId,workpieceId:id}));
+    if(id) requestAnimationFrame(()=>document.getElementById("episode-inspection")?.focus());
   }
-
-  async function archiveCurrentWorkpiece() {
-    if (!workspaceId || !workpieceId || archiveBusy) return;
-    setArchiveBusy(true);
-    setArchiveNotice("Archiving episode...");
-    try {
-      const response = await tongsApiRequest<ArchiveWorkpieceResponse>(
-        `/tongs/workpieces/${encodeURIComponent(workpieceId)}/archive`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            workspace_id: workspaceId,
-            reason: "storage_review",
-          }),
-        },
-      );
-      const summary = normalizeWorkpieceSummary(response.workpiece);
-      setArchiveNotice(
-        summary?.archived_at
-          ? `Archived. Review it in the Archive tab and clear it when you're ready.`
-          : "Archived.",
-      );
-      setStorageTab("archive");
-      setRefreshNonce((value) => value + 1);
-    } catch (error) {
-      setArchiveNotice(error instanceof Error ? error.message : "Episode archive failed.");
-    } finally {
-      setArchiveBusy(false);
-    }
-  }
-
-  async function restoreWorkpieceById(targetWorkpieceId: string) {
-    if (!workspaceId || !targetWorkpieceId || restoreBusyId === targetWorkpieceId) return false;
-    setRestoreBusyId(targetWorkpieceId);
-    setArchiveNotice("Restoring episode...");
-    try {
-      const response = await tongsApiRequest<RestoreWorkpieceResponse>(
-        `/tongs/workpieces/${encodeURIComponent(targetWorkpieceId)}/restore`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            workspace_id: workspaceId,
-          }),
-        },
-      );
-      const summary = normalizeWorkpieceSummary(response.workpiece);
-      setArchiveNotice(
-        summary?.archived_at
-          ? "Restore did not complete."
-          : "Restored. It is back in the active lane.",
-      );
-      setRefreshNonce((value) => value + 1);
-      setStorageTab("storage");
-      return true;
-    } catch (error) {
-      setArchiveNotice(error instanceof Error ? error.message : "Episode restore failed.");
-      return false;
-    } finally {
-      setRestoreBusyId((current) => (current === targetWorkpieceId ? null : current));
-    }
-  }
-
-  async function deleteWorkpieceById(targetWorkpieceId: string) {
-    if (!workspaceId || !targetWorkpieceId || deleteBusy) return false;
-    const targetSummary = workspaceEpisodes.find((episode) => episode.id === targetWorkpieceId) ?? null;
-    if (isDeletedWorkpieceSummary(targetSummary)) {
-      setDeleteNotice("This archived episode has already been cleared.");
-      return false;
-    }
-    if (!targetSummary?.archived_at) {
-      setDeleteNotice("Archive this episode before deleting it.");
-      return false;
-    }
-    if (deleteMode === "full_delete" && deleteConfirmText.trim().toUpperCase() !== "DELETE") {
-      setDeleteNotice("Full delete requires typing DELETE.");
-      return false;
-    }
-    setDeleteBusy(true);
-    setDeleteNotice("Deleting episode...");
-    try {
-      const response = await tongsApiRequest<DeleteWorkpieceResult>(
-        `/tongs/workpieces/${encodeURIComponent(targetWorkpieceId)}/delete`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            workspace_id: workspaceId,
-            deletion_mode: deleteMode,
-          }),
-        },
-      );
-      const row = response.result;
-      const reclaimed = formatBytes(row.bytes_removed_estimate) ?? `${row.bytes_removed_estimate} B`;
-      setDeleteNotice(
-        `Deleted using ${row.deletion_mode}. Reclaimed ~${reclaimed}. ` +
-        `Files: ${row.deleted_workpiece_file_rows}, assets: ${row.deleted_asset_rows}, ` +
-        `reusable kept: ${row.retained_reusable_assets}, performance stub: ${row.retained_performance_stub ? "yes" : "no"}.`,
-      );
-      setDeleteConfirmText("");
-      if (targetWorkpieceId === workpieceId) {
-        const nextHref = buildForgeRouteHref(location.pathname, {
-          search: location.search,
-          workspaceId,
-          workpieceId: null,
-        });
-        navigate(nextHref, { replace: true });
-      }
-      setRefreshNonce((value) => value + 1);
-      return true;
-    } catch (error) {
-      setDeleteNotice(error instanceof Error ? error.message : "Episode delete failed.");
-      return false;
-    } finally {
-      setDeleteBusy(false);
-    }
-  }
-
-  async function deleteCurrentWorkpiece() {
-    if (!workpieceId) return;
-    await deleteWorkpieceById(workpieceId);
-  }
-
-  async function clearArchivedEpisodes() {
-    if (deleteBusy || restoreBusyId) return;
-    if (archivedEpisodes.length === 0) {
-      setDeleteNotice("No archived episodes are available to clear.");
-      return;
-    }
-    if (deleteMode === "full_delete" && deleteConfirmText.trim().toUpperCase() !== "DELETE") {
-      setDeleteNotice("Full delete requires typing DELETE.");
-      return;
-    }
-
-    const targetIds = archivedEpisodes.map((episode) => episode.id);
-    let totalBytesReclaimed = 0;
-    let deletedCount = 0;
-
-    for (const targetId of targetIds) {
-      if (!workspaceEpisodes.some((episode) => (
-        episode.id === targetId
-        && episode.archived_at
-        && !isDeletedWorkpieceSummary(episode)
-      ))) {
-        continue;
-      }
-
-      setDeleteBusy(true);
-      setDeleteNotice(
-        `Clearing archived episodes (${deletedCount + 1} of ${targetIds.length})...`,
-      );
-      try {
-        const response = await tongsApiRequest<DeleteWorkpieceResult>(
-          `/tongs/workpieces/${encodeURIComponent(targetId)}/delete`,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              workspace_id: workspaceId,
-              deletion_mode: deleteMode,
-            }),
-          },
-        );
-        deletedCount += 1;
-        totalBytesReclaimed += Math.max(0, response.result.bytes_removed_estimate);
-
-        if (targetId === workpieceId) {
-          const nextHref = buildForgeRouteHref(location.pathname, {
-            search: location.search,
-            workspaceId,
-            workpieceId: null,
-          });
-          navigate(nextHref, { replace: true });
-        }
-        setRefreshNonce((value) => value + 1);
-      } catch (error) {
-        setDeleteNotice(error instanceof Error ? error.message : "Archived episode clear failed.");
-        setDeleteBusy(false);
-        return;
-      }
-    }
-
-    setDeleteBusy(false);
-    setDeleteConfirmText("");
-    setDeleteNotice(
-      deletedCount === 0
-        ? "No archived episodes were cleared."
-        : `Cleared ${deletedCount} archived ${deletedCount === 1 ? "episode" : "episodes"} using ${deleteMode}. Reclaimed ~${formatBytes(totalBytesReclaimed) ?? `${totalBytesReclaimed} B`}.`,
-    );
-  }
-
   return (
     <section className={`tongs-storage${isMobile ? " tongs-storage--mobile" : ""}`}>
       <header className="tongs-storage__header">
@@ -1263,281 +927,33 @@ export default function TongsStorage() {
             <span className="tongs-storage__workspace-name">{activeWorkspace?.name ?? "Workspace"}</span>
             <span className="tongs-storage__workspace-role">Role: {workspaceRoleLabel(workspaceRole)}</span>
           </div>
-          <button type="button" onClick={reload}>Refresh Mounts</button>
-          <button type="button" onClick={() => void copyDiagnosticsToClipboard()}>Copy diagnostics</button>
-          <Link className="tongs-storage__action-link" to={mountSettingsHref}>Manage device folders</Link>
+          <button type="button" onClick={()=>{reload();setRefreshNonce(n=>n+1);}}>Refresh storage</button>
+          <Link className="tongs-storage__action-link" to={buildForgeRouteHref("/app/settings/storage",{workspaceId,workpieceId})}>Device folder settings</Link>
         </div>
       </header>
-
-      {diagnostics ? <div className="tongs-storage__diagnostic">{diagnostics}</div> : null}
-      {copyNotice ? <div className="tongs-storage__diagnostic">{copyNotice}</div> : null}
-      <div className="tongs-storage__tabs" role="tablist" aria-label="Tongs storage views">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={storageTab === "storage"}
-          className={`tongs-storage__tab${storageTab === "storage" ? " is-active" : ""}`}
-          onClick={() => setStorageTab("storage")}
-        >
-          Storage
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={storageTab === "archive"}
-          className={`tongs-storage__tab${storageTab === "archive" ? " is-active" : ""}`}
-          onClick={() => setStorageTab("archive")}
-        >
-          Archive
-          <span className="tongs-storage__tab-count">{archivedEpisodes.length}</span>
-        </button>
-      </div>
-
-      {storageTab === "storage" ? (
+      {diagnostics && <p>{diagnostics}</p>}
+      {libraryState==="loading"?<p role="status">Checking episode library…</p>:libraryState==="error"?<p role="alert">Could not verify the library. Refresh storage to check access again.</p>:
+        <EpisodeLibrary rows={workspaceEpisodes} workspace={workspaceId} user={shell.session!.user.id} title={activeWorkspace?.name||"Current workspace"}
+          editable={!!workspaceRole && workspaceRole!=="viewer"} selected={workpieceId} inspect={inspect} refresh={()=>setRefreshNonce(n=>n+1)}/>}
+      {selected && <section className="tongs-storage__panel" id="episode-inspection" tabIndex={-1}>
+        <h3>{selected.label || "Untitled episode"} · Episode files</h3>
+        {selectedSource(selected) && <DownloadRecordingButton workspaceId={workspaceId} workpieceId={selected.id}/>}
+        <StorageListingPanel title="Forge Cloud" treeState={workpieceTreeState.status==="ready" && workpieceTreeState.source?.episode!==workpieceId
+            ? {status:"loading",source:null,nodes:[],message:null} : workpieceTreeState}
+          emptyMessage={describeEmptyWorkpieceListing()} loadingPlaceholder="Loading episode files…"
+          errorPlaceholder="Unable to inspect episode files." unavailablePlaceholder="Select an episode."
+          footnote="The preview may exclude nested files, external deliveries and items beyond the listing limit. Check Hammer for retained takes and edits."/>
+        <Link to={buildForgeRouteHref("/app/hammer",{workspaceId,workpieceId})}>Review retained takes</Link>
+      </section>}
+      <details className="tongs-storage__panel"><summary>Manage device folders</summary>
+        <SettingsStorage onSaved={reload}/>
+      </details>
       <section className="tongs-storage__panel">
         <div className="tongs-storage__panel-header">
           <div>
-            <h3 className="tongs-storage__panel-title">Canonical Workpiece Storage</h3>
+            <h3 className="tongs-storage__panel-title">Workspace folders</h3>
             <p className="tongs-storage__panel-subtitle">
-              Real canonical cloud contents from the selected workpiece root.
-            </p>
-          </div>
-          {workpieceId ? (
-            <div className="tongs-storage__selection-pill">
-              <span className="tongs-storage__selection-label">Selected workpiece</span>
-              <span className="tongs-storage__mono">{workpieceId}</span>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="tongs-storage__status-line">
-          <span className="tongs-storage__badge tongs-storage__badge--status">
-            {workpieceId ? "Workpiece selected" : "No workpiece selected"}
-          </span>
-          <span className="tongs-storage__badge tongs-storage__badge--status">{workpieceStatusLabel}</span>
-          <span className="tongs-storage__badge tongs-storage__badge--status">{workpieceArchiveStatusLabel}</span>
-          <span className="tongs-storage__badge tongs-storage__badge--status">
-            Source: {workpieceTreeState.source?.badgeLabel ?? "route context"}
-          </span>
-        </div>
-
-        {workpieceId ? (
-          <section className="tongs-storage__archive-panel">
-            <h4 className="tongs-storage__archive-title">Archive Episode</h4>
-            <p className="tongs-storage__archive-copy">
-              Archive removes this episode from active lanes while keeping it reviewable and restorable from Tongs.
-            </p>
-            <button
-              type="button"
-              onClick={() => void archiveCurrentWorkpiece()}
-              disabled={archiveBusy || Boolean(activeWorkpieceSummary?.archived_at)}
-              title={activeWorkpieceSummary?.archived_at ? "This episode is already archived." : "Archive episode"}
-            >
-              {archiveBusy ? "Archiving..." : activeWorkpieceSummary?.archived_at ? "Episode Archived" : "Archive Episode"}
-            </button>
-            <p className="tongs-storage__archive-copy">
-              Archived episodes appear in the Archive tab, where they can be reviewed, restored, or cleared deliberately.
-            </p>
-            {archiveNotice ? <div className="tongs-storage__delete-notice">{archiveNotice}</div> : null}
-          </section>
-        ) : null}
-
-        {workpieceId ? (
-          <section className="tongs-storage__delete-panel">
-            <h4 className="tongs-storage__delete-title">Episode Deletion</h4>
-            <p className="tongs-storage__delete-copy">
-              Delete by episode/workpiece boundary. Only archived episodes can be cleared.
-            </p>
-            <label className="tongs-storage__delete-field">
-              <span>Deletion mode</span>
-              <select
-                value={deleteMode}
-                onChange={(event) => setDeleteMode(event.target.value as WorkpieceDeletionMode)}
-                disabled={deleteBusy}
-              >
-                <option value="full_delete">Delete everything</option>
-                <option value="delete_keep_performance">Delete episode, keep performance</option>
-                <option value="delete_keep_reusable_media">Delete episode, keep reusable media</option>
-              </select>
-            </label>
-            <p className="tongs-storage__delete-copy">
-              {deleteMode === "full_delete"
-                ? "Removes production footprint and stops performance continuity."
-                : deleteMode === "delete_keep_performance"
-                ? "Removes production footprint but keeps published performance tracking identity."
-                : "Removes episode production footprint while retaining explicitly reusable assets."}
-            </p>
-            {!canDeleteArchivedWorkpiece ? (
-              <p className="tongs-storage__delete-copy">
-                Archive this episode before deleting it.
-              </p>
-            ) : null}
-            {deleteMode === "full_delete" ? (
-              <label className="tongs-storage__delete-field">
-                <span>Type DELETE to confirm full delete</span>
-                <input
-                  value={deleteConfirmText}
-                  onChange={(event) => setDeleteConfirmText(event.target.value)}
-                  placeholder="DELETE"
-                  disabled={deleteBusy}
-                />
-              </label>
-            ) : null}
-            <button type="button" onClick={() => void deleteCurrentWorkpiece()} disabled={deleteBusy || !canDeleteArchivedWorkpiece}>
-              {deleteBusy ? "Deleting..." : deleteMode === "full_delete" ? "Confirm Full Delete" : "Delete Episode"}
-            </button>
-            {deleteNotice ? <div className="tongs-storage__delete-notice">{deleteNotice}</div> : null}
-          </section>
-        ) : null}
-
-        <details className="tongs-storage__advanced">
-          <summary>Advanced routing details</summary>
-          <div className="tongs-storage__meta-grid">
-            <div className="tongs-storage__meta-card">
-              <div className="tongs-storage__meta-label">Selected workpiece</div>
-              <div className="tongs-storage__meta-value tongs-storage__mono">{workpieceId ?? "Not selected"}</div>
-            </div>
-            <div className="tongs-storage__meta-card">
-              <div className="tongs-storage__meta-label">Canonical root</div>
-              <div className="tongs-storage__meta-value tongs-storage__mono">{workpieceRootPath}</div>
-            </div>
-            <div className="tongs-storage__meta-card">
-              <div className="tongs-storage__meta-label">Bucket</div>
-              <div className="tongs-storage__meta-value">{workpieceTreeState.source?.bucket ?? "Loading..."}</div>
-            </div>
-            <div className="tongs-storage__meta-card">
-              <div className="tongs-storage__meta-label">Selection source</div>
-              <div className="tongs-storage__meta-value">Forge route context (`workpiece_id`)</div>
-            </div>
-          </div>
-        </details>
-
-        <StorageListingPanel
-          title="Contents"
-          treeState={workpieceTreeState}
-          emptyMessage={describeEmptyWorkpieceListing()}
-          loadingPlaceholder="Loading canonical workpiece tree..."
-          errorPlaceholder="Canonical workpiece listing could not be loaded for this workpiece."
-          unavailablePlaceholder="No workpiece is selected in the current route."
-          emptyAction={!workpieceId ? (
-            <Link className="tongs-storage__action-link" to={hearthHref}>
-              Open Hearth and pick a workpiece
-            </Link>
-          ) : null}
-          footnote={READ_ONLY_FOOTNOTE}
-        />
-      </section>
-      ) : null}
-
-      {storageTab === "archive" ? (
-        <section className="tongs-storage__panel">
-          <div className="tongs-storage__panel-header">
-            <div>
-              <h3 className="tongs-storage__panel-title">Archived Episodes</h3>
-              <p className="tongs-storage__panel-subtitle">
-                Review archived episodes here, restore them if needed, or clear them when you want to reclaim storage.
-              </p>
-            </div>
-          </div>
-          <form
-            className="tongs-storage__delete-panel"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void clearArchivedEpisodes();
-            }}
-          >
-            <h4 className="tongs-storage__delete-title">Clear Archived Episodes</h4>
-            <p className="tongs-storage__delete-copy">
-              Archived episodes are the only ones eligible for destructive clear.
-            </p>
-            <label className="tongs-storage__delete-field">
-              <span>Deletion mode</span>
-              <select
-                value={deleteMode}
-                onChange={(event) => setDeleteMode(event.target.value as WorkpieceDeletionMode)}
-                disabled={deleteBusy}
-              >
-                <option value="full_delete">Delete everything</option>
-                <option value="delete_keep_performance">Delete episode, keep performance</option>
-                <option value="delete_keep_reusable_media">Delete episode, keep reusable media</option>
-              </select>
-            </label>
-            {deleteMode === "full_delete" ? (
-              <label className="tongs-storage__delete-field">
-                <span>Type DELETE to confirm full delete</span>
-                <input
-                  value={deleteConfirmText}
-                  onChange={(event) => setDeleteConfirmText(event.target.value)}
-                  placeholder="DELETE"
-                  disabled={deleteBusy}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      void clearArchivedEpisodes();
-                    }
-                  }}
-                />
-              </label>
-            ) : null}
-            <button type="submit" disabled={deleteBusy || Boolean(restoreBusyId) || archivedEpisodes.length === 0}>
-              {deleteBusy ? "Clearing..." : deleteMode === "full_delete" ? "Clear All Archived Episodes" : "Clear Archived Episodes"}
-            </button>
-            {deleteNotice ? <div className="tongs-storage__delete-notice">{deleteNotice}</div> : null}
-          </form>
-          {archivedEpisodes.length === 0 ? (
-            <div className="tongs-storage__tree-placeholder">No archived episodes yet.</div>
-          ) : (
-            <div className="tongs-storage__archive-list">
-              {archivedEpisodes.map((episode) => {
-                const archiveHref = buildForgeRouteHref(location.pathname, {
-                  search: location.search,
-                  workspaceId,
-                  workpieceId: episode.id,
-                });
-                const title = episode.label ?? `Episode ${episode.id.slice(0, 8)}`;
-                return (
-                  <div key={episode.id} className="tongs-storage__archive-card">
-                    <div className="tongs-storage__archive-card-row">
-                      <div>
-                        <div className="tongs-storage__archive-card-title">{title}</div>
-                        <div className="tongs-storage__archive-card-meta">
-                          Archived {formatDateTime(episode.archived_at)}{episode.archive_reason ? ` • ${episode.archive_reason}` : ""}
-                        </div>
-                      </div>
-                      <div className="tongs-storage__archive-card-actions">
-                        <button type="button" onClick={() => navigate(archiveHref)}>
-                          Review storage
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void restoreWorkpieceById(episode.id)}
-                          disabled={deleteBusy || restoreBusyId === episode.id}
-                        >
-                          {restoreBusyId === episode.id ? "Restoring..." : "Restore to active"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void deleteWorkpieceById(episode.id)}
-                          disabled={deleteBusy || restoreBusyId === episode.id}
-                        >
-                          {deleteBusy ? "Clearing..." : "Clear archived episode"}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      ) : null}
-
-      <section className="tongs-storage__panel">
-        <div className="tongs-storage__panel-header">
-          <div>
-            <h3 className="tongs-storage__panel-title">Workspace Workspace folders</h3>
-            <p className="tongs-storage__panel-subtitle">
-              Separate read-only view of workspace-level storage topology and mount policy.
+              Browse Forge Cloud and connected folders by purpose.
             </p>
           </div>
         </div>
@@ -1545,7 +961,7 @@ export default function TongsStorage() {
         <div className="tongs-storage__layout">
           <section className="tongs-storage__panel tongs-storage__panel--roots">
             <div className="tongs-storage__panel-header">
-              <h4 className="tongs-storage__panel-title">Role Roots</h4>
+              <h4 className="tongs-storage__panel-title">Folder purpose</h4>
               <span className="tongs-storage__panel-subtitle">Browse by purpose</span>
             </div>
             <div className="tongs-storage__roots-list" aria-label="Workspace library folders">
@@ -1642,7 +1058,7 @@ export default function TongsStorage() {
 
             {selectedRoot.role === "recordings" ? (
               <>
-              {workspaceEpisodes.filter((episode) => episode.hasCanonicalRecording).map((episode) => (
+              {workspaceEpisodes.filter((episode) => episode.canonical_recording).map((episode) => (
                 <div key={episode.id} className="tongs-storage__tree-panel">
                   <h4>{episode.label || "Untitled episode"}</h4>
                   <DownloadRecordingButton key={`${workspaceId}:${episode.id}`} workspaceId={workspaceId!} workpieceId={episode.id} />
@@ -1652,8 +1068,8 @@ export default function TongsStorage() {
                 title="Kept episode recordings"
                 treeState={canonicalRecordingsTreeState}
                 emptyMessage={describeEmptyCanonicalRecordingListing()}
-                loadingPlaceholder="Loading canonical kept-take inventory..."
-                errorPlaceholder="Canonical recording inventory could not be loaded for this workspace."
+                loadingPlaceholder="Loading kept-take inventory..."
+                errorPlaceholder="recording inventory could not be loaded for this workspace."
                 unavailablePlaceholder="Open Recordings to see kept takes."
                 footnote="Kept takes are saved with each episode. Device copies are listed separately."
               />
@@ -1664,15 +1080,15 @@ export default function TongsStorage() {
               title={selectedRoot.role === "recordings" ? "Workspace Role-Root Contents" : "Contents"}
               treeState={roleRootTreeState}
               emptyMessage={describeEmptyRoleRootListing(selectedRoot, roleRootTreeState.source)}
-              loadingPlaceholder="Loading workspace role-root tree..."
+              loadingPlaceholder="Loading workspace folder tree..."
               errorPlaceholder={
                 selectedRoot.resolvedTargetType === "tongs_cloud"
-                  ? "Workspace role-root listing could not be loaded for this root."
+                  ? "Workspace folder listing could not be loaded for this root."
                   : "Read-only local inspection could not be resolved from the current folder handle state."
               }
               unavailablePlaceholder={
                 selectedRoot.resolvedTargetType === "tongs_cloud"
-                  ? "Cloud-backed role root. Local inspection is not currently available."
+                  ? "Cloud-backed folder. Local inspection is not currently available."
                   : "Listing is unavailable for the current local target in this workspace context."
               }
               footnote={READ_ONLY_FOOTNOTE}

@@ -18,7 +18,7 @@ const stamp = "2026-12-01T12:00:00Z";
 const episodes = Array.from({length:12}, (_,i) => ({
   id:"44444444-4444-4444-8444-" + String(i+1).padStart(12,"0"), workspace_id:workspace,
   label:"Interview " + (i+1), created_at:stamp, updated_at:stamp, recorded:true,
-  recording_decision_status:"kept", canonical_recording:{id:"rec-"+i, status:"active",
+  recording_decision_status:"kept", canonical_recording:{id:"rec-"+i, status:"draft", media_bytes:96000,
     media_id:"audio-"+i, media_path:"recordings/take-"+i+".wav", media_content_type:"audio/wav"},
 }));
 const segments = Array.from({length:300}, (_,i)=>({segment_id:"seg-"+i, start_ms:i*2000,

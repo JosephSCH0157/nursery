@@ -94,6 +94,11 @@ const EXTRA_FS_ALLOW_ROOTS = readExtraFsAllowRoots();
 
 // https://vite.dev/config/
 export default defineConfig({
+  define: {
+    "import.meta.env.VITE_FORGE_BASELINE": JSON.stringify(
+      fs.readFileSync(resolve(__dirname, "../../AGENTS.md"), "utf8").match(/Release baseline: \*\*Forge ([^*]+)/)?.[1] ?? "Version unavailable"
+    ),
+  },
   plugins: [
     react(),
     {

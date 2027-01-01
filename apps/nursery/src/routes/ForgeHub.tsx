@@ -6,13 +6,11 @@ import { supabase, tongsSupabase } from "../lib/supabase";
 import { tongsApiRequest } from "../lib/tongs-api";
 import { forgeNavTree } from "../nav/forgeNavTree";
 import type { AppShellContext } from "./AppShell";
+import { EpisodeOptions } from "./ForgeSearch";
+import { savedSource, selectedSource, type Episode } from "./episodeInventory";
 import "./ForgeHub.css";
 
 type Workspace = AppShellContext["workspaces"][number];
-type Episode = {
-  workspace_id: string; id: string; label: string | null; updated_at: string; archived_at?: string | null;
-  recording_decision_status?: string; canonical_recording?: unknown; latest_kept_take?: unknown;
-};
 type Script = {
   workspace_id: string; workpiece_id: string; script_revision: number; script_hash: string;
   primary_script_path: string; transition_id: string;
@@ -26,11 +24,14 @@ function nextStep(row: Episode, work: Work) {
   if (row.recording_decision_status === "completed_pending") return {
     label: "Recording decision pending", path: "/app/help", action: "Recovery help", attention: true,
   };
-  if (row.canonical_recording) return {
+  if (selectedSource(row)) return {
     label: "Recording selected", path: "/app/hammer/editor", action: "Open edit",
   };
-  if (row.latest_kept_take) return {
+  if (savedSource(row)) return {
     label: "Take saved", path: "/app/hammer", action: "Choose take",
+  };
+  if (row.selection_unavailable || row.canonical_recording || row.latest_kept_take || row.recording_decision_status==="discarded") return {
+    label: "Check recording or record another take", path: "/app/help", action: "Recording help",
   };
   const script = work.scripts?.find(item => item.workpiece_id === row.id);
   if (script) return {
@@ -54,7 +55,7 @@ async function readWork(workspace: Workspace, userId: string): Promise<Work> {
   const start = Date.now();
   const [result, ready, events] = await Promise.all([
     tongsApiRequest<{ episodes: Episode[] }>(base + "/episodes", { method: "GET" }),
-    tongsApiRequest<{ scripts: Script[] }>(base + "/ready-scripts?unrecorded=1", { method: "GET" }).catch(() => null),
+    tongsApiRequest<{ scripts: Script[] }>(base + "/ready-scripts", { method: "GET" }).catch(() => null),
     listCalendarEvents(tongsSupabase, id, {
       startAt: new Date(start).toISOString(), endAt: new Date(start + 30 * 86400000).toISOString(),
     }).catch(() => null),
@@ -104,6 +105,9 @@ function Production({ workspace, userId, secondary = false }: { workspace: Works
   if (data === undefined) return <p role="status">Checking production…</p>;
   if (!data) return <p role="alert">Couldn’t verify workspace access or load production. <button onClick={() => window.location.reload()}>Check again</button></p>;
   const work = data;
+  const canProduce = ["admin","owner","editor"].includes(workspace.role ?? "");
+  const destination = (row: Episode, snapshot: Work) => canProduce ? nextStep(row, snapshot)
+    : {action:"Inspect files", path:"/app/tongs?mode=storage"};
   const current = parseForgeRouteContext(search).workpieceId;
   const lead = (!secondary && work.episodes.find(item => item.id === current)) || work.episodes[0];
   const others = work.episodes.filter(item => item !== lead);
@@ -117,14 +121,15 @@ function Production({ workspace, userId, secondary = false }: { workspace: Works
       if (token !== generation.current) return;
       const match = row && fresh.episodes.find(item => item.id === row.id);
       if (row && !match) { setData(fresh); setChecking(false); return; }
-      window.location.assign(match ? href(nextStep(match, fresh).path, match.id) : href("/app"));
+      window.location.assign(match ? href(destination(match, fresh).path, match.id) : href("/app"));
     } catch { if (token === generation.current) setData(null); }
   }
   function action(row: Episode) {
-    const step = nextStep(row, work);
+    const step = destination(row, work);
     const name = step.action + " · " + (row.label || "Untitled episode");
-    return secondary ? <button aria-label={name} disabled={checking} onClick={() => void enter(row)}>{step.action}</button>
-      : <Link aria-label={name} to={href(step.path, row.id)}>{step.action} →</Link>;
+    return <>{secondary ? <button aria-label={name} disabled={checking} onClick={() => void enter(row)}>{step.action}</button>
+      : <Link aria-label={name} to={href(step.path, row.id)}>{step.action} →</Link>}
+      <EpisodeOptions user={userId} workspace={workspace} row={row} invalidate={()=>setData(null)}/></>;
   }
   function line(row: Episode) {
     return <li key={row.id}><div><strong>{row.label || "Untitled episode"}</strong><small>{nextStep(row, work).label} · {date(row.updated_at)}</small></div>{action(row)}</li>;
@@ -142,9 +147,9 @@ function Production({ workspace, userId, secondary = false }: { workspace: Works
         {lead ? <>
           <p>{nextStep(lead, work).label} · Updated {date(lead.updated_at)}</p>
           <div className="production-actions">{action(lead)}
-            <Link to={href("/app/hearth",lead.id)}>Hearth</Link>
+            {canProduce && <><Link to={href("/app/hearth",lead.id)}>Hearth</Link>
             <Link to={href("/app/hammer",lead.id)}>Hammer</Link>
-            <Link to={href("/app/quench",lead.id)}>Check release</Link>
+            <Link to={href("/app/quench",lead.id)}>Check release</Link></>}
           </div>
         </> : <p>Save a thought in Bar-Stock, start a script in Hearth or import a recording directly into Hammer.</p>}
       </article>

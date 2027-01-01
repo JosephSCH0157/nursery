@@ -1,3 +1,4 @@
+import { knownAnswer } from "./guide";
 import { classifyHenryAiLane } from "./henry-ai-cost-policy";
 import { HenrySettings } from "./HenrySettings";
 import type {
@@ -553,9 +554,11 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
     };
   }, [henryContext, hearthSignal]);
 
+  const localReady=Boolean(userId && routeContext.workspaceId && !aiReady && !busy
+    && availability!=="checking" && availability!=="no-session" && !notice);
   async function handleSendChat(): Promise<void> {
     const prompt = chatDraft.trim();
-    if (!prompt || pending.current || !aiReady || !userId || !panelOpen || !showChat) return;
+    if (!prompt || pending.current || (!aiReady && !localReady) || !userId || !panelOpen || !showChat) return;
     const lane = classifyHenryAiLane(prompt, henryContext);
     if (lane === "user_metered") {
       setNotice("Use the creation tools in Hearth for generation requests. Nothing was sent to AI.");
@@ -565,6 +568,12 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
     if (/what (?:did i|was my).*(?:ask|question)|repeat my (?:last|previous)/i.test(prompt)) {
       const last = aiQuestions.current.at(-1);
       setNotice(last ? "Previous question · " + last : "No earlier question in this chat.");
+      return;
+    }
+    if (!aiReady) {
+      // Local help stays separate from provider history and never replays a failed draft.
+      const answer=knownAnswer(prompt);
+      setNotice(answer ? "Local guide · "+answer : "The local guide doesn’t cover this yet. Check Help & Support or try when AI is available.");
       return;
     }
     const activity = liveHints.current();
@@ -702,6 +711,7 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
               preferences={preferences}
               busy={busy}
               aiReady={aiReady}
+              localReady={localReady}
               availability={availability}
               notice={notice}
               onCheckStatus={() => refreshStatus(n => n+1)}

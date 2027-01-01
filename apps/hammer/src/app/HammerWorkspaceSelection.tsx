@@ -58,7 +58,7 @@ export default function HammerWorkspaceSelection(
                   {workspace.name}
                 </span>
                 <span className="hammer-workspace-selection__option-meta">
-                  {workspace.role ? `${workspace.role} · ` : ""}{workspace.id}
+                  {workspace.role || "Workspace"}
                 </span>
               </button>
             );

@@ -1513,7 +1513,7 @@ export default function SubscriptionsRoute() {
 
           <div className="subscriptions-grid">
             <article className="subscriptions-card">
-              <h3 id="account-profile">About Me</h3>
+              <h3 id="account-profile">My Account</h3>
               <div className="subscriptions-account-header">
                 {avatarUrl ? (
                   <img

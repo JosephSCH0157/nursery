@@ -120,12 +120,12 @@ const relationships = [
   [
     "archive",
     "Tongs cleanup clear remove delete ten multiple bulk archive archived old episodes space reclaim restore",
-    "Tongs, Library & storage: Archive Episode hides an episode from active work. Archive lets you restore or clear one archived episode. Clear Archived Episodes affects ALL archived episodes, never a selected ten. Review individually. Full deletion requires typed confirmation. Options can keep performance or reusable media.",
+    "Tongs, Library & storage: Archive selected moves episodes out of active work. In Archived Episodes select one or more, then Restore to active or Delete selected. Review the names and mode. Type DELETE to confirm. You can keep published performance history or reusable media.",
     [routes + "Tongs.tsx", "Library & storage"],
-    [routes + "TongsStorage.tsx", "Archive Episode"],
-    [routes + "TongsStorage.tsx", "Clear All Archived Episodes"],
-    [routes + "TongsStorage.tsx", "Restore to active"],
-    [routes + "TongsStorage.tsx", "keep reusable media"],
+    [routes + "EpisodeLibrary.tsx", "Archive selected"],
+    [routes + "EpisodeLibrary.tsx", "Delete selected"],
+    [routes + "EpisodeLibrary.tsx", "Restore to active"],
+    [routes + "EpisodeLibrary.tsx", "Keep reusable media"],
   ],
   [
     "approval",
@@ -268,9 +268,9 @@ const relationships = [
   [
     "profile",
     "YouTube remove unlink disconnect channel connections profile name settings account new changed",
-    "Settings has About Me for personal profile and Channel access for YouTube. Where platform owner channel management is available, review the channel and sharing before Remove from Forge. This is separate from signing into Forge.",
+    "Settings has My Account for personal profile and Channel access for YouTube. Where platform owner channel management is available, review the channel and sharing before Remove from Forge. This is separate from signing into Forge.",
     [routes + "SettingsLayout.tsx", "Channel access"],
-    [routes + "SettingsLayout.tsx", "About Me"],
+    [routes + "SettingsLayout.tsx", "My Account"],
     [routes + "Subscriptions.tsx", "Remove from Forge"],
   ],
   [
@@ -358,7 +358,7 @@ export function compile(commit, files) {
       // their actual placement. Arbitrary new link text requires review.
       const sections = ["Personal", "Billing & Usage", "Connections", "Workspace"];
       const labels = [
-        "About Me · Profile",
+        "My Account · Profile",
         "Security & sign-in",
         "Writing preferences",
         "Display, accessibility & recording help",

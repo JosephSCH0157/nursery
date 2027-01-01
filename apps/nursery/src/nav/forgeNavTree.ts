@@ -60,8 +60,9 @@ export const forgeNavTree: ForgeNavSection[] = [
     id: "settings",
     title: "Personal & support",
     items: [
-      { id: "profile", label: "About Me", to: "/app/account?section=profile" },
+      { id: "profile", label: "My Account", to: "/app/account?section=profile" },
       { id: "settings-home", label: "Settings", to: "/app/settings" },
+      { id: "about", label: "About the Forge", to: "/app/about" },
       { id: "help", label: "Help & Support", to: "/app/help" }
     ]
   }

@@ -1,0 +1,64 @@
+.forge-search-trigger,
+.forge-search button,
+.episode-options summary,
+.episode-options button {
+  font: inherit;
+  color: #ffcd95;
+  background: #282322;
+  border: 1px solid #725741;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  padding: 0.5rem 0.75rem;
+}
+.forge-search {
+  background: #171719;
+  color: #f5f3ec;
+  max-width: min(43rem, 93vw);
+  width: 100%;
+  border-radius: 1rem;
+  padding: 1.25rem;
+  border: 1px solid #997350;
+  overflow-wrap: anywhere;
+}
+.forge-search::backdrop {
+  background: #000a;
+}
+.forge-search label,
+.forge-search small,
+.forge-search article,
+.episode-options[open] {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.65rem 0;
+}
+.forge-search :is(input, select) {
+  min-width: 0;
+  background: #0e1012;
+  color: inherit;
+  border: 1px solid #817769;
+  border-radius: 0.5rem;
+  font: inherit;
+  padding: 0.7rem;
+}
+.forge-search article {
+  border-bottom: 1px solid #635644;
+  padding-bottom: 0.75rem;
+}
+.episode-options[open] {
+  width: 100%;
+  grid-column: 1/-1;
+}
+.episode-options button,
+.forge-search button {
+  display: block;
+  text-align: left;
+  min-height: 40px;
+  margin: 0.35rem 0;
+}
+.episode-options summary {
+  font-size: 0.88rem;
+}
+.forge-search :focus-visible,
+.episode-options :focus-visible {
+  outline: 3px solid #fdb562;
+}

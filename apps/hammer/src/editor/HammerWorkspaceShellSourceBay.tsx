@@ -1415,7 +1415,7 @@ export default function HammerWorkspaceShellSourceBay(props: { vm: HammerWorkspa
                           <span>{formatBytes(file.bytes)}</span>
                           <span>{file.updatedAt ?? "updated time unavailable"}</span>
                         </div>
-                        <div className="hammer-source-card__path">{file.path}</div>
+                        <div className="hammer-source-card__path">{file.path.split("/").pop()?.replace(/[0-9a-f-]{32,}/gi,"Media")}</div>
                         <div className="hammer-source-card__actions">
                           <button
                             type="button"
@@ -1618,7 +1618,7 @@ export default function HammerWorkspaceShellSourceBay(props: { vm: HammerWorkspa
                             <strong>{file.name}</strong>
                             <span>image</span>
                           </header>
-                          <div className="hammer-source-card__path">{file.path}</div>
+                          <div className="hammer-source-card__path">{file.path.split("/").pop()?.replace(/[0-9a-f-]{32,}/gi,"Media")}</div>
                         </article>
                       ))}
                     </>

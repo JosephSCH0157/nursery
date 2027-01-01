@@ -121,7 +121,7 @@ function shortUserId(value: string | null | undefined): string {
   const userId = (value ?? "").trim();
   if (!userId) return "Unknown";
   if (userId.length <= 12) return userId;
-  return `${userId.slice(0, 8)}...`;
+  return "Workspace member";
 }
 
 function formatReadyAttribution(candidate: ReadyScriptCandidate | null | undefined): string {
@@ -793,7 +793,7 @@ export default function TongsRecordingSessions() {
                 {planItems.map((item, index) => {
                   const key = plannerKey(item);
                   const candidate = candidateByPlannerKey.get(key);
-                  const title = candidate?.title ?? `Episode ${item.episode_id.slice(0, 8)}`;
+                  const title = candidate?.title ?? `Untitled episode ${index+1}`;
                   const duplicateEntry = duplicatePlanKeys.has(key);
                   const classNames = [
                     "trs-plan-item",

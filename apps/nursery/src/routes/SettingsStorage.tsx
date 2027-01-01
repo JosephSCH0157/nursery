@@ -15,7 +15,7 @@ import {
   resolveMount,
 } from "@forge/tongs";
 import { folderVersion, clearMountRegistry, loadMountRegistry, saveMountRegistry } from "../lib/mount-registry";
-import { folderScope, storeFolder } from "@forge/shared/device-folders";
+import { authorizedScope, resolveFolder, confirmFolder, folderScope, storeFolder } from "@forge/shared/device-folders";
 import { useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import { isAutoMirrorEnabled, loadLastMirrorStatus, mirrorRoleSnapshot, setAutoMirrorEnabled } from "../lib/mirror";
 import type { AppShellContext } from "./AppShell";
@@ -26,13 +26,8 @@ type PickerWindow = Window & {
 };
 
 function toFriendly(value: unknown) {
-  if (value == null) return "none";
-  if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
-  }
+  if(value instanceof DOMException && value.name==="AbortError") return "Folder selection canceled.";
+  return "Check folder access and reload saved preferences.";
 }
 
 function formatMirrorTime(iso?: string): string {
@@ -58,15 +53,15 @@ function buildMirrorConfig(
   return mirror;
 }
 
-export default function SettingsStorage() {
+export default function SettingsStorage({onSaved}:{onSaved?:()=>void}={}) {
   const shell = useOutletContext<AppShellContext>();
   const session = shell?.session ?? null;
   const workspace = shell.workspaces.find(item => item.id === shell.workspaceId);
   if (!session || !workspace || shell.workspaceAccessDeniedId) return <p>Sign in and select an authorized workspace to configure folders.</p>;
-  return <DeviceFolders key={session.user.id + workspace.id} userId={session.user.id} preferredWorkspaceId={workspace.id} name={workspace.name} />;
+  return <DeviceFolders onSaved={onSaved} key={session.user.id + workspace.id} userId={session.user.id} preferredWorkspaceId={workspace.id} name={workspace.name} />;
 }
 
-function DeviceFolders({ userId, preferredWorkspaceId, name }: { userId: string; preferredWorkspaceId: string; name: string }) {
+function DeviceFolders({ userId, preferredWorkspaceId, name, onSaved }: { onSaved?:()=>void; userId: string; preferredWorkspaceId: string; name: string }) {
 
   const initialState = useMemo(() => {
     const res = loadMountRegistry(preferredWorkspaceId, userId);
@@ -214,13 +209,31 @@ function DeviceFolders({ userId, preferredWorkspaceId, name }: { userId: string;
     setStatus(`Mirror folder cleared for ${role}.`);
   };
 
+  async function checkAccess(role: MountRole, key:string) {
+    setIsSaving(true);
+    try {
+      const scope=await authorizedScope(preferredWorkspaceId,undefined,userId);
+      const handle=await resolveFolder(scope,role,key) as (FileSystemDirectoryHandle & {
+        queryPermission:(options:{mode:"readwrite"})=>Promise<PermissionState>;
+        requestPermission:(options:{mode:"readwrite"})=>Promise<PermissionState>;
+      })|null;
+      if(!handle)throw Error();
+      const options={mode:"readwrite"} as const;
+      const allowed=await handle.queryPermission(options)==="granted" || await handle.requestPermission(options)==="granted";
+      await confirmFolder(scope,role,key);
+      setStatus(allowed?"Folder access confirmed.":"Access denied. Choose the folder again or check browser permissions.");
+      if(allowed)onSaved?.();
+    }catch{setStatus("Could not confirm access. Reconnect the folder in this workspace.");}
+    finally{setIsSaving(false);}
+  }
+
   const handleSave = async () => {
     if (!registry) return;
     setIsSaving(true);
     const result = await saveMountRegistry(registry, userId, version);
     setIsSaving(false);
     if (result.ok) {
-      setVersion(result.version);
+      setVersion(result.version); onSaved?.();
       setStatus("Storage preferences saved.");
       setHasChanges(false);
       return;
@@ -230,7 +243,7 @@ function DeviceFolders({ userId, preferredWorkspaceId, name }: { userId: string;
 
   const handleReset = async () => {
     setIsSaving(true);
-    try { await clearMountRegistry(activeWorkspaceId, userId, version); setVersion(null); }
+    try { await clearMountRegistry(activeWorkspaceId, userId, version); setVersion(null);onSaved?.(); }
     catch (error) { setStatus(toFriendly(error)); return; }
     finally { setIsSaving(false); }
     const res = loadMountRegistry(activeWorkspaceId, userId);
@@ -248,9 +261,9 @@ function DeviceFolders({ userId, preferredWorkspaceId, name }: { userId: string;
     try {
       const res = await mirrorRoleSnapshot(role, activeWorkspaceId, "manual", undefined, userId);
       if (res.ok) {
-        setStatus(`Mirrored ${role} to ${res.files.snapshot} (latest.json updated).`);
+        setStatus("Local copy updated.");
       } else {
-        setStatus(`Mirror failed for ${role}: ${res.error}`);
+        setStatus("Local copy failed. Check folder permissions.");
       }
     } catch (err) {
       setStatus(`Mirror failed for ${role}: ${toFriendly(err)}`);
@@ -282,23 +295,23 @@ function DeviceFolders({ userId, preferredWorkspaceId, name }: { userId: string;
           )
         : entry.mirror,
     }));
-    setStatus(`Canonical target updated for ${role}: ${target}.`);
+    setStatus("Save location changed. Save your preferences to apply it.");
   };
 
   if (!registry) {
-    return <p>Loading storage registry...</p>;
+    return <p>Loading device folders...</p>;
   }
 
   return (
     <div className="settings-storage">
       <h3 className="settings-storage__title">Device folders · {name}</h3>
       <p className="settings-storage__copy">
-        These folder choices apply only to you in this browser and workspace. Save before mirroring.
+        These folder choices apply only to you in this browser and workspace. Save before mirroring. Forge Cloud stores the original when selected. A local mirror is an extra copy. Disconnecting a folder leaves its files in place.
         Re-select any folders from older versions to confirm ownership. Existing files and previous mappings are preserved.
       </p>
 
       {status && (
-        <div className="settings-storage__status">
+        <div role="status" className="settings-storage__status">
           <strong>Status:</strong> {status}
         </div>
       )}
@@ -364,7 +377,8 @@ function DeviceFolders({ userId, preferredWorkspaceId, name }: { userId: string;
                       </div>
                       <button onClick={() => { setIsSaving(true); void setLocalFolder(policy.role).finally(() => setIsSaving(false)); }}>Choose folder</button>
                       {localVaultKey && (
-                        <button onClick={() => clearLocalFolder(policy.role)}>Clear</button>
+                        <><button disabled={isSaving || hasChanges} onClick={()=>void checkAccess(policy.role,localVaultKey)}>Check or renew access</button>
+                        <button onClick={() => clearLocalFolder(policy.role)}>Disconnect</button></>
                       )}
                     </div>
                   ) : null}
@@ -391,7 +405,8 @@ function DeviceFolders({ userId, preferredWorkspaceId, name }: { userId: string;
                           ) : null}
                           <button onClick={() => { setIsSaving(true); void setMirrorFolder(policy.role).finally(() => setIsSaving(false)); }}>Choose folder</button>
                           {mirrorVaultKey && (
-                            <button onClick={() => clearMirrorFolder(policy.role)}>Clear</button>
+                            <><button disabled={isSaving || hasChanges} onClick={()=>void checkAccess(policy.role,mirrorVaultKey)}>Check or renew access</button>
+                        <button onClick={() => clearMirrorFolder(policy.role)}>Disconnect</button></>
                           )}
                           {(policy.role === "barstock" || policy.role === "scripts") && (
                             <button
