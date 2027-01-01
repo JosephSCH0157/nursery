@@ -458,6 +458,7 @@ export default function HammerWorkspaceShellPreviewBay(props: { vm: HammerWorksp
         <span>{vm.previewModeLabel}</span>
       </header>
       <div className="hammer-bay-body hammer-preview-bay__body">
+        <div className="hammer-picture-fit">
         <div className="hammer-preview-surface" ref={vm.previewSurfaceRef} data-playback-readiness={vm.playbackReadinessStatus}>
           {!shared && (
             <video
@@ -727,6 +728,7 @@ export default function HammerWorkspaceShellPreviewBay(props: { vm: HammerWorksp
               </div>
             </div>
           ) : null}
+        </div>
         </div>
         <div className="hammer-preview-primary-controls">
           <span>Playhead {vm.playheadSec.toFixed(1)}s</span>

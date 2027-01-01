@@ -70,6 +70,8 @@ export async function executeBackgroundVideo(args: {
     || current.composition.source_groups.length || current.composition.automated_placements.length))
     throw new Error("Review independent composition edits before refreshing the recording tracks.");
   const preview = saved.editor_session?.visual_preview;
+  if (!args.edit?.deliveryHeight || preview?.delivery_height !== args.edit.deliveryHeight)
+    throw Error("Save your delivery resolution before rendering.");
   const color = { whiteBalance: preview?.white_balance ?? 0, colorAmount: preview?.color_amount ?? 0 };
   if (!args.edit || stable(normalizeVisualTimelineForFingerprint(args.edit.timeline ?? null)) !== stable(normalizeVisualTimelineForFingerprint(saved.visual_timeline ?? null))
     || stable(args.edit.color) !== stable(color))
@@ -103,7 +105,10 @@ export async function executeBackgroundVideo(args: {
       || timeline.visual_layers.some(l => l.kind === "broll" && !plan.operations.some(o =>
         o.kind === "video" && Math.round(o.start_sec*1000) === Math.round(l.start_sec*1000) && Math.round(o.end_sec*1000) === Math.round(l.end_sec*1000) && o.payload.asset_ref === l.meta?.asset_ref)))
     throw new Error("The committed video composition does not cover the current timeline. No partial master was submitted.");
-  const rendererVersion = "hammer-kernel-v5", outputProfileId = "hammer-video-master-mp4-v1";
+  const height = args.edit?.deliveryHeight;
+  if (height !== 720 && height !== 1080) throw Error("Choose a video resolution.");
+  const width = height === 720 ? 1280 : 1920;
+  const rendererVersion = "hammer-kernel-v5", outputProfileId = "hammer-video-"+height+"p30-v1";
   const fingerprint = await digest({ ...target, recordingRevisionId, compositionRevision: composition.revision,
     compositionFingerprint: composition.fingerprint, renderPlanFingerprint: plan.fingerprint, audioMasterAssetId,
     plan: effect, rendererVersion, outputProfileId });
@@ -113,7 +118,7 @@ export async function executeBackgroundVideo(args: {
   if (!jobs.some(j => j.job_id === jobId)) {
     const job = createHammerRenderJob({ jobId, composition, plan, rendererVersion,
       outputProfile: { profile_id: outputProfileId, container: "mp4", video_codec: "h264", audio_codec: "aac",
-        width: null, height: null, frame_rate: 30, loudness_lufs: null } });
+        width, height, frame_rate: 30, loudness_lufs: null } });
     args.requireCurrent();
     const acknowledged = await saveHammerRecordingRevision(target, recordingRevisionId, {
       expected_revision_updated_at: revision.updated_at,
@@ -152,14 +157,14 @@ export async function executeBackgroundVideo(args: {
     || meta?.recording_revision_id !== recordingRevisionId || meta.composition_fingerprint !== composition.fingerprint
     || meta.composition_revision !== composition.revision || meta.render_plan_fingerprint !== plan.fingerprint
     || (meta.replacement_asset_id ?? null) !== identity.replacement_asset_id || meta.background_effect_fingerprint !== identity.background_effect_fingerprint || meta.audio_master_asset_id !== audioMasterAssetId
-    || meta.fps !== 30 || !(Number(meta.width)>0 && Number(meta.height)>0)
+    || meta.fps !== 30 || meta.width !== width || meta.height !== height || meta.output_profile_id !== outputProfileId
     || !(Math.abs(Number(meta.duration_ms) - timeline.final_duration_ms) < 35))
     throw new Error("The registered video receipt does not match the requested edit.");
   const latest = await readHammerRecordingRevision(target, recordingRevisionId);
   if (!latest.ok || latest.data.revision.updated_at !== acknowledgedAt || latest.data.revision.composition_fingerprint !== composition.fingerprint
       || latest.data.revision.editorial_authority_fingerprint !== revision.editorial_authority_fingerprint)
     throw new Error("The edit changed during rendering. Prepare the current revision again.");
-  return { ...identity, canonical_asset_id: asset.id, canonical_content_hash: asset.content_hash,
+  return { ...identity, output_profile_id: outputProfileId, canonical_asset_id: asset.id, canonical_content_hash: asset.content_hash,
     mime_type: asset.mime_type, duration_ms: Number(meta.duration_ms), width: Number(meta.width), height: Number(meta.height),
     fps: meta.fps, readiness: "ready", acknowledged_result_fingerprint: receipt.acknowledged_result_fingerprint };
 }

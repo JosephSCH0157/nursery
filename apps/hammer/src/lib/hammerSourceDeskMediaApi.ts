@@ -595,6 +595,7 @@ export async function loadWorkpieceMediaPreviewUrl(args: {
 }
 
 export type HammerCanonicalPlayableMedia = Readonly<{
+  proxyAvailable?: boolean;
   url: string;
   contentType: string;
   byteSize: number | null;
@@ -683,5 +684,6 @@ export async function loadHammerCanonicalPlayableMedia(args: {
     contentType,
     byteSize: typeof data?.byte_size === "number" ? data.byte_size : null,
     durationMs: typeof data?.duration_ms === "number" ? data.duration_ms : null,
+    ...(data?.proxy_available === true ? {proxyAvailable:true} : {}),
   });
 }

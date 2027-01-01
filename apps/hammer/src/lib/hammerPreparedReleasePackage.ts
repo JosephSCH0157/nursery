@@ -299,6 +299,11 @@ export function compareHammerPreparedReleasePackageToCurrent(
     && audio.exact_audio_receipt_fingerprint === prepared.exactAudioReceipt.receiptFingerprint
     && (current.release_profile_authority.profile === "audio_episode" ? !prepared.finalVideoMaster
       : prepared.finalVideoMaster?.readiness === "ready"
+        && (!current.edit_evidence?.deliveryHeight || (
+          prepared.finalVideoMaster.output_profile_id === "hammer-video-"+current.edit_evidence.deliveryHeight+"p30-v1"
+          && prepared.finalVideoMaster.height === current.edit_evidence.deliveryHeight
+          && prepared.finalVideoMaster.width === (current.edit_evidence.deliveryHeight===720?1280:1920)
+          && prepared.finalVideoMaster.fps === 30))
         && prepared.finalVideoMaster.workspace_id === audio.workspace_id
         && prepared.finalVideoMaster.workpiece_id === audio.workpiece_id
         && prepared.finalVideoMaster.recording_revision_id === audio.recording_revision_id

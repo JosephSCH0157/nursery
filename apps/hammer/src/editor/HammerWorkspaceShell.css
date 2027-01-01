@@ -951,8 +951,19 @@ Guardrails:
   grid-template-rows: minmax(0, 1fr) auto;
 }
 
+.hammer-picture-fit {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+}
+
 .hammer-preview-surface {
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  width: min(100cqw, calc(100cqh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  outline: 1px solid rgba(148, 163, 184, 0.16);
   border-radius: 12px;
   min-height: 0;
   display: grid;

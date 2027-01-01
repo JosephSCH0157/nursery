@@ -2854,7 +2854,8 @@ export function createHammerPrepMiddleware(options: HammerPrepMiddlewareOptions 
       }
 
       if (url.pathname === HAMMER_STUDIO_RACK_RENDER_ROUTE) {
-        if (body && typeof body === "object" && "bookends" in body) {
+        if (body && typeof body === "object" && ("bookends" in body ||
+            (process.env.FORGE_HAMMER_REFERENCE_AUDIO==="1" && "render_purpose" in body && body.render_purpose==="final"))) {
           // Forward only canonical requests through the same protected route as production.
           const { default: gateway } = await import("../netlify/functions/hammer-studio-rack");
           const response = await gateway(new Request("https://localhost/api/hammer/render/studio-rack", {

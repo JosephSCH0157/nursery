@@ -1239,6 +1239,46 @@ try {
 
   await assertVisualPreviewSettingsRoundTripToCanonicalShape();
 
+  for(const height of [720,1080,2160,null] as const) {
+    globalThis.fetch = async (): Promise<Response> => new Response(JSON.stringify({
+      ok: true,
+      data: {
+        snapshot: {
+          schema_version: 1,
+          state: persistedSnapshot.state,
+          editor_session: {
+            path: persistedSnapshot.editor_session.path,
+            file_updated_at: persistedSnapshot.editor_session.updated_at,
+            data: {
+              ...persistedSnapshot.editor_session.data,
+              visual_preview: {
+                delivery_height: height,
+              },
+            },
+          },
+          structured_transcript: toApiArtifact(persistedSnapshot.structured_transcript),
+          speaker_map: toApiArtifact(persistedSnapshot.speaker_map),
+          visual_placements: toApiArtifact(persistedSnapshot.visual_placements),
+          audio_polish: toApiArtifact(persistedSnapshot.audio_polish),
+          edit_plan: toApiArtifact(persistedSnapshot.edit_plan),
+          editorial_authority: toApiArtifact(persistedSnapshot.editorial_authority),
+          macro_hooks: persistedSnapshot.macro_hooks,
+        },
+      },
+    }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+
+    const loaded=await loadHammerPersistenceSnapshot(target);
+    if(!loaded.ok)throw Error("Expected a saved editor session.");
+    const settings=loaded.data.editor_session.data?.visual_preview;
+    const expected=height===720||height===1080?height:undefined;
+    assert.equal(settings?.delivery_height,expected);
+    const saved=buildHammerPersistenceSaveRequest({...snapshot,visualPreviewSettings:settings??snapshot.visualPreviewSettings});
+    assert.equal(saved.editor_session?.data.visual_preview?.delivery_height,expected);
+  }
+
   async function assertVisualPreviewCheckerboardReplacementRoundTrip(): Promise<void> {
     globalThis.fetch = async (): Promise<Response> => new Response(JSON.stringify({
       ok: true,

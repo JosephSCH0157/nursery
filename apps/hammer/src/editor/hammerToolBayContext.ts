@@ -149,7 +149,7 @@ export type PackagingCommands = Readonly<{
   updateLogoStyle(input: Readonly<{ assetPath?: string | null; position?: HammerLogoOverlayPosition; size?: HammerLogoOverlaySize }>): void; toggleLogo(): void;
 }>;
 export type FinishingCommands = Readonly<{ focusTool(): void; setReviewFlag(flag: "transcript" | "visual" | "audio", complete: boolean): void }>;
-export type ReleaseCommands = Readonly<{ focusIssue(): void; sendToQuench(): void; downloadStandaloneAudio?(): void; downloadProgramAudio?(): void }>;
+export type ReleaseCommands = Readonly<{ delivery?: { height?: 720 | 1080; select(height: 720 | 1080): void }; focusIssue(): void; sendToQuench(): void; downloadStandaloneAudio?(): void; downloadProgramAudio?(): void }>;
 export type PassCompletionCommands = Readonly<{ markPassComplete(): void }>;
 
 export type HammerBrollReferenceToolBayData = Readonly<{

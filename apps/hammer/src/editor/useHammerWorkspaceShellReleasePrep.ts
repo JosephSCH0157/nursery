@@ -193,6 +193,8 @@ export function useHammerWorkspaceShellReleasePrep(
       const bookends = standalone ? audioBookends(releasePrepPackageSnapshot.edit_evidence?.timeline)
         : sendArgs.programOnly ? undefined : releasePrepPackageSnapshot.audio_bookends;
       if (standalone && !bookends) throw Error("Verify the selected intro and outro soundtracks in Source Desk.");
+      if (!sendArgs.programOnly && releasePrepPackageSnapshot.release_profile_authority.profile === "video_episode" &&
+        !releasePrepPackageSnapshot.edit_evidence?.deliveryHeight) throw Error("Choose a video resolution before preparing the handoff.");
       const renderExecution = await executeHammerFinalAudioRender({ bookends, workspaceId: args.workspaceId, workpieceId: args.workpieceId,
         recordingRevisionId: args.recordingRevisionId, timelineRevision: sendArgs.timelineRevision, mediaRef: sendArgs.mediaRef,
         preferredPlayback: sendArgs.preferredPlayback, playbackLocalRootAbs: sendArgs.playbackLocalRootAbs,

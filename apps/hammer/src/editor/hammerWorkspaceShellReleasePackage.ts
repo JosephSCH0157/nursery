@@ -7,10 +7,8 @@ import { createSemanticEditPlanSignature } from "../lib/editPlanSignature";
 import { buildHammerCaptionPreviewModel } from "../lib/hammerCaptionPreview";
 import { buildHammerReleasePrepPackage, type HammerReleasePrepPackage, type HammerReleaseProfileAuthority } from "../lib/hammerReleasePrepPackage";
 import type {
-  HammerPersistedAudioPolish,
-  HammerPersistedStructuredTranscript,
-  HammerPersistedVisualPlacements,
-  HammerPersistedVisualPreviewSettings,
+  HammerPersistedAudioPolish, HammerPersistedStructuredTranscript,
+  HammerPersistedVisualPlacements, HammerPersistedVisualPreviewSettings,
 } from "../persistence/hammerPersistenceContract";
 import { preserveTranscriptMetadata } from "../prep/hammerPrep";
 import { cloneHammerStructuredTranscript, setHammerDerivedTextLayerOutput } from "../macros/hammerDerivedTranscriptLayers";
@@ -95,6 +93,7 @@ export interface HammerWorkspaceShellReleaseBasisInput {
   mediaRef: MediaRef | null;
   workspaceMapping: WorkspaceMediaMapping | null;
   mediaSourceLabel: string | null;
+  deliveryHeight?: 720 | 1080;
   visualWhiteBalance: HammerPersistedVisualPreviewSettings["white_balance"];
   visualColorAmount: HammerPersistedVisualPreviewSettings["color_amount"];
   visualBackgroundBlur: boolean;
@@ -160,6 +159,7 @@ export function buildHammerWorkspaceShellReleaseBasis(
     workspaceMapping: input.workspaceMapping,
     mediaSourceLabel: input.mediaSourceLabel,
     visualPreview: {
+      delivery_height: input.deliveryHeight,
       white_balance: input.visualWhiteBalance,
       color_amount: input.visualColorAmount,
       background_blur: input.visualBackgroundBlur,

@@ -18,6 +18,7 @@ export type HammerFinalVideoRenderRequest = Readonly<{
 }>;
 
 export type HammerFinalVideoMasterAuthority = Readonly<{
+  output_profile_id?: string;
   workspace_id: string;
   workpiece_id: string;
   recording_revision_id: string;

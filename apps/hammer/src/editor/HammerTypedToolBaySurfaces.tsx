@@ -72,6 +72,22 @@ function UnsupportedSurface(props: { context: HammerUnsupportedToolBayContext })
   );
 }
 
+function DeliveryResolution({ choice, disabled }: {
+  choice: HammerReleaseReadinessToolBayContext["commands"]["delivery"];
+  disabled: boolean;
+}) {
+  if (!choice) return null;
+  return <label>Video resolution
+    <select value={choice.height ?? ""} disabled={disabled} onChange={({target}) => {
+      if (target.value === "720" || target.value === "1080") choice.select(target.value === "720" ? 720 : 1080);
+    }}>
+      <option value="" disabled>Choose resolution</option>
+      <option value="720">720p · 30 fps</option>
+      <option value="1080">1080p · 30 fps</option>
+    </select>
+  </label>;
+}
+
 function ReadinessSurface(props: { context: HammerReleaseReadinessToolBayContext }): JSX.Element {
   const { data, commands } = props.context;
   return (
@@ -87,7 +103,8 @@ function ReadinessSurface(props: { context: HammerReleaseReadinessToolBayContext
       </div>
       <div className="hammer-tool-hint">Readiness: {data.readinessLabel}{` · blockers ${data.blockerCount} · review ${data.reviewCount}`}</div>
       <div className="hammer-tool-hint">Export packet: {data.exportStatusLabel}</div>
-      <button type="button" onClick={commands.sendToQuench} disabled={data.sending || data.loading || data.blocked}>
+      <DeliveryResolution choice={commands.delivery} disabled={data.loading || data.sending}/>
+      <button type="button" onClick={commands.sendToQuench} disabled={data.sending || data.loading || data.blocked || Boolean(commands.delivery && !commands.delivery.height)}>
         {data.sending ? "Sending..." : data.sendLabel}
       </button>
       {data.handoffStatus ? <div className="hammer-tool-hint">Handoff status: {data.handoffStatus.status} · {data.handoffStatus.message}</div> : null}
@@ -140,7 +157,8 @@ function ExportSurface(props: { context: HammerExportToolBayContext }): JSX.Elem
         {data.preparedPackage.transcriptFingerprint ? <div className="hammer-tool-hint">Basis {data.preparedPackage.transcriptFingerprint.slice(0, 18)}...</div> : null}
       </> : null}
       {data.exportTruthState === "stale" && data.staleReasons.length > 0 ? <div className="hammer-tool-hint">Changes since last prepare: {data.staleReasons.join("; ")}.</div> : null}
-      <button type="button" onClick={commands.sendToQuench} disabled={data.sending || data.loading || data.readinessStatus === "blocked"}>{data.sending ? "Sending..." : data.sendLabel}</button>
+      <DeliveryResolution choice={commands.delivery} disabled={data.loading || data.sending}/>
+      <button type="button" onClick={commands.sendToQuench} disabled={data.sending || data.loading || data.readinessStatus === "blocked" || Boolean(commands.delivery && !commands.delivery.height)}>{data.sending ? "Sending..." : data.sendLabel}</button>
       {data.handoffStatus ? <div className="hammer-tool-hint">Handoff status: {data.handoffStatus.status} · {data.handoffStatus.message}</div> : null}
       {data.savedPackage ? <div className="hammer-tool-hint">
         {data.readinessStatus === "ready" ? "Ready for Quench." : data.readinessStatus === "blocked" ? "Prepared packet is blocked for handoff." : "Prepared packet needs review before handoff."}

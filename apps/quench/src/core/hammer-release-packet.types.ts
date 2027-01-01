@@ -81,7 +81,7 @@ export interface HammerQuenchReleasePacketManifest {
     review_reasons?: string[];
     reasons: string[];
   };
-  video: { kind:"final_master"|"source"|"none"; canonical_asset_id:string|null; canonical_content_hash:string|null; mime_type:string|null; duration_ms:number|null; media_id?:string|null; workpiece_path?:string|null; local_relpath?:string|null };
+  video: { output_profile_id?: string; width?: number; height?: number; fps?: number; kind:"final_master"|"source"|"none"; canonical_asset_id:string|null; canonical_content_hash:string|null; mime_type:string|null; duration_ms:number|null; media_id?:string|null; workpiece_path?:string|null; local_relpath?:string|null };
   packaging_media_readiness?: Record<string, unknown>;
   editorial_truth?: {
     schema_version: 1;

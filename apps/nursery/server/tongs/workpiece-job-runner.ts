@@ -1,4 +1,5 @@
-import { requestHammerVideoMaster } from "./hammer-video-transport";
+import {verifyRecordingStream} from "../../../../packages/tongs/src/server/hammer-stream";
+import { requestHammerVideoMaster,requestHammerReferencedMaster } from "./hammer-video-transport";
 import { buildBackgroundTimeline, backgroundRenderBody } from "./hammer-background-timeline";
 import crypto from "node:crypto";
 import { resolveHammerRenderPayload } from "../../../../packages/tongs/src/server/hammer-render-authority";
@@ -94,6 +95,8 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
   const audioMasterAssetId = required("audio_master_asset_id");
   const rendererVersion = required("renderer_version");
   const outputProfileId = required("output_profile_id");
+  const deliveryHeight = outputProfileId === "hammer-video-720p30-v1" ? 720 : outputProfileId === "hammer-video-1080p30-v1" ? 1080 : undefined;
+  if (!deliveryHeight && outputProfileId !== "hammer-video-master-mp4-v1") throw Error("Unknown video profile.");
   const compositionRevision = Number(payload.composition_revision);
   const backgroundEffectFingerprint = readTrimmed(payload.background_effect_fingerprint);
   const replacementAssetId = readTrimmed(payload.replacement_asset_id);
@@ -107,10 +110,12 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
   const begun = await rpc.rpc("begin_hammer_video_render", { p_operation_id: operationId, p_operation_fingerprint: operationFingerprint, p_workspace_id: job.workspace_id, p_workpiece_id: job.workpiece_id, p_recording_revision_id: recordingRevisionId, p_composition_revision: compositionRevision, p_composition_fingerprint: compositionFingerprint, p_render_plan_fingerprint: renderPlanFingerprint, p_background_effect_fingerprint: backgroundEffectFingerprint, p_audio_master_asset_id: audioMasterAssetId, p_replacement_asset_id: replacementAssetId, p_renderer_version: rendererVersion, p_output_profile_id: outputProfileId, p_segmentation_authority: segmentationAuthority, p_actor_id: job.requested_by });
   if (begun.error) throw new Error(begun.error.message ?? "Final video render reservation failed.");
   if (readJsonObject(begun.data)?.disposition !== "started" && readJsonObject(begun.data)?.disposition !== "replay") throw new Error("Final video render authority was rejected.");
+  const attemptDeadline=Date.now()+1800*1000;
   const reserved = await rpc.rpc("reserve_hammer_video_render_attempt", { p_operation_id: operationId, p_operation_fingerprint: operationFingerprint, p_lease_owner: job.runner_id ?? "workpiece-job-runner", p_lease_seconds: 1800 });
   if (reserved.error) throw new Error(reserved.error.message ?? "Final video render attempt reservation failed.");
   const reservedRow = readJsonObject(reserved.data); const attempt = readJsonObject(reservedRow?.attempt); const attemptId = readTrimmed(attempt?.attempt_id);
   if (!attemptId) throw new Error("Final video render attempt returned no identity.");
+  let releaseVideo: (()=>Promise<void>) | undefined;
   let possibleExternalCommit = false;
   const heartbeat = setInterval(() => {
     void updateJobProgressPercent(deps.service, job.id, 45).catch(() => undefined);
@@ -120,7 +125,7 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
       .select("canonical_recording_id").eq("id", recordingRevisionId).eq("workspace_id", job.workspace_id).eq("workpiece_id", job.workpiece_id).maybeSingle();
     if (revisionResult.error || !revisionResult.data) throw new Error("Canonical recording revision could not be resolved.");
     const recordingResult = await deps.service.supabase.schema("tongs").from("canonical_recordings")
-      .select("media_path").eq("id", revisionResult.data.canonical_recording_id).eq("workspace_id", job.workspace_id).eq("workpiece_id", job.workpiece_id).maybeSingle();
+      .select("media_path,media_bytes").eq("id", revisionResult.data.canonical_recording_id).eq("workspace_id", job.workspace_id).eq("workpiece_id", job.workpiece_id).maybeSingle();
     if (recordingResult.error || !recordingResult.data?.media_path) throw new Error("Canonical recording source could not be resolved.");
     const audioAsset = await resolveReadyWorkpieceAssetStorage(deps.service.supabase, job.workspace_id, job.workpiece_id, audioMasterAssetId, "hammer_audio_master");
     const reference = readJsonObject(readJsonObject(effectPlan.settings_v1)?.replacement_asset);
@@ -132,13 +137,54 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
     const replacementAsset = replacementAssetId
       ? await resolveReadyWorkpieceAssetStorage(deps.service.supabase, job.workspace_id, job.workpiece_id, replacementAssetId, readTrimmed(reference?.asset_kind), "image/")
       : null;
+    const client = readHammerForgeFfmpegClientConfig();
+    if (!client) throw new Error("Forge media runtime is not configured for final video rendering.");
+    const fileUrl=process.env.FORGE_HAMMER_FILE_URL;
+    const fileToken=process.env.FORGE_HAMMER_FILE_WORKER_TOKEN;
+    const referenced=deliveryHeight!==undefined && process.env.FORGE_HAMMER_REFERENCE_RENDER==="1";
+    const recording=recordingResult.data;
+    const getVideo=async()=>{
+      if(referenced){
+        if(!fileUrl || !fileToken || fileToken.length<32 || fileToken===client.serviceToken ||
+           fileToken===process.env.FORGE_HAMMER_FILE_SERVICE_TOKEN || !fileUrl.startsWith("https://") ||
+           new URL(fileUrl).origin!==fileUrl || new URL(client.baseUrl).origin===fileUrl)
+          throw Error("Dedicated file rendering is unavailable.");
+        const signing=deps.service.fileStorage(AbortSignal.timeout(30000));
+        const prefix="workpieces/"+job.workpiece_id+"/";
+        const signed=async(asset: {storage_bucket:string;storage_key:string;content_hash:string|null;bytes:number|null},expected:string)=>{
+          if(asset.storage_bucket!=="forge-workpieces" || !asset.storage_key.startsWith(prefix) ||
+            !asset.bytes || asset.content_hash!==expected || !/^[a-f0-9]{64}$/.test(expected))
+            throw Error("Canonical input identity changed.");
+          const link=await signing.from(asset.storage_bucket).createSignedUrl(asset.storage_key,300);
+          if(link.error || !link.data?.signedUrl)throw Error("Could not authorize a render input.");
+          return {url:link.data.signedUrl,path:asset.storage_key.slice(prefix.length),sha256:expected,bytes:asset.bytes};
+        };
+        const signedAt=Date.now();
+        const inputs=[];
+        for(const asset of timeline.assets){
+          const stored=await resolveReadyWorkpieceAssetStorage(deps.service.supabase,job.workspace_id,job.workpiece_id,
+            asset.id,null,asset.image?"image/":"video/");
+          inputs.push(await signed(stored,asset.hash));
+        }
+        const references=[
+          await signed({storage_bucket:"forge-workpieces",storage_key:prefix+recording.media_path,
+            content_hash:timeline.sourceHash,bytes:recording.media_bytes},timeline.sourceHash),
+          await signed(audioAsset,required("audio_master_hash")),
+          replacementAsset?await signed(replacementAsset,String(reference?.canonical_content_hash)):null,...inputs];
+        const payload=Buffer.from(JSON.stringify({episode:job.workpiece_id,references,deliveryHeight,plan:effectPlan,
+          timeline:{audioMix:"program",blends:timeline.blends,dips:timeline.dips,color:timeline.color,clips:timeline.clips,
+            layers:timeline.layers,images:timeline.assets.map(a=>a.image)}}));
+        if(Date.now()-signedAt>30000)throw Error("Refresh input authorizations before rendering.");
+        // Leave room for immutable upload and verified Storage readback.
+        const video=await requestHammerReferencedMaster({...client,baseUrl:fileUrl,serviceToken:fileToken},payload,attemptDeadline-255000);
+        releaseVideo=video.close;
+        return video;
+      }
     const [source, audio, replacement] = await Promise.all([
-      downloadWorkpieceBytes(deps.service.supabase, "forge-workpieces", job.workpiece_id, recordingResult.data.media_path),
+      downloadWorkpieceBytes(deps.service.supabase, "forge-workpieces", job.workpiece_id, recording.media_path!),
       downloadAssetStorageBytes(deps.service.supabase, audioAsset.storage_bucket, audioAsset.storage_key),
       replacementAsset ? downloadAssetStorageBytes(deps.service.supabase, replacementAsset.storage_bucket, replacementAsset.storage_key) : Promise.resolve(null),
     ]);
-    const client = readHammerForgeFfmpegClientConfig();
-    if (!client) throw new Error("Forge media runtime is not configured for final video rendering.");
     if (audioAsset.content_hash !== payload.audio_master_hash || crypto.createHash("sha256").update(audio).digest("hex") !== audioAsset.content_hash)
       throw new Error("Audio master identity mismatch.");
     if (replacementAsset && (!replacement || replacementAsset.content_hash !== reference?.canonical_content_hash
@@ -150,23 +196,35 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
         asset.id, null, asset.image ? "image/" : "video/");
       visuals.push(await downloadAssetStorageBytes(deps.service.supabase, stored.storage_bucket, stored.storage_key));
     }
-    const { output, encodedEvidence } = await requestHammerVideoMaster(client,
-      backgroundRenderBody(timeline, effectPlan, source.bytes, audio, replacement, visuals));
+    const result=await requestHammerVideoMaster(client,
+      backgroundRenderBody(timeline, effectPlan, source.bytes, audio, replacement, visuals, deliveryHeight));
+    return {...result,contentHash:crypto.createHash("sha256").update(result.output).digest("hex")};
+    };
+    const {output,encodedEvidence,contentHash}=await getVideo();
     const evidence = encodedEvidence ? readJsonObject(JSON.parse(Buffer.from(encodedEvidence, "base64url").toString("utf8"))) : null;
     if (!evidence) throw new Error("Forge final video render returned no verified evidence.");
     const fps = Number(evidence.fps); const frameCount = Number(evidence.frame_count); const width = Number(evidence.width); const height = Number(evidence.height);
+    if (deliveryHeight && (height !== deliveryHeight || width !== (deliveryHeight === 720 ? 1280 : 1920) || evidence.output_profile_id !== outputProfileId)) throw Error("Unexpected delivery profile.");
     if (evidence.kernel !== 5 || fps !== 30 || frameCount !== timeline.clips.at(-1)?.end || evidence.model_sha256 !== (ordinary ? null : segmentationAuthority?.model_sha256) || !(width > 0 && height > 0)) throw new Error("Forge final video render evidence is invalid.");
-    const contentHash = crypto.createHash("sha256").update(output).digest("hex");
+    const byteSize=Buffer.isBuffer(output)?output.length:output.size;
     const outputPath = `hammer/renders/video/${operationId}.mp4`; const storageKey = `workpieces/${job.workpiece_id}/${outputPath}`;
-    const uploaded = await deps.service.supabase.storage.from("forge-workpieces").upload(storageKey, output, { contentType: "video/mp4", upsert: false });
-    if (uploaded.error) {
-      if (!/already exists/i.test(uploaded.error.message)) throw new Error(uploaded.error.message);
-      const existing = await downloadAssetStorageBytes(deps.service.supabase, "forge-workpieces", storageKey);
-      if (!output.equals(existing)) throw new Error("Existing video master conflicts with the rendered bytes.");
+    const budget=attemptDeadline-Date.now()-10000;
+    if(referenced && budget<240000)throw Error("Insufficient time to register this master.");
+    const transfer=referenced ? AbortSignal.timeout(Math.min(240000,budget)) : undefined;
+    const bucket=(transfer ? deps.service.fileStorage(transfer) : deps.service.supabase.storage).from("forge-workpieces");
+    possibleExternalCommit=true;
+    const uploaded=await bucket.upload(storageKey,output,{contentType:"video/mp4",upsert:false,
+      ...(referenced?{metadata:{forge_user_authority:{actor_user_id:job.requested_by,workspace_id:job.workspace_id}}}:{})});
+    if(uploaded.error && !/already exists/i.test(uploaded.error.message))throw Error("Video Storage admission failed.");
+    if(referenced || uploaded.error) {
+      const signed=await bucket.createSignedUrl(storageKey,60);
+      if(signed.error || !signed.data?.signedUrl || !await verifyRecordingStream(
+        await fetch(signed.data.signedUrl,{redirect:"error",signal:transfer ? AbortSignal.any([transfer,AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000)}),byteSize,contentHash,"video/mp4"))
+        throw Error("Stored video identity does not match the rendered master.");
     }
-    possibleExternalCommit = true;
+    if(referenced && Date.now()+10000>attemptDeadline)throw Error("Confirm the video upload before continuing.");
     const acknowledged = crypto.createHash("sha256").update(JSON.stringify({ operation_id: operationId, asset_hash: contentHash, render_plan_fingerprint: renderPlanFingerprint })).digest("hex");
-    const committed = await rpc.rpc("commit_hammer_video_master", { p_operation_id: operationId, p_operation_fingerprint: operationFingerprint, p_attempt_id: attemptId, p_path: outputPath, p_mime_type: "video/mp4", p_byte_size: output.byteLength, p_content_hash: contentHash, p_storage_bucket: "forge-workpieces", p_storage_key: storageKey, p_duration_ms: Math.round(frameCount * 1000 / fps), p_width: width, p_height: height, p_fps: fps, p_render_evidence: { ...evidence, recording_revision_id: recordingRevisionId, audio_master_asset_id: audioMasterAssetId, replacement_asset_id: replacementAssetId }, p_acknowledged_result_fingerprint: acknowledged });
+    const committed = await rpc.rpc("commit_hammer_video_master", { p_operation_id: operationId, p_operation_fingerprint: operationFingerprint, p_attempt_id: attemptId, p_path: outputPath, p_mime_type: "video/mp4", p_byte_size: byteSize, p_content_hash: contentHash, p_storage_bucket: "forge-workpieces", p_storage_key: storageKey, p_duration_ms: Math.round(frameCount * 1000 / fps), p_width: width, p_height: height, p_fps: fps, p_render_evidence: { ...evidence, recording_revision_id: recordingRevisionId, audio_master_asset_id: audioMasterAssetId, replacement_asset_id: replacementAssetId }, p_acknowledged_result_fingerprint: acknowledged });
     if (committed.error) throw new Error(committed.error.message ?? "Final video master commit failed.");
     if (readJsonObject(committed.data)?.disposition !== "committed") throw new Error("Video registration was rejected.");
     return { operation_id: operationId, attempt_id: attemptId, content_hash: contentHash, receipt: committed.data };
@@ -175,19 +233,20 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
     throw error;
   } finally {
     clearInterval(heartbeat);
+    await releaseVideo?.();
   }
 }
 
 async function resolveReadyWorkpieceAssetStorage(
   supabase: SupabaseClient<Database>, workspaceId: string, workpieceId: string, assetId: string,
   assetKind: string | null, mimePrefix?: string,
-): Promise<{ storage_bucket: string; storage_key: string; content_hash: string | null }> {
-  let query = supabase.schema("tongs").from("assets").select("storage_bucket,storage_key,mime_type,asset_kind,status,content_hash")
+): Promise<{ storage_bucket: string; storage_key: string; content_hash: string | null; bytes:number|null }> {
+  let query = supabase.schema("tongs").from("assets").select("storage_bucket,storage_key,mime_type,asset_kind,status,content_hash,bytes")
     .eq("id", assetId).eq("workspace_id", workspaceId).eq("workpiece_id", workpieceId).eq("status", "ready");
   if (assetKind) query = query.eq("asset_kind", assetKind);
   const result = await query.maybeSingle();
   if (result.error || !result.data || (mimePrefix && !result.data.mime_type.startsWith(mimePrefix))) throw new Error("Canonical render asset relationship mismatch.");
-  return { storage_bucket: result.data.storage_bucket, storage_key: result.data.storage_key, content_hash: result.data.content_hash };
+  return { storage_bucket: result.data.storage_bucket, storage_key: result.data.storage_key, content_hash: result.data.content_hash, bytes:result.data.bytes };
 }
 
 async function downloadAssetStorageBytes(supabase: SupabaseClient<Database>, bucket: string, storageKey: string): Promise<Uint8Array> {

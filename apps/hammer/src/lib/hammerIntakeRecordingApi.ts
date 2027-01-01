@@ -217,16 +217,20 @@ export async function importRecordingFile(args: {
   file: File;
   fetcher?: TongsFetcher;
 }): Promise<{ importId: string | null; storagePath: string | null; duplicate: boolean }> {
-  const bytes = new Uint8Array(await args.file.arrayBuffer());
+  const stream = import.meta.env?.VITE_FORGE_HAMMER_STREAM_IMPORT === "1";
+  const bytes = stream && args.file.size > 3 * 1024 ** 2 ? null : new Uint8Array(await args.file.arrayBuffer());
   const contentType = readString(args.file.type)?.toLowerCase() || "application/octet-stream";
-  const hash = await sha256Hex(bytes);
+  const hash = bytes ? await sha256Hex(bytes) :
+    await (await import("../media/verifyLocalMedia")).hashLocalMediaInWorker(args.file, new AbortController().signal, () => {});
   const operationId = operationIdFromImport(args.workpieceId, hash);
+  const fields = {operation_id:operationId,original_filename:args.file.name||"upload.bin",media_hash:hash,
+    media_bytes:bytes?.byteLength??args.file.size,media_content_type:contentType,hammer_version:HAMMER_RUNTIME_WRITTEN_BY.tool_version,
+    provenance:{schema:"hammer.recording-import.v1",source:"hammer.intake",deliberate_attach:true}};
   const response = await (args.fetcher ?? tongsFetch)(
     `/tongs/workspaces/${encodeURIComponent(args.workspaceId)}/workpieces/${encodeURIComponent(args.workpieceId)}/hammer/recording-import`,
-    { method: "POST", json: { operation_id: operationId, original_filename: args.file.name || "upload.bin", media_hash: hash,
-      media_bytes: bytes.byteLength, media_content_type: contentType, hammer_version: HAMMER_RUNTIME_WRITTEN_BY.tool_version,
-      provenance: { schema: "hammer.recording-import.v1", source: "hammer.intake", deliberate_attach: true },
-      bytes_base64: encodeBase64(bytes) }, timeoutMs: 120_000 },
+    {method:"POST",timeoutMs:120_000,...(bytes ? {json:{...fields,bytes_base64:encodeBase64(bytes)}} :
+      {headers:{"content-type":"application/octet-stream","x-forge-recording":encodeURIComponent(JSON.stringify(fields))},
+        body:args.file,redirect:"error" as const})},
   );
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw new Error(extractTongsErrorMessage(payload) ?? "Hammer could not import this recording.");

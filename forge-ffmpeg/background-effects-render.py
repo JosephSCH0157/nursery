@@ -318,6 +318,8 @@ def codec(args, fps, timeline):
         encode += ["-vf", f"scale=out_color_matrix={matrix}:out_range={levels}", "-color_range", levels]
         if args.bt709:
             encode += ["-colorspace", "bt709"]
+    if getattr(args, "output_limit", None):
+        encode += ["-fs", str(args.output_limit)]
     encode += ["-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-tune", "zerolatency", "-crf", "18",
                "-pix_fmt", "yuv420p", "-y", args.output]
     grade = list(color_matrices((timeline or {}).get("color", [])))
@@ -497,6 +499,7 @@ def main() -> int:
     parser.add_argument("--height", type=int, required=True)
     parser.add_argument("--container", choices=("mov", "matroska", "avi", "ogg", "mpegts", "mpeg"), required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--output-limit", type=int)
     parser.add_argument("--plan", required=True)
     parser.add_argument("--replacement")
     parser.add_argument("--audio")

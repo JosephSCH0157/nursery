@@ -36,6 +36,10 @@ export interface HammerQuenchReleasePacketAudioRef {
 }
 
 export interface HammerQuenchReleasePacketVideoRef {
+  output_profile_id?: string;
+  width?: number;
+  height?: number;
+  fps?: number;
   kind: "final_master" | "source" | "none";
   canonical_asset_id: string | null;
   canonical_content_hash: string | null;
@@ -382,6 +386,8 @@ export function buildHammerQuenchReleasePacket(args: {
     },
     video: args.finalVideoMaster ? {
       kind: "final_master",
+      ...(args.finalVideoMaster.output_profile_id ? { output_profile_id: args.finalVideoMaster.output_profile_id,
+        width:args.finalVideoMaster.width, height:args.finalVideoMaster.height, fps:args.finalVideoMaster.fps } : {}),
       canonical_asset_id: args.finalVideoMaster.canonical_asset_id,
       canonical_content_hash: args.finalVideoMaster.canonical_content_hash,
       mime_type: args.finalVideoMaster.mime_type,

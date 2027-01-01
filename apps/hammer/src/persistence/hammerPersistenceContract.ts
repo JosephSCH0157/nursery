@@ -74,6 +74,7 @@ export interface HammerPersistedEditorSession {
 }
 
 export interface HammerPersistedVisualPreviewSettings {
+  delivery_height?: 720 | 1080;
   white_balance: number;
   color_amount: number;
   background_blur: boolean;

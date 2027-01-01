@@ -136,6 +136,7 @@ function normalizeVisualPreviewSettings(
   const washDim = readNumber(row?.background_wash_dim_amount) ?? defaults.background_wash_dim_amount!;
   const washDesat = readNumber(row?.background_wash_desaturate_amount) ?? defaults.background_wash_desaturate_amount!;
   return {
+    ...(row?.delivery_height === 720 || row?.delivery_height === 1080 ? { delivery_height: row.delivery_height } : {}),
     white_balance: whiteBalance == null ? defaults.white_balance : clamp(Math.round(whiteBalance), -100, 100),
     color_amount: colorAmount == null ? defaults.color_amount : clamp(Math.round(colorAmount), -100, 100),
     background_blur: blurEnabled,

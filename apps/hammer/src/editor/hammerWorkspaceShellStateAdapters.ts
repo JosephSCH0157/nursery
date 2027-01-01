@@ -88,6 +88,7 @@ export function normalizeVisualPreviewSettings(
     subjectExpansionPx = 5;
   }
   return {
+    ...(value.delivery_height === 720 || value.delivery_height === 1080 ? { delivery_height: value.delivery_height } : {}),
     white_balance: Math.max(-100, Math.min(100, Math.round(value.white_balance))),
     color_amount: Math.max(-100, Math.min(100, Math.round(value.color_amount))),
     background_blur: Boolean(value.background_blur),

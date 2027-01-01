@@ -43,6 +43,7 @@ export type HammerReleasePrepStatus =
   | "requires_future_ffmpeg";
 
 type ReleaseEditEvidence = {
+  deliveryHeight?: 720 | 1080;
   waveform?: HammerPersistedAudioPolish["audio_edit"];
   color?: {whiteBalance:number; colorAmount:number};
   timeline?: HammerPersistenceSnapshot["visual_timeline"]["data"];
@@ -269,6 +270,8 @@ export function buildHammerReleasePrepPackage(
     ...(requiresPackageMix ? { requires_package_mix: true } : {}),
     ...(mix ? {audio_bookends: mix} : {}),
     edit_evidence: args.editEvidence && {...args.editEvidence,
+      ...(releaseProfileAuthority.profile === "video_episode" && args.editorSession?.visual_preview?.delivery_height
+        ? { deliveryHeight: args.editorSession.visual_preview.delivery_height } : {}),
       ...(args.audioPolish?.audio_edit?.operations.length ? {waveform:args.audioPolish.audio_edit} : {}), color: {
       whiteBalance: args.editorSession?.visual_preview?.white_balance ?? 0,
       colorAmount: args.editorSession?.visual_preview?.color_amount ?? 0,

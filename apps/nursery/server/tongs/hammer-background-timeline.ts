@@ -127,14 +127,14 @@ export function buildBackgroundTimeline(composition: HammerCompositionV2, plan: 
 }
 
 export function backgroundRenderBody(timeline: ReturnType<typeof buildBackgroundTimeline>, plan: Record<string, unknown>,
-  source: Uint8Array, audio: Uint8Array, replacement: Uint8Array | null, visuals: Uint8Array[]) {
+  source: Uint8Array, audio: Uint8Array, replacement: Uint8Array | null, visuals: Uint8Array[], deliveryHeight?: 720 | 1080) {
   const verify = (data: Uint8Array, hash: string) => {
     if (createHash("sha256").update(data).digest("hex") !== hash) throw new Error("Video input identity mismatch.");
   };
   verify(source, timeline.sourceHash);
   timeline.assets.forEach((a,i) => verify(visuals[i], a.hash));
   const parts = [source, audio, replacement ?? new Uint8Array(), ...visuals];
-  const header = Buffer.from(JSON.stringify({ plan, timeline: { audioMix: "program", blends:timeline.blends, dips:timeline.dips, color: timeline.color, clips: timeline.clips, layers: timeline.layers,
+  const header = Buffer.from(JSON.stringify({ plan, deliveryHeight, timeline: { audioMix: "program", blends:timeline.blends, dips:timeline.dips, color: timeline.color, clips: timeline.clips, layers: timeline.layers,
     images: timeline.assets.map(a => a.image) }, lengths: parts.map(p => p.length) }));
   const size = Buffer.alloc(4);
   size.writeUInt32BE(header.length);

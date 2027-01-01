@@ -14,6 +14,7 @@ export function masterRegistrar(supabaseService: {
     if (userResult.error || !actorId) throw new Error("Final audio master actor could not be verified.");
     const rpc = supabaseService.schema("tongs") as unknown as { rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: { message?: string } | null }> };
     const identity = commitArgs.identity;
+    if(!Buffer.isBuffer(commitArgs.bytes))commitArgs.bytes.checkTime();
     const begun = await rpc.rpc("begin_hammer_audio_render", {
       p_operation_id: identity.render_job_id,
       p_operation_fingerprint: identity.operation_fingerprint,
@@ -29,7 +30,30 @@ export function masterRegistrar(supabaseService: {
     });
     if (begun.error) throw new Error(begun.error.message ?? "Final audio render reservation failed.");
     if (!["started", "replay"].includes(String((begun.data as { disposition?: unknown })?.disposition))) throw new Error("Render identity conflict.");
-    const contentHash = crypto.createHash("sha256").update(commitArgs.bytes).digest("hex");
+    const bytes=commitArgs.bytes;
+    // Reserve before Storage. An interrupted upload can resume only against
+    // this operation and the same immutable bytes. Do not terminally fail a
+    // replayable operation on an uncertain external acknowledgement.
+    if(!Buffer.isBuffer(bytes)){
+      const row=(begun.data as {operation?:Record<string,unknown>})?.operation;
+      if(!row || row.operation_id!==identity.render_job_id || row.operation_fingerprint!==identity.operation_fingerprint ||
+        row.created_by!==actorId || row.workspace_id!==commitArgs.request.workspace_id ||
+        row.workpiece_id!==commitArgs.request.workpiece_id || row.recording_revision_id!==identity.recording_revision_id ||
+        row.composition_revision!==identity.composition_revision || row.composition_fingerprint!==identity.composition_fingerprint ||
+        row.render_plan_fingerprint!==identity.render_plan_fingerprint || row.renderer_version!==identity.renderer_version ||
+        row.output_profile_id!==identity.output_profile_id || !["pending","rendering","completed"].includes(String(row.state)) ||
+        !commitArgs.publishWave)throw Error("Audio registration identity changed.");
+      if(row.state==="completed"){
+        const asset=(row.receipt_json as {asset?:Record<string,unknown>})?.asset;
+        if(!asset || asset.content_hash!==bytes.sha256 || asset.bytes!==bytes.file.size ||
+          asset.path!==commitArgs.outputWorkpiecePath)throw Error("Audio replay conflict.");
+      }
+      bytes.checkTime();
+      await commitArgs.publishWave(row.state==="completed");
+      bytes.checkTime();
+    }
+    const contentHash=Buffer.isBuffer(bytes)?crypto.createHash("sha256").update(bytes).digest("hex"):bytes.sha256;
+    const byteSize=Buffer.isBuffer(bytes)?bytes.byteLength:bytes.file.size;
     const storageBucket = bucket;
     const storageKey = `workpieces/${commitArgs.request.workpiece_id}/${commitArgs.outputWorkpiecePath}`;
     const committed = await rpc.rpc("commit_hammer_audio_master", {
@@ -37,7 +61,7 @@ export function masterRegistrar(supabaseService: {
       p_operation_fingerprint: identity.operation_fingerprint,
       p_path: commitArgs.outputWorkpiecePath,
       p_mime_type: commitArgs.mimeType,
-      p_byte_size: commitArgs.bytes.byteLength,
+      p_byte_size: byteSize,
       p_content_hash: contentHash,
       p_storage_bucket: storageBucket,
       p_storage_key: storageKey,
@@ -46,11 +70,26 @@ export function masterRegistrar(supabaseService: {
     });
     if (committed.error) throw new Error(committed.error.message ?? "Final audio master commit failed.");
     const receipt = committed.data as { asset?: Record<string, unknown> } | null;
-    const asset = receipt?.asset;
+    let asset = receipt?.asset;
+    if(!Buffer.isBuffer(bytes)){
+      // commit can return a historical receipt. Read through the current
+      // relationship before treating either a first result or a replay as ready.
+      const resolved=await rpc.rpc("resolve_hammer_audio_master",{
+        p_operation_id:identity.render_job_id,p_operation_fingerprint:identity.operation_fingerprint,
+      });
+      const row=resolved.data as {disposition?:string;operation?:{output_asset_id?:string};asset?:Record<string,unknown>}|null;
+      const live=row?.asset;
+      const metadata=live?.metadata_json as Record<string,unknown>|undefined;
+      if(resolved.error || row?.disposition!=="resolved" || !live || live.status!=="ready" ||
+        live.asset_kind!=="hammer_audio_master" || live.id!==row.operation?.output_asset_id || live.id!==asset?.id ||
+        metadata?.recording_revision_id!==identity.recording_revision_id || metadata.duration_ms!==commitArgs.durationMs ||
+        metadata.output_profile_id!==identity.output_profile_id)throw Error("Audio master is no longer ready.");
+      asset=live;
+    }
     const canonicalAssetId = typeof asset?.id === "string" ? asset.id as CanonicalAssetId : null;
     if (!canonicalAssetId || asset?.content_hash !== contentHash || asset.storage_bucket !== storageBucket
       || asset.storage_key !== storageKey || asset.workpiece_id !== commitArgs.request.workpiece_id
-      || asset.workspace_id !== commitArgs.request.workspace_id || asset.bytes !== commitArgs.bytes.byteLength
+      || asset.workspace_id !== commitArgs.request.workspace_id || asset.bytes !== byteSize
       || asset.path !== commitArgs.outputWorkpiecePath || asset.mime_type !== commitArgs.mimeType
       || asset.operation_id !== identity.render_job_id || asset.operation_fingerprint !== identity.operation_fingerprint)
       throw new Error("Final audio master registration does not match the rendered asset.");

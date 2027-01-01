@@ -394,12 +394,18 @@ export async function createNurseryTongsMiddleware(opts?: {
       }
 
       const fullUrl = parsedUrl.toString();
-      const body = await readBody(req);
+      const streaming=req.method==="POST" && pathname.endsWith("/hammer/recording-import") && Boolean(req.headers["x-forge-recording"]);
+      const body = streaming ? undefined : await readBody(req);
       const requestBody = body ? new Uint8Array(body) : undefined;
+      const controller=new AbortController();
+      if(streaming){
+        req.once("aborted",()=>controller.abort());
+        res.once("close",()=>{if(!res.writableFinished)controller.abort();});
+      }
       const request = new Request(fullUrl, {
         method: req.method || "GET",
         headers: nodeHeadersToFetch(req.headers),
-        body: requestBody,
+        ...(streaming ? {body:req as unknown as BodyInit,duplex:"half",signal:controller.signal} : {body:requestBody}),
       });
 
       const response = await withAdmissionEnforcement(request, "new_customer_operation", async () => {

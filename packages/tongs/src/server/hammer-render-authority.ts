@@ -73,6 +73,13 @@ export async function resolveHammerRenderPayload(supabase: SupabaseClient<Databa
     || job.composition_revision !== c.revision || job.composition_fingerprint !== c.fingerprint
     || job.render_plan_fingerprint !== p.render_plan_fingerprint || job.renderer_version !== p.renderer_version
     || object(job.output_profile).profile_id !== p.output_profile_id || typeof job.status !== 'string' || !['queued','running'].includes(job.status)) throw new Error('hammer_render_job_authority_mismatch');
+  const profile = object(job.output_profile);
+  if (profile.profile_id !== 'hammer-video-master-mp4-v1') {
+    const height = profile.profile_id === 'hammer-video-720p30-v1' ? 720 : profile.profile_id === 'hammer-video-1080p30-v1' ? 1080 : null;
+    if (!height || profile.height !== height || profile.width !== (height === 720 ? 1280 : 1920) ||
+      profile.frame_rate !== 30 || profile.container !== 'mp4' || profile.audio_codec !== 'aac' || profile.video_codec !== 'h264')
+      throw Error('hammer_render_profile_mismatch');
+  }
   const operations = object(c.editorial_authority).operations;
   const effects = Array.isArray(operations) ? operations.map(object).filter(op => op.lifecycle === 'active' && op.instruction && typeof op.instruction === 'object' && !Array.isArray(op.instruction) && object(op.instruction).type === 'apply_background_effect') : [];
   if (!Array.isArray(operations) || effects.length > 1) throw new Error('hammer_render_effect_authority_missing');

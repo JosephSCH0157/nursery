@@ -111,6 +111,7 @@ export function buildHammerBackgroundBlurSettings(args: {
 
 export function useHammerVisualPreviewState(initialSettings: HammerPersistedVisualPreviewSettings | null | undefined) {
   const initial = normalizeVisualPreviewSettings(initialSettings);
+  const [deliveryHeight, setDeliveryHeight] = useState(initial.delivery_height);
   const [visualWhiteBalance, setVisualWhiteBalance] = useState(initial.white_balance);
   const [visualColorAmount, setVisualColorAmount] = useState(initial.color_amount);
   const [visualEyeContactAssistEnabled, setVisualEyeContactAssistEnabled] = useState(Boolean(initial.eye_contact_assist_enabled ?? false));
@@ -139,6 +140,7 @@ export function useHammerVisualPreviewState(initialSettings: HammerPersistedVisu
 
   const applyHydratedVisualPreviewSettings = useCallback((settings: HammerPersistedVisualPreviewSettings) => {
     const next = normalizeVisualPreviewSettings(settings);
+    setDeliveryHeight(next.delivery_height);
     setVisualWhiteBalance(next.white_balance); setVisualColorAmount(next.color_amount);
     setVisualEyeContactAssistEnabled(Boolean(next.eye_contact_assist_enabled ?? false));
     setVisualEyeContactAssistStrength(Math.max(0, Math.min(1, Number(next.eye_contact_assist_strength ?? 0.25))));
@@ -159,7 +161,7 @@ export function useHammerVisualPreviewState(initialSettings: HammerPersistedVisu
     setVisualBackgroundWashDesaturateAmount(Number(next.background_wash_desaturate_amount ?? 0.25));
   }, []);
 
-  return { visualWhiteBalance, setVisualWhiteBalance, visualColorAmount, setVisualColorAmount,
+  return { deliveryHeight, setDeliveryHeight, visualWhiteBalance, setVisualWhiteBalance, visualColorAmount, setVisualColorAmount,
     visualEyeContactAssistEnabled, setVisualEyeContactAssistEnabled, visualEyeContactAssistStrength, setVisualEyeContactAssistStrength,
     visualBackgroundBlur, setVisualBackgroundBlur, visualBackgroundBlurPx, setVisualBackgroundBlurPx,
     visualBackgroundBlurFeatherPx, setVisualBackgroundBlurFeatherPx, visualBackgroundBlurTemporalSmoothing, setVisualBackgroundBlurTemporalSmoothing,

@@ -1,3 +1,5 @@
+import {stage,hashFile} from "./hammer-file.mjs";
+import {storageSource,transferLane} from "./hammer-transfer.mjs";
 import { createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import http from "node:http";
@@ -34,7 +36,17 @@ const FFMPEG_TIMEOUT_MS = transcodeLimit("FFMPEG_TIMEOUT_MS", 120_000, 10_000);
 const BACKGROUND_EFFECT_TIMEOUT_MS = readPositiveInteger(process.env.BACKGROUND_EFFECT_TIMEOUT_MS) ?? 30 * 60_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 
+const FILE_ONLY = process.env.FORGE_HAMMER_FILE_ONLY==="1" && !ASR_ONLY;
+const fileLane=transferLane({
+  deadlineMs:BACKGROUND_EFFECT_TIMEOUT_MS,
+  origin:process.env.FORGE_HAMMER_STORAGE_ORIGIN,
+  scratchBytes:readPositiveInteger(process.env.FORGE_HAMMER_SCRATCH_BYTES),
+  maxDuration:MAX_BACKGROUND_EFFECT_DURATION_MS,
+  maxOutput:MAX_BACKGROUND_EFFECT_OUTPUT_BYTES
+});
+const transferKey="POST /render/hammer-transfer";
 const PROTECTED_ROUTE_CONFIG = new Map([
+  [transferKey, {concurrency:2,requestsPerWindow:120}],
   ["GET /ffmpeg/version", { concurrency: 2, requestsPerWindow: readPositiveInteger(process.env.MAX_VERSION_REQUESTS_PER_MINUTE) ?? 20 }],
   ["POST /transcode/wav", { concurrency: transcodeLimit("MAX_CONCURRENT_TRANSCODES", 2, 1), requestsPerWindow: transcodeLimit("MAX_TRANSCODE_REQUESTS_PER_MINUTE", 30, 110) }],
   ["POST /probe/media", { concurrency: readPositiveInteger(process.env.MAX_CONCURRENT_PROBES) ?? 4, requestsPerWindow: readPositiveInteger(process.env.MAX_PROBE_REQUESTS_PER_MINUTE) ?? 60 }],
@@ -113,11 +125,11 @@ async function stageMediaInput(bytes,directory,stem,options) {
   await fsPromises.writeFile(filePath,bytes,{mode:0o600});
   return {...type,path:filePath};
 }
-async function probeStreams(input) {
+async function probeStreams(input, signal) {
   const result = await runCommand(
     "ffprobe",
     ["-v", "error", ...mediaInputArgs(input), "-show_streams", "-show_format", "-of", "json", input.path],
-    Math.min(FFMPEG_TIMEOUT_MS, 30_000),
+    Math.min(FFMPEG_TIMEOUT_MS, 30_000), signal,
   );
   return JSON.parse(result.stdout);
 }
@@ -147,8 +159,8 @@ async function inspectAudioForTranscode(input) {
   return { duration_ms: Math.ceil(samples * 1000 / rate) };
 }
 
-async function inspectMediaFile(input, withColor = false) {
-  const data = await probeStreams(input);
+async function inspectMediaFile(input, withColor = false, signal) {
+  const data = await probeStreams(input,signal);
   const inspection = parseFfprobeMedia(data);
   if (!withColor) return inspection;
   const stream = data.streams.find(s => s.codec_type === "video");
@@ -337,7 +349,8 @@ export function unpackBackgroundRender(body, total = body.length) {
         || steps.reduce((sum,s)=>sum+s.frames,layer.end-layer.start)>216000) throw invalid();
     }
   }
-  return { plan: header.plan, timeline: header.timeline, parts };
+  if (header.deliveryHeight !== undefined && ![720,1080].includes(header.deliveryHeight)) throw invalid();
+  return { plan: header.plan, timeline: header.timeline, deliveryHeight: header.deliveryHeight, parts };
 }
 
 // Stage one part at a time. The request may contain both a long VP9 recording
@@ -404,11 +417,100 @@ async function stageLegacyRender(req, directory) {
   ] };
 }
 
+const audioReferenceType="application/vnd.forge.hammer-audio-references-v1";
+async function handleReferencedAudio(req,res) {
+  if(req.forgeContext.callerId!=="netlify")return sendJson(res,403,{ok:false});
+  if(fileLane.busy() || (activeRouteCounts.get("POST /render/background-effect")??0)>0)
+    return sendJson(res,429,{ok:false});
+  const disconnect=new AbortController();
+  res.once("close",()=>{if(!res.writableFinished)disconnect.abort();});
+  const deadline=Date.now()+FFMPEG_TIMEOUT_MS;
+  const timer=setTimeout(()=>disconnect.abort(),FFMPEG_TIMEOUT_MS);
+  const signal=disconnect.signal;
+  const checkTime=()=>{
+    if(Date.now()>=deadline)disconnect.abort();
+    signal.throwIfAborted();
+  };
+  try {
+    const {metadata,references}=JSON.parse((await readRequestBuffer(req,512*1024)).toString("utf8"));
+    if(!Array.isArray(references) || references.length>3 || references.length!==1+(metadata.bookends?.length??0) ||
+       metadata.render_purpose!=="final" || metadata.monitor_only || metadata.local_root_abs || metadata.local_relpath ||
+       !metadata.final_audio_identity || metadata.canonical_workpiece_path!==references[0].path ||
+       !references[0].path.startsWith("recordings/") || references[0].sha256!==metadata.source_sha256 ||
+       references.slice(1).some((r,i)=>r.sha256!==metadata.bookends[i].hash))throw Error();
+    await withTempDir(async dir=>{
+      const scratch=readPositiveInteger(process.env.FORGE_HAMMER_SCRATCH_BYTES);
+      const {bavail,bsize}=await fsPromises.statfs(dir);
+      const sources=references.map(source=>storageSource(process.env.FORGE_HAMMER_STORAGE_ORIGIN,metadata.workpiece_id,source));
+      const required=sources.reduce((n,s)=>n+s.bytes,0)+1024**3;
+      if(!scratch || scratch>bavail*bsize || !Number.isSafeInteger(required) || required>scratch)
+        return sendJson(res,413,{ok:false});
+      const files=[];
+      for(const [i,source] of sources.entries()){
+        const file=path.join(dir,"verified-"+i);
+        await stage(source,file,signal,()=>{if(Date.now()>=deadline)disconnect.abort();});
+        checkTime();
+        const fd=await fsPromises.open(file,"r");
+        const head=Buffer.alloc(Math.min(source.bytes,65536));
+        try{await fd.read(head,0,head.length,0);}finally{await fd.close();}
+        files.push({head,path:file,sha256:source.sha256});
+      }
+      const {computeReferencedAudio}=await import("./hammer-audio.mjs");
+      const {header,output,wave}=await computeReferencedAudio(metadata,files,signal,dir,scratch-required+1024**3);
+      checkTime();
+      res.writeHead(200,{"content-type":"application/octet-stream","content-length":header.length+(wave?.bytes ?? output.length),"cache-control":"no-store"});
+      if(wave){
+        res.write(header);
+        await pipeline(createReadStream(wave.path),res,{signal});
+      }else await pipeline([header,output],res,{signal});
+    });
+  }catch(error){
+    if(res.headersSent)res.destroy();
+    else sendJson(res,signal.aborted?504:error.statusCode??422,{ok:false});
+  }finally{clearTimeout(timer);}
+}
+
+const referenceType="application/vnd.forge.hammer-references-v1";
+async function stageReferences(req,directory,signal) {
+  const raw=await readRequestBuffer(req,1024*1024);
+  const header=JSON.parse(raw.toString("utf8"));
+  const invalid=()=>{throw Object.assign(Error("Invalid media references."),{statusCode:400});};
+  if(![720,1080].includes(header.deliveryHeight)||!Array.isArray(header.references) ||
+     header.references.length>67 || !header.references[0]?.path?.startsWith("recordings/"))invalid();
+  const sources=header.references.map((ref,i)=>i===2&&ref===null?null:
+    storageSource(process.env.FORGE_HAMMER_STORAGE_ORIGIN,header.episode,ref));
+  const lengths=sources.map(source=>source?.bytes??0);
+  const scratch=readPositiveInteger(process.env.FORGE_HAMMER_SCRATCH_BYTES);
+  const {bavail,bsize}=await fsPromises.statfs(directory);
+  const required=lengths.reduce((s,n)=>s+n,0)+MAX_BACKGROUND_EFFECT_OUTPUT_BYTES;
+  if(!scratch || scratch>bavail*bsize || !Number.isSafeInteger(required) || required>scratch)
+    throw Object.assign(Error("Insufficient reserved scratch."),{statusCode:413});
+  const prefix=Buffer.alloc(4);
+  const envelope=Buffer.from(JSON.stringify({plan:header.plan,timeline:header.timeline,deliveryHeight:header.deliveryHeight,lengths}));
+  prefix.writeUInt32BE(envelope.length);
+  const payload=unpackBackgroundRender(Buffer.concat([prefix,envelope]),4+envelope.length+required-MAX_BACKGROUND_EFFECT_OUTPUT_BYTES);
+  const files=[];
+  // Limit the entire retrieval phase, including the last sequential input.
+  const staging=AbortSignal.any([signal,AbortSignal.timeout(240_000)]);
+  for(const [i,source] of sources.entries()){
+    if(!source){files.push(null);continue;}
+    const file=path.join(directory,"input-"+i);
+    const type=await stage(source,file,staging,()=>{}, {wavOnly:i===1,image:i===2||payload.timeline.images[i-3]===true});
+    files.push({...type,path:file});
+  }
+  return {payload,files};
+}
+
 async function handleBackgroundEffectRender(req, res) {
   try {
-    const binary = req.headers["content-type"] === "application/vnd.forge.background-v1";
+    const referenced=req.headers["content-type"]===referenceType;
+    if(referenced && (!FILE_ONLY || req.forgeContext.callerId!=="worker"))return sendJson(res,403,{ok:false});
+    const cancelled=new AbortController();
+    res.once("close",()=>{if(!res.writableFinished)cancelled.abort();});
+    const signal=AbortSignal.any([cancelled.signal,AbortSignal.timeout(BACKGROUND_EFFECT_TIMEOUT_MS)]);
+    const binary = referenced || req.headers["content-type"] === "application/vnd.forge.background-v1";
     await withTempDir(async (tempDir) => {
-      const { payload, files } = await (binary ? stageBinaryRender : stageLegacyRender)(req, tempDir);
+      const { payload, files } = referenced ? await stageReferences(req,tempDir,signal) : await (binary ? stageBinaryRender : stageLegacyRender)(req, tempDir);
       if (!payload?.plan || typeof payload.plan !== "object") throw Object.assign(new Error("plan is required."), { statusCode: 400 });
       const [input, audio, replacement, ...layers] = files;
       const sourcePath = input.path;
@@ -416,7 +518,7 @@ async function handleBackgroundEffectRender(req, res) {
       const replacementPath = replacement?.path;
       const planPath = path.join(tempDir, "background-effect-plan.json");
       const outputPath = path.join(tempDir, "video-master.mp4");
-      const sourceInspection = await inspectMediaFile(input, true);
+      const sourceInspection = await inspectMediaFile(input, true,signal);
       assertDurationWithinLimit(sourceInspection, MAX_BACKGROUND_EFFECT_DURATION_MS, "Background-effect render");
       const plan = { ...payload.plan };
       delete plan.timeline;
@@ -424,25 +526,48 @@ async function handleBackgroundEffectRender(req, res) {
         const assets = [];
         for (const [index, staged] of layers.entries()) {
           const image = payload.timeline?.images?.[index] === true;
-          if (!image) assertDurationWithinLimit(await inspectMediaFile(staged), MAX_BACKGROUND_EFFECT_DURATION_MS, "Video layer");
+          if (!image) assertDurationWithinLimit(await inspectMediaFile(staged,false,signal), MAX_BACKGROUND_EFFECT_DURATION_MS, "Video layer");
           assets.push({ format: staged.format, path: staged.path, image });
         }
         plan.timeline = { ...payload.timeline, assets };
       }
       await fsPromises.writeFile(planPath, JSON.stringify(plan));
+      const height = binary && payload.deliveryHeight;
+      if(height) {
+        for(const staged of [input,...layers.filter(layer=>!layer.image)]) {
+          const tracks=(await probeStreams(staged,signal)).streams.filter(track=>track.codec_type==="video");
+          if(tracks.length!==1 || tracks[0].disposition?.attached_pic || tracks[0].side_data_list?.some(side=>side.rotation) ||
+             Number(tracks[0].tags?.rotate || 0)!==0 || ![undefined,"N/A","1:1"].includes(tracks[0].sample_aspect_ratio))
+            throw Object.assign(Error("Unsupported source orientation or pixel aspect ratio."),{statusCode:422});
+        }
+      }
+      const width = height === 720 ? 1280 : 1920;
       const args = ["background-effects-render.py", "--input", sourcePath, "--output", outputPath, "--plan", planPath,
-        "--container", input.format, "--width", String(sourceInspection.width), "--height", String(sourceInspection.height)];
+        "--container", input.format, "--width", String(height ? width : sourceInspection.width), "--height", String(height || sourceInspection.height)];
+      if(referenced)args.push("--output-limit",String(MAX_BACKGROUND_EFFECT_OUTPUT_BYTES));
       if (sourceInspection.bt709) args.push("--bt709");
       if (sourceInspection.fullRange) args.push("--full-range");
       if (audioPath) args.push("--audio", audioPath);
       if (replacementPath) args.push("--replacement", replacementPath);
-      const executed = await runCommand("python", args, BACKGROUND_EFFECT_TIMEOUT_MS);
+      const executed = await runCommand("python", args, BACKGROUND_EFFECT_TIMEOUT_MS,signal);
       const report = JSON.parse(executed.stdout.trim());
       if (!report?.ok || !report.evidence) throw new Error("Background-effect renderer returned invalid evidence.");
       const probe = await runCommand("ffprobe", ["-v", "error", ...mediaInputArgs({ format: "mov" }),
-        "-show_streams", "-show_format", "-of", "json", outputPath], Math.min(FFMPEG_TIMEOUT_MS, 30_000));
+        "-show_streams", "-show_format", "-of", "json", outputPath], Math.min(FFMPEG_TIMEOUT_MS, 30_000),signal);
       const inspection = JSON.parse(probe.stdout);
       const verified = parseFfprobeMedia(inspection);
+      if (height) {
+        const video = inspection.streams.filter(s=>s.codec_type==="video");
+        if (video.length!==1 || verified.width!==width || verified.height!==height ||
+            video[0].avg_frame_rate!=="30/1" || Number(video[0].nb_frames)!==report.evidence.frame_count)
+          throw Error("Delivery profile verification failed.");
+        report.evidence.output_profile_id="hammer-video-"+height+"p30-v1";
+      }
+      if(referenced) {
+        await runCommand("ffmpeg",["-nostdin","-v","error","-xerror","-threads","2",...mediaInputArgs({format:"mov"}),"-i",outputPath,
+          "-map","0:v","-map","0:a","-f","null","-"],BACKGROUND_EFFECT_TIMEOUT_MS,signal);
+        report.evidence.output_sha256=await hashFile(outputPath,signal);
+      }
       const expected = report.evidence.frame_count / report.evidence.fps;
       if (!inspection.streams.every(stream => Math.abs(Number(stream.duration) - expected) <= 0.05
         && Math.abs(Number(stream.start_time)) <= 0.035)) throw new Error("Video and audio durations do not agree.");
@@ -458,10 +583,11 @@ async function handleBackgroundEffectRender(req, res) {
         "x-forge-request-id": req.forgeContext.requestId,
         "x-forge-render-evidence": Buffer.from(JSON.stringify(report.evidence)).toString("base64url"),
       });
-      await pipeline(createReadStream(outputPath), res);
+      await pipeline(createReadStream(outputPath), res,{signal});
     });
   } catch (error) {
     if (res.headersSent) return res.destroy();
+    if(req.headers["content-type"]===referenceType)return sendJson(res,error.statusCode??500,{ok:false});
     sendJson(res, error.statusCode ?? 500, { ok: false, error: { message: error.message, stderr: error.stderr ?? null } });
   }
 }
@@ -641,6 +767,36 @@ const server = http.createServer(async (req, res) => {
 
     if (ASR_ONLY && !(method === "POST" && url.pathname === "/transcode/wav")) {
       return sendJson(res, 404, {ok:false,error:{message:"Route unavailable."}});
+    }
+    if (FILE_ONLY && method==="POST" && url.pathname==="/render/studio-rack" && req.headers["content-type"]===audioReferenceType) {
+      await runProtectedRoute(req,res,"POST /render/studio-rack",handleReferencedAudio);
+      return;
+    }
+    if (FILE_ONLY && method==="POST" && url.pathname==="/render/background-effect" && req.headers["content-type"]===referenceType) {
+      await runProtectedRoute(req,res,"POST /render/background-effect",async()=>{
+        if(fileLane.busy() || activeRouteCounts.get("POST /render/background-effect")>1 || activeRouteCounts.get("POST /render/studio-rack")>0)return sendJson(res,429,{ok:false});
+        await handleBackgroundEffectRender(req,res);
+      });
+      return;
+    }
+    if (FILE_ONLY && method==="POST" && method+" "+url.pathname!==transferKey)
+      return sendJson(res,404,{ok:false});
+    if (FILE_ONLY && method+" "+url.pathname===transferKey) {
+      await runProtectedRoute(req,res,transferKey,async()=>{
+        try {
+          const data=JSON.parse((await readRequestBuffer(req,32*1024)).toString("utf8"));
+          if(data?.action==="start" && !fileLane.busy() && [...activeRouteCounts].some(([k,n])=>k!==transferKey && k.startsWith("POST ") && n>0))
+            return sendJson(res,429,{ok:false,retryable:true});
+          if(data?.action==="start" && !consumeRateLimit(req.forgeContext.callerId,"transfer-start",6))
+            return sendJson(res,429,{ok:false,retryable:true});
+          const result=await fileLane.execute(data,req.forgeContext.callerId,res);
+          if(result)sendJson(res,200,result);
+        } catch(error) {
+          if(res.headersSent)res.destroy();
+          else sendJson(res,error.statusCode??400,{ok:false});
+        }
+      });
+      return;
     }
     if (method === "GET" && url.pathname === "/ffmpeg/version") {
       await runProtectedRoute(req, res, "GET /ffmpeg/version", handleFfmpegVersion);

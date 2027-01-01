@@ -3,6 +3,7 @@ import { measureImportedWebm } from "../media/measureImportedWebm";
 import { loadHammerCanonicalPlayableMedia, loadWorkpieceMediaPreviewUrl, type TongsFetcher } from "../lib/hammerSourceDeskMediaApi";
 
 export type HammerRawPlaybackSource = Readonly<{
+  proxySource?: import("../lib/hammerSourceDeskMediaApi").HammerCanonicalPlayableMedia;
   url: string;
   kind: "canonical_signed" | "verified_local" | "buffered_preview";
   expiresAt: string | null;
@@ -110,6 +111,8 @@ export async function resolveHammerRawPlaybackSource(args: {
       : null;
     return Object.freeze({
       url: measured?.url ?? media.url,
+      ...(media.proxyAvailable && media.contentType==="video/mp4" && media.byteSize && media.mediaPath===args.path &&
+        media.mediaId===args.mediaRef.media_id && media.byteSize===args.mediaRef.byte_size ? {proxySource:media} : {}),
       kind: "canonical_signed",
       expiresAt: media.expiresAt,
       authority: Object.freeze({
