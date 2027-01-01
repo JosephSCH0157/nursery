@@ -1,3 +1,4 @@
+import {cloudConfig,coordinateCloud,cloudMediaUrl,type CloudControl} from "./server/media-cloud.js";
 import {transferClient,uploadImportPart} from "./server/hammer-resume.js";
 import {proxyConfigured,proxyResponse} from "./server/hammer-proxy.js";
 import {stageRecording,verifyRecordingStream} from "./server/hammer-stream.js";
@@ -2357,7 +2358,7 @@ export type AnvilTakeDecisionV2Request = {
 };
 
 export type HammerRecordingImportRequest = {
-  transfer?: {stream: ReadableStream<Uint8Array>;signal: AbortSignal;part?:{position:number;digest:string}};
+  transfer?: {stream: ReadableStream<Uint8Array>;signal: AbortSignal;cloud?:CloudControl;part?:{position:number;digest:string}};
   workspace_id: string;
   operation_id: string;
   original_filename: string;
@@ -13251,7 +13252,7 @@ export class TongsCommitService {
     }
     await this.getWorkspaceOrThrow(workspaceId);
     await this.assertWorkpieceInWorkspace(workpieceId, workspaceId);
-    await this.assertWorkspaceRoleFromAccessToken(workspaceId, "viewer", options?.userAccessToken);
+    const viewer=await this.assertWorkspaceRoleFromAccessToken(workspaceId, "viewer", options?.userAccessToken);
 
     const tongs = this.supabase.schema("tongs") as unknown as UntypedTongsSchemaClient;
     const episodeResult = await tongs.from("episodes")
@@ -13476,7 +13477,10 @@ export class TongsCommitService {
       }
     }
     const expiresInSeconds = 3600;
-    const signed = await this.supabase.storage.from(this.bucket)
+    const cloud=process.env.FORGE_MEDIA_CLOUD==="1"&&this.bucket==="forge-workpieces"
+      ?await cloudMediaUrl(tongs,viewer.userId,workspaceId,workpieceId,buildStorageKey(workpieceId,mediaPath),
+        readStringField(recordingResult.data,"media_content_type")??normalizeContentType(undefined,mediaPath)):null;
+    const signed = cloud?{data:{signedUrl:cloud.url},error:null}:await this.supabase.storage.from(this.bucket)
       .createSignedUrl(buildStorageKey(workpieceId, mediaPath), expiresInSeconds);
     if (signed.error || !signed.data?.signedUrl) {
       throw new HttpError(502, "hammer_playable_media_url_failed", "The canonical media URL could not be created.", { reason: signed.error?.message });
@@ -13492,7 +13496,7 @@ export class TongsCommitService {
       byte_size: typeof byteSize === "number" && Number.isSafeInteger(byteSize) && byteSize >= 0 ? byteSize : null,
       duration_ms: durationMs,
       url: signed.data.signedUrl,
-      expires_at: new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
+      expires_at: cloud?.expires_at??new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     };
   }
 
@@ -16708,7 +16712,7 @@ export class TongsCommitService {
     contentType: string;
     fileType: string;
     writtenBy: WrittenBy;
-    bytes: Uint8Array | {file:Blob;sha256:string;signal:AbortSignal;revalidate:()=>Promise<void>};
+    bytes: Uint8Array | {file:Blob;sha256:string;signal:AbortSignal;revalidate:()=>Promise<void>;authority?:{render_job_id:string;operation_fingerprint:string}};
     pointer?: ManifestPointerKey;
     eventName?: string;
     eventPayload?: Json;
@@ -16744,6 +16748,16 @@ export class TongsCommitService {
     const hash = args.bytes instanceof Uint8Array ? await sha256Hex(args.bytes) : args.bytes.sha256;
     if(!(args.bytes instanceof Uint8Array)){
       const {file,signal}=args.bytes;
+      if(process.env.FORGE_MEDIA_CLOUD==="1"){
+        if(!args.bytes.authority||!args.actorUserId||this.bucket!=="forge-workpieces")throw Error("Missing audio operation.");
+        const {mediaTransfer}=await import("./server/media-transfer.js");
+        const config=cloudConfig(this.supabase.schema("tongs"));
+        const {render_job_id:render,operation_fingerprint:revision}=args.bytes.authority;
+        const operation=revision.slice(0,32).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,"$1-$2-$3-$4-$5");
+        const publication=mediaTransfer(config,args.actorUserId,operation,{render,revision,bytes:byteCount,sha256:hash,key:storageKey,
+          workspace:args.cradle.workspace_id,episode:workpieceId,scope:config.scope,purpose:"wave"});
+        await publication.publish(async(offset,size)=>new Uint8Array(await file.slice(offset,offset+size).arrayBuffer()),signal);
+      }else{
       const bucket=this.fileStorage(signal).from(this.bucket);
       const stored=await bucket.upload(storageKey,file,{upsert:false,contentType:args.contentType,
         metadata:{forge_user_authority:{actor_user_id:args.actorUserId,workspace_id:args.cradle.workspace_id}}});
@@ -16752,6 +16766,7 @@ export class TongsCommitService {
       if(signed.error || !signed.data?.signedUrl || !await verifyRecordingStream(
           await fetch(signed.data.signedUrl,{signal,redirect:"error"}),byteCount,hash,args.contentType))
         throw Error("Stored audio verification failed.");
+      }
       await this.authorizeWorkpieceRole(workpieceId,"editor",args.userAccessToken);
       await args.bytes.revalidate();
       signal.throwIfAborted();
@@ -17214,7 +17229,7 @@ export class TongsCommitService {
 
   // Server-internal only. Never deserialize file or storage authority from a route.
   async commitHammerWave(workpieceId:string, workspaceId:string, token:string, path:string,
-    bytes:{file:Blob;sha256:string;signal:AbortSignal;revalidate:()=>Promise<void>},eventPayload:Json){
+    bytes:{file:Blob;sha256:string;signal:AbortSignal;revalidate:()=>Promise<void>;authority?:{render_job_id:string;operation_fingerprint:string}},eventPayload:Json){
     const actor=await this.authorizeWorkpieceRole(workpieceId,"editor",token);
     const cradle=await this.getCradleOrThrow(workpieceId);
     if(cradle.workspace_id!==workspaceId || normalizeRelativePath(path)!==path ||
@@ -18193,7 +18208,10 @@ export class TongsCommitService {
     const cradle = await this.getCradleOrThrow(workpieceId);
     if (cradle.workspace_id !== input.workspace_id) throw new HttpError(404,"workpiece_not_found","Recording workspace mismatch.");
     await this.assertWorkspaceRoleFromAccessToken(input.workspace_id,"editor",token);
-    if(input.transfer?.part){
+    if(input.transfer?.cloud){
+      if(process.env.FORGE_MEDIA_CLOUD!=="1"||this.bucket!=="forge-workpieces")throw new HttpError(503,"transfer_unavailable","Recording upload unavailable.");
+      input.transfer.signal.throwIfAborted();
+    }else if(input.transfer?.part){
       if(!this.#uploadService || this.bucket!=="forge-workpieces")throw new HttpError(503,"transfer_unavailable","Resumable upload unavailable.");
       input.transfer.signal.throwIfAborted();
     }else if(input.transfer){
@@ -18328,7 +18346,16 @@ export class TongsCommitService {
         Number(reservation.expected_media_bytes) !== size || reservation.expected_media_content_type !== contentType))
       throw new HttpError(409,"hammer_import_identity_changed","This recording already exists or the reservation changed.");
     try {
-      if (!bytes && input.transfer) {
+      if(input.transfer?.cloud){
+        if(reservationOutcome!=="duplicate"){
+          const config=cloudConfig(this.supabase.schema("tongs"));
+          const next=await coordinateCloud(config,actor.userId,importId,{
+            scope:config.scope,workspace:input.workspace_id,episode:workpieceId,key:storageKey,
+            revision:requestFingerprint,bytes:size,sha256:actualHash,purpose:"import",
+          },input.transfer.cloud,input.transfer.signal);
+          if(next)return next;
+        }
+      }else if (!bytes && input.transfer) {
         const signal = AbortSignal.any([input.transfer.signal,AbortSignal.timeout(120_000)]);
         const bucket = this.fileStorage(signal).from(this.bucket);
         const verifyStored=async()=>{
@@ -18410,7 +18437,7 @@ export class TongsCommitService {
           "Imported media could not be verified after upload.",
         );
       }
-      if((process.env.FORGE_HAMMER_RESUMABLE==="1" || process.env.FORGE_HAMMER_IMPORT_ATTEST==="1") && !input.transfer?.part && reservationOutcome!=="duplicate"){
+      if((process.env.FORGE_HAMMER_RESUMABLE==="1" || process.env.FORGE_HAMMER_IMPORT_ATTEST==="1" || process.env.FORGE_MEDIA_CLOUD==="1") && !input.transfer?.cloud && !input.transfer?.part && reservationOutcome!=="duplicate"){
         const db=this.supabase.schema("tongs") as unknown as {
           rpc:(name:string,args:Record<string,unknown>)=>Promise<{error:unknown}>
         };
@@ -18528,6 +18555,7 @@ export class TongsCommitService {
         manifest_projection: projection,
       };
     } catch (error) {
+      if(input.transfer?.cloud)throw new HttpError(409,"transfer_unconfirmed","Recording upload paused. Reselect the same file to resume.");
       if(input.transfer?.part)throw error; // Keep ambiguous outcomes resumable.
       await rpcClient.rpc("mark_hammer_recording_import_failure", {
         p_import_id: importId,
@@ -24636,12 +24664,13 @@ export class TongsCommitService {
     | "updated_at"
     | "storage_bucket"
     | "storage_key"
+    | "content_type"
   > | null> {
     const { data: fileRow, error: fileRowError } = await this.supabase
       .schema("tongs")
       .from("workpiece_files")
       .select(
-        "path,hash_algo,hash_value,bytes,revision,updated_at,storage_bucket,storage_key",
+        "path,hash_algo,hash_value,bytes,revision,updated_at,storage_bucket,storage_key,content_type",
       )
       .eq("workpiece_id", workpieceId)
       .eq("path", path)
@@ -27367,23 +27396,29 @@ export class TongsCommitService {
     content_type: string;
     expires_at: string;
   }> {
-    await this.authorizeWorkpieceRole(workpieceId, "viewer", options?.userAccessToken, options?.trustedJobId);
+    const mediaActor=await this.authorizeWorkpieceRole(workpieceId, "viewer", options?.userAccessToken, options?.trustedJobId);
 
     const cradle = await this.getCradleOrThrow(workpieceId);
     const scriptRow = path === "script/script.md" ? await this.readWorkpieceFileMetadata(workpieceId, path) : null;
     if (path === "script/script.md" && !scriptRow) throw new HttpError(404, "script_not_found", "Canonical script is unavailable");
     const storageKey = scriptRow?.storage_key ?? buildStorageKey(workpieceId, path);
     const registered = await this.readWorkpieceFileMetadata(workpieceId, path);
+    let registeredMime=registered?.content_type;
     if (!registered || registered.storage_bucket !== this.bucket || registered.storage_key !== storageKey) {
       // Reference clips, generated visuals and B-roll use the canonical asset
       // registry rather than workpiece_files. Resolve the exact ready object;
       // neither a caller-selected prefix nor a pending asset establishes identity.
       const asset = await this.supabase.schema("tongs").from("assets")
-        .select("id").eq("workspace_id", cradle.workspace_id).eq("workpiece_id", workpieceId)
+        .select("id,mime_type").eq("workspace_id", cradle.workspace_id).eq("workpiece_id", workpieceId)
         .eq("path", path).eq("storage_bucket", this.bucket).eq("storage_key", storageKey)
         .eq("status", "ready").limit(1).maybeSingle();
       if (asset.error) throw new HttpError(502, "db_read_failed", "Canonical media identity is unavailable.");
       if (!asset.data) throw new HttpError(404, "media_object_not_registered", "The requested object is not a registered canonical workpiece file or ready asset.");
+      registeredMime=asset.data.mime_type;
+    }
+    if(process.env.FORGE_MEDIA_CLOUD==="1"&&this.bucket==="forge-workpieces"){
+      const cloud=await cloudMediaUrl(this.supabase.schema("tongs"),mediaActor.userId,cradle.workspace_id,workpieceId,storageKey,normalizeContentType(registeredMime,path),downloadFilename);
+      if(cloud)return cloud;
     }
     const expiresInSeconds = 3600;
     const { data, error } = await this.supabase.storage
@@ -41281,6 +41316,10 @@ export function createTongsCommitApiHandlerWithService(
           try {body=JSON.parse(decodeURIComponent(metadata));if(!isRecord(body))throw Error();}
           catch {throw new HttpError(400,"invalid_recording_header","Invalid recording upload.");}
         } else body=await parseJsonBody(request);
+        const cloudTransfer=!metadata && isRecord(body.cloud) ? {
+          stream:new Blob([]).stream(),signal:request.signal,
+          cloud:{action:body.cloud.action,offset:body.cloud.offset,hash:body.cloud.hash,proof:body.cloud.proof},
+        } : undefined;
         const result = await service.importHammerRecording(workpieceId, {
           workspace_id: workspaceId,
           operation_id: normalizeUuid(body.operation_id, "operation_id"),
@@ -41302,8 +41341,8 @@ export function createTongsCommitApiHandlerWithService(
             "hammer_version",
           ),
           provenance: normalizeJsonValue(body.provenance),
-          transfer,
-          bytes_base64: transfer ? "" : normalizeNonEmptyString(
+          transfer:cloudTransfer??transfer,
+          bytes_base64: cloudTransfer||transfer ? "" : normalizeNonEmptyString(
             body.bytes_base64,
             "bytes_base64",
           ),

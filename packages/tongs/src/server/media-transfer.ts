@@ -11,7 +11,7 @@ type Receipt={hash:string;etag:string;bytes:number};
 type Generation={id:string;operation:string;workpiece_id:string;byte_count:number;logical_key:string;
   scope:string;sha256:string;revision:string;phase:string;upload_id?:string;
   object_version?:string;part_receipts:Record<string,Receipt>};
-type Transition=(args:{p_actor:string;p_operation:string;p_action:string;p_data:Record<string,unknown>})=>Promise<Generation>;
+type Transition=(args:{p_actor:string;p_operation:string;p_action:string;p_data:Record<string,unknown>},signal?:AbortSignal)=>Promise<Generation>;
 type Options={endpoint:string;secret:string;scope:string;transition:Transition;transport?:typeof fetch;remoteDigest?:boolean};
 const hash=(data:Uint8Array)=>createHash("sha256").update(data).digest("hex");
 export const mediaPartBytes=8*1024**2;

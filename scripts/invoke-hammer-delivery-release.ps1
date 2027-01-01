@@ -7,6 +7,9 @@ param(
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
+# Preserve the superseded Supabase-only procedure and its offline tests for audit.
+# Neither proposal has a promoted, executable successor at the hosted predecessor.
+if ($Stage -eq 478) { throw '478 withheld. Provider-aware promotion, pins and a new exact authorization required.' }
 if ($Action -ne 'Apply' -and $Authorization){throw 'Authorization only belongs to Apply.'}
 $required=if($Stage -eq 476){'APPLY-HEARTH-476-60abb48a'}elseif($Stage -eq 477){'APPLY-TONGS-477-e6d1c0f0'}else{'APPLY-HAMMER-478-c2f4fd18'}
 if ($Action -eq 'Apply' -and $Authorization -cne $required) { throw 'Exact owner authorization required.' }

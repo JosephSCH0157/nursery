@@ -169,6 +169,12 @@ test('both prefix and verification entrypoints parse and reject invalid stage se
    assert.throws(()=>execFileSync(process.execPath,[path,'475','observe'],{stdio:'pipe'}));
  }
 });
+test('retired hosted 478 cannot be selected, even with the superseded token',()=>{
+ const script=readFileSync('scripts/invoke-hammer-delivery-release.ps1','utf8');
+ const prefix=script.split('$required=')[0];
+ assert.match(prefix,/if \(\$Stage -eq 478\) \{ throw '478 withheld\./);
+ assert.doesNotMatch(prefix,/Invoke-RestMethod|Start-Process|Invoke-HammerDeliverySequence|Get-Content|supabase db/);
+});
 test('real PowerShell dispatch control flow with offline transports',()=>{
  for(const stage of ['476','477','478']){
  const result=execFileSync('pwsh',['-NoProfile','-File','scripts/test-hammer-delivery-wrapper.ps1',stage],{encoding:'utf8'});

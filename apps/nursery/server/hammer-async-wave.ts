@@ -10,9 +10,11 @@ export async function pollWave(url:string,token:string,metadata:NonNullable<Retu
   references:HammerFileReference[],previous:unknown,signal:AbortSignal,transport:typeof fetch) {
   const operation=createHash("sha256").update(JSON.stringify([metadata,references.map(({path,sha256,bytes})=>[path,sha256,bytes])])).digest("hex");
   if(previous!==undefined && previous!==operation)throw Error("Stale audio operation.");
+  const cancel=new AbortController();
+  const transferSignal=AbortSignal.any([signal,cancel.signal]);
   const send=(action:string,data:Record<string,unknown>={})=>transport(url+"/render/hammer-transfer",{
     method:"POST",headers:{authorization:"Bearer "+token,"content-type":action==="start"?"application/vnd.forge.hammer-async-audio-v1":"application/json"},
-    redirect:"error",credentials:"omit",signal,body:JSON.stringify({action,operation,...data})});
+    redirect:"error",credentials:"omit",signal:transferSignal,body:JSON.stringify({action,operation,...data})});
   const response=previous?await send("status"):await send("start",{
     episode:metadata.workpiece_id,workspace:metadata.workspace_id,
     revision:metadata.final_audio_identity!.recording_revision_id,
@@ -30,6 +32,40 @@ export async function pollWave(url:string,token:string,metadata:NonNullable<Retu
     !/^[0-9a-f]{64}$/.test(receipt.sha256))throw Error("Incomplete audio result.");
   const {bytes,sha256}=receipt;
   const header=packAudio(receipt.metadata,Buffer.alloc(0));
+  if(process.env.FORGE_MEDIA_CLOUD==="1"){
+    // Preserve backpressure between the parser and the existing authenticated
+    // WAV route. Each response contains at most eight 2 MiB native reads.
+    // Even a full GiB needs only 64 calls under the 120/minute ceiling.
+    let offset=0;
+    const stream=new ReadableStream<Uint8Array>({
+      start(c){c.enqueue(new Uint8Array(header));},
+      async pull(c){
+        signal.throwIfAborted();
+        const end=Math.min(bytes,offset+16*1024**2);
+        const part=await send("wave",{sha256,offset,length:end-offset});
+        if(part.status!==206||part.headers.get("content-range")!=="bytes "+offset+"-"+(end-1)+"/"+bytes||
+          part.headers.get("x-forge-sha256")!==sha256||part.headers.get("content-length")!==String(end-offset)||
+          part.headers.has("content-encoding")||!part.body){
+          await part.body?.cancel();throw Error("Wrong audio range.");
+        }
+        const reader=part.body.getReader();
+        try{
+          for(;;){
+            const {done,value}=await reader.read();
+            if(done)break;
+            offset+=value.byteLength;
+            if(offset>end)throw Error("Excess audio bytes.");
+            c.enqueue(value);
+          }
+          if(offset!==end)throw Error("Short audio read.");
+          if(end===bytes)c.close();
+        }finally{await reader.cancel();}
+      },
+      cancel(){cancel.abort();}
+    });
+    return {response:new Response(stream,{headers:{"content-type":"application/octet-stream","content-length":String(bytes+header.length)}}),
+      ack:async()=>{const done=await send("ack",{sha256});await done.body?.cancel();}};
+  }
   const part=await send("wave",{sha256,offset:0});
   if(part.status!==206||part.headers.get("content-range")!=="bytes 0-"+(bytes-1)+"/"+bytes||
     part.headers.get("x-forge-sha256")!==sha256||part.headers.get("content-length")!==String(bytes)||

@@ -3,6 +3,7 @@
 // a private empty scratch directory and an authenticated Tongs lease.
 import {createReadStream,createWriteStream,promises as fs} from "node:fs";
 import {pipeline} from "node:stream/promises";
+import {setTimeout as wait} from "node:timers/promises";
 import {join} from "node:path";
 import {hashFile} from "./hammer-file.mjs";
 import {runMediaCommand} from "./media-command.mjs";
@@ -19,27 +20,33 @@ async function inspect(file,format,signal){
 export async function assemblePicture(options){
  const stop=new AbortController();
  const signal=AbortSignal.any([options.signal,stop.signal]);
- let renewing=false;
- const pulse=async()=>{
-   if(renewing)return;
-   renewing=true;
-   try{await options.checkpoint.pulse(signal);}
-   finally{renewing=false;}
+ let pending;
+ const pulse=()=>{
+   signal.throwIfAborted();
+   pending??=Promise.resolve().then(()=>options.checkpoint.pulse(signal)).finally(()=>{pending=undefined;});
+   return pending;
  };
  await pulse();
- const timer=setInterval(()=>void pulse().catch(()=>stop.abort()),30000);
- try{return await processPicture({...options,signal});}
- finally{clearInterval(timer);stop.abort();}
+ const timer=setInterval(()=>{if(!signal.aborted)void pulse().catch(()=>stop.abort());},30000);
+ try{
+   const master=await processPicture({...options,signal,pulse});
+   clearInterval(timer);
+   await pending;
+   signal.throwIfAborted();
+   return master;
+ }finally{clearInterval(timer);stop.abort();await pending?.catch(()=>{});}
 }
 async function processPicture({args,operation,frames,width,height,dir,checkpoint,interval,
-                                      scratch,outputLimit,signal}){
+                                      scratch,outputLimit,signal,pulse}){
  requireOk(hex(operation)&&positive(frames)&&frames<=216000&&positive(interval)&&
    positive(outputLimit)&&positive(scratch)&&signal && args[0]==="background-effects-render.py"&&
-   !args.some(v=>["--output","--picture-start","--picture-end","--assemble-picture","--output-limit"].includes(v)));
+   !args.some(v=>["--output","--picture-start","--picture-end","--picture-interval","--assemble-picture","--output-limit"].includes(v)));
  const joined=join(dir,"picture.h264"),master=join(dir,"master.mp4");
  const free=await fs.statfs(dir);
  requireOk(free.bavail*free.bsize>=scratch && scratch>outputLimit);
- let written=0;
+ let written=0, rendering, error, finished=false;
+ const cancel=new AbortController();
+ try{
  for(let start=0;start<frames;start+=interval){
    signal.throwIfAborted();
    const end=Math.min(start+interval,frames),file=join(dir,"part-"+start+".h264");
@@ -48,14 +55,30 @@ async function processPicture({args,operation,frames,width,height,dir,checkpoint
    const span={operation,start,end,width,height,fps:30};
    const prior=await checkpoint.lookup(span,signal);
    if(prior){
+     requireOk(!rendering);
      requireOk(prior.end===end&&prior.operation===operation&&prior.start===start&&
         hex(prior.sha256)&&positive(prior.bytes)&&prior.bytes<cap);
      await checkpoint.retrieve(span,prior,file,signal);
    }else{
-     const rendered=await runMediaCommand("python",[...args,"--output",file,"--output-limit",String(cap),
-       "--picture-start",String(start),"--picture-end",String(end)],stageLimit,signal);
-     const evidence=JSON.parse(rendered.stdout).evidence;
-     requireOk(evidence.kernel===5&&evidence.frame_start===start&&evidence.frame_end===end&&evidence.frame_count===end-start);
+     if(!rendering){
+       rendering=runMediaCommand("python",[...args,"--output",file,"--output-limit",String(cap),
+         "--picture-start",String(start),"--picture-end",String(frames),"--picture-interval",String(interval)],
+         stageLimit,AbortSignal.any([signal,cancel.signal])).then(rendered=>{
+           const evidence=JSON.parse(rendered.stdout).evidence;
+           requireOk(evidence.kernel===5&&evidence.frame_start===start&&evidence.frame_end===frames&&evidence.frame_count===frames-start);
+         }).catch(e=>{error=e;}).finally(()=>{finished=true;});
+     }else{
+       await fs.writeFile(file+".next",String(cap),{flag:"wx",mode:0o600});
+       await fs.rename(file+".next",file+".permit");
+     }
+     while(true){
+       if(error)throw error;
+       const done=finished;
+       try{await fs.unlink(file+".ready");break;}
+       catch(e){if(e.code!=="ENOENT"||done)throw error??e;}
+       await wait(40);
+     }
+     if(end===frames){await rendering;if(error)throw error;}
    }
    const stat=await fs.lstat(file);
    requireOk(stat.isFile()&&stat.size>0&&stat.size<cap);
@@ -71,7 +94,8 @@ async function processPicture({args,operation,frames,width,height,dir,checkpoint
    await fs.unlink(file);
    written+=stat.size;
  }
- await checkpoint.pulse(signal);
+ }finally{cancel.abort();await rendering;}
+ await pulse();
  await runMediaCommand("python",[...args,"--output",master,"--output-limit",String(outputLimit),
    "--assemble-picture",joined],stageLimit,signal);
  const [picture,track,...other]=await inspect(master,"mov",signal);
@@ -84,6 +108,6 @@ async function processPicture({args,operation,frames,width,height,dir,checkpoint
  const bytes=(await fs.stat(master)).size;
  requireOk(bytes>0&&bytes<outputLimit);
  const sha256=await hashFile(master,signal);
- await checkpoint.pulse(signal);
+ await pulse();
  return {file:master,bytes,sha256,frames,width,height,fps:30,operation};
 }

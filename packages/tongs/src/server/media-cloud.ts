@@ -4,13 +4,16 @@ import {mediaPartBytes,mediaTransfer,type MediaIdentity} from "./media-transfer.
 type CloudConfig=Parameters<typeof mediaTransfer>[0];
 type Generation=Awaited<ReturnType<CloudConfig["transition"]>>;
 export type CloudControl={action:unknown;offset?:unknown;hash?:unknown;proof?:unknown};
-type Db={rpc:(name:string,args:Record<string,unknown>)=>Promise<{data:unknown;error:unknown}>};
+type Db={rpc:(name:string,args:Record<string,unknown>)=>PromiseLike<{data:unknown;error:unknown}>&{abortSignal?:(s:AbortSignal)=>PromiseLike<{data:unknown;error:unknown}>}};
 function requireOk(ok:unknown):asserts ok{if(!ok)throw Error("Media authorization unavailable.");}
 export function cloudConfig(client:unknown):CloudConfig{
  const {FORGE_MEDIA_ENDPOINT:endpoint,FORGE_MEDIA_SCOPE:scope,FORGE_MEDIA_KEY:secret}=process.env;
  requireOk(endpoint&&scope&&secret&&secret.length>=48&&/^https:\/\/[a-z0-9.-]+\/transfer$/.test(endpoint));
- return {endpoint,scope,secret,remoteDigest:true,transition:async args=>{
-  const {data,error}=await (client as Db).rpc("media_transition",args);
+ return {endpoint,scope,secret,remoteDigest:true,transition:async (args,signal)=>{
+  const bound=signal?AbortSignal.any([signal,AbortSignal.timeout(15000)]):AbortSignal.timeout(15000);
+  bound.throwIfAborted();
+  const query=(client as Db).rpc("media_transition",args);
+  const {data,error}=await (query.abortSignal?.(bound)??query);
   requireOk(data&&!error);
   return data as Generation;
  }};
@@ -57,7 +60,7 @@ export async function coordinateCloud(config:CloudConfig,actor:string,operation:
  requireOk(g.id===ack.id);
  return {outcome:"transferring",offset:offset+size,length:Math.min(mediaPartBytes,media.bytes-offset-size)};
 }
-export async function cloudMediaUrl(client:unknown,actor:string,workspace:string,episode:string,key:string,mime:string){
+export async function cloudMediaUrl(client:unknown,actor:string,workspace:string,episode:string,key:string,mime:string,download?:string){
  const config=cloudConfig(client);
  const {error,data}=await (client as Db).rpc("resolve_media_generation",{p_actor:actor,p_workspace:workspace,p_episode:episode,p_key:key});
  requireOk(!error);
@@ -65,6 +68,6 @@ export async function cloudMediaUrl(client:unknown,actor:string,workspace:string
  const g=data as Generation;
  requireOk(g.scope===config.scope&&g.logical_key===key&&g.object_version&&g.phase==="verified");
  const capability=ticket(config.secret,{action:"play",scope:g.scope,episode,operation:g.operation,id:g.id,
-  bytes:g.byte_count,digest:g.sha256,version:g.object_version,mime,key});
+  bytes:g.byte_count,digest:g.sha256,version:g.object_version,mime,key,download:download?.replace(/[^a-zA-Z0-9_. -]/g,"_").slice(0,180)});
  return {url:config.endpoint+"?access="+capability,content_type:mime,expires_at:new Date(Date.now()+299000).toISOString()};
 }

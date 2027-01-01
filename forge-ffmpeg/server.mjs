@@ -446,7 +446,7 @@ async function processStudioFinal({source,edit,signal,deliver,report}){
     }
     report("mix",0,1);
     const {computeReferencedAudio}=await import("./hammer-audio.mjs");
-    const {header,wave}=await computeReferencedAudio(metadata,files,signal,dir,available);
+    const {header,wave}=await computeReferencedAudio(metadata,files,signal,dir,available,true);
     if(!wave||wave.stride!==4)throw Error("Expected stereo master.");
     await deliver({kind:"wave",bytes:wave.bytes,sha256:wave.sha256,metadata:JSON.parse(header.toString("utf8",4))},
       ({start,end})=>createReadStream(wave.path,{start,end,signal}));

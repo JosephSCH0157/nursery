@@ -14,10 +14,11 @@ async function openTicket(value,key){
  const data=await crypto.subtle.decrypt({name:"AES-GCM",iv:buf.slice(0,12)},derived,buf.slice(12));
  return JSON.parse(new TextDecoder().decode(data));
 }
-async function play(req,store,object,meta,mime,authority){
+async function play(req,store,object,meta,mime,authority,filename){
  if(!/^(audio\/(wav|x-wav|mp4|webm|mpeg|ogg|flac|aac)|video\/(mp4|webm|quicktime))$/.test(mime))return reject(415);
  const headers={"x-forge-authority":authority,"accept-ranges":"bytes","content-type":mime,"cache-control":"private,no-store",
   "x-content-type-options":"nosniff","referrer-policy":"no-referrer"};
+ if(filename&&/^[a-zA-Z0-9_. -]{1,180}$/.test(filename))headers["content-disposition"]='attachment; filename="'+filename+'"';
  const value=req.headers.get("range");
  let start=0,end=meta.size-1;
  if(value!==null){
@@ -82,7 +83,7 @@ async function handle(req,env,ctx){
    const meta=await store.head(object);
    if(meta&&(meta.size!==bytes||meta.customMetadata?.generation!==id||meta.customMetadata?.digest!==digest||
        (version!==undefined && meta.version!==version)))return reject(409);
-   if(action==="play")return playback&&meta&&version?await play(req,store,object,meta,grant.mime,await sha(utf8.encode(JSON.stringify([grant.key,digest,bytes])))):reject(403);
+   if(action==="play")return playback&&meta&&version?await play(req,store,object,meta,grant.mime,await sha(utf8.encode(JSON.stringify([grant.key,digest,bytes]))),grant.download):reject(403);
    if(action==="digest"){
     if(!meta||!version)return reject(404);
     const stored=await store.get(object,{onlyIf:{etagMatches:meta.etag}});

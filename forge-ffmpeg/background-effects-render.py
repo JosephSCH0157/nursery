@@ -9,6 +9,7 @@ from contextlib import contextmanager
 import json
 import os
 import stat
+import time
 import subprocess
 import sys
 from pathlib import Path
@@ -328,8 +329,39 @@ def codec(args, fps, timeline):
                "-pix_fmt", "yuv420p", "-y", args.output]
     grade = list(color_matrices((timeline or {}).get("color", [])))
     layers = {}
-    with subprocess.Popen(encode, stdin=subprocess.PIPE) as sink:
+    # Retain the decoder, layers, blend and matte state across closed GOPs.
+    # Only a restart warms temporal history up to the first missing frame.
+    interval = getattr(args, "picture_interval", None)
+    if interval and (interval < 1 or not args.picture_end or not args.output_limit):
+        raise ValueError("invalid_picture_interval")
+    def encode_span(start):
+        cmd = encode.copy()
+        if interval:
+            cmd[-1] = str(Path(args.output).with_name(f"part-{start}.h264"))
+            if start != args.picture_start:
+                permit = Path(cmd[-1] + ".permit")
+                until = time.monotonic() + 120
+                while not permit.exists():
+                    if time.monotonic() >= until:
+                        raise ValueError("picture_admission_timeout")
+                    time.sleep(.05)
+                cap = int(permit.read_text())
+                if not 0 < cap <= args.output_limit:
+                    raise ValueError("invalid_picture_cap")
+                cmd[cmd.index("-fs")+1] = str(cap)
+                permit.unlink()
+        return subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    def finish(sink, start):
+        sink.stdin.close()
+        if sink.wait():
+            raise ValueError("background_effect_encode_failed")
+        if interval:
+            Path(args.output).with_name(f"part-{start}.h264.ready").touch(exist_ok=False)
+    start = getattr(args, "picture_start", 0)
+    sink = encode_span(start)
+    try:
         def write(frame, index):
+            nonlocal sink, start
             for n, layer in enumerate((timeline or {}).get("layers", [])):
                 if not layer["start"] <= index < layer["end"]:
                     continue
@@ -379,17 +411,19 @@ def codec(args, fps, timeline):
             # Reconstruct the exact upstream temporal state on restart.
             # Only emit the requested half-open interval to a fresh encoder.
             if index >= getattr(args, "picture_start", 0):
+                if interval and index == start + interval:
+                    finish(sink, start)
+                    start = index
+                    sink = encode_span(start)
                 sink.stdin.write(memoryview(frame))
-        try:
-            yield write
-            sink.stdin.close()
-            if sink.wait():
-                raise ValueError("background_effect_encode_failed")
-        finally:
-            for stream in layers.values():
-                stream.close()
-            if sink.poll() is None:
-                sink.kill()
+        yield write
+        finish(sink, start)
+    finally:
+        for stream in layers.values():
+            stream.close()
+        if sink.poll() is None:
+            sink.kill()
+            sink.wait()
 
 
 def render(args: argparse.Namespace) -> dict:
@@ -519,6 +553,7 @@ def main() -> int:
     parser.add_argument("--audio")
     parser.add_argument("--picture-start", type=int, default=0)
     parser.add_argument("--picture-end", type=int)
+    parser.add_argument("--picture-interval", type=int)
     parser.add_argument("--assemble-picture")
     args = parser.parse_args()
     try:

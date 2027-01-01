@@ -17,11 +17,15 @@ export function storageSource(origin,episode,source,request=fetch) {
   check(typeof source.url==="string" && typeof source.path==="string" &&
     source.path.split("/").every(s=>/^[\w.:-]+$/.test(s) && s!==".." && s!=="."));
   const url=new URL(source.url);
-  check(url.protocol==="https:" && url.origin===origin && !url.username && !url.password && !url.hash &&
-    decodeURIComponent(url.pathname)===prefix+source.path && url.searchParams.get("token") && [...url.searchParams].length===1);
+  const cloud=process.env.FORGE_MEDIA_ENDPOINT;
+  const privateLink=cloud===url.origin+"/transfer" && url.pathname==="/transfer" &&
+    /^[A-Za-z0-9_-]{80,8192}$/.test(url.searchParams.get("access")??"");
+  check(url.protocol==="https:" && !url.username && !url.password && !url.hash && [...url.searchParams].length===1 &&
+    (privateLink || (url.origin===origin && decodeURIComponent(url.pathname)===prefix+source.path && url.searchParams.get("token"))));
   return {sha256:source.sha256,bytes:source.bytes,open:async signal=>{
     const response=await request(url,{signal,redirect:"error",credentials:"omit",headers:{"accept-encoding":"identity"}});
-    if(response.status!==200 || !response.body || response.headers.has("content-range") ||
+    const binding=hash(JSON.stringify(["workpieces/"+episode+"/"+source.path,source.sha256,source.bytes]));
+    if(privateLink && response.headers.get("x-forge-authority")!==binding || response.status!==200 || !response.body || response.headers.has("content-range") ||
        (response.headers.get("content-encoding")||"identity")!=="identity" ||
        response.headers.has("content-length") && Number(response.headers.get("content-length"))!==source.bytes) {
       await response.body?.cancel();
@@ -114,7 +118,8 @@ export function transferLane({origin,scratchBytes,maxOutput,maxDuration,deadline
         if(wave)check(caller==="netlify" && result.receipt.kind==="wave",403);
         // Stream adjacent bounded reads with backpressure in one authenticated
         // response. A stalled consumer still loses the inactivity lease.
-        const end=wave?bytes-1:Math.min(bytes,start+chunk)-1;
+        if(data.length!==undefined)check(wave && positive(data.length) && data.length<=8*chunk && data.length<=bytes-start);
+        const end=wave?(data.length===undefined?bytes-1:start+data.length-1):Math.min(bytes,start+chunk)-1;
         renew(job);
         result.reading=true;
         try {

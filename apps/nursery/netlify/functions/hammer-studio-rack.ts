@@ -1,3 +1,4 @@
+import {cloudMediaUrl} from "../../../../packages/tongs/src/server/media-cloud";
 import {verifyRecordingStream} from "../../../../packages/tongs/src/server/hammer-stream";
 import { createTongsCommitService } from "../../../../packages/tongs/src/workpiece-commit-api";
 import { storageReleasePauseResponse } from "../../../../supabase/functions/_shared/storage-release-pause";
@@ -59,12 +60,14 @@ export default async function handler(req: Request, context?: { deploy?: { conte
       };
       await revalidate();
       if(checkOnly){
-        const signed=await writer.fileStorage(wave.signal).from(bucket)
+        const cloud=process.env.FORGE_MEDIA_CLOUD==="1"&&actor?await cloudMediaUrl(service.schema("tongs"),actor.id,
+          request.workspace_id,request.workpiece_id,"workpieces/"+request.workpiece_id+"/"+path,"audio/wav"):null;
+        const signed=cloud?{data:{signedUrl:cloud.url},error:null}:await writer.fileStorage(wave.signal).from(bucket)
           .createSignedUrl("workpieces/"+request.workpiece_id+"/"+path,60);
         if(signed.error || !signed.data?.signedUrl || !await verifyRecordingStream(
             await fetch(signed.data.signedUrl,{redirect:"error",signal:wave.signal}),wave.file.size,wave.sha256,"audio/wav"))
           throw Error("Stored master changed.");
-      }else await writer.commitHammerWave(request.workpiece_id,request.workspace_id,user!.slice(7),path,{...wave,revalidate},event);
+      }else await writer.commitHammerWave(request.workpiece_id,request.workspace_id,user!.slice(7),path,{...wave,revalidate,authority:request.final_audio_identity??undefined},event);
       await revalidate();
     };
     renderContext.fileInputs=async request=>{
@@ -88,7 +91,9 @@ export default async function handler(req: Request, context?: { deploy?: { conte
         const row=await service.schema("tongs").from("assets").select("bytes").eq("id",part.id).eq("status","ready")
           .eq("workspace_id",request.workspace_id).eq("workpiece_id",request.workpiece_id).eq("content_hash",part.hash).single();
         const key="workpieces/"+request.workpiece_id+"/"+path;
-        const link=await service.storage.from(bucket).createSignedUrl(key,120);
+        const cloud=process.env.FORGE_MEDIA_CLOUD==="1"&&actor?await cloudMediaUrl(service.schema("tongs"),actor.id,
+          request.workspace_id,request.workpiece_id,key,"audio/wav"):null;
+        const link=cloud?{data:{signedUrl:cloud.url}}:await service.storage.from(bucket).createSignedUrl(key,120);
         if(!row.data?.bytes || !link.data?.signedUrl)throw Error("Soundtrack unavailable.");
         references.push({path,url:link.data.signedUrl,bytes:row.data.bytes,sha256:part.hash});
       }

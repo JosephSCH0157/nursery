@@ -23,10 +23,10 @@ export async function loadHammerLinuxRunner(): Promise<HammerRackNativeRunner> {
 
 import { packAudio, unpackAudio } from "./hammer-audio-wire";
 
-export async function computeReferencedAudio(metadata:unknown,files:{head:Buffer;path:string;sha256:string}[],signal:AbortSignal,dir:string,available:number) {
+export async function computeReferencedAudio(metadata:unknown,files:{head:Buffer;path:string;sha256:string}[],signal:AbortSignal,dir:string,available:number,asyncJob=false) {
   const native=await loadHammerLinuxRunner();
-  const run=native.run as (cmd:string,args:string[],limit:number,signal:AbortSignal)=>ReturnType<HammerRackNativeRunner["run"]>;
-  native.run=(cmd,args,limit)=>run(cmd,args,limit,signal);
+  const run=native.run as (cmd:string,args:string[],limit:number,signal:AbortSignal,watchProgress:boolean)=>ReturnType<HammerRackNativeRunner["run"]>;
+  native.run=(cmd,args,limit)=>run(cmd,args,limit,signal,asyncJob && cmd==='ffmpeg' && limit===120000);
   native.staged=new Map(files.map(file=>[file.head,file]));
   const request=normalizeStudioRackRenderRequest(metadata);
   if(!request || request.render_purpose!=="final" || request.monitor_only)throw Error("Expected a final.");

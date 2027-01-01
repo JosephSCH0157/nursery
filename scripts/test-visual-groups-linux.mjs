@@ -22,7 +22,7 @@ const candidateSha=git('rev-parse','HEAD');
 function requireReviewedTree(){
  const paths=['scripts/test-visual-groups-linux.mjs','supabase/migrations','scripts/lib'];
  if(process.argv[2]==='--long-form')paths.push('scripts/hammer-long-form-fixture.mjs','packages/tongs/src/server/hammer-resume.ts','docs/database/proposals/20270101200200_hammer_long_form_authority.sql');
- if(provider)paths.push('docs/database/proposals/20270101200200_tongs_media_authority.sql','scripts/tongs-provider-fixture.mjs','scripts/test-forge-r2.mjs','packages/tongs/src/server/media-r2.mjs','packages/tongs/src/server/media-transfer.ts');
+ if(provider)paths.push('docs/database/proposals/20270101200200_tongs_media_authority.sql','scripts/tongs-provider-fixture.mjs','scripts/test-forge-r2.mjs','packages/tongs/src/server/media-r2.mjs','packages/tongs/src/server/media-cloud.ts','packages/tongs/src/server/media-checkpoint.ts','packages/tongs/src/server/media-transfer.ts');
  assert.equal(git('status','--porcelain','--',...paths),'','Commit certification inputs before running');
  assert.equal(candidateSha,git('rev-parse','HEAD'));
 }
@@ -369,7 +369,11 @@ lanes: for(const lane of ['permissive','restrictive']){
     assert.equal(protectedData(477),baseline);
     assert.equal(checkJobs(),priorJobs);
     const observed=capture(sql).contractSha256;
-    if(provider)console.log('PROVIDER_DISCOVERY',lane,migration.sha256,observed,control());
+    if(provider){
+      assert.equal(migration.sha256,'11549ed081d0c6ba6df526a63b133e1fe4288d178facf8c7a152093e42cd1da5');
+      assert.equal(observed,'ce745b82919934078af4f2415062c96b84ca555b55ac910ba40bcfc4fbb536e3');
+      assert.equal(control(),'07d5a4b5bb5dbf862e59e6a0dd95bec263ba946392953b7b373fe2d4c035cace');
+    }
     else {
     assert.equal(migration.sha256,'c2f4fd18146d597f9063951d845a67e42372bd2391814d619f36ea2edd16b923');
     assert.equal(capture(sql).contractSha256,'bf506e9776a5aa33690e328f76a7081300f7294757e4d191827e852f47cf3e5d');
@@ -393,7 +397,11 @@ lanes: for(const lane of ['permissive','restrictive']){
     const catalog=capture(sql).contractSha256;
     if(provider)assert.equal(catalog,observed);
     else assert.equal(catalog,'bf506e9776a5aa33690e328f76a7081300f7294757e4d191827e852f47cf3e5d');
-    if(provider)(proof.mediaDiscovery??=[]).push({lane,migrationSha256:migration.sha256,catalog,surface:control()});
+    if(provider){
+      assert.equal(control(),'07d5a4b5bb5dbf862e59e6a0dd95bec263ba946392953b7b373fe2d4c035cace');
+      (proof.privateMedia??=[]).push({lane,migrationSha256:migration.sha256,catalog,surface:control(),
+        protectedUnchanged:true,interruptedUpload:true,fencedPublication:true});
+    }
     else (proof.longForm??=[]).push({lane,migrationSha256:migration.sha256,catalog,surface:control(),protectedUnchanged:true,interruptedUpload:true,fencedPublication:true});
     console.log('LONG_FORM',lane,migration.sha256,catalog);
   }

@@ -220,7 +220,8 @@ export async function importRecordingFile(args: {
   progress?: (bytes:number)=>void;
 }): Promise<{ importId: string | null; storagePath: string | null; duplicate: boolean }> {
   const resumable=import.meta.env?.VITE_FORGE_HAMMER_STREAM_IMPORT==="resumable";
-  const stream = resumable || import.meta.env?.VITE_FORGE_HAMMER_STREAM_IMPORT === "1";
+  const cloud=import.meta.env?.VITE_FORGE_HAMMER_STREAM_IMPORT==="cloud";
+  const stream = cloud || resumable || import.meta.env?.VITE_FORGE_HAMMER_STREAM_IMPORT === "1";
   const bytes = stream && args.file.size > 3 * 1024 ** 2 ? null : new Uint8Array(await args.file.arrayBuffer());
   const contentType = readString(args.file.type)?.toLowerCase() || "application/octet-stream";
   const hash = bytes ? await sha256Hex(bytes) :
@@ -231,6 +232,21 @@ export async function importRecordingFile(args: {
     provenance:{schema:"hammer.recording-import.v1",source:"hammer.intake",deliberate_attach:true}};
   const endpoint=`/tongs/workspaces/${encodeURIComponent(args.workspaceId)}/workpieces/${encodeURIComponent(args.workpieceId)}/hammer/recording-import`;
   const send=args.fetcher??tongsFetch;
+  if(cloud && !bytes){
+    const {uploadCloudRecording}=await import("./hammerCloudImport");
+    const signal=args.signal??new AbortController().signal;
+    const result=await uploadCloudRecording(args.file,signal,args.progress,async control=>{
+      const response=await send(endpoint,{method:"POST",json:{...fields,cloud:control},timeoutMs:120_000,signal,redirect:"error"});
+      const payload=await response.json().catch(()=>null);
+      const data=readJsonRecord(readJsonRecord(payload)?.data);
+      if(!response.ok||!data)throw Error(extractTongsErrorMessage(payload)??"Recording upload paused.");
+      return data;
+    });
+    const item=readJsonRecord(result.import);
+    if(!item?.id||item.state!=="committed"||item.verified_media_hash!==hash||Number(item.verified_media_bytes)!==args.file.size)
+      throw Error("Recording verification incomplete.");
+    return {importId:readString(item.id),storagePath:readString(item.media_path),duplicate:result.outcome==="duplicate"};
+  }
   if(resumable && !bytes){
     const metadata=encodeURIComponent(JSON.stringify(fields));
     let offset=-1;

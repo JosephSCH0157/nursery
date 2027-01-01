@@ -119,15 +119,31 @@ export async function verifyProvider({sql,js,token,actor,otherActor,workspace,ep
    const invoke=(fn,values)=>JSON.parse(service('select tongs.'+fn+'('+values.map(x=>x===null?'null':q(x)).join(',')+')'));
    invoke('begin_hammer_video_render',[renderId,fp,workspace,episode,revId,1,composition,fp,null,master,null,'hammer-kernel-v5',profile,null,actor]);
    const attempt=invoke('reserve_hammer_video_render_attempt',[renderId,fp,'test',300]).attempt.attempt_id;
-   const checkpointOp=digest(job+':0').slice(0,32).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5');
-   const chunk={...data,purpose:'checkpoint',job,runner:'test',attempt,epoch:1,start:0,bytes:body.length,revision:fp,
-     key:'workpieces/'+episode+'/media/checkpoint/'+checkpointOp,sha256:digest(body)};
-   const cp=mediaTransfer({...config,transition,transport},actor,checkpointOp,chunk);
-   await cp.publish(async()=>body,signal);
-   invoke('hammer_picture_fence',[job,'test',1,attempt,'record',0,30,chunk.sha256,chunk.bytes]);
-   deny(()=>resolve(actor,chunk.key),/Unregistered/);
-   assert.equal(invoke('hammer_picture_fence',[job,'test',1,attempt,'lookup',0,null,null,null]).sha256,chunk.sha256);
-   assert.deepEqual(Buffer.from(await new Response(await cp.read(0,body.length,signal)).arrayBuffer()),body);
+   const {cloudCheckpoints}=await import('../packages/tongs/dist/server/media-checkpoint.js');
+   const {mkdtemp,writeFile,readFile,unlink,rmdir}=await import('node:fs/promises');
+   const {tmpdir}=await import('node:os');
+   const {join}=await import('node:path');
+   const lease={job,runner:'test',attempt,epoch:1,revision:fp,actor,episode,workspace};
+   const bridge=()=>cloudCheckpoints({...config,transition,remoteDigest:true},lease,
+    async args=>invoke('hammer_picture_fence',Object.values(args)));
+   const span={operation:fp,start:0,end:30};
+   const dir=await mkdtemp(join(tmpdir(),'forge-checkpoint-'));
+   const inputFile=join(dir,'fixture.bin'),outputFile=join(dir,'recovered.bin');
+   try{
+    await writeFile(inputFile,body,{flag:'wx'});
+    await bridge().pulse(signal);
+    assert.equal(await bridge().lookup(span,signal),null);
+    await bridge().record({...span,sha256:digest(body),bytes:body.length},inputFile,signal);
+    const prior=await bridge().lookup(span,signal);
+    assert.equal(prior.sha256,digest(body));
+    await bridge().retrieve(span,prior,outputFile,signal);
+    assert.deepEqual(await readFile(outputFile),body);
+    const key=sql("select logical_key from tongs.media_generations where purpose='checkpoint' and revision="+q(fp));
+    deny(()=>resolve(actor,key),/Unregistered/);
+   }finally{
+    for(const file of [inputFile,outputFile])await unlink(file).catch(e=>{if(e.code!=='ENOENT')throw e;});
+    await rmdir(dir);
+   }
    const path='hammer/renders/video/'+renderId+'.mp4',target='workpieces/'+episode+'/'+path;
    const video=mediaTransfer({...config,transition,transport},actor,job,{...data,purpose:'video',runner:'test',attempt,epoch:1,bytes:body.length,revision:fp,key:target,sha256:digest(body)});
    const args={p_operation_id:renderId,p_operation_fingerprint:fp,p_attempt_id:attempt,p_path:path,

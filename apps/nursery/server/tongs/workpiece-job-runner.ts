@@ -1,3 +1,5 @@
+import {cloudConfig,cloudMediaUrl} from "../../../../packages/tongs/src/server/media-cloud";
+import {mediaTransfer} from "../../../../packages/tongs/src/server/media-transfer";
 import {verifyRecordingStream} from "../../../../packages/tongs/src/server/hammer-stream";
 import { requestHammerVideoMaster,requestHammerReferencedMaster } from "./hammer-video-transport";
 import { buildBackgroundTimeline, backgroundRenderBody } from "./hammer-background-timeline";
@@ -163,6 +165,11 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
           if(asset.storage_bucket!=="forge-workpieces" || !asset.storage_key.startsWith(prefix) ||
             !asset.bytes || asset.content_hash!==expected || !/^[a-f0-9]{64}$/.test(expected))
             throw Error("Canonical input identity changed.");
+          if(process.env.FORGE_MEDIA_CLOUD==="1"){
+            const cloud=await cloudMediaUrl(deps.service.supabase.schema("tongs"),job.requested_by,job.workspace_id,job.workpiece_id,
+              asset.storage_key,asset.storage_key.endsWith(".wav")?"audio/wav":"video/mp4");
+            if(cloud)return {url:cloud.url,path:asset.storage_key.slice(prefix.length),sha256:expected,bytes:asset.bytes};
+          }
           const link=await signing.from(asset.storage_bucket).createSignedUrl(asset.storage_key,300);
           if(link.error || !link.data?.signedUrl)throw Error("Could not authorize a render input.");
           return {url:link.data.signedUrl,path:asset.storage_key.slice(prefix.length),sha256:expected,bytes:asset.bytes};
@@ -222,6 +229,18 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
     const bucket=(transfer ? deps.service.fileStorage(transfer) : deps.service.supabase.storage).from("forge-workpieces");
     await pulse();
     possibleExternalCommit=true;
+    if(process.env.FORGE_MEDIA_CLOUD==="1" && fenced && referenced){
+      const config=cloudConfig(deps.service.supabase.schema("tongs"));
+      if(!job.requested_by||!transfer||!job.runner_id)throw Error("Missing publication authority.");
+      const publication=mediaTransfer(config,job.requested_by,job.id,{
+        workspace:job.workspace_id,episode:job.workpiece_id,key:storageKey,revision:operationFingerprint,
+        bytes:byteSize,sha256:contentHash,purpose:"video",scope:config.scope,
+        runner:job.runner_id,epoch:job.attempt_count,attempt:attemptId,
+      });
+      await publication.publish(async(offset,size)=>Buffer.isBuffer(output)?output.subarray(offset,offset+size)
+        :new Uint8Array(await output.slice(offset,offset+size).arrayBuffer()),transfer);
+      await pulse();
+    }else{
     const uploaded=await bucket.upload(storageKey,output,{contentType:"video/mp4",upsert:false,
       ...(referenced?{metadata:{forge_user_authority:{actor_user_id:job.requested_by,workspace_id:job.workspace_id}}}:{})});
     if(uploaded.error && !/already exists/i.test(uploaded.error.message))throw Error("Video Storage admission failed.");
@@ -230,6 +249,7 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
       if(signed.error || !signed.data?.signedUrl || !await verifyRecordingStream(
         await fetch(signed.data.signedUrl,{redirect:"error",signal:transfer ? AbortSignal.any([transfer,AbortSignal.timeout(120000)]) : AbortSignal.timeout(120000)}),byteSize,contentHash,"video/mp4"))
         throw Error("Stored video identity does not match the rendered master.");
+    }
     }
     if(referenced && Date.now()+10000>attemptDeadline)throw Error("Confirm the video upload before continuing.");
     const acknowledged = crypto.createHash("sha256").update(JSON.stringify({ operation_id: operationId, asset_hash: contentHash, render_plan_fingerprint: renderPlanFingerprint })).digest("hex");
