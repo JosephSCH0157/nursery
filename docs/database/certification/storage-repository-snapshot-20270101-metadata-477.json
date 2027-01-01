@@ -136,7 +136,8 @@
     },
     {
       "version": "20270101113000",
-      "path": "supabase/migrations/20270101113000_tongs_missing_asset_metadata.sql"
+      "path": "supabase/migrations/20270101113000_tongs_missing_asset_metadata.sql",
+      "sha256": "e6d1c0f0b27d1c2ea5735382fcc0bc508605bb3d14bdf4da57dd1da72d6c84a3"
     }
   ],
   "configuration": [

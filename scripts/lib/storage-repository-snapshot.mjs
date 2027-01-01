@@ -5,7 +5,7 @@ import {readFileSync,readdirSync,lstatSync} from 'node:fs';
 import {join} from 'node:path';
 
 export const repositorySnapshotPath='docs/database/certification/storage-repository-snapshot-20270101-metadata-477.json';
-export const repositorySnapshotSha256='e287528028dab8412a411b1d91de986f60a36b4cb97ee595443719fe22a1395c';
+export const repositorySnapshotSha256='302d7d391d99e795ed583f8edf3bcb18e8686170736f0fedc4e99f0364e4c767';
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 const git=(root,...args)=>execFileSync('git',['-C',root,...args],{env:{...process.env,GIT_OPTIONAL_LOCKS:'0'},maxBuffer:100*1024*1024});
 
