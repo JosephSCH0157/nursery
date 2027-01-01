@@ -70,6 +70,8 @@ async function contract(lane,candidate) {
         sha256:'6fe889161d0ac4c4c62ab135d25805ca58452145bee562bea9d761862b09d04f'},
       {path:'supabase/migrations/20270101041326_hammer_editorial_pointer_integrity.sql',bytes:17248,
         sha256:'add273025339de0153c62f88343d638a2f4b47fd5c2f383bf725b9afb4ec73ae'},
+      {path:'supabase/migrations/20270101064809_hearth_visual_group_decisions.sql',bytes:8910,
+        sha256:'5203e800168d417a99926f711a78939c88109bbf4050bb7d754385fc3ac4339a'},
     ]);
     const sources = db.readDatabaseSources(root);
     return {
