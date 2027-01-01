@@ -1,7 +1,10 @@
 // Disposable successor checks only, invoked after the unmodified 476/477 assertions.
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {uploadImportPart,partSize} from '../packages/tongs/dist/server/hammer-resume.js';
+import {createRequire} from 'node:module';
+const require=createRequire(new URL('../apps/nursery/package.json',import.meta.url));
+const {tsImport}=require('tsx/esm/api');
+const {uploadImportPart,partSize}=await tsImport('../packages/tongs/src/server/hammer-resume.ts',import.meta.url);
 
 const digest=b=>createHash('sha256').update(b).digest('hex');
 const literal=v=>v===null?'null':"'"+String(v).replaceAll("'","''")+"'";
@@ -138,4 +141,24 @@ export async function verifyLongForm({sql,js,token,actor,otherActor,workspace,ep
  assert.equal(JSON.parse(access(actor,finish)).outcome,'duplicate');
  assert.equal(usage().used_bytes-before,blob.length);
  console.log('VERIFIED TUS',blob.length,'bytes, interrupted, resumed, replayed, charged once');
+ // Existing single-body intake must work with the transport switch disabled.
+ const ordinary=randomUUID(),plain=blob.subarray(0,16000),sha=digest(plain),request=digest(ordinary);
+ const rel='recordings/imports/'+ordinary+'/'+sha+'.wav',target='workpieces/'+episode+'/'+rel;
+ const params=[workspace,episode,ordinary,request,rel,'regular.wav',sha,plain.length,'audio/wav','forge-workpieces',target,'fixture','{}'];
+ const reserved=JSON.parse(access(actor,'select tongs.reserve_hammer_recording_import('+params.map(literal).join(',')+')'));
+ assert.equal(reserved.outcome,'reserved');
+ const proof=[reserved.import.id,actor,request,ordinary,'attest',plain.length,null];
+ await assert.rejects(ledger(proof),e=>/no rows/.test(String(e.stderr)));
+ const route='/object/forge-workpieces/'+target;
+ const stored=JSON.parse(js(http,{route,method:'POST',token,headers:{'content-type':'audio/wav'},body:plain.toString('base64')}));
+ assert.ok(stored.status===200||stored.status===201);
+ const checked=JSON.parse(js(http,{route,method:'GET',token}));
+ assert.equal(checked.hash,sha);
+ assert.equal(checked.size,plain.length);
+ const ordinaryFinish='select tongs.finalize_hammer_recording_import('+[reserved.import.id,sha,plain.length,'audio/wav'].map(literal).join(',')+')';
+ denied(()=>access(actor,ordinaryFinish),/Missing transfer/);
+ assert.equal((await ledger(proof)).offset,plain.length);
+ assert.equal(JSON.parse(access(actor,ordinaryFinish)).outcome,'committed');
+ assert.equal(JSON.parse(access(actor,ordinaryFinish)).outcome,'duplicate');
+ console.log('VERIFIED legacy proof, single-body Storage and replay');
 }

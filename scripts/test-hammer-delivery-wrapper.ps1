@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidateSet(476,477)][int]$Stage)
+param([Parameter(Mandatory)][ValidateSet(476,477,478)][int]$Stage)
 # Extract only the reviewed functions. Never load the credential or hosted entrypoint.
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -9,11 +9,11 @@ foreach($name in 'Invoke-HammerDeliverySequence','Test-HammerDeliveryState','Ope
 }
 . "$PSScriptRoot/lib/forge-supabase-cli.ps1"
 $Candidate='a'*40
-$plan=[pscustomobject]@{project='wtvdjndyxegudufrompx';hostedSurfaces=@("raw1","raw2","raw3");surfaces=@("a","b","c");versions=(1..$Stage);migration=@{path=$(if($Stage -eq 476){'supabase/migrations/20270101064809_hearth_visual_group_decisions.sql'}else{'supabase/migrations/20270101113000_tongs_missing_asset_metadata.sql'})}}
+$plan=[pscustomobject]@{project='wtvdjndyxegudufrompx';longFormSurface='long';hostedSurfaces=@("raw1","raw2","raw3");surfaces=@("a","b","c");versions=(1..$Stage);migration=@{path=$(if($Stage -eq 476){'supabase/migrations/20270101064809_hearth_visual_group_decisions.sql'}elseif($Stage -eq 477){'supabase/migrations/20270101113000_tongs_missing_asset_metadata.sql'}else{'supabase/migrations/20270101200200_hammer_long_form_authority.sql'})}}
 $evidence=[IO.Directory]::CreateTempSubdirectory('hammer475-').FullName
 $dir=$evidence
 function Read-HammerDeliveryLineage {
-  @{ok=$true;cliVersion='2.84.2';databaseMarker=$(if($case -eq 'lineage'){'baseline-v1'}else{'historical-v1'});migrationCount=477}
+  @{ok=$true;cliVersion='2.84.2';databaseMarker=$(if($case -eq 'lineage'){'baseline-v1'}else{'historical-v1'});migrationCount=[math]::Max($Stage,477)}
 }
 function Read-InspectionRows($sql,$column){
   switch($column){
@@ -26,8 +26,9 @@ function Read-InspectionRows($sql,$column){
       }else{@{surface='138b762f164d68bf2744129b2c23c725036c1227a19b8fd130a198885b89271b'}}
     }
     'hammer' {@{hammer=$(if($case -eq 'routine' -or ($case -eq 'postRoutine' -and $script:count -eq $Stage)){'unexpected'}else{'475'})}}
-    'hosted' {@{hosted=$(if($case -eq 'hosted' -or !$sql.Contains("as hosted from rows")){'drift'}else{$plan.hostedSurfaces[$script:count-475]})}}
-    'delivery' {@{delivery=$(if($case -eq 'delivery'){'drift'}else{$plan.surfaces[$script:count-475]})}}
+    'hosted' {@{hosted=$(if($case -eq 'hosted' -or !$sql.Contains("as hosted from rows")){'drift'}else{$plan.hostedSurfaces[([math]::Min($script:count,477)-475)]})}}
+    'delivery' {@{delivery=$(if($case -eq 'delivery'){'drift'}else{$plan.surfaces[([math]::Min($script:count,477)-475)]})}}
+    'successor' {@{successor=$(if($script:count -eq 478){'long'}else{'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'})}}
     'newrows' {@{newrows=$(if($case -eq 'rows'){'1'}else{'0'})}}
     default {@{$column='1'}}
   }

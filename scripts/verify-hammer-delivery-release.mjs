@@ -13,7 +13,7 @@ function main(){
  const root=realpathSync(fileURLToPath(new URL('../',import.meta.url)));
  const git=(...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8',env:{...process.env,GIT_OPTIONAL_LOCKS:'0'}}).trim();
  const [stage,phase,workdir,binding,expected,authorization]=process.argv.slice(2);
- assert.ok(['476','477'].includes(stage) && ['observe','inspect','preflight','check','consume','verify','close','confirm'].includes(phase));
+ assert.ok(['476','477','478'].includes(stage) && ['observe','inspect','preflight','check','consume','verify','close','confirm'].includes(phase));
  assert.equal(git('branch','--show-current'),'codex/development');
  // Only the two byte-pinned pre-existing operator notes may remain unstaged.
  const notes=new Map([
@@ -29,9 +29,13 @@ function main(){
  const candidate=git('rev-parse','HEAD');
  assert.equal(expected,candidate);
  git('merge-base','--is-ancestor',source,candidate);
- git('diff','--exit-code',source,candidate,'--','supabase/migrations','scripts/lib/anvil-472-surface.sql','scripts/lib/henry-473-surface.sql','scripts/lib/henry-474-protected.sql','scripts/lib/hammer-475-surface.sql','scripts/lib/hammer-475-protected.sql','scripts/lib/hammer-475-predecessor.sql','scripts/lib/hammer-475-fixture.mjs','docs/database/HAMMER_475_CANDIDATE.md');
+ if(stage==='478'){
+   const changed=git('diff','--name-status',source,candidate,'--','supabase/migrations');
+   assert.equal(changed,'A\tsupabase/migrations/20270101200200_hammer_long_form_authority.sql');
+ }else git('diff','--exit-code',source,candidate,'--','supabase/migrations');
+ git('diff','--exit-code',source,candidate,'--','scripts/lib/anvil-472-surface.sql','scripts/lib/henry-473-surface.sql','scripts/lib/henry-474-protected.sql','scripts/lib/hammer-475-surface.sql','scripts/lib/hammer-475-protected.sql','scripts/lib/hammer-475-predecessor.sql','scripts/lib/hammer-475-fixture.mjs','docs/database/HAMMER_475_CANDIDATE.md');
  const plan=readPinned(root),files=plan.repositoryMigrations;
- checkPrefix(plan.head,candidate,files);
+ checkPrefix(plan.head,candidate,files,stage);
  const {identityFor,recordOnce,checkReceipts}=stageGate(stage);
  const identity=identityFor(candidate);
  const base=join(root,'.git/forge-private-evidence'),dir=join(base,'hammer-delivery');
@@ -71,6 +75,11 @@ function main(){
    assert.match(marker.toString('utf8'),/^v?\d+\.\d+\.\d+(?:\r?\n)?$/);
  }
  assert.deepEqual(metadata.filter(n=>n!=='cli-latest').sort(),['pooler-url','project-ref']);
+ if(stage==='478' && phase!=='observe'){
+   const previous=load(join(dir,stageGate('477').windowId+'-consumed.json')).before.identity.candidate;
+   assert.match(previous,/^[a-f0-9]{40}$/);
+   git('merge-base','--is-ancestor',previous,candidate);
+ }
  const receipt=phase==='observe'?{protectedSha256:null}:checkReceipts({candidate,phase,binding,authorization},{
    load:name=>load(join(dir,name)),
    exists:name=>existsSync(join(dir,name)),

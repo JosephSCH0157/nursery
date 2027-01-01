@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {readFileSync,mkdtempSync,unlinkSync,rmdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {stageGate,predecessor,checkPrefix,digest,laneProof} from './lib/hammer-delivery-gate.mjs';
+import {stageGate,predecessor,checkPrefix,digest,laneProof,longFormSurface,longFormMigration} from './lib/hammer-delivery-gate.mjs';
 const {identityFor,windowId,recordOnce,checkReceipts}=stageGate('476');
 
 // All package receipts live only in memory under a synthetic Git identity.
@@ -90,6 +90,13 @@ test('release prefix binds the exact reviewed candidate, checksum and only one s
    files[474+index]={version:path.slice(0,14),path:file,sha256:createHash('sha256').update(readFileSync(file)).digest('hex')};
  }
  checkPrefix(candidate,candidate,files);
+ const [successorName,sha]=longFormMigration;
+ const successor={path:'supabase/migrations/'+successorName,version:successorName.slice(0,14),sha256:sha};
+ assert.equal(createHash('sha256').update(readFileSync('docs/database/proposals/'+successorName)).digest('hex'),sha);
+ checkPrefix(candidate,candidate,files.concat(successor),'478');
+ assert.throws(()=>checkPrefix(candidate,candidate,files,'478'));
+ assert.throws(()=>checkPrefix(candidate,candidate,files.concat(successor),'477'));
+ assert.throws(()=>checkPrefix(candidate,candidate,files.concat({...successor,sha256:binding}),'478'));
  assert.throws(()=>checkPrefix(candidate,'b'.repeat(40),files));
  assert.throws(()=>checkPrefix(candidate,candidate,files.concat(files.at(-1))));
  for(const n of [474,475,476])for(const patch of [{version:'wrong'},{path:'wrong'},{sha256:binding}]){
@@ -113,10 +120,34 @@ test('477 depends on verified 476 on the same commit and a separate single-use a
  close.protectedSha256='0'.repeat(64);
  assert.throws(()=>call('preflight'));
  close.protectedSha256=binding;
+ assert.throws(()=>call('preflight'));
+ const post={identity:close.identity,closureSha256:digest(close),reviewedAt:iso(0),reviewer:'/root/groups_review',verdict:'VERIFIED_476'};
+ f.map.set(windowId+'-post-review.json',post);
  call('preflight');
  assert.throws(()=>call('consume',windowId));
  call('consume');call('close');
  assert.throws(()=>call('consume'));
+ const onward=stageGate('478'),successor=onward.identityFor(candidate);
+ const act=(phase,authorization=successor.window)=>onward.checkReceipts({candidate,phase,authorization,binding},f.storage);
+ assert.throws(()=>act('inspect'));
+ const closure=f.map.get(id.window+'-applied.json');
+ f.map.set(id.window+'-post-review.json',{...post,identity:closure.identity,closureSha256:digest(closure),reviewedAt:iso(0),verdict:'VERIFIED_477'});
+ const longForm=['permissive','restrictive'].map(lane=>({lane,migrationSha256:longFormMigration[1],
+   catalog:'bf506e9776a5aa33690e328f76a7081300f7294757e4d191827e852f47cf3e5d',surface:longFormSurface,
+   protectedUnchanged:true,interruptedUpload:true,fencedPublication:true}));
+ const proof={...f.proof,longForm};
+ f.map.set('linux-'+candidate+'.json',proof);
+ f.map.set('independent-478-'+candidate+'.json',{...f.review,proofSha256:digest(proof),identity:successor,verdict:'APPROVED_478_ONLY',importDrainRequired:true});
+ const approval={...f.approval,identity:successor,decision:'APPROVE_TARGETED_478_ONLY',rollbackRetainsAttestation:true};
+ f.map.set(successor.window+'-owner.json',approval);
+ f.map.set(successor.window+'-recovery.json',{...f.recovery,owner_approval_reference:successor.window+':'+successor.migrationSha256});
+ f.map.set(successor.window+'-custody.json',f.custody);
+ assert.throws(()=>act('inspect'));
+ approval.importsPausedAndAttestationPrepared=true;
+ act('preflight');
+ assert.throws(()=>act('consume',id.window));
+ act('consume');act('close');
+ assert.throws(()=>act('consume'));
 });
 test('competing processes can commit only one dispatch claim',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'hammer475-'));
@@ -139,7 +170,7 @@ test('both prefix and verification entrypoints parse and reject invalid stage se
  }
 });
 test('real PowerShell dispatch control flow with offline transports',()=>{
- for(const stage of ['476','477']){
+ for(const stage of ['476','477','478']){
  const result=execFileSync('pwsh',['-NoProfile','-File','scripts/test-hammer-delivery-wrapper.ps1',stage],{encoding:'utf8'});
  assert.ok(result.includes(stage+' wrapper passed'),result);
  }

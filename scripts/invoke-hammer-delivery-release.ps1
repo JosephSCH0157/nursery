@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][ValidateSet(476,477)][int]$Stage,
+  [Parameter(Mandatory)][ValidateSet(476,477,478)][int]$Stage,
   [Parameter(Mandatory)][ValidateSet('Observe','Preflight','PostVerify','Apply')][string]$Action,
   [string]$Authorization,
   [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$Candidate
@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 if ($Action -ne 'Apply' -and $Authorization){throw 'Authorization only belongs to Apply.'}
-$required=if($Stage -eq 476){'APPLY-HEARTH-476-60abb48a'}else{'APPLY-TONGS-477-e6d1c0f0'}
+$required=if($Stage -eq 476){'APPLY-HEARTH-476-60abb48a'}elseif($Stage -eq 477){'APPLY-TONGS-477-e6d1c0f0'}else{'APPLY-HAMMER-478-c2f4fd18'}
 if ($Action -eq 'Apply' -and $Authorization -cne $required) { throw 'Exact owner authorization required.' }
 $repo=Split-Path -Parent $PSScriptRoot
 if ((Get-Location).Path -ne $repo -or (git rev-parse HEAD) -cne $Candidate) {throw 'Unexpected release candidate.'}
@@ -64,7 +64,7 @@ function Read-HammerDeliveryLineage {
 function Test-HammerDeliveryState {
   param([int]$expected,[bool]$dryRun)
   $lineage=Read-HammerDeliveryLineage
-  if(!$lineage.ok -or $lineage.cliVersion -ne '2.84.2' -or $lineage.databaseMarker -cne 'historical-v1' -or $lineage.migrationCount -ne 477){throw 'Historical lineage mismatch.'}
+  if(!$lineage.ok -or $lineage.cliVersion -ne '2.84.2' -or $lineage.databaseMarker -cne 'historical-v1' -or $lineage.migrationCount -ne [math]::Max($Stage,477)){throw 'Historical lineage mismatch.'}
   $history=@(Read-InspectionRows 'select version from supabase_migrations.schema_migrations order by version' 'version')
   if ($expected -notin @(($Stage-1),$Stage)) { throw 'Unexpected stage.' }
   $script:ObservedCount=$history.Count
@@ -84,6 +84,11 @@ function Test-HammerDeliveryState {
   $sql=Get-Content -Raw "$PSScriptRoot/lib/hammer-475-protected.sql"
   $extra=Get-Content "$PSScriptRoot/lib/hammer-delivery-extra.sql"
   if ($Stage -eq 476) { $extra=$extra[0..($extra.Length-2)] }
+  if ($Stage -eq 478) {
+    foreach($table in 'asset_metadata_repairs','workpiece_jobs','hammer_video_render_attempts','hammer_video_render_operations'){
+      $extra+="union all select 'tongs.$table',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.$table t"
+    }
+  }
   $match=[regex]::Match($sql,'\)\s*select encode\(sha256\(convert_to\(coalesce\(string_agg')
   if(!$match.Success){throw 'Invalid protected query.'}
   $sql='set search_path=pg_catalog;'+$sql.Insert($match.Index,($extra -join "`n")+"`n")
@@ -91,6 +96,11 @@ function Test-HammerDeliveryState {
   if ($digest -cnotmatch '^[a-f0-9]{64}$' -or ($ExpectedProtectedSha256 -and $ExpectedProtectedSha256 -cne $digest)) { throw 'Protected state changed. Stop for reconciliation.' }
   $surface="set search_path=pg_catalog;"+(Get-Content -Raw "$PSScriptRoot/lib/anvil-472-surface.sql")
   $pin='138b762f164d68bf2744129b2c23c725036c1227a19b8fd130a198885b89271b'
+  if($expected -eq 478){
+    # Preserve the original financial projection. The additional trigger
+    # itself is covered by the separately pinned successor surface.
+    $surface=$surface.Replace('and not t.tgisinternal',"and not t.tgisinternal and not (r.relname='hammer_video_render_operations' and t.tgname='hammer_operation_transition')")
+  }
   if ((Read-InspectionRows $surface 'surface').surface -cne $pin){throw 'Accounting dependency, grant or policy drift.'}
   $control=@'
 select (tongs._platform_owner_entitled('42c3de1d-bd24-41fe-abd9-640f17518b2c')
@@ -118,11 +128,19 @@ select (not has_column_privilege('authenticated','tongs.hammer_transcription_ope
   $delivery="set search_path=pg_catalog;"+(Get-Content -Raw "$PSScriptRoot/lib/hammer-delivery-surface.sql")
   # Require the exact hosted byte representation AND the original Linux
   # fingerprint. Change only the old text-array overload for the latter.
+  $deliveryIndex=[math]::Min($expected,477)-475
   $raw=$delivery.Replace(' as delivery from rows',' as hosted from rows')
-  if((Read-InspectionRows $raw 'hosted').hosted -cne $plan.hostedSurfaces[$expected-475]){throw 'Hosted delivery bytes changed.'}
+  if((Read-InspectionRows $raw 'hosted').hosted -cne $plan.hostedSurfaces[$deliveryIndex]){throw 'Hosted delivery bytes changed.'}
   $delivery=$delivery.Replace('pg_get_functiondef(p.oid)',"case when p.oid='tongs.has_workspace_role(uuid,text[])'::regprocedure then replace(pg_get_functiondef(p.oid),chr(13)||chr(10),chr(10)) else pg_get_functiondef(p.oid) end")
-  if((Read-InspectionRows $delivery 'delivery').delivery -cne $plan.surfaces[$expected-475]){throw 'Installed statements or access controls changed.'}
-  if($expected -eq $Stage){
+  if((Read-InspectionRows $delivery 'delivery').delivery -cne $plan.surfaces[$deliveryIndex]){throw 'Installed statements or access controls changed.'}
+  if($Stage -eq 478){
+    $scoped="set search_path=pg_catalog;"+(Get-Content -Raw "$PSScriptRoot/lib/hammer-478-surface.sql")
+    $pin478=if($expected -eq 478){$plan.longFormSurface}else{'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}
+    if((Read-InspectionRows $scoped 'successor').successor -cne $pin478){throw 'Long-form registration or access drift.'}
+    if($expected -eq 478){
+      if((Read-InspectionRows 'select (select count(*) from tongs.hammer_picture_checkpoints)+(select count(*) from tongs.hammer_import_transfers) as newrows' 'newrows').newrows -cne '0'){throw 'Unexpected transfer records.'}
+    }
+  }elseif($expected -eq $Stage){
     $table=if($Stage -eq 476){'visual_group_decisions'}else{'asset_metadata_repairs'}
     if((Read-InspectionRows "select count(*) as newrows from tongs.$table" 'newrows').newrows -cne '0'){throw 'Unexpected initial data.'}
   }

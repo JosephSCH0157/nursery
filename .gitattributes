@@ -1,6 +1,9 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 
+# Preserve the 478 proposal exactly before promotion to the shared tail.
+docs/database/proposals/20270101200200_hammer_long_form_authority.sql -text
+
 # Preserve the exact bytes of the reviewed H444 native-proof proposal inputs.
 docs/database/proposals/h444-er1-disposition-successor.draft.sql -text
 docs/database/proposals/h444-er1-provider-compatibility-successor.draft.sql -text

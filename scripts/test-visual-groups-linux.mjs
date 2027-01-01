@@ -1,7 +1,7 @@
 // Targeted B1 + shared tail. No external endpoints or credential inputs.
 import {deriveNativeInactiveRouteInsert,NATIVE_INACTIVE_ROUTE_SOURCE} from './lib/h444-er1-native-inactive-route-fixture.mjs';
 import {testStoredRepair} from './lib/hammer-delivery-media.mjs';
-import {surfaces as expectedSurfaces,hostedSurfaces} from './lib/hammer-delivery-gate.mjs';
+import {surfaces as expectedSurfaces,hostedSurfaces,longFormSurface} from './lib/hammer-delivery-gate.mjs';
 import assert from 'node:assert/strict';
 import {execFile,execFileSync} from 'node:child_process';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -37,7 +37,9 @@ const b1='database/canonical-baseline-v1/supabase/';
 const base='20261021020814_canonical_baseline_v1.sql';
 assert.equal(git('rev-parse',predecessor+':supabase/migrations'),'984818f8f55e45f5cb99a153cc2f7585576fe67c');
 const names=git('ls-tree','--name-only',predecessor+':supabase/migrations').split(/\r?\n/).filter(n=>n.endsWith('.sql'));
-assert.deepEqual(readdirSync(dir).filter(n=>n.endsWith('.sql')).sort(),[...names,name,repairName]);
+const successorName='20270101200200_hammer_long_form_authority.sql';
+const promoted=process.argv[2]==='--long-form' && readdirSync(dir).includes(successorName);
+assert.deepEqual(readdirSync(dir).filter(n=>n.endsWith('.sql')).sort(),[...names,name,repairName,...(promoted?[successorName]:[])]);
 const files=[base,...names.filter(n=>n>='20261022000000'),name].map(n=>{
  const bytes=n===name?readFileSync(dir+n):
  run('git',['show',predecessor+':'+(n===base?b1+'migrations/':dir)+n]);
@@ -347,7 +349,7 @@ lanes: for(const lane of ['permissive','restrictive']){
   await testStoredRepair({sql,js,token:settings.SERVICE_KEY,actor,otherActor,workspace,episode});
   assert.ok(usage().used_bytes>0);
   if(process.argv[2]==='--long-form'){
-    const pending='docs/database/proposals/20270101200200_hammer_long_form_authority.sql';
+    const pending=promoted?dir+successorName:'docs/database/proposals/'+successorName;
     const raw=readFileSync(pending);
     assert.equal(databaseSha(raw),databaseSha(run('git',['show','HEAD:'+pending])));
     const migration={name:pending.split('/').at(-1),base64:raw.toString('base64'),sha256:databaseSha(raw)};
@@ -365,6 +367,7 @@ lanes: for(const lane of ['permissive','restrictive']){
     assert.equal(checkJobs(),priorJobs);
     assert.equal(migration.sha256,'c2f4fd18146d597f9063951d845a67e42372bd2391814d619f36ea2edd16b923');
     assert.equal(capture(sql).contractSha256,'bf506e9776a5aa33690e328f76a7081300f7294757e4d191827e852f47cf3e5d');
+    assert.equal(control(),longFormSurface);
     console.log('SCOPED',lane,control());
     // The operation failure fence is the sole trigger added to the
     // pre-existing financial surface. Pin both the raw and prior projections.
@@ -376,7 +379,10 @@ lanes: for(const lane of ['permissive','restrictive']){
     assert.equal(observe(477),expectedSurfaces[2]);
     const {verifyLongForm}=await import('./hammer-long-form-fixture.mjs');
     await verifyLongForm({sql,js,token:settings.SERVICE_KEY,actor,otherActor,workspace,episode,access,usage});
-    console.log('LONG_FORM',lane,migration.sha256,capture(sql).contractSha256);
+    const catalog=capture(sql).contractSha256;
+    assert.equal(catalog,'bf506e9776a5aa33690e328f76a7081300f7294757e4d191827e852f47cf3e5d');
+    (proof.longForm??=[]).push({lane,migrationSha256:migration.sha256,catalog,surface:control(),protectedUnchanged:true,interruptedUpload:true,fencedPublication:true});
+    console.log('LONG_FORM',lane,migration.sha256,catalog);
   }
   proof.lanes.push({lane,surfaces,masters:true,storedRepair:true,preservedDecisions:true,crossFamily:true,protectedUnchanged:true,repair:repair.sha256,repairDelta,successor:repaired.contractSha256,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
  }catch(e){
