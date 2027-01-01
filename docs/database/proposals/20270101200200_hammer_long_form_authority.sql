@@ -231,4 +231,50 @@ revoke all on function tongs._hammer_operation_transition() from public,anon,aut
 create trigger hammer_operation_transition before update of state on tongs.hammer_video_render_operations
  for each row when(new.state in ('failed','outcome_unknown') and old.state='rendering')
  execute function tongs._hammer_operation_transition();
+-- The job and attempt stay locked through the existing registrar. An expired
+-- caller cannot race a handoff or cancel between heartbeat and registration.
+create function tongs.commit_hammer_fenced_master(p_job uuid,p_runner text,p_epoch int,p_attempt uuid,p_master jsonb)
+returns jsonb language plpgsql security definer set search_path=pg_catalog as $$
+declare j tongs.workpiece_jobs%rowtype; ev jsonb:=p_master->'p_render_evidence';
+begin
+ if auth.role() is distinct from 'service_role' then raise exception 'Denied'; end if;
+ perform tongs.hammer_picture_fence(p_job,p_runner,p_epoch,p_attempt,'pulse',null,null,null,null);
+ select * into strict j from tongs.workpiece_jobs where id=p_job for update;
+ if (p_master->>'p_operation_id',p_master->>'p_operation_fingerprint',p_master->>'p_attempt_id')
+   is distinct from (j.payload_json->>'operation_id',j.payload_json->>'operation_fingerprint',p_attempt::text)
+ then raise exception 'Job identity mismatch'; end if;
+ perform 1 from tongs.account_admissions where user_id=j.requested_by and effective_state='admitted' for share;
+ if not found then raise exception 'Admission required'; end if;
+ if not exists(select from tongs.workspaces where id=j.workspace_id and created_by=j.requested_by) then
+   perform 1 from tongs.workspace_members where workspace_id=j.workspace_id and user_id=j.requested_by
+     and role in ('owner','editor','admin') for share;
+   if not found then raise exception 'Editor required'; end if;
+ end if;
+ if p_master->>'p_path' is distinct from ('hammer/renders/video/'||(p_master->>'p_operation_id')||'.mp4')
+   or p_master->>'p_storage_bucket' is distinct from 'forge-workpieces'
+   or p_master->>'p_storage_key' is distinct from ('workpieces/'||j.workpiece_id||'/'||(p_master->>'p_path'))
+   or p_master->>'p_mime_type' is distinct from 'video/mp4' or (p_master->>'p_fps')::numeric is distinct from 30
+   or not exists(select from tongs.hammer_video_render_operations where operation_id=p_master->>'p_operation_id'
+       and recording_revision_id::text=ev->>'recording_revision_id' and audio_master_asset_id::text=ev->>'audio_master_asset_id'
+       and composition_revision=(j.payload_json->>'composition_revision')::bigint
+       and composition_fingerprint=j.payload_json->>'composition_fingerprint'
+       and recording_revision_id::text=j.payload_json->>'recording_revision_id'
+       and render_plan_fingerprint=j.payload_json->>'render_plan_fingerprint'
+       and audio_master_asset_id::text=j.payload_json->>'audio_master_asset_id'
+       and output_profile_id=j.payload_json->>'output_profile_id'
+       and (output_profile_id='hammer-video-master-mp4-v1' or
+         (output_profile_id='hammer-video-720p30-v1' and p_master->>'p_width'='1280' and p_master->>'p_height'='720') or
+         (output_profile_id='hammer-video-1080p30-v1' and p_master->>'p_width'='1920' and p_master->>'p_height'='1080')) and renderer_version='hammer-kernel-v5')
+ then raise exception 'Master scope mismatch'; end if;
+ perform 1 from storage.objects where bucket_id='forge-workpieces' and name=p_master->>'p_storage_key'
+  and (metadata->>'size')::bigint=(p_master->>'p_byte_size')::bigint for share;
+ if not found then raise exception 'Master not stored'; end if;
+ return tongs.commit_hammer_video_master(p_master->>'p_operation_id',p_master->>'p_operation_fingerprint',p_attempt,
+   p_master->>'p_path','video/mp4',(p_master->>'p_byte_size')::bigint,p_master->>'p_content_hash',
+   'forge-workpieces',p_master->>'p_storage_key',(p_master->>'p_duration_ms')::bigint,
+   (p_master->>'p_width')::int,(p_master->>'p_height')::int,30,ev,p_master->>'p_acknowledged_result_fingerprint');
+end$$;
+alter function tongs.commit_hammer_fenced_master(uuid,text,int,uuid,jsonb) owner to postgres;
+revoke all on function tongs.commit_hammer_fenced_master(uuid,text,int,uuid,jsonb) from public,anon,authenticated,service_role;
+grant execute on function tongs.commit_hammer_fenced_master(uuid,text,int,uuid,jsonb) to service_role;
 commit;
