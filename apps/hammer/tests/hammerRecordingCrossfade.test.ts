@@ -6,6 +6,7 @@ import { createCrossfadeInstruction } from "../src/editor/hammerAuthorityOps";
 import { crossfadePlan, applyWaveformCuts,rebaseWaveformEdit,waveformCuts } from "../src/editor/hammerWaveformCuts";
 import { releaseCues } from "../src/lib/hammerSubtitleExports";
 import { mixCrossfades } from "../src/editor/hammerCrossfadeAudio";
+import { needsPlaybackAdvance } from "../src/editor/hammerAudioEditPlayback";
 import { programGain } from "../src/editor/useHammerProgramEnvelope";
 import { buildHammerBaseMediaProjection } from "../src/composition/hammerBaseMediaComposition";
 import { projectBackgroundTracks } from "../src/editor/hammerBackgroundProjection";
@@ -29,6 +30,16 @@ function assembly(){
     audio_layers:[{kind:"primary_dialogue",start_sec:0,end_sec:5,posture:"authoritative"}],
     caption_timing_map:[{start_sec:2,end_sec:2.4}]}} as unknown as HammerRenderAssemblyResult;
 }
+
+test("preview consumes a join once even when the browser rounds the seek endpoint down", () => {
+  const cut = { startSec: 2, endSec: 2.6 };
+  assert.equal(needsPlaybackAdvance(1.999999, cut), false);
+  assert.equal(needsPlaybackAdvance(2, cut), true);
+  assert.equal(needsPlaybackAdvance(2.55, cut), true);
+  assert.equal(needsPlaybackAdvance(2.599999, cut), false);
+  assert.equal(needsPlaybackAdvance(2.6, cut), false);
+  assert.equal(needsPlaybackAdvance(2.6, { startSec: 2.6, endSec: 3 }), true);
+});
 
 test("audio, program, caption and release clocks keep the incoming handle once",()=>{
   const saved=JSON.parse(JSON.stringify(graph(join())));

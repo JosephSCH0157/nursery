@@ -1,3 +1,4 @@
+import { requestHammerVideoMaster } from "../../server/tongs/hammer-video-transport";
 import { promisify } from "node:util";
 import { audioBookends,type Bookend } from "../../../hammer/src/lib/hammerAudioBookends";
 import { execFile,execFileSync } from "node:child_process";
@@ -28,14 +29,19 @@ const motion=["fade_in","fade_out","fade_in_out","flip_in","flip_out","shutter_i
 
 // No external networking. The only server is the authenticated worker on container loopback.
 export async function rehearse(endpoint:string,token:string,render:(source:Buffer,duration:number,joins:{startSec:number;endSec:number}[],pack?:{bookends:Bookend[];intro:Buffer;outro:Buffer})=>Promise<Buffer>) {
+  const hd=process.env.HAMMER_FULL_HD==="1";
+  const width=hd?1920:640, height=hd?1080:360;
+  const peak=()=>Number(readFileSync("/sys/fs/cgroup/memory.peak","utf8").trim());
+  if (process.env.HAMMER_REHEARSAL_CASE) assert.ok(["legacy-A","legacy-B","current"].includes(process.env.HAMMER_REHEARSAL_CASE));
   for (const [name,length,count,intro] of [["legacy-A",420,30,6],["legacy-B",300,3,7.168],["current",360,4,7.168]] as const) {
     if (process.env.HAMMER_REHEARSAL_CASE && process.env.HAMMER_REHEARSAL_CASE!==name) continue;
     const began=Date.now(), seam=length/2, overlap=.6;
-    console.log("START",name,length);
+    console.log("START",name,length,width,height);
     const camera="/tmp/"+name+".mp4";
-    await promisify(execFile)("ffmpeg",["-loglevel","error","-y","-f","lavfi","-i","color=red:s=640x360:r=30:d="+seam,"-f","lavfi","-i","color=lime:s=640x360:r=30:d="+seam,
+    await promisify(execFile)("ffmpeg",["-loglevel","error","-y","-f","lavfi","-i","color=red:s="+width+"x"+height+":r=30:d="+seam,"-f","lavfi","-i","color=lime:s="+width+"x"+height+":r=30:d="+seam,
       "-f","lavfi","-i","sine=frequency=400:sample_rate=48000:duration="+seam,"-f","lavfi","-i","sine=frequency=900:sample_rate=48000:duration="+seam,
-      "-filter_complex","[0:v][2:a][1:v][3:a]concat=n=2:v=1:a=1[v][a]","-map","[v]","-map","[a]","-c:v","libx264","-preset","veryfast","-threads:v","2","-c:a","aac",camera]);
+      "-filter_complex","[0:v][2:a][1:v][3:a]concat=n=2:v=1:a=1[base][a];"+(hd?
+        "color=white:s=180x90:r=30[marker];[base][marker]overlay=x='mod(n*12,1740)':y=840:shortest=1[v]":"[base]null[v]"),"-map","[v]","-map","[a]","-c:v","libx264","-preset","veryfast","-threads:v","2","-c:a","aac",camera]);
     const source=readFileSync(camera);
     const graph=projectEditorialAuthorityGraphFromEditPlan({workspaceId:"ws",workpieceId:name,sessionId:name,
       editPlan:{edit_plan_id:name,version:"1",created_at:now,updated_at:now,source_transcript_id:"tx",instructions:[
@@ -129,16 +135,24 @@ export async function rehearse(endpoint:string,token:string,render:(source:Buffe
     assert.equal(timeline.layers.length,count);
     const join=timeline.blends![0]!;
     assert.equal(join.end-join.start,18);
-    const packet=Buffer.concat(backgroundRenderBody(timeline,{effect_kind:"none"},source,wav,null,timeline.assets.map(a=>files.get(a.id)!)));
-    const response=await fetch(endpoint+"/render/background-effect",{method:"POST",headers:{authorization:"Bearer "+token,
-      "content-type":"application/vnd.forge.background-v1"},body:new Uint8Array(packet)});
-    if(!response.ok) throw Error(await response.text());
-    const evidence=JSON.parse(Buffer.from(response.headers.get("x-forge-render-evidence")!,"base64url").toString());
+    const partsForWorker=backgroundRenderBody(timeline,{effect_kind:"none"},source,wav,null,timeline.assets.map(a=>files.get(a.id)!));
+    const packetBytes=partsForWorker.reduce((sum,b)=>sum+b.byteLength,0);
+    const started=Date.now();
+    console.log("VIDEO",name,packetBytes);
+    const {output,encodedEvidence}=await requestHammerVideoMaster({
+      baseUrl:endpoint,callerId:"netlify",serviceToken:token,timeoutMs:1800000,maxAttempts:1,retryDelayMs:0,
+    },partsForWorker);
+    const renderMs=Date.now()-started;
+    const evidence=JSON.parse(Buffer.from(encodedEvidence,"base64url").toString());
     const video="/tmp/"+name+"-master.mp4";
-    writeFileSync(video,Buffer.from(await response.arrayBuffer()));
+    writeFileSync(video,output);
     assert.equal(evidence.kernel,5);
+    assert.equal(evidence.width,width);
+    assert.equal(evidence.height,height);
     assert.equal(evidence.frame_count,Math.round((sec+intro+2)*30));
     const streams=probe(video);
+    const track=streams.find((s:{codec_type:string})=>s.codec_type==="video");
+    assert.deepEqual([track.width,track.height,track.avg_frame_rate,Number(track.nb_frames)],[width,height,"30/1",evidence.frame_count]);
     for(const s of streams) assert.ok(Math.abs(Number(s.duration)-evidence.frame_count/30)<1/30);
     ff("-i",video,"-map","0:v","-map","0:a","-f","null","-");
     // Decode a complete opening and closing animation cycle from each pair.
@@ -146,11 +160,11 @@ export async function rehearse(endpoint:string,token:string,render:(source:Buffe
       for(let pair=0;pair<4;pair++){
         const left=timeline.layers[2*pair]!,right=timeline.layers[2*pair+1]!;
         assert.equal(left.start,right.start);
-        const pixels=ff("-ss",String(left.start/30),"-i",video,"-frames:v","120","-vf","crop=640:2:0:52","-pix_fmt","rgb24","-f","rawvideo","-");
+        const pixels=ff("-ss",String(left.start/30),"-i",video,"-frames:v","120","-vf","crop="+width+":2:0:"+52*(width/640),"-pix_fmt","rgb24","-f","rawvideo","-");
         for(const layer of [left,right]) {
-          const center=Math.round((layer.rect[0]!+layer.rect[2]!/2)*6.4);
-          const edge=center-52;
-          const blue=(tick:number,x:number)=>pixels[(tick*1280+x)*3+2]!;
+          const center=Math.round((layer.rect[0]!+layer.rect[2]!/2)*width/100);
+          const edge=center-52*(width/640);
+          const blue=(tick:number,x:number)=>pixels[(tick*width*2+x)*3+2]!;
           assert.ok(blue(60,center)>190 && blue(60,edge)>190);
           for(const tick of [0,4,115,119]){
             const [opacity,width,inset]=layer.samples![Math.min(tick,119-tick)]![Number(tick>60)]!;
@@ -176,6 +190,6 @@ export async function rehearse(endpoint:string,token:string,render:(source:Buffe
       for(const [ext,data] of [[".wav",wav],["-standalone.wav",standalone],[".mp4",readFileSync(video)]] as const)
         writeFileSync("/results/"+name+ext,data,{flag:"wx"});
     }
-    console.log("PASS",name,{sec,frames:evidence.frame_count,layers:count,wav:wav.length,mp4:readFileSync(video).length,elapsed:(Date.now()-began)/1000});
+    console.log("PASS",name,{sec,width,height,packetBytes,renderMs,peakBytes:hd?peak():undefined,frames:evidence.frame_count,layers:count,wav:wav.length,mp4:readFileSync(video).length,elapsed:(Date.now()-began)/1000});
   }
 }

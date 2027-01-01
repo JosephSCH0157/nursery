@@ -53,7 +53,7 @@ EXPOSE 8080
 ENTRYPOINT ["node", "server.mjs"]
 
 FROM runtime AS certification
-COPY *.test.mjs *.test.py packaging.test.json ./
+COPY *.test.mjs *.test.py packaging.test.json color.test.json ./
 
 FROM runtime AS production
 # Generated from the checked-out Hammer engine before a production image build.

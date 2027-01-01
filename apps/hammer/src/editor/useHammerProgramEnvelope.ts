@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { cutTime, type WaveCut } from "./hammerWaveformCuts";
 import { joinPreviewInput,setPreviewProgramGain } from "./hammerStudioRackNativePreview";
+import { needsPlaybackAdvance } from "./hammerAudioEditPlayback";
 import { fadeGain } from "./hammerAudioFade";
 import type { HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
 import type { HammerTranscriptSegment } from "../../../../packages/contracts/hammer/transcript.contract";
@@ -111,7 +112,7 @@ export function useHammerProgramEnvelope(p:Preview) {
         if (gain<1) source.dataset.hammerEnvelope="active";
         else delete source.dataset.hammerEnvelope;
       }
-      if (!source.paused && !source.seeking && v.cuts.some(c=>at>=c.startSec && at<c.endSec)) v.progress(source.currentTime);
+      if (!source.paused && !source.seeking && v.cuts.some(c=>needsPlaybackAdvance(at,c))) v.progress(source.currentTime);
     }
     function tick() {
       update();

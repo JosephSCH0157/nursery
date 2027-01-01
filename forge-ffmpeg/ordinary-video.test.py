@@ -1,5 +1,6 @@
 """Offline Linux render and decode regression. Only synthetic frames and test tones."""
 import json
+import os
 import runpy
 import subprocess
 import sys
@@ -37,6 +38,9 @@ def check_color(frame, x, y, channel):
     assert pixel[channel] > 200 and sum(map(int, pixel)) < 290, pixel
 
 
+full_hd = os.getenv("HAMMER_FULL_HD") == "1"
+width, height = (1920, 1080) if full_hd else (160, 96)
+
 with tempfile.TemporaryDirectory() as td:
     root = Path(td)
     wav = root / "dialogue.wav"
@@ -46,7 +50,7 @@ with tempfile.TemporaryDirectory() as td:
     for name, color, length, hz in [("intro", "red", "7.168", 400), ("program", "blue", "2", 700),
                                     ("overlay", "lime", "2", 500), ("outro", "red", "1", 800)]:
         path = root / (name + ".mp4")
-        ff("-f", "lavfi", "-i", f"color={color}:s=160x96:r=30", *tone(hz), "-t", length,
+        ff("-f", "lavfi", "-i", f"color={color}:s={width}x{height}:r=30", *tone(hz), "-t", length,
            "-c:v", "libx264", "-threads:v", "1", "-c:a", "aac", path)
         assets.append({"path": str(path), "format": "mov", "image": False})
     picture = root / "still.png"
@@ -90,10 +94,13 @@ with tempfile.TemporaryDirectory() as td:
         output = root / "master.mp4"
         cmd = [sys.executable, str(Path(__file__).with_name("background-effects-render.py")),
                "--input", assets[3]["path"], "--audio", str(wav), "--output", str(output),
-               "--width", "160", "--height", "96", "--container", "mov", "--plan", str(plan)]
+               "--width", str(width), "--height", str(height), "--container", "mov", "--plan", str(plan)]
         evidence = json.loads(subprocess.check_output(cmd))["evidence"]
         assert evidence["frame_count"] == intro + 90 and evidence["model_sha256"] is None
-        decoded = np.frombuffer(ff("-i", output, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"),
+        assert (evidence["width"], evidence["height"]) == (width, height)
+        # Sample the same normalized coordinates without buffering gigabytes of raw frames.
+        sample = ["-vf", "scale=160:96:flags=neighbor"] if full_hd else []
+        decoded = np.frombuffer(ff("-i", output, *sample, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"),
                                 dtype=np.uint8).reshape((-1, 96, 160, 3))
         assert len(decoded) == intro + 90 and evidence["kernel"] == 5
         if offset:

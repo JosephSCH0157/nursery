@@ -16,6 +16,12 @@ function clampToDuration(timeSec: number, durationSec: number): number {
   return Math.max(0, Math.min(durationSec, timeSec));
 }
 
+// Browsers can report the completed seek just before the exact boundary.
+// The preview clock and audible seek resolver must agree on that endpoint.
+export function needsPlaybackAdvance(timeSec: number, region: HammerEffectiveCutRegion): boolean {
+  return timeSec >= region.startSec && timeSec < region.endSec - CUT_REGION_MERGE_EPSILON_SEC;
+}
+
 function findContainingCut(
   effectiveCutRegions: HammerEffectiveCutRegion[],
   timeSec: number,

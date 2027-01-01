@@ -13,8 +13,11 @@ const token = "disposable-audio-worker-test".repeat(2);
 process.env.FORGE_FFMPEG_DISABLE_LISTEN = "1";
 process.env.FORGE_FFMPEG_NETLIFY_SERVICE_TOKEN_CURRENT = token;
 const { server } = await import(entry);
-await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-const endpoint = "http://127.0.0.1:" + server.address().port;
+// In an isolated shared loopback namespace the worker can have its own
+// memory limit, separate from the gateway and simulated Tongs registrar.
+const separate = process.env.HAMMER_ISOLATED_WORKER === "1";
+if (!separate) await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+const endpoint = "http://127.0.0.1:" + (separate ? 8080 : server.address().port);
 const transport: typeof fetch = async (input, init) => {
   assert.equal(String(input), "https://worker.invalid/render/studio-rack");
   assert.equal(new Headers(init?.headers).has("x-forge-user-authorization"), false);
@@ -206,4 +209,4 @@ try {
       return writes.pop()!;
     });
   }
-} finally { server.close(); }
+} finally { if (!separate) server.close(); }
