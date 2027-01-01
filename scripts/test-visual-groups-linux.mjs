@@ -17,10 +17,12 @@ import {databaseContainerArgs,verifyDatabaseContainer,databaseSha,databaseJwt,
 const run=(cmd,args,input)=>execFileSync(cmd,args,{input,timeout:150000,maxBuffer:16<<20,stdio:['pipe','pipe','pipe']});
 const git=(...args)=>run('git',args).toString().trim();
 const predecessor='79b309d0d1a2cd43b1532ce17597c0544c3d777f';
+const provider=process.argv[2]==='--long-form' && process.argv[3]==='--provider';
 const candidateSha=git('rev-parse','HEAD');
 function requireReviewedTree(){
  const paths=['scripts/test-visual-groups-linux.mjs','supabase/migrations','scripts/lib'];
  if(process.argv[2]==='--long-form')paths.push('scripts/hammer-long-form-fixture.mjs','packages/tongs/src/server/hammer-resume.ts','docs/database/proposals/20270101200200_hammer_long_form_authority.sql');
+ if(provider)paths.push('docs/database/proposals/20270101200200_tongs_media_authority.sql','scripts/tongs-provider-fixture.mjs');
  assert.equal(git('status','--porcelain','--',...paths),'','Commit certification inputs before running');
  assert.equal(candidateSha,git('rev-parse','HEAD'));
 }
@@ -349,12 +351,13 @@ lanes: for(const lane of ['permissive','restrictive']){
   await testStoredRepair({sql,js,token:settings.SERVICE_KEY,actor,otherActor,workspace,episode});
   assert.ok(usage().used_bytes>0);
   if(process.argv[2]==='--long-form'){
-    const pending=promoted?dir+successorName:'docs/database/proposals/'+successorName;
+    if(provider)assert.equal(promoted,false);
+    const pending=provider?'docs/database/proposals/20270101200200_tongs_media_authority.sql':promoted?dir+successorName:'docs/database/proposals/'+successorName;
     const raw=readFileSync(pending);
     assert.equal(databaseSha(raw),databaseSha(run('git',['show','HEAD:'+pending])));
     const migration={name:pending.split('/').at(-1),base64:raw.toString('base64'),sha256:databaseSha(raw)};
     const baseline=protectedData(477);
-    const control=()=>sql("set search_path=pg_catalog;"+readFileSync('scripts/lib/hammer-478-surface.sql','utf8'));
+    const control=()=>sql("set search_path=pg_catalog;"+readFileSync(provider?'scripts/lib/tongs-478-surface.sql':'scripts/lib/hammer-478-surface.sql','utf8'));
     assert.equal(control(),databaseSha(''));
     const checkJobs=()=>sql("select encode(sha256(convert_to(coalesce(string_agg(v,chr(10) order by v collate \"C\"),''),'UTF8')),'hex') from ("+
       ['hammer_video_render_attempts','hammer_video_render_operations','workpiece_jobs','asset_metadata_repairs'].map(t=>
@@ -365,9 +368,13 @@ lanes: for(const lane of ['permissive','restrictive']){
     assert.equal(versions().at(-1),migration.name.slice(0,14));
     assert.equal(protectedData(477),baseline);
     assert.equal(checkJobs(),priorJobs);
+    const observed=capture(sql).contractSha256;
+    if(provider)console.log('PROVIDER_DISCOVERY',lane,migration.sha256,observed,control());
+    else {
     assert.equal(migration.sha256,'c2f4fd18146d597f9063951d845a67e42372bd2391814d619f36ea2edd16b923');
     assert.equal(capture(sql).contractSha256,'bf506e9776a5aa33690e328f76a7081300f7294757e4d191827e852f47cf3e5d');
     assert.equal(control(),longFormSurface);
+    }
     console.log('SCOPED',lane,control());
     // The operation failure fence is the sole trigger added to the
     // pre-existing financial surface. Pin both the raw and prior projections.
@@ -379,9 +386,15 @@ lanes: for(const lane of ['permissive','restrictive']){
     assert.equal(observe(477),expectedSurfaces[2]);
     const {verifyLongForm}=await import('./hammer-long-form-fixture.mjs');
     await verifyLongForm({sql,js,token:settings.SERVICE_KEY,actor,otherActor,workspace,episode,access,usage});
+    if(provider){
+      const {verifyProvider}=await import('./tongs-provider-fixture.mjs');
+      await verifyProvider({sql,actor,otherActor,workspace,episode,access,usage});
+    }
     const catalog=capture(sql).contractSha256;
-    assert.equal(catalog,'bf506e9776a5aa33690e328f76a7081300f7294757e4d191827e852f47cf3e5d');
-    (proof.longForm??=[]).push({lane,migrationSha256:migration.sha256,catalog,surface:control(),protectedUnchanged:true,interruptedUpload:true,fencedPublication:true});
+    if(provider)assert.equal(catalog,observed);
+    else assert.equal(catalog,'bf506e9776a5aa33690e328f76a7081300f7294757e4d191827e852f47cf3e5d');
+    if(provider)(proof.mediaDiscovery??=[]).push({lane,migrationSha256:migration.sha256,catalog,surface:control()});
+    else (proof.longForm??=[]).push({lane,migrationSha256:migration.sha256,catalog,surface:control(),protectedUnchanged:true,interruptedUpload:true,fencedPublication:true});
     console.log('LONG_FORM',lane,migration.sha256,catalog);
   }
   proof.lanes.push({lane,surfaces,masters:true,storedRepair:true,preservedDecisions:true,crossFamily:true,protectedUnchanged:true,repair:repair.sha256,repairDelta,successor:repaired.contractSha256,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
