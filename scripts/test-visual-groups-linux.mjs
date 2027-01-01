@@ -28,7 +28,7 @@ const dir='supabase/migrations/';
 const repairName='20270101113000_tongs_missing_asset_metadata.sql';
 const raw=readFileSync(dir+repairName);
 const repair={name:repairName,base64:raw.toString('base64'),sha256:databaseSha(raw)};
-assert.equal(repair.sha256,'a0dfe5c16f51b407df12fdc675149571a76c6c542100c78d7d4ab94f9e490d49');
+assert.equal(repair.sha256,'e6d1c0f0b27d1c2ea5735382fcc0bc508605bb3d14bdf4da57dd1da72d6c84a3');
 assert.equal(repair.sha256,databaseSha(run('git',['show','HEAD:'+dir+repairName])));
 const b1='database/canonical-baseline-v1/supabase/';
 const base='20261021020814_canonical_baseline_v1.sql';
@@ -63,8 +63,8 @@ async function testRepairs({sql,pg,access,actor,otherActor,workspace,episode}) {
   const asService=stmt=>sql(service+stmt+';commit;');
   const denied=(stmt,pattern)=>assert.throws(()=>asService(stmt),e=>pattern.test(String(e.stderr)));
   const quote=value=>"'"+JSON.stringify(value)+"'::jsonb";
-  const fixture=(image,width=null,duration=false)=>{
-    const id=randomUUID(), kind=image?'image_map_candidate_image':'broll_candidate_video';
+  const fixture=(image,width=null,duration=false,excluded=false)=>{
+    const id=randomUUID(), kind=excluded?'thumbnail_image':image?'image_map_candidate_image':'broll_candidate_video';
     const path='media/'+id, key=workspace+'/'+episode+'/'+path, mime=image?'image/png':'video/mp4';
     const meta=duration?{other:true,duration_ms:null}:{other:true};
     sql(`insert into tongs.assets(id,workspace_id,workpiece_id,path,mime_type,bytes,storage_key,provider,created_by,
@@ -87,6 +87,7 @@ async function testRepairs({sql,pg,access,actor,otherActor,workspace,episode}) {
   }
   const {call,id}=fixture(true,1536),op=randomUUID();
   assert.throws(()=>access(actor,call()),e=>/permission denied/.test(String(e.stderr)));
+  denied(fixture(true,null,false,true).call(),/evidence mismatch/);
   denied(call({user:otherActor}),/Editor required/);
   denied(call({user:randomUUID()}),/admission required/);
   denied(call({scope:randomUUID()}),/Editor required/);
@@ -220,7 +221,7 @@ lanes: for(const lane of ['permissive','restrictive']){
   const added=repaired.entries.filter(r=>{
     const key=r.category+'|'+r.identity;
     if(!known.has(key))return true;
-    if(key==='dependency_set|public+tongs') console.log('dependency',r.sha256);
+    if(key==='dependency_set|public+tongs') assert.equal(r.sha256,'6d01e56dd70cbba2511f665885d8d4d8e5e140fdd6a18656f4ce318e527a3686');
     else assert.equal(known.get(key),r.sha256,key);
     known.delete(key);return false;
   });

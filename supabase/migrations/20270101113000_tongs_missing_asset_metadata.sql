@@ -29,7 +29,7 @@ begin
   perform tongs.require_account_admission(p_actor);
   perform 1 from tongs.workspace_members
     where workspace_id=p_workspace and user_id=p_actor
-      and tongs.workspace_role_rank(role)>=tongs.workspace_role_rank('editor') for share;
+      and role in ('owner','admin','editor') for share;
   if not found then raise exception 'Editor required' using errcode='42501'; end if;
   perform 1 from tongs.episodes where id=p_workpiece and workspace_id=p_workspace for share;
   if not found then raise exception 'Episode mismatch'; end if;
@@ -37,6 +37,8 @@ begin
     and workpiece_id=p_workpiece and asset_scope='workpiece' for update;
   if not found or a.status<>'ready' or a.ready_at is null or a.bytes<=0 or a.content_hash is null
     or a.provenance_classification not in ('canonical_native','legacy_resolved')
+    or a.asset_kind not in ('image_map_candidate_image','reference_visual_image','reference_clip_video',
+      'broll_candidate_video','source_desk_video','source_desk_audio')
     or a.variant_kind<>'original' or jsonb_typeof(a.metadata_json)<>'object'
     or p_identity is distinct from jsonb_build_object(
       'workspace_id',p_workspace,'workpiece_id',p_workpiece,'id',a.id,'asset_kind',a.asset_kind,
