@@ -7,6 +7,7 @@ import { tongsApiRequest } from "../lib/tongs-api";
 import { forgeNavTree } from "../nav/forgeNavTree";
 import type { AppShellContext } from "./AppShell";
 import { EpisodeOptions } from "./ForgeSearch";
+import { useEpisodeOpen, episodeDestination } from "./episodeNavigation";
 import { savedSource, selectedSource, type Episode } from "./episodeInventory";
 import "./ForgeHub.css";
 
@@ -79,6 +80,7 @@ function date(value: string) {
 function Production({ workspace, userId, secondary = false }: { workspace: Workspace; userId: string; secondary?: boolean }) {
   const { search } = useLocation();
   const [data, setData] = useState<Work | null | undefined>(undefined);
+  const titles = useEpisodeOpen(userId, () => setData(null));
   const [all, setAll] = useState(false);
   const [checking, setChecking] = useState(false);
   const generation = useRef(0);
@@ -108,8 +110,11 @@ function Production({ workspace, userId, secondary = false }: { workspace: Works
   const canProduce = ["admin","owner","editor"].includes(workspace.role ?? "");
   const destination = (row: Episode, snapshot: Work) => canProduce ? nextStep(row, snapshot)
     : {action:"Inspect files", path:"/app/tongs?mode=storage"};
-  const current = parseForgeRouteContext(search).workpieceId;
-  const lead = (!secondary && work.episodes.find(item => item.id === current)) || work.episodes[0];
+  const route = parseForgeRouteContext(search);
+  const current = secondary ? null : route.workpieceId;
+  const unavailable = !secondary && (route.hasInvalidWorkpieceId ||
+    (current && (route.workspaceId && route.workspaceId!==workspace.id || !work.episodes.some(item => item.id===current))));
+  const lead = unavailable ? undefined : current ? work.episodes.find(item => item.id === current) : work.episodes[0];
   const others = work.episodes.filter(item => item !== lead);
   const attention = work.episodes.filter(row => nextStep(row, work).attention);
   const href = (path: string, workpieceId?: string) => buildForgeRouteHref(path, { workspaceId: workspace.id, workpieceId: workpieceId ?? null });
@@ -120,7 +125,7 @@ function Production({ workspace, userId, secondary = false }: { workspace: Works
       const fresh = await readWork(workspace, userId);
       if (token !== generation.current) return;
       const match = row && fresh.episodes.find(item => item.id === row.id);
-      if (row && !match) { setData(fresh); setChecking(false); return; }
+      if (row && (!match || match.updated_at !== row.updated_at || destination(match,fresh).path !== destination(row,work).path)) { setData(fresh); setChecking(false); return; }
       window.location.assign(match ? href(destination(match, fresh).path, match.id) : href("/app"));
     } catch { if (token === generation.current) setData(null); }
   }
@@ -132,16 +137,20 @@ function Production({ workspace, userId, secondary = false }: { workspace: Works
       <EpisodeOptions user={userId} workspace={workspace} row={row} invalidate={()=>setData(null)}/></>;
   }
   function line(row: Episode) {
-    return <li key={row.id}><div><strong>{row.label || "Untitled episode"}</strong><small>{nextStep(row, work).label} · {date(row.updated_at)}</small></div>{action(row)}</li>;
+    return <li key={row.id}><div><button className="production-title" disabled={titles.checking} onClick={()=>void titles.open(workspace,row,episodeDestination(row))}>{row.label || "Untitled episode"}</button><small>{nextStep(row, work).label} · {date(row.updated_at)}</small></div>{action(row)}</li>;
   }
   if (secondary) return <details>
     <summary>{workspace.name} · {workspace.role} · {work.episodes.length} episodes · {attention.length} pending decisions</summary>
+    {titles.message && <p role="alert">{titles.message}</p>}
     <ul>{work.episodes.map(line)}</ul>
     <button disabled={checking} onClick={() => void enter()}>Open {workspace.name}</button>
   </details>;
   return <div className="production-columns">
     <div>
       <article className="production-lead">
+        {titles.message && <p role="alert">{titles.message}</p>}
+        {unavailable ? <><span className="production-label">Continue production</span>
+          <h2>Episode unavailable</h2><p role="alert">Check your workspace access or look in the Tongs archive.</p></> : <>
         <span className="production-label">{lead ? "Continue production" : "Your first episode"}</span>
         <h2>{lead ? lead.label || "Untitled episode" : "Start where you are"}</h2>
         {lead ? <>
@@ -152,6 +161,7 @@ function Production({ workspace, userId, secondary = false }: { workspace: Works
             <Link to={href("/app/quench",lead.id)}>Check release</Link></>}
           </div>
         </> : <p>Save a thought in Bar-Stock, start a script in Hearth or import a recording directly into Hammer.</p>}
+        </>}
       </article>
       {others.length > 0 && <article><h2>Recent episodes</h2>
         <ul>{(all ? others : others.slice(0,4)).map(line)}</ul>

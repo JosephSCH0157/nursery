@@ -612,7 +612,7 @@ async function readRevisionEditorialAuthority(
   }
   const committedFingerprint = readString(parsed.fileRow?.hash_value)?.toLowerCase() ?? null;
   if (committedFingerprint !== revision.editorial_authority_fingerprint.toLowerCase()) {
-    return { ok: false, status: 409, error: "The revision editorial-authority artifact fingerprint does not match its canonical pointer." };
+    return { ok: false, status: 409, error_code: "hammer_editorial_fingerprint_mismatch", error: "The revision editorial-authority artifact fingerprint does not match its canonical pointer." };
   }
   const artifact = validateRevisionEditorialAuthorityArtifact({ value: parsed.data, revision });
   if (!artifact) {

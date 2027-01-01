@@ -1015,7 +1015,7 @@ export default function AppShell() {
           <Link to={homeHref} className="appshell-brand-link">
             Podcasters Forge
           </Link>
-          {session && <ForgeSearch key={session.user.id+selectedWorkspaceId} user={session.user.id}/>}
+          {session && <ForgeSearch disabled={loadingWorkspaces || !hasWorkspaceFetchSucceeded} key={session.user.id+selectedWorkspaceId} user={session.user.id}/>}
           <div id="workspace-management" className="appshell-workspace-group">
             <span className="appshell-workspace-label">Workspace</span>
             <div className="appshell-workspace-stack">

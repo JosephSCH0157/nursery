@@ -20,7 +20,9 @@ import { tongsApiRequest } from "../lib/tongs-api";
 import type { AppShellContext } from "./AppShell";
 import WorkspaceRequiredNotice from "./WorkspaceRequiredNotice";
 import DownloadRecordingButton from "@hammer/app/DownloadRecordingButton";
-import { selectedSource,loadLibrary,type LibraryRow } from "./episodeInventory";
+import { selectedSource,savedSource,loadLibrary,type LibraryRow } from "./episodeInventory";
+import { formatStorageBytes } from "./storageCapacity";
+import {useEpisodeOpen,episodeDestination,stage} from "./episodeNavigation";
 import {EpisodeLibrary} from "./EpisodeLibrary";
 import SettingsStorage from "./SettingsStorage";
 import "./TongsStorage.css";
@@ -136,6 +138,37 @@ function describeEmptyRoleRootListing(root: RootViewModel, source: ListingSource
     return "This folder uses Forge Cloud.";
   }
   return "This root is currently empty.";
+}
+
+function EpisodeUsage({row,tree}:{row:LibraryRow;tree:TreeState}) {
+  const inventory=row.inventory;
+  const sizes=inventory?.categoryBytes;
+  const categories=sizes ? [
+    ["Scripts and revisions",sizes.scripts],["Recordings",sizes.recordings],
+    ["Editing projects",sizes.editing],["Images and assets",sizes.assets],
+    ["Rendered exports",sizes.renders+sizes.exports],["Other",sizes.other],
+  ] as const : [];
+  const files: StorageTreeNode[]=[];
+  function collect(nodes:StorageTreeNode[]){
+    for(const node of nodes){
+      if(node.children) collect(node.children);
+      if(node.kind==="file" && !node.name.startsWith(".") &&
+        /\.(?:wav|mp3|mp4|mov|m4a|webm|ogg|flac|png|jpe?g|webp|pdf|md|txt)$/i.test(node.name)) files.push(node);
+    }
+  }
+  if(tree.status==="ready" && tree.source?.episode===row.id) collect(tree.nodes);
+  return <>
+    <p>{row.archived_at ? "Archived" : stage(row)} · Forge Cloud · <strong>{inventory?.bytes==null ? "Total unavailable" : formatStorageBytes(inventory.bytes)}</strong></p>
+    {sizes && <dl className="episode-usage">{categories.map(([label,bytes])=>
+      <div key={label}><dt>{label}</dt><dd>{formatStorageBytes(bytes)}</dd></div>)}</dl>}
+    {(!sizes || inventory?.bytes==null) && <p>Only verified sizes are shown. Some file details are unavailable.</p>}
+    {files.length>0 && <details><summary>Preview files and recordings</summary>
+      <ul>{files.map((file,i)=><li key={i}>{friendlyFile(file.name)} · {formatStorageBytes(file.bytes??null)}</li>)}</ul>
+      <small>The preview may omit nested files. Totals use the episode inventory.</small>
+    </details>}
+    {tree.status==="error" && <p>File preview unavailable. Refresh storage to check again.</p>}
+    <p>Device folders and local copies are separate from Forge Cloud.</p>
+  </>;
 }
 
 function describeEmptyWorkpieceListing(): string {
@@ -270,7 +303,7 @@ function buildCloudNodeNote(node: WorkspaceStorageTreeNode): string | undefined 
 }
 
 function mapCloudNodes(nodes: WorkspaceStorageTreeNode[]): StorageTreeNode[] {
-  return nodes.filter(node=>node.name!==".emptyFolderPlaceholder").map((node) => ({
+  return nodes.filter(node=>!/^\.|^\+ \d+ more items|\.json$/i.test(node.name)).map((node) => ({
     name: node.name,
     kind: node.kind,
     path: node.path,
@@ -346,7 +379,7 @@ function buildStorageUsageSummary(nodes: StorageTreeNode[]): StorageUsageSummary
 }
 
 function friendlyFile(value:string){
-  return value.replace(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{32,}/gi,"Episode").replace(/_/g," ");
+  return value.split(/[\\/]/).pop()!.replace(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{32,}/gi,"Episode").replace(/_/g," ");
 }
 
 function StorageTree({ nodes, depth = 0 }: { nodes: StorageTreeNode[]; depth?: number }) {
@@ -506,7 +539,9 @@ function StorageView() {
   const workspaceId = shell?.workspaceId ?? null;
   const [workspaceEpisodes,setWorkspaceEpisodes]=useState<LibraryRow[]>([]);
   const [libraryState,setLibraryState]=useState<"loading"|"ready"|"error">("loading");
-  const selected=workspaceEpisodes.find(r=>r.id===routeContext.workpieceId);
+  const titles = useEpisodeOpen(shell.session!.user.id,()=>setLibraryState("error"));
+  const archiveRequested = new URLSearchParams(location.search).get("archive")==="1";
+  const selected=workspaceEpisodes.find(r=>r.id===routeContext.workpieceId && (!archiveRequested || r.archived_at));
   const workpieceId=selected?.id??null;
   const activeWorkspace = useMemo(
     () => shell?.workspaces?.find((workspace) => workspace.id === workspaceId) ?? null,
@@ -910,7 +945,9 @@ function StorageView() {
     : null;
 
   function inspect(id:string|null) {
-    navigate(buildForgeRouteHref(location.pathname,{search:location.search,workspaceId,workpieceId:id}));
+    const params=new URLSearchParams(location.search);
+    params.delete("archive");
+    navigate(buildForgeRouteHref(location.pathname,{search:params.toString(),workspaceId,workpieceId:id}));
     if(id) requestAnimationFrame(()=>document.getElementById("episode-inspection")?.focus());
   }
   return (
@@ -932,18 +969,20 @@ function StorageView() {
         </div>
       </header>
       {diagnostics && <p>{diagnostics}</p>}
+      {titles.message && <p role="alert">{titles.message}</p>}
       {libraryState==="loading"?<p role="status">Checking episode library…</p>:libraryState==="error"?<p role="alert">Could not verify the library. Refresh storage to check access again.</p>:
         <EpisodeLibrary rows={workspaceEpisodes} workspace={workspaceId} user={shell.session!.user.id} title={activeWorkspace?.name||"Current workspace"}
+          openTitle={row=>{if(activeWorkspace) void titles.open(activeWorkspace,row,episodeDestination(row));}}
+          canDelete={workspaceRole==="owner" || workspaceRole==="editor"} focusArchive={archiveRequested}
           editable={!!workspaceRole && workspaceRole!=="viewer"} selected={workpieceId} inspect={inspect} refresh={()=>setRefreshNonce(n=>n+1)}/>}
-      {selected && <section className="tongs-storage__panel" id="episode-inspection" tabIndex={-1}>
+      {libraryState==="ready" && (routeContext.hasInvalidWorkpieceId || (routeContext.workpieceId && !selected)) &&
+        <p role="alert">Episode unavailable or moved. Refresh the library to check its current status.</p>}
+      {libraryState==="ready" && selected && <section className="tongs-storage__panel" id="episode-inspection" tabIndex={-1}>
         <h3>{selected.label || "Untitled episode"} · Episode files</h3>
         {selectedSource(selected) && <DownloadRecordingButton workspaceId={workspaceId} workpieceId={selected.id}/>}
-        <StorageListingPanel title="Forge Cloud" treeState={workpieceTreeState.status==="ready" && workpieceTreeState.source?.episode!==workpieceId
-            ? {status:"loading",source:null,nodes:[],message:null} : workpieceTreeState}
-          emptyMessage={describeEmptyWorkpieceListing()} loadingPlaceholder="Loading episode files…"
-          errorPlaceholder="Unable to inspect episode files." unavailablePlaceholder="Select an episode."
-          footnote="The preview may exclude nested files, external deliveries and items beyond the listing limit. Check Hammer for retained takes and edits."/>
-        <Link to={buildForgeRouteHref("/app/hammer",{workspaceId,workpieceId})}>Review retained takes</Link>
+        <EpisodeUsage row={selected} tree={workpieceTreeState}/>
+        {!selected.archived_at && workspaceRole && workspaceRole!=="viewer" &&
+          (selectedSource(selected)||savedSource(selected)) && <Link to={buildForgeRouteHref("/app/hammer",{workspaceId,workpieceId})}>Review retained takes</Link>}
       </section>}
       <details className="tongs-storage__panel"><summary>Manage device folders</summary>
         <SettingsStorage onSaved={reload}/>
@@ -1077,7 +1116,7 @@ function StorageView() {
             ) : null}
 
             <StorageListingPanel
-              title={selectedRoot.role === "recordings" ? "Workspace Role-Root Contents" : "Contents"}
+              title={selectedRoot.role === "recordings" ? "Workspace files" : "Contents"}
               treeState={roleRootTreeState}
               emptyMessage={describeEmptyRoleRootListing(selectedRoot, roleRootTreeState.source)}
               loadingPlaceholder="Loading workspace folder tree..."

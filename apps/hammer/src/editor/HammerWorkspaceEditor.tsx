@@ -4779,6 +4779,7 @@ export default function HammerWorkspaceEditor(
   if (persistenceMode === "canonical" && prepState.status === "prep_failed") {
     return (
       <HammerPrepFailurePanel
+        episode={persistenceTarget}
         failureKind={prepFailureKind}
         failureCode={prepFailureCode}
         error={prepState.error}

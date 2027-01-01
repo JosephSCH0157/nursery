@@ -31,6 +31,9 @@ export function savedSource(row: Episode) {
   );
 }
 type Inventory = {
+  editing?: number;
+  shared?: {group:number;bytes:number}[];
+  categoryBytes?: Record<"scripts"|"recordings"|"editing"|"assets"|"renders"|"exports"|"other",number>;
   bytes: number | null;
   reusableBytes: number;
   recordings: number;
@@ -47,6 +50,7 @@ export type LibraryRow = {
   created_at: string;
   updated_at: string;
   archived_at: string | null;
+  selection_unavailable?:boolean;
   archive_reason?: string | null;
   inventory?: Inventory;
   canonical_recording?: unknown;
@@ -65,4 +69,23 @@ export async function loadLibrary(workspace: string) {
   )
     throw Error("Check library access");
   return result.episodes.filter((row) => !row.archive_reason?.startsWith("deleted:"));
+}
+
+/** Alias numbers are meaningful only inside one authorized inventory response. */
+export function combinedUsage(rows:LibraryRow[]) {
+  const groups = new Set<number>();
+  let bytes=0, unknown=0;
+  for (const row of rows) {
+    const item=row.inventory;
+    if (item?.bytes == null || !Number.isSafeInteger(item.bytes) || item.bytes<0) {
+      unknown++;
+      continue;
+    }
+    bytes+=item.bytes;
+    for(const shared of item.shared??[]) {
+      if(groups.has(shared.group)) bytes-=shared.bytes;
+      groups.add(shared.group);
+    }
+  }
+  return Number.isSafeInteger(bytes) && bytes>=0 ? {bytes,unknown} : {bytes:0,unknown:rows.length};
 }

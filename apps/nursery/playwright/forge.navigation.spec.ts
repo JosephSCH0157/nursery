@@ -779,3 +779,335 @@ test("An approved retake goes to Anvil without mutating the current edit",async(
     && url.searchParams.get("workpiece_id")===episode && url.searchParams.get("script_path")==="script/script.md");
   expect(state.calls.some(path=>path.includes("canonical-recording"))).toBe(false);
 });
+
+// The title, active selection, archive inspection and bulk targets are four
+// different things. Duplicate labels must never substitute one ID for another.
+function libraryEpisodes(count: number, archived = false) {
+  return Array.from({length:count}, (_,i) => {
+    const stamp = new Date(Date.UTC(2026,11,20-i)).toISOString();
+    return {
+      id: (archived ? "88888888" : "77777777") + "-1111-4111-8111-" + String(i+1).padStart(12,"0"),
+      workspace_id:first, label:"Harbor interview " + (i+1),
+      created_at:stamp, updated_at:stamp, archived_at:archived ? stamp : null,
+      inventory:{bytes:8192,reusableBytes:0,scripts:1,recordings:1,assets:0,exports:0,renders:0,other:0},
+    };
+  });
+}
+
+async function searchTitles(page: Page, name: string) {
+  // The shell replaces its search dialog when it verifies the initial workspace.
+  await expect(page.locator(".production-lead h2")).toBeVisible();
+  await page.getByRole("button",{name:"Search Forge"}).click();
+  const dialog = page.getByRole("dialog",{name:"Search Forge"});
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("combobox").selectOption("Episodes");
+  await dialog.getByLabel("Search by name").fill(name);
+  return dialog.locator("article").filter({has:page.getByRole("button",{name,exact:true})});
+}
+
+test("Episode names preserve the exact Dashboard selection, even behind a newer episode", async ({page,baseURL}) => {
+  const state = await fixture(page,baseURL!);
+  const [newest,previous] = libraryEpisodes(2);
+  const target = {...previous, label:"Lighthouse stories", canonical_recording:{
+    id:episode, status:"sealed", media_path:"recordings/source.wav", media_id:"source", media_bytes:4096,
+  }};
+  await page.route("**/workspaces/"+first+"/episodes*", route =>
+    route.fulfill({json:{ok:true,data:{episodes:[newest,target]}}}));
+  await page.goto("/app?workspace_id="+second);
+  const lead = page.locator(".production-lead h2");
+  await expect(lead).toHaveText("Team session");
+  const matches = await searchTitles(page,target.label);
+  await matches.getByRole("button",{name:target.label,exact:true}).click();
+  const selected = (url:URL) => url.pathname==="/app" && url.searchParams.get("workspace_id")===first
+    && url.searchParams.get("workpiece_id")===target.id;
+  await expect(page).toHaveURL(selected);
+  await expect(lead).toHaveText(target.label);
+  await expect(page.getByRole("link",{name:"Open edit · "+target.label})).toHaveAttribute("href",
+    "/app/hammer/editor?workspace_id="+first+"&workpiece_id="+target.id);
+  await reviewShot(page,"selected-dashboard",".production-dashboard");
+  await page.reload();
+  await expect(lead).toHaveText(target.label);
+  await page.goBack();
+  await expect(lead).toHaveText("Team session");
+  await page.goForward();
+  await expect(lead).toHaveText(target.label);
+  await page.getByRole("button",{name:newest.label,exact:true}).click();
+  await expect(lead).toHaveText(newest.label);
+  await expect(page).toHaveURL(url=>url.pathname==="/app" && url.searchParams.get("workpiece_id")===newest.id);
+  await page.getByRole("button",{name:"Show other workspaces"}).click();
+  await page.locator(".other-productions > details > summary").click();
+  await page.getByRole("button",{name:"Team session",exact:true}).click();
+  await expect(page).toHaveURL(url=>url.pathname==="/app" && url.searchParams.get("workspace_id")===second
+    && url.searchParams.get("workpiece_id")===episode);
+  await expect(lead).toHaveText("Team session");
+  expect(state.calls.some(path=>path.endsWith("/open-authority"))).toBe(false);
+});
+
+test("An unavailable episode never selects an unrelated recent episode", async ({page,baseURL}) => {
+  await fixture(page,baseURL!);
+  await page.goto("/app?workspace_id="+first+"&workpiece_id="+second);
+  const lead = page.locator(".production-lead");
+  await expect(lead).toContainText(/unavailable|no longer|not available|could not|couldn.t/i);
+  await expect(lead).not.toContainText("Harbor stories");
+  await expect(lead.getByRole("link",{name:/Open edit/})).toHaveCount(0);
+  await reviewShot(page,"unavailable-episode",".production-lead");
+});
+
+test("A changed search result cannot silently switch from archive inspection to production", async ({page,baseURL})=>{
+  const state=await fixture(page,baseURL!);
+  const [target]=libraryEpisodes(1,true);
+  await page.route("**/workspaces/"+first+"/episodes*",route=>route.fulfill({json:{ok:true,data:{episodes:[target]}}}));
+  await page.goto("/app?workspace_id="+second);
+  const result=await searchTitles(page,target.label);
+  await expect(result).toContainText("Archived");
+  target.archived_at=null;
+  target.updated_at="2026-12-21T00:00:00Z";
+  await result.getByRole("button",{name:target.label,exact:true}).click();
+  await expect(page.getByRole("dialog",{name:"Search Forge"})).toContainText(/changed|unavailable/i);
+  await expect(page).toHaveURL(url=>url.pathname==="/app" && url.searchParams.get("workspace_id")===second
+    && !url.searchParams.has("workpiece_id"));
+  expect(state.calls.some(path=>/\/(restore|delete|archive|open-authority)$/.test(path))).toBe(false);
+});
+
+test("An archived namesake opens its own Tongs row beyond page one without selecting it for deletion", async ({page,baseURL}) => {
+  const state = await fixture(page,baseURL!);
+  const active = libraryEpisodes(1)[0];
+  const archive = libraryEpisodes(38,true);
+  const old = archive[37];
+  old.label = active.label = "Lighthouse stories";
+  await page.route("**/workspaces/"+first+"/episodes*",route=>{
+    const include = new URL(route.request().url()).searchParams.get("include_archived")==="1";
+    return route.fulfill({json:{ok:true,data:{episodes:include?[active,...archive]:[active]}}});
+  });
+  await page.goto("/app?workspace_id="+first);
+  const matches = await searchTitles(page,old.label);
+  await expect(matches).toHaveCount(2);
+  await reviewShot(page,"namesakes",".forge-search");
+  await matches.filter({hasText:"Archived"}).getByRole("button",{name:old.label,exact:true}).click();
+  await expect(page).toHaveURL(url=>url.pathname==="/app/tongs" && url.searchParams.get("mode")==="storage"
+    && url.searchParams.get("workspace_id")===first && url.searchParams.get("workpiece_id")===old.id
+    && url.searchParams.get("archive")==="1");
+  const library=page.locator(".episode-library");
+  await expect(library.getByRole("button",{name:"Archived Episodes",exact:true})).toHaveAttribute("aria-pressed","true");
+  const row=library.locator(".library-row").filter({hasText:old.label});
+  await expect(row).toBeInViewport();
+  await expect.poll(()=>row.evaluate(el=>el.contains(document.activeElement))).toBe(true);
+  await expect(row.getByRole("checkbox")).not.toBeChecked();
+  await expect(library).toContainText("0 selected");
+  await expect(library.getByRole("button",{name:"Delete selected",exact:true})).toBeDisabled();
+  await reviewShot(page,"archived-inspection");
+  old.archived_at=null;
+  await page.reload();
+  await expect(page.getByRole("alert").filter({hasText:/Episode unavailable or moved/})).toBeVisible();
+  await expect(page.locator("#episode-inspection")).toHaveCount(0);
+  await expect(library.getByRole("checkbox",{checked:true})).toHaveCount(0);
+  expect(state.calls.some(path=>/\/(restore|delete|archive|open-authority)$/.test(path))).toBe(false);
+});
+
+test("Viewer title search leads to Dashboard with only permitted actions", async({page,baseURL})=>{
+  await fixture(page,baseURL!,"owner",false,"viewer");
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/app?workspace_id="+first);
+  const result=await searchTitles(page,"Team session");
+  await result.getByRole("button",{name:"Team session",exact:true}).click();
+  await expect(page).toHaveURL(url=>url.pathname==="/app" && url.searchParams.get("workspace_id")===second
+    && url.searchParams.get("workpiece_id")===episode);
+  const lead=page.locator(".production-lead");
+  await expect(lead.getByRole("link",{name:"Inspect files · Team session"})).toBeVisible();
+  await lead.getByLabel("Other actions for Team session").click();
+  await expect(lead.getByRole("button",{name:/Record another take|Open existing edit|Review publishing readiness/})).toHaveCount(0);
+  await expect(lead.getByRole("button",{name:/Manage episode files/})).toBeVisible();
+  await reviewShot(page,"viewer-dashboard",".production-lead");
+});
+
+for(const width of [1360,390]) {
+  test("Tongs keeps bulk controls visible after scrolling through 173 episodes at "+width+"px",async ({page,baseURL})=>{
+    await page.setViewportSize({width,height:844});
+    const state=await fixture(page,baseURL!,"admin");
+    const rows=libraryEpisodes(173);
+    const archived=libraryEpisodes(1,true);
+    await page.route("**/workspaces/"+first+"/episodes*",route=>route.fulfill({json:{ok:true,data:{
+      episodes:new URL(route.request().url()).searchParams.has("include_archived")?[...rows,...archived]:rows,
+    }}}));
+    await page.goto("/app/tongs?mode=storage&workspace_id="+first);
+    const panel=page.locator(".episode-library");
+    const button=(name:string)=>panel.getByRole("button",{name,exact:true});
+    const entries=panel.locator(".library-row");
+    await expect(entries).toHaveCount(30);
+    await entries.first().getByRole("checkbox").check();
+    for(const expected of [60,90,120,150,173]){
+      await button("Show more episodes").click();
+      await expect(entries).toHaveCount(expected);
+    }
+    await entries.last().getByRole("checkbox").check();
+    await expect(entries.first().getByRole("checkbox")).toBeChecked();
+    await expect(entries.last()).toBeInViewport();
+    await expect(button("Archive selected")).toBeInViewport({ratio:0.95});
+    await expect(button("Clear selection")).toBeInViewport({ratio:0.95});
+    await expect(button("Archive selected")).toBeEnabled();
+    await expect(button("Delete selected")).toHaveCount(0);
+    await expect(panel).toContainText("2 selected");
+    await expect(panel).toContainText("16.0 KiB");
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await reviewShot(page,"bulk-scrolled-"+width);
+    await button("Archive selected").click();
+    const review=panel.locator(".library-review");
+    await expect(review.locator("li")).toHaveCount(2);
+    await expect(review).toContainText(rows[0].label);
+    await expect(review).toContainText(rows[172].label);
+    await expect(review).toContainText("Solo");
+    await reviewShot(page,"archive-review-"+width,".library-review");
+    await button("Cancel").click();
+    await button("Select all matching").click();
+    await expect(panel).toContainText("173 selected");
+    await button("Clear selection").click();
+    await expect(panel).toContainText("0 selected");
+    await expect(button("Archive selected")).toBeDisabled();
+    await button("Archived Episodes").click();
+    await expect(entries).toHaveCount(1);
+    await entries.first().getByRole("checkbox").check();
+    await expect(button("Restore to active")).toBeEnabled();
+    await expect(button("Delete selected")).toHaveCount(0);
+    await button("Clear selection").click();
+    await button("Active episodes").click();
+    await button(rows[1].label).click();
+    await expect(page).toHaveURL(url=>url.pathname==="/app" && url.searchParams.get("workspace_id")===first
+      && url.searchParams.get("workpiece_id")===rows[1].id);
+    await expect(page.locator(".production-lead h2")).toHaveText(rows[1].label);
+    expect(state.calls.some(path=>/\/(archive|restore|delete)$/.test(path))).toBe(false);
+  });
+}
+
+test("Hammer blocks an inconsistent editorial pointer and returns to the same Dashboard episode", async ({page,baseURL})=>{
+  const state=await fixture(page,baseURL!);
+  const revision="55555555-5555-4555-8555-555555555555";
+  const scope={workspace_id:first, workpiece_id:episode};
+  const media={media_id:"source",media_path:"recordings/source.wav"};
+  const digest="c".repeat(64);
+  const path="hammer/revisions/"+revision+"/editorial-authority.v1.json";
+  const writes:string[]=[];
+  let reads=0;
+  await page.route("**/workspaces/"+first+"/workpieces/"+episode+"/hammer/open-authority",route=>{
+    expect(route.request().postDataJSON().transcript_policy).toBe("reuse_only");
+    return route.fulfill({json:{ok:true,data:{
+      canonical_recording:{...scope,...media,id:episode,status:"sealed",media_signature:digest,media_bytes:1234},
+      revision:{...scope,id:revision,canonical_recording_id:episode,status:"active",
+        editorial_authority_path:path,editorial_authority_fingerprint:"a".repeat(64)},
+      preparation_attempt:{...scope,...media,id:second,canonical_recording_id:episode,
+        recording_revision_id:revision,media_hash:digest,state:"ready",transcript_policy:"reuse_only"},
+    }}});
+  });
+  await page.route("**/workpieces/"+episode+"/read-file*",route=>{
+    if(new URL(route.request().url()).searchParams.get("path")!==path)
+      return route.fulfill({status:404,json:{ok:false}});
+    reads++;
+    return route.fulfill({json:{ok:true,data:{},file_row:{path,workpiece_id:episode,hash_value:"b".repeat(64)}}});
+  });
+  await page.route("**/workspaces/"+first+"/workpieces/"+episode+"/hammer/canonical-transcript",route=>{
+    // Saved transcript discovery uses a POST with the exact read identity.
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({
+      canonical_recording_id:episode,recording_revision_id:revision,source_sha256:digest,
+    });
+    return route.fulfill({json:{ok:true,data:{outcome:"absent"}}});
+  });
+  page.on("request",req=>{
+    const url=new URL(req.url());
+    if(req.method()!=="GET" && url.pathname.includes("/workpieces/") && !/\/hammer\/(open-authority|canonical-transcript)$/.test(url.pathname))
+      writes.push(url.pathname);
+  });
+  await page.goto("/app/hammer/editor?workspace_id="+first+"&workpiece_id="+episode);
+  const panel=page.locator(".hammer-prep-shell__failure-card");
+  await expect(panel).toContainText("We couldn’t verify the saved edit.");
+  expect(reads).toBeGreaterThan(0);
+  await expect(panel.getByRole("button",{name:/retry/i})).toBeVisible();
+  const back=panel.getByRole("link",{name:"Return to episode",exact:true});
+  await expect(back).toBeVisible();
+  await reviewShot(page,"hammer-recovery",".hammer-prep-shell__failure-card");
+  await back.click();
+  await expect(page).toHaveURL(url=>url.pathname==="/app" && url.searchParams.get("workspace_id")===first
+    && url.searchParams.get("workpiece_id")===episode);
+  await expect(page.locator(".production-lead h2")).toHaveText("Harbor stories");
+  expect(writes).toEqual([]);
+  expect(state.calls.some(path=>path.includes("/canonical-recording/") || path.includes("/transcribe"))).toBe(false);
+});
+
+test("Tongs shows measured categories to a viewer without exposing implementation details or bulk actions", async ({page,baseURL})=>{
+  await fixture(page,baseURL!,"viewer");
+  const [item]=libraryEpisodes(1);
+  const id=item.id;
+  const categoryBytes={scripts:1024,recordings:32768,assets:2048,editing:4096,exports:8192,renders:8192,other:1024};
+  const bytes=Object.values(categoryBytes).reduce((n,v)=>n+v,0);
+  const inventory={...item.inventory,categoryBytes,bytes,assets:1,exports:1,renders:1,editing:1,other:1};
+  await page.route("**/workspaces/"+first+"/episodes*",route=>route.fulfill({json:{ok:true,data:{
+    episodes:[{...item,label:"Morning on the pier",inventory}],
+  }}}));
+  await page.route("**/rpc/read_my_storage_capacity*",route=>route.fulfill({json:{
+    term:"forge.storage-capacity.v1",base_bytes:1048576,addon_bytes:0,total_bytes:1048576,
+    used_bytes:524288,remaining_bytes:524288,usage_complete:true,delete_only:false,
+  }}));
+  await page.route("**/workpieces/"+id+"/storage*",route=>route.fulfill({json:{ok:true,data:{listing:{
+    source:{kind:"cloud_workpiece",bucket:"fixture-internal-bucket",workspace_id:first,workpiece_id:id,
+      prefix:null,root_path:"workpieces/"+id},
+    nodes:[{name:".keep",kind:"file",path:"workpieces/"+id+"/.keep",bytes:0},
+      {name:"editorial-authority.v1.json",kind:"file",path:"workpieces/"+id+"/hammer/editorial-authority.v1.json",bytes:4096},
+      {name:"Morning.wav",kind:"file",path:"workpieces/"+id+"/recordings/Morning.wav",bytes:32768}],
+  }}}}));
+  await page.goto("/app/tongs?mode=storage&workspace_id="+first+"&workpiece_id="+id);
+  const library=page.locator(".episode-library");
+  await expect(library).toContainText("512 KiB");
+  await expect(library.getByRole("checkbox")).toHaveCount(0);
+  await expect(library.getByRole("button",{name:/Archive selected|Restore to active|Delete selected/})).toHaveCount(0);
+  const panel=page.locator("#episode-inspection");
+  for (const text of ["Morning on the pier","Forge Cloud","Scripts and revisions","Editing projects","Rendered exports",
+    "1.0 KiB","32.0 KiB","4.0 KiB","16.0 KiB","56.0 KiB"])
+    await expect(panel).toContainText(text);
+  await panel.getByText("Preview files and recordings",{exact:true}).click();
+  await expect(panel.getByText("Morning.wav · 32.0 KiB",{exact:true})).toBeVisible();
+  const storage=page.locator(".tongs-storage");
+  for (const text of [id,first,"fixture-internal-bucket","workpieces/","editorial-authority.v1.json",".keep"])
+    await expect(storage).not.toContainText(text);
+  for(const width of [1360,390]){
+    await page.setViewportSize({width,height:844});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    if(width>1200) expect(await panel.evaluate(el=>el.clientWidth)).toBeGreaterThan(800);
+    await reviewShot(page,"storage-"+width,"#episode-inspection");
+  }
+  // Equivalent CSS viewports for a 1360 × 844 window. Browser chrome and
+  // raster scaling are not simulated by this layout check.
+  for(const percent of [80,125,200]){
+    const width=Math.floor(1360*100/percent);
+    await page.setViewportSize({width,height:Math.floor(844*100/percent)});
+    await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    const layout=await page.evaluate(()=>({
+      width:document.documentElement.scrollWidth,
+      beyond:[...document.querySelectorAll("body *")].filter(el=>el.getBoundingClientRect().right>innerWidth+1)
+        .slice(0,8).map(el=>[el.tagName,el.className,el.getBoundingClientRect().right]),
+    }));
+    expect(layout.width,JSON.stringify(layout)).toBeLessThanOrEqual(width+1);
+    expect(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    await expect(panel.getByText("Morning.wav · 32.0 KiB",{exact:true})).toBeVisible();
+    await reviewShot(page,"storage-reflow-"+percent,"#episode-inspection");
+  }
+});
+
+test("About the Forge identifies its release baseline and gives creators working support and legal links",async({page,baseURL})=>{
+  await fixture(page,baseURL!);
+  await page.goto("/app/about?workspace_id="+first);
+  const about=page.locator("main").filter({has:page.getByRole("heading",{name:"About the Forge"})}).last();
+  await expect(about).toContainText("Release baseline · v1.2.0 Fire Burning");
+  await expect(about).not.toContainText(/Version unavailable|0\.0\.0/);
+  await expect(about).toContainText("Black Anvil Studios");
+  await expect(about).toContainText("Joe Schramer");
+  for (const path of ["/terms","/privacy","/app/help","/app/iron-mine","mailto:support@podcastersforge.com"]) {
+    await expect(about.locator('a[href^="'+path+'"]')).toBeVisible();
+  }
+  const brand=about.getByRole("img",{name:/Forge/i});
+  await expect(brand).toBeVisible();
+  await expect.poll(()=>brand.evaluate(el=>el instanceof HTMLImageElement && el.complete && el.naturalWidth>0)).toBe(true);
+  for (const width of [1360,390]) {
+    await page.setViewportSize({width,height:844});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+    await reviewShot(page,"about-"+width,"main");
+  }
+});

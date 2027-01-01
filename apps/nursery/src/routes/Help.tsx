@@ -1,3 +1,5 @@
+import {releaseBaseline} from "../releaseBaseline";
+import "./AboutForge.css";
 import { Link, Navigate, useLocation, useOutletContext } from "react-router-dom";
 import { buildForgeRouteHref, parseForgeRouteContext } from "../lib/forge-route-context";
 import type { AppShellContext } from "./AppShell";
@@ -15,28 +17,30 @@ export function CalendarAlias() {
 }
 
 export function AboutForge() {
+  const baseline = import.meta.env.VITE_FORGE_BASELINE || releaseBaseline;
   return (
-    <section className="forge-directory">
+    <section className="forge-about">
       <h1>About the Forge</h1>
-      <div className="forge-directory-grid">
-        <article>
-          <h2>Podcasters Forge</h2>
-          <p>
-            Take a podcast from the first idea to a finished episode. Write, record, edit and prepare delivery
-            in one workspace, with the creator in control at every step.
-          </p>
-          <p>Founder · Joe Schramer</p>
-          <p>Development · Black Anvil Studios</p>
-          <p>Release baseline · {import.meta.env.VITE_FORGE_BASELINE || "Version unavailable"}</p>
-        </article>
-        <article>
-          <h2>Get in touch</h2>
+      <article>
+        <div className="forge-about-brand">
+          <span><img src="/forge-favicon.png" alt="Podcasters Forge" /></span>
+          <div><strong>Podcasters Forge</strong><small>Black Anvil Studios</small></div>
+        </div>
+        <h2>From a first idea to a finished <em>episode.</em></h2>
+        <p>Bring your script, teleprompter, recordings and edits together in one workspace. Work on your own or with a production team.</p>
+        <p className="forge-about-note">The Forge recommends. You decide what to write, which take to keep and when your episode is ready to share.</p>
+        <div className="forge-about-credits">
+          <strong>Founder · Joe Schramer</strong>
+          {baseline && baseline !== "Version unavailable" && <span>Release baseline · {baseline}</span>}
+        </div>
+        <nav aria-label="Forge support and legal">
           <Link to="/app/help">Help &amp; Support</Link>
+          <Link to="/app/iron-mine">Iron Mine community</Link>
           <a href="mailto:support@podcastersforge.com">support@podcastersforge.com</a>
           <a href="/privacy">Privacy policy</a>
           <a href="/terms">Terms of service</a>
-        </article>
-      </div>
+        </nav>
+      </article>
     </section>
   );
 }

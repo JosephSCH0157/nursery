@@ -11,6 +11,16 @@ if (process.env.FORGE_SKIP_GEN_NAV === "1") {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// The standalone development launcher can serve source without Vite's define map.
+const baseline = fs.readFileSync(path.join(__dirname, "../../../AGENTS.md"), "utf8")
+  .match(/Release baseline: \*\*Forge ([^*]+)/)?.[1];
+if (!baseline) throw Error("Missing Forge release baseline in AGENTS.md");
+const target = path.join(__dirname, "../src/releaseBaseline.ts");
+const output = "// Generated from AGENTS.md by generate-forge-nav.ts\nexport const releaseBaseline = " + JSON.stringify(baseline) + ";\n";
+if (!fs.existsSync(target) || fs.readFileSync(target, "utf8").replaceAll("\r\n","\n") !== output) {
+  fs.writeFileSync(target, output);
+}
+
 const outPath = path.join(__dirname, "..", "public", "forge-nav.json");
 
 // Keep the timestamp of the last navigation-content change. Rebuilding an

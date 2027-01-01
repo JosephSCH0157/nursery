@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { stage } from "./episodeNavigation";
 import { Link } from "react-router-dom";
-import { selectedSource, savedSource, loadLibrary, type LibraryRow } from "./episodeInventory";
+import { combinedUsage, loadLibrary, type LibraryRow } from "./episodeInventory";
 import { resolveCanonicalSupabaseAccessToken, supabase, tongsSupabase } from "../lib/supabase";
 import { tongsApiRequest } from "../lib/tongs-api";
 import { parseStorageCapacity, formatStorageBytes as size, type StorageCapacity } from "./storageCapacity";
@@ -16,16 +17,6 @@ type Action = "archive" | "restore" | "delete";
 const name = (row: LibraryRow) => row.label?.trim() || "Untitled episode";
 const date = (value: string) =>
   Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString() : "Date unavailable";
-const stage = (row: LibraryRow) =>
-  row.recording_decision_status === "completed_pending"
-    ? "Decision pending"
-    : selectedSource(row)
-      ? "Recording selected"
-      : savedSource(row)
-        ? "Take saved"
-        : row.recording_decision_status === "discarded"
-          ? "Take discarded"
-          : "Episode saved";
 
 function StorageSummary({ rows, workspace }: { rows: LibraryRow[]; workspace: string }) {
   const [capacity, setCapacity] = useState<StorageCapacity | null | undefined>();
@@ -50,7 +41,7 @@ function StorageSummary({ rows, workspace }: { rows: LibraryRow[]; workspace: st
     };
   }, [rows]);
   const known = rows.filter((row) => row.inventory?.bytes != null);
-  const bytes = known.reduce((n, row) => n + (row.inventory?.bytes ?? 0), 0);
+  const {bytes} = combinedUsage(rows);
   return (
     <div className="library-capacity">
       <div>
@@ -105,6 +96,9 @@ export function EpisodeLibrary({
   workspace,
   title,
   editable,
+  canDelete,
+  focusArchive,
+  openTitle,
   user,
   selected,
   inspect,
@@ -114,6 +108,9 @@ export function EpisodeLibrary({
   workspace: string;
   title: string;
   editable: boolean;
+  canDelete: boolean;
+  focusArchive: boolean;
+  openTitle: (row:LibraryRow)=>void;
   user: string;
   selected: string | null;
   inspect: (id: string | null) => void;
@@ -160,9 +157,44 @@ export function EpisodeLibrary({
         ),
     [rows, filter, archived, sort, status],
   );
+  const focusRow = useRef<HTMLDivElement>(null);
+  const reviewPanel = useRef<HTMLElement>(null);
+  const request = focusArchive ? selected : null;
+  const lastRequest = useRef<string|null>(null);
+  useEffect(() => {
+    if (!request) {lastRequest.current=null;return;}
+    if (lastRequest.current===request || busy || action) return;
+
+    // Wait for React to commit the requested row before moving keyboard focus.
+    // The route can arrive before page two or the archive tab is rendered.
+    const index = shown.findIndex(row=>row.id===request);
+    if (!archived || filter || status || index<0) {
+      setFilter("");
+      setStatus("");
+      setArchived(true);
+      return;
+    }
+    if (index>=limit) {
+      setLimit(Math.ceil((index+1)/30)*30);
+      return;
+    }
+    const row=focusRow.current;
+    if (!row) return;
+    const frame=requestAnimationFrame(()=>{
+      if (!row.isConnected || row!==focusRow.current) return;
+      row.focus({preventScroll:true});
+      row.scrollIntoView({block:"center"});
+      if (document.activeElement===row) lastRequest.current=request;
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[request,busy,action,archived,filter,status,limit,shown]);
+  useEffect(()=>{
+    if(action) reviewPanel.current?.focus();
+  },[action]);
   const [snapshot, setSnapshot] = useState<LibraryRow[]>([]);
   const targets = action ? snapshot : shown.filter((row) => checked.includes(row.id));
   function review(next: Action) {
+    if (next==="delete" && !canDelete) return;
     setSnapshot(targets);
     setAction(next);
     setReport([]);
@@ -174,7 +206,8 @@ export function EpisodeLibrary({
     setConfirm("");
     setLimit(30);
   }
-  const estimate = targets.every((r) => r.inventory?.bytes != null)
+  const usage = combinedUsage(targets);
+  const estimate = targets.every((r) => r.inventory?.bytes != null && !r.inventory.shared?.length)
     ? targets.reduce(
         (n, r) =>
           n +
@@ -192,7 +225,7 @@ export function EpisodeLibrary({
       !action ||
       !targets.length ||
       lock.current ||
-      (action === "delete" && (!archived || confirm !== "DELETE"))
+      (action === "delete" && (!canDelete || !archived || confirm !== "DELETE"))
     )
       return;
     lock.current = true;
@@ -352,27 +385,31 @@ export function EpisodeLibrary({
             </select>
           </label>
         </div>
-        <p>
+      </fieldset>
+      <div className={"library-selection" + (targets.length && !action ? " library-selection--active" : "")}>
+        <div aria-live="polite">
           {shown.length} {shown.length === 1 ? "episode" : "episodes"} · {targets.length} selected
-        </p>
-        {editable && !!shown.length && (
+          {!!targets.length && <strong> · {size(usage.bytes)}{usage.unknown ? " known · "+usage.unknown+" sizes unknown" : ""}</strong>}
+        </div>
+        {editable && !action && !!shown.length && (
           <div className="library-tools">
-            <button onClick={() => setChecked(targets.length === shown.length ? [] : shown.map((r) => r.id))}>
-              {targets.length === shown.length ? "Clear selection" : "Select all matching"}
-            </button>
-            <button disabled={!targets.length} onClick={() => review(archived ? "restore" : "archive")}>
+            {targets.length !== shown.length && <button onClick={() => setChecked(shown.map(r=>r.id))}>Select all matching</button>}
+            {!!targets.length && <button onClick={() => setChecked([])}>Clear selection</button>}
+            <button className="library-primary" disabled={!targets.length} onClick={() => review(archived ? "restore" : "archive")}>
               {archived ? "Restore to active" : "Archive selected"}
             </button>
-            {archived && (
+            {archived && canDelete && (
               <button disabled={!targets.length} onClick={() => review("delete")}>
                 Delete selected
               </button>
             )}
           </div>
         )}
-      </fieldset>
+        {editable && !archived && <small>Archive first, then open Archived Episodes to review permanent deletion.</small>}
+        {editable && archived && !canDelete && <small>Only workspace owners and editors can permanently delete episodes.</small>}
+      </div>
       {action && (
-        <section className="library-review" aria-label="Review selected episodes">
+        <section ref={reviewPanel} tabIndex={-1} className="library-review" aria-label="Review selected episodes">
           <h4>
             {action === "delete" ? "Permanently delete" : action === "archive" ? "Archive" : "Restore"} ·{" "}
             {title} · {targets.length} {targets.length === 1 ? "episode" : "episodes"}
@@ -407,6 +444,7 @@ export function EpisodeLibrary({
                 {estimate == null ? "unavailable" : size(estimate)}. Actual space depends on retention and
                 completed cleanup.
               </p>
+              <p>{mode==="delete_keep_reusable_media" ? "Reusable media stays in the workspace." : mode==="delete_keep_performance" ? "Published performance history stays where available." : "All eligible content and history will be removed."}</p>
               <label>
                 Type DELETE to confirm{" "}
                 <input disabled={busy} value={confirm} onChange={(e) => setConfirm(e.target.value)} />
@@ -440,7 +478,7 @@ export function EpisodeLibrary({
       </div>
       {!shown.length && <p>No matching episodes.</p>}
       {shown.slice(0, limit).map((row) => (
-        <div className="library-row" key={row.id}>
+        <div className="library-row" key={row.id} ref={row.id===request?focusRow:null} tabIndex={-1}>
           {editable && (
             <input
               type="checkbox"
@@ -453,26 +491,11 @@ export function EpisodeLibrary({
             />
           )}
           <div>
-            <strong>{name(row)}</strong> · {stage(row)}
+            <button className="episode-title" disabled={busy || !!action} onClick={() => openTitle(row)}>{name(row)}</button> · {stage(row)}
             <small>
               Created {date(row.created_at)} · Updated {date(row.updated_at)}
             </small>
-            <small>
-              {row.inventory
-                ? row.inventory.recordings +
-                  " recording files · " +
-                  row.inventory.assets +
-                  " assets · " +
-                  row.inventory.scripts +
-                  " script files · " +
-                  row.inventory.renders +
-                  " renders · " +
-                  row.inventory.exports +
-                  " exports · " +
-                  row.inventory.other +
-                  " other"
-                : "File breakdown unavailable"}
-            </small>
+
           </div>
           <strong>{row.inventory?.bytes == null ? "Size unknown" : size(row.inventory.bytes)}</strong>
           <button

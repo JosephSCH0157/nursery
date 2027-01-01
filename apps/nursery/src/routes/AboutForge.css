@@ -1,0 +1,13 @@
+.forge-about { max-width: 1080px; margin: 0 auto; padding: clamp(4px,2vw,28px); overflow-wrap:anywhere; color:#f7f2e7 }
+.forge-about article { padding:clamp(18px,4vw,44px); background:radial-gradient(ellipse at 92% 45%,#43291e,transparent 62%),#14171a; border:1px solid #424448; border-radius:16px }
+.forge-about-brand,.forge-about-credits,.forge-about nav { display:flex; gap:16px; align-items:center; flex-wrap:wrap }
+.forge-about-brand span { height:78px; width:78px; border-radius:50%; overflow:hidden }
+.forge-about-brand img { max-width:none; width:163px; height:auto; transform:translate(-18px,-15px) }
+.forge-about-brand small { display:block; color:#ffb271; font:bold 13px/1.6 ui-monospace,monospace; letter-spacing:.08em; text-transform:uppercase }
+.forge-about article h2 { color:inherit; font:500 clamp(36px,5.2vw,64px)/1.06 Georgia,serif; letter-spacing:-.045em; max-width:18ch; margin:22px 0 15px }
+.forge-about em,.forge-about a { color:#ffb271; text-underline-offset:.22em }
+.forge-about p { max-width:59ch; color:#d2d5d7; line-height:1.6 }
+.forge-about-note { padding:12px 16px; background:#22272b; border-left:3px solid #ffb271 }
+.forge-about-credits { justify-content:space-between; padding:18px 0; border-bottom:1px solid #424448; margin-bottom:18px }
+.forge-about nav { gap:12px 22px }
+.forge-about a:focus-visible { outline:3px solid #f9cd78; outline-offset:4px }

@@ -8,6 +8,7 @@
 
 .appshell-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding: 10px 16px;
@@ -17,6 +18,8 @@
 
 .appshell-header-left {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: 12px;
 }
@@ -63,6 +66,7 @@
 }
 
 .appshell-workspace-select {
+  max-width: min(36vw, 360px);
   padding: 6px 8px;
   font-size: 12px;
   min-width: 220px;
@@ -98,6 +102,8 @@
 
 .appshell-user-controls {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 10px;
 }

@@ -7,6 +7,7 @@ import {
 import type { HammerPrepFailureKind } from "./hammerSessionStabilization";
 
 export function HammerPrepFailurePanel(props: {
+  episode?: { workspaceId: string; workpieceId: string } | null;
   failureKind: HammerPrepFailureKind;
   failureCode: string | null;
   error: string | null;
@@ -20,6 +21,22 @@ export function HammerPrepFailurePanel(props: {
   onCancel: () => void;
   onRequestAiSettings?: () => void;
 }) {
+  const fingerprintConflict = props.failureCode === "hammer_editorial_fingerprint_mismatch";
+  const target = props.episode && new URLSearchParams({
+    workspace_id: props.episode.workspaceId,
+    workpiece_id: props.episode.workpieceId,
+  });
+  if (props.failureKind === "session_open_failed" && fingerprintConflict) return (
+    <section className="hammer-prep-shell__failure"><div className="hammer-prep-shell__failure-card">
+      <h2>We couldn’t verify the saved edit.</h2>
+      <p>Hammer stopped before loading the edit. Your saved work and recording remain unchanged.</p>
+      <p>Return to the episode and use Other actions to review your script, record another take or review retained takes when available.</p>
+      <div className="hammer-prep-shell__handoff-actions">
+        {target && <a className="hammer-prep-shell__button" href={"/app?" + target}>Return to episode</a>}
+        <button type="button" className="hammer-prep-shell__button" onClick={props.onRetrySession}>Retry session open</button>
+      </div>
+    </div></section>
+  );
   if (props.failureKind === "session_open_failed") return (
     <section className="hammer-prep-shell__failure"><div className="hammer-prep-shell__failure-card">
       <h2>Hammer session open stopped.</h2>

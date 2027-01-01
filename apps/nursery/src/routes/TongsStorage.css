@@ -1,6 +1,6 @@
 .tongs-storage {
   padding: 8px;
-  max-width: 1240px;
+  width:100%; min-width:0; box-sizing:border-box; grid-template-columns:minmax(0,1fr);
   display: grid;
   gap: 14px;
 }
@@ -621,3 +621,19 @@
 #episode-inspection {scroll-margin-top:6rem}
 /* A transient tip must never obscure the names or retention consequences. */
 body:has(.library-review) .henry-observation { display:none }
+
+.tongs-page:has(.tongs-storage) {grid-template-columns:minmax(0,1fr);width:100%;min-width:0}
+.tongs-storage__panel,.tongs-storage__title-wrap,.tongs-storage__header-actions {min-width:0;overflow-wrap:anywhere}
+.episode-library {grid-template-columns:minmax(0,1fr)}
+.library-selection {display:grid;gap:8px;border-radius:12px;padding:12px;background:#1e2733;border:1px solid #546272}
+.library-selection--active {position:sticky;top:8px;z-index:5;box-shadow:0 5px 12px #0005;align-self:start}
+.library-selection .library-tools {gap:8px}
+.episode-library button.library-primary:enabled {background:#ffbd79;color:#23170c;font-weight:700}
+.episode-library button.episode-title {background:none;border:none;color:#ffca8d;text-align:left;padding:0;min-height:32px;font-weight:700;overflow-wrap:anywhere}
+.episode-library .library-row:focus,.library-review:focus {outline:2px solid #ffbd79;outline-offset:3px}
+.library-row {scroll-margin-block:12rem 4rem}
+.library-review {scroll-margin-top:5rem}
+.episode-usage {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px}
+.episode-usage div {display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#ffffff09;padding:12px;border-radius:8px}
+.episode-usage dd {margin:0;font-weight:700}
+@media(max-width:600px){.library-selection--active small{display:none}.library-selection .library-tools button{font-size:14px;padding:6px}.library-selection{padding:8px}.tongs-storage{padding:0}.tongs-storage__panel{padding:10px}.library-row{gap:6px}.library-row>div{flex:1 1 65%}}

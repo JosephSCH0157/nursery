@@ -27,3 +27,5 @@
 .other-productions{padding:8px 22px}
 .other-productions details{border-top:1px solid #35455a;padding:6px 0}
 @media(max-width:780px){.production-columns{display:block}.production-actions a{padding:10px;font-size:.87rem}.production-dashboard article{padding:16px}.production-dashboard header{margin-bottom:16px}.production-dashboard li{align-items:flex-start}}
+
+.production-dashboard button.production-title{color:inherit;font-weight:700;padding:0;overflow-wrap:anywhere}
