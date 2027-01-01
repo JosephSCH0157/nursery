@@ -34,7 +34,7 @@ COPY package.json ./
 COPY server.mjs ./
 COPY media-probe.mjs ./
 COPY media-input.mjs media-command.mjs ./
-COPY hammer-file.mjs hammer-transfer.mjs ./
+COPY hammer-file.mjs hammer-transfer.mjs hammer-picture.mjs ./
 COPY runtime-contract.json ./
 COPY --from=ffmpeg-build /out/bin/ffmpeg /out/bin/ffprobe /usr/bin/
 COPY --from=ffmpeg-build /out/share/forge-ffmpeg/ /usr/share/doc/forge-ffmpeg/

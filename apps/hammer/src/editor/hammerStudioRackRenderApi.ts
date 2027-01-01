@@ -135,6 +135,9 @@ export async function requestHammerStudioRackRender(
   request: HammerStudioRackRenderRequest,
   signal?: AbortSignal,
 ): Promise<HammerStudioRackRenderResponse> {
+  let poll:string|undefined;
+  const deadline=Date.now()+1800000;
+  for(;;){
   const headers = new Headers({ "content-type": "application/json" });
   if (typeof window !== "undefined") {
     const auth = await import("../prep/hammerPrepApi");
@@ -148,9 +151,17 @@ export async function requestHammerStudioRackRender(
     method: "POST",
     signal,
     headers,
-    body: JSON.stringify(request),
+    body: JSON.stringify(poll?{...request,transfer_poll:poll}:request),
   });
   const payload = await response.json().catch(() => null);
+  if(response.status===202){
+    if(request.render_purpose!=="final" || !/^[0-9a-f]{64}$/.test(payload?.operation)||
+      (poll && poll!==payload.operation) || Date.now()>=deadline)throw Error("Audio preparation did not finish.");
+    poll=payload.operation;
+    await new Promise(resolve=>setTimeout(resolve,5000));
+    signal?.throwIfAborted();
+    continue;
+  }
   if (!response.ok) {
     throw new Error(readErrorMessage(payload));
   }
@@ -159,4 +170,5 @@ export async function requestHammerStudioRackRender(
     throw new Error("Hammer Studio Rack render returned an invalid response.");
   }
   return normalized;
+  }
 }

@@ -216,18 +216,50 @@ export async function importRecordingFile(args: {
   workpieceId: string;
   file: File;
   fetcher?: TongsFetcher;
+  signal?: AbortSignal;
+  progress?: (bytes:number)=>void;
 }): Promise<{ importId: string | null; storagePath: string | null; duplicate: boolean }> {
-  const stream = import.meta.env?.VITE_FORGE_HAMMER_STREAM_IMPORT === "1";
+  const resumable=import.meta.env?.VITE_FORGE_HAMMER_STREAM_IMPORT==="resumable";
+  const stream = resumable || import.meta.env?.VITE_FORGE_HAMMER_STREAM_IMPORT === "1";
   const bytes = stream && args.file.size > 3 * 1024 ** 2 ? null : new Uint8Array(await args.file.arrayBuffer());
   const contentType = readString(args.file.type)?.toLowerCase() || "application/octet-stream";
   const hash = bytes ? await sha256Hex(bytes) :
-    await (await import("../media/verifyLocalMedia")).hashLocalMediaInWorker(args.file, new AbortController().signal, () => {});
+    await (await import("../media/verifyLocalMedia")).hashLocalMediaInWorker(args.file, args.signal??new AbortController().signal, () => {});
   const operationId = operationIdFromImport(args.workpieceId, hash);
   const fields = {operation_id:operationId,original_filename:args.file.name||"upload.bin",media_hash:hash,
     media_bytes:bytes?.byteLength??args.file.size,media_content_type:contentType,hammer_version:HAMMER_RUNTIME_WRITTEN_BY.tool_version,
     provenance:{schema:"hammer.recording-import.v1",source:"hammer.intake",deliberate_attach:true}};
-  const response = await (args.fetcher ?? tongsFetch)(
-    `/tongs/workspaces/${encodeURIComponent(args.workspaceId)}/workpieces/${encodeURIComponent(args.workpieceId)}/hammer/recording-import`,
+  const endpoint=`/tongs/workspaces/${encodeURIComponent(args.workspaceId)}/workpieces/${encodeURIComponent(args.workpieceId)}/hammer/recording-import`;
+  const send=args.fetcher??tongsFetch;
+  if(resumable && !bytes){
+    const metadata=encodeURIComponent(JSON.stringify(fields));
+    let offset=-1;
+    const size=6*1024**2;
+    for(;;){
+      args.signal?.throwIfAborted();
+      const part=offset===-1?new Blob([]):args.file.slice(offset,offset+size);
+      const digest=await sha256Hex(new Uint8Array(await part.arrayBuffer()));
+      const response=await send(endpoint,{method:"POST",body:part,timeoutMs:120_000,signal:args.signal,redirect:"error",
+        headers:{"content-type":"application/octet-stream","x-forge-recording":metadata,
+          "x-forge-offset":String(offset),"x-forge-part-sha256":digest}});
+      const payload=await response.json().catch(()=>null);
+      if(!response.ok)throw Error(extractTongsErrorMessage(payload)??"Upload paused. Select the same recording to resume.");
+      const data=readJsonRecord(readJsonRecord(payload)?.data);
+      if(data?.outcome!=="transferring"){
+        const item=readJsonRecord(data?.import);
+        if(!item?.id||item.state!=="committed"||item.verified_media_hash!==hash||Number(item.verified_media_bytes)!==args.file.size)
+          throw Error("Recording verification incomplete.");
+        args.progress?.(args.file.size);
+        return {importId:readString(item.id),storagePath:readString(item.media_path),duplicate:data?.outcome==="duplicate"};
+      }
+      const next=Number(data.offset);
+      if(!Number.isSafeInteger(next)||next<=offset||next>=args.file.size)throw Error("Recording transfer paused.");
+      args.progress?.(next);
+      offset=next;
+    }
+  }
+  const response = await send(
+    endpoint,
     {method:"POST",timeoutMs:120_000,...(bytes ? {json:{...fields,bytes_base64:encodeBase64(bytes)}} :
       {headers:{"content-type":"application/octet-stream","x-forge-recording":encodeURIComponent(JSON.stringify(fields))},
         body:args.file,redirect:"error" as const})},

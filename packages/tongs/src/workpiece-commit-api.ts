@@ -1,3 +1,4 @@
+import {transferClient,uploadImportPart} from "./server/hammer-resume.js";
 import {proxyConfigured,proxyResponse} from "./server/hammer-proxy.js";
 import {stageRecording,verifyRecordingStream} from "./server/hammer-stream.js";
 import {withMediaAdmission,type MediaAdmissionClient,type NativeMediaContext} from "./server/media-admission.js";
@@ -2356,7 +2357,7 @@ export type AnvilTakeDecisionV2Request = {
 };
 
 export type HammerRecordingImportRequest = {
-  transfer?: {stream: ReadableStream<Uint8Array>;signal: AbortSignal};
+  transfer?: {stream: ReadableStream<Uint8Array>;signal: AbortSignal;part?:{position:number;digest:string}};
   workspace_id: string;
   operation_id: string;
   original_filename: string;
@@ -9665,6 +9666,7 @@ export class TongsCommitService {
     | ((accessToken: string) => SupabaseClient<Database>)
     | null;
 
+  readonly #uploadService?:ReturnType<typeof transferClient>;
   readonly fileStorage: (signal: AbortSignal) => SupabaseClient<Database>["storage"];
 
   constructor(
@@ -9692,8 +9694,10 @@ export class TongsCommitService {
     ownerUnifiedVisualPlanPreflight: OwnerUnifiedVisualPlanPreflight | null = null,
     fileStorage: (signal: AbortSignal) => SupabaseClient<Database>["storage"] =
       () => { throw new Error("Bounded Storage client unavailable."); },
+    uploadService?:ReturnType<typeof transferClient>,
   ) {
     this.fileStorage = fileStorage;
+    this.#uploadService = uploadService;
     this.supabase = supabase;
     this.cleanupReviewGenerator = cleanupReviewGenerator;
     this.referenceVisualReadinessEvaluator = referenceVisualReadinessEvaluator;
@@ -18189,7 +18193,10 @@ export class TongsCommitService {
     const cradle = await this.getCradleOrThrow(workpieceId);
     if (cradle.workspace_id !== input.workspace_id) throw new HttpError(404,"workpiece_not_found","Recording workspace mismatch.");
     await this.assertWorkspaceRoleFromAccessToken(input.workspace_id,"editor",token);
-    if(input.transfer){
+    if(input.transfer?.part){
+      if(!this.#uploadService || this.bucket!=="forge-workpieces")throw new HttpError(503,"transfer_unavailable","Resumable upload unavailable.");
+      input.transfer.signal.throwIfAborted();
+    }else if(input.transfer){
       const capacity=Number(process.env.FORGE_HAMMER_IMPORT_SCRATCH_BYTES);
       if(!Number.isSafeInteger(capacity) || capacity<=0)
         throw new HttpError(503,"recording_transfer_unavailable","Recording transfer is unavailable.");
@@ -18324,6 +18331,30 @@ export class TongsCommitService {
       if (!bytes && input.transfer) {
         const signal = AbortSignal.any([input.transfer.signal,AbortSignal.timeout(120_000)]);
         const bucket = this.fileStorage(signal).from(this.bucket);
+        const verifyStored=async()=>{
+          const signed=await bucket.createSignedUrl(storageKey,60);
+          if(signed.error || !signed.data?.signedUrl)return false;
+          const ok=await verifyRecordingStream(await fetch(signed.data.signedUrl,{
+            signal,redirect:"error",credentials:"omit",
+          }),size,actualHash,contentType);
+          await this.authorizeWorkpieceRole(workpieceId,"editor",token);
+          signal.throwIfAborted();
+          return ok;
+        };
+        if(input.transfer.part && reservationOutcome!=="duplicate"){
+          const db=this.supabase.schema("tongs") as unknown as {
+            rpc:(name:string,args:Record<string,unknown>)=>Promise<{data:{handle:string|null;offset:number};error:unknown}>
+          };
+          const offset=await uploadImportPart(this.#uploadService!,{
+            id:importId,actor:actor.userId,workspace:input.workspace_id,episode:workpieceId,key:storageKey,
+            bytes:size,hash:actualHash,mime:contentType,fingerprint:requestFingerprint,
+          },{...input.transfer.part,stream:input.transfer.stream},async args=>{
+            const result=await db.rpc("hammer_import_part",args);
+            if(result.error || !result.data)throw Error("Transfer denied.");
+            return result.data;
+          },verifyStored,signal).catch(()=>{throw new HttpError(409,"transfer_unconfirmed","Upload paused. Check available space and reselect the same file to resume.");});
+          if(offset<size)return {outcome:"transferring",offset};
+        }else{
         if(reservationOutcome!=="duplicate") {
           await stageRecording(input.transfer.stream,size,actualHash,contentType,signal,async file=>{
             await this.authorizeWorkpieceRole(workpieceId,"editor",token);
@@ -18334,14 +18365,8 @@ export class TongsCommitService {
               throw new HttpError(409,"hammer_import_upload_failed","Could not store the recording. Check available storage.");
           });
         } else await input.transfer.stream.cancel();
-        const signed = await bucket.createSignedUrl(storageKey, 60);
-        if (signed.error || !signed.data?.signedUrl ||
-            !await verifyRecordingStream(await fetch(signed.data.signedUrl, {
-              signal, redirect: "error", credentials: "omit",
-            }), size, actualHash, contentType))
-          throw new HttpError(409, "hammer_import_verification_failed", "Recording upload did not match the original.");
-        await this.authorizeWorkpieceRole(workpieceId, "editor", token);
-        signal.throwIfAborted();
+        if(!await verifyStored())throw new HttpError(409,"hammer_import_verification_failed","Recording upload did not match the original.");
+        }
       } else if (!bytes) {
         throw new HttpError(400,"hammer_import_missing","Missing recording.");
       } else {
@@ -18384,6 +18409,14 @@ export class TongsCommitService {
           "hammer_recording_import_readback_failed",
           "Imported media could not be verified after upload.",
         );
+      }
+      if((process.env.FORGE_HAMMER_RESUMABLE==="1" || process.env.FORGE_HAMMER_IMPORT_ATTEST==="1") && !input.transfer?.part && reservationOutcome!=="duplicate"){
+        const db=this.supabase.schema("tongs") as unknown as {
+          rpc:(name:string,args:Record<string,unknown>)=>Promise<{error:unknown}>
+        };
+        const proof=await db.rpc("hammer_import_part",{p_id:importId,p_actor:actor.userId,p_fingerprint:requestFingerprint,
+          p_lease:input.operation_id,p_action:"attest",p_position:size,p_handle:null});
+        if(proof.error)throw new HttpError(409,"proof_missing","Recording verification incomplete.");
       }
       const finalized = await rpcClient.rpc(
         "finalize_hammer_recording_import",
@@ -18495,6 +18528,7 @@ export class TongsCommitService {
         manifest_projection: projection,
       };
     } catch (error) {
+      if(input.transfer?.part)throw error; // Keep ambiguous outcomes resumable.
       await rpcClient.rpc("mark_hammer_recording_import_failure", {
         p_import_id: importId,
         p_stage: error instanceof HttpError ? error.code : "upload_or_verify",
@@ -37679,6 +37713,7 @@ export function createTongsCommitService(
       global:{fetch:(target,init)=>fetch(target,{...init,redirect:"error",
         signal:init?.signal ? AbortSignal.any([signal,init.signal]) : signal})},
     }).storage,
+    process.env.FORGE_HAMMER_RESUMABLE==="1" ? transferClient(url,key) : undefined,
   );
 }
 
@@ -41232,7 +41267,13 @@ export function createTongsCommitApiHandlerWithService(
         );
         const userAccessToken = requireUserAccessTokenHeader(request);
         const metadata=request.headers.get("x-forge-recording");
-        const transfer=metadata && request.body ? {stream:request.body,signal:request.signal} : undefined;
+        const offset=request.headers.get("x-forge-offset");
+        if(offset!==null && (!metadata || !/^(?:-1|0|[1-9]\d{0,14})$/.test(offset)))
+          throw new HttpError(400,"invalid_transfer","Invalid transfer.");
+        const transfer=metadata && (request.body || offset==="-1") ? {
+          stream:request.body??new Blob([]).stream(),signal:request.signal,
+          ...(offset===null?{}:{part:{position:Number(offset),digest:request.headers.get("x-forge-part-sha256")??""}}),
+        } : undefined;
         if(metadata && (!transfer || metadata.length>8192 || request.headers.get("content-type")!=="application/octet-stream"))
           throw new HttpError(400,"invalid_recording_header","Invalid recording upload.");
         let body:Record<string,unknown>;

@@ -31,11 +31,13 @@ export async function computeReferencedAudio(metadata:unknown,files:{head:Buffer
   const request=normalizeStudioRackRenderRequest(metadata);
   if(!request || request.render_purpose!=="final" || request.monitor_only)throw Error("Expected a final.");
   const enabled=request.dsp_plan.operations.filter(op=>op.enabled);
-  const memoryPass=enabled.some(op=>op.parameters.static_gain || op.parameters.selective);
-  if(!memoryPass){
-    const passes=enabled.some(op=>op.id==="loudness_normalization" || op.id==="output_limiter") ? 2 : 1;
-    native.waves={dir,signal,limit:Math.min(1024**3,Math.floor((available-1024**2)/passes)),outputs:new Map()};
-  }
+  // Units of one complete PCM16 pass. A float uses two. At most two
+  // passes coexist, or one float input, one control track and one final.
+  const gain=enabled.some(op=>op.parameters.static_gain);
+  const selective=enabled.some(op=>op.parameters.selective);
+  const passes= gain && selective ? 4 : gain || selective ? 3 :
+    enabled.some(op=>op.id==="loudness_normalization"||op.id==="output_limiter") ? 2 : 1;
+  native.waves={dir,signal,limit:Math.min(1024**3,Math.floor((available-1024**2)/passes)),outputs:new Map()};
   let output:Buffer|undefined;
   const result=await handleHammerStudioRackRenderRequest(metadata,{
     origin:"",authorization:null,userAuthorization:null,native,

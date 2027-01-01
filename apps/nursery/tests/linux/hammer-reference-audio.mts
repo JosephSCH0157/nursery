@@ -12,7 +12,10 @@ import {randomUUID} from "node:crypto";
 // No production data. Only Storage and the registrar RPC responses are simulated.
 const entry="/app/server.mjs";
 const token="file-worker-disposable-token".repeat(2);
-const episode=randomUUID();
+const episode=randomUUID(),workspace=randomUUID(),revision=randomUUID();
+const asyncLane=process.argv[4]==="poll";
+const route=asyncLane?"/render/hammer-transfer":"/render/studio-rack";
+if(asyncLane)process.env.FORGE_HAMMER_ASYNC_AUDIO="1";
 const origin="https://storage.invalid";
 const minutes=Number(process.argv[2]);
 const camera=[15,30,60].includes(minutes);
@@ -47,26 +50,36 @@ globalThis.fetch=async(target,opts)=>{
 const {server}=await import(entry);
 await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
 const transport:typeof fetch=async(target,init)=>{
- assert.equal(String(target),"https://file.invalid/render/studio-rack");
+ assert.equal(String(target),"https://file.invalid"+route);
  assert.equal(new Headers(init?.headers).has("x-forge-user-authorization"),false);
  assert.ok(String(init?.body).length<524288);
- return http("http://127.0.0.1:"+server.address().port+"/render/studio-rack",init);
+ return http("http://127.0.0.1:"+server.address().port+route,init);
 };
 const hash=(value:string|Buffer)=>createHash("sha256").update(value).digest("hex");
 const rack = createDefaultHammerStudioRackState();
 rack.is_enabled = true;
 if(!long&&!camera)rack.voice_polish = applyHammerVoicePolishPreset(rack.voice_polish!, "warm_full");
+const advanced=process.argv[3];
+if(advanced){
+  assert.ok(["gain","combined","selective"].includes(advanced));
+  rack.voice_polish=applyHammerVoicePolishPreset(rack.voice_polish!,advanced==="gain"?"warm_full":advanced==="combined"?"clean_bright":"podcast_voice_balanced");
+  rack.voice_polish.advanced.de_esser_strength=advanced==="selective"?"high":"medium";
+}
 const dsp = buildHammerAudioDspPlan(rack);
+if(advanced){
+  assert.equal(dsp.operations.some(op=>op.enabled&&op.parameters.static_gain===true),advanced!=="selective");
+  assert.equal(dsp.operations.some(op=>op.enabled&&op.parameters.selective===true),advanced!=="gain");
+}
 const plan = hash("plan");
-const identity = buildHammerAudioRenderIdentity({ sourceIdentity: "recording", timelineIdentity: plan, historyHead: "head", dspFingerprint: dsp.dspFingerprint });
+const identity = buildHammerAudioRenderIdentity({ sourceIdentity: revision, timelineIdentity: plan, historyHead: "head", dspFingerprint: dsp.dspFingerprint });
 const body = {
-  workspace_id: "workspace", workpiece_id: episode, media_kind: "audio", requested_backend: "ffmpeg",
+  workspace_id: workspace, workpiece_id: episode, media_kind: "audio", requested_backend: "ffmpeg",
   timeline_segments: [{segment_id: "segment", start_sec:startSec, end_sec:endSec}], rack_state: rack, dsp_plan: dsp, render_identity: identity,
   source_sha256: source.sha256, canonical_workpiece_path: path, monitor_only: true,
 };
 const id = { render_job_id: "hammer-audio:" + plan, composition_fingerprint: hash("composition"), render_plan_fingerprint: plan };
 const final = { ...body, monitor_only: false, render_purpose: "final", final_audio_identity: {
-  ...id, operation_fingerprint: hash(JSON.stringify(id)), recording_revision_id: "recording", composition_revision: 1,
+  ...id, operation_fingerprint: hash(JSON.stringify(id)), recording_revision_id: revision, composition_revision: 1,
   renderer_version: identity.rendererVersion, output_profile_id: "hammer-audio-master-wav-v1",
 }};
 const writes: {length:number;digest:string}[] = [], calls: string[] = [];
@@ -82,14 +95,15 @@ const registrar = masterRegistrar({
     }} };
     if(name==="resolve_hammer_audio_master")return {data:{disposition:"resolved",operation:{output_asset_id:"asset"},asset:live}};
     assert.equal(args.p_content_hash, writes.at(-1)!.digest);
-    live={id:"asset",status:"ready",asset_kind:"hammer_audio_master",metadata_json:{recording_revision_id:"recording",output_profile_id:"hammer-audio-master-wav-v1",duration_ms:args.p_duration_ms}, content_hash: args.p_content_hash, storage_key:args.p_storage_key,
+    live={id:"asset",status:"ready",asset_kind:"hammer_audio_master",metadata_json:{recording_revision_id:revision,output_profile_id:"hammer-audio-master-wav-v1",duration_ms:args.p_duration_ms}, content_hash: args.p_content_hash, storage_key:args.p_storage_key,
       operation_id: args.p_operation_id, operation_fingerprint: args.p_operation_fingerprint,
-      path:args.p_path, bytes:args.p_byte_size, mime_type:args.p_mime_type, storage_bucket:args.p_storage_bucket, workspace_id:"workspace", workpiece_id:episode };
+      path:args.p_path, bytes:args.p_byte_size, mime_type:args.p_mime_type, storage_bucket:args.p_storage_bucket, workspace_id:workspace, workpiece_id:episode };
     return {data:{asset:live}};
   }}),
 }, "Bearer fixture");
 try {
- const call=(ref:typeof source,expected=ref.sha256,expired=false)=>hammerAudioGateway(new Request("https://app.invalid",{method:"POST",body:JSON.stringify({...final,source_sha256:expected})}),
+ let transfer_poll:string|undefined;
+ const call=(ref:typeof source,expected=ref.sha256,expired=false)=>hammerAudioGateway(new Request("https://app.invalid",{method:"POST",body:JSON.stringify({...final,source_sha256:expected,transfer_poll})}),
    {baseUrl:"https://general.invalid",serviceToken:"not-shared",callerId:"netlify",timeoutMs:120000,maxAttempts:1,retryDelayMs:0},
    {origin:"https://app.invalid",authorization:null,userAuthorization:"Bearer fixture",commitFinalAudioMaster:registrar,
     fileInputs:async()=>{
@@ -116,15 +130,33 @@ try {
  try{assert.equal((await call(source,source.sha256,true)).status,504);}finally{Date.now=clock;}
  assert.deepEqual(calls,[]);
  assert.equal((await call(source,hash("changed"))).status,409);
+ if(asyncLane){
+ transfer_poll=hash("other");
+ assert.equal((await call(source)).status,502);
+ transfer_poll=undefined;
+ }else{
  assert.equal((await call({...source,sha256:hash("changed")})).status,422);
  current=discontinuous;
  assert.equal((await call(await reference(current))).status,422);
  current=file;
  }
+ }
  assert.equal(writes.length,0);
  const start=Date.now();
- const response=await call(source);
- const elapsed=Date.now()-start;
+ let latest=start;
+ let response=await call(source);
+ while(response.status===202){
+   assert.ok(asyncLane && Date.now()-latest<120000 && Date.now()-start<1800000);
+   const state=await response.json();
+   if(transfer_poll)assert.equal(state.operation,transfer_poll);
+   transfer_poll=state.operation;
+   assert.match(transfer_poll!,/^[a-f0-9]{64}$/);
+   await new Promise(resolve=>setTimeout(resolve,5000));
+   latest=Date.now();
+   response=await call(source);
+ }
+ if(asyncLane)console.log("Total asynchronous wall ms",Date.now()-start);
+ const elapsed=Date.now()-latest;
  console.log("Gateway result",response.status,elapsed,"ms peak",readFileSync("/sys/fs/cgroup/memory.peak","utf8"));
  const result=await response.json();
  if(response.status===504){

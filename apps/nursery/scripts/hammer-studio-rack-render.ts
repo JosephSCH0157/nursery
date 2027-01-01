@@ -2,7 +2,7 @@ import {inspectWave,waveLimit,type WaveReceipt} from "../server/hammer-wave-file
 import { checkCrossfades, mixCrossfades } from "../../hammer/src/editor/hammerCrossfadeAudio";
 import { checkFades, fadeFilters } from "../../hammer/src/editor/hammerAudioFade";
 import { checkedBookends, matchesBookends, type Bookend } from "../../hammer/src/lib/hammerAudioBookends";
-import { pcmData, speechEnvelope, speechFilter } from "./hammer-speech-envelope";
+import { pcmData, speechEnvelope, writeSpeechEnvelope, speechFilter } from "./hammer-speech-envelope";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import type { IncomingMessage } from "node:http";
@@ -430,20 +430,24 @@ async function renderWaveBufferWithFfmpeg(args: {
   outputLabel: string;
   floating?: boolean;
   extras?: Buffer[];
-  mask?: Buffer;
+  mask?: Buffer | "file";
 }): Promise<Buffer> {
   const tempRoot = await fsPromises.mkdtemp(path.join(os.tmpdir(), "hammer-studio-rack-render-"));
   const safeExtension = args.sourceExtension || ".bin";
   const waves=args.native?.waves;
   const staged=waves?.outputs.get(args.sourceBytes) ?? args.native?.staged?.get(args.sourceBytes);
   const inputPath = staged?.path ?? path.join(tempRoot, `input${safeExtension}`);
-  if(waves && (waves.outputs.size>=2 || args.floating || args.mask))throw Error("Unexpected audio pass.");
-  const outputPath = waves ? path.join(waves.dir,"program-"+waves.outputs.size+".wav") : path.join(tempRoot, "studio-rack-render.wav");
+  const outputPath = waves ? path.join(waves.dir,"program-"+crypto.randomUUID()+".wav") : path.join(tempRoot, "studio-rack-render.wav");
   try {
     if(!staged) await fsPromises.writeFile(inputPath, args.sourceBytes);
 
     const control = path.join(tempRoot, "control.f32");
-    if (args.mask) await fsPromises.writeFile(control, args.mask);
+    if(waves && (waves.outputs.size>=2 || !staged))throw Error("Unexpected audio pass.");
+    if(args.mask==="file"){
+      const track=waves?.outputs.get(args.sourceBytes);
+      if(!waves || !track)throw Error("Unverified control source.");
+      await writeSpeechEnvelope(track,control,waves.signal);
+    }else if(args.mask)await fsPromises.writeFile(control,args.mask);
     const extraInputs: string[] = [];
     for (const [index, bytes] of (args.extras ?? []).entries()) {
       if (!args.native) throw Error("Bookends require the authenticated Linux worker");
@@ -471,7 +475,7 @@ async function renderWaveBufferWithFfmpeg(args: {
       "48000",
       "-ac",
       "2",
-      ...(waves ? ["-fs",String(waves.limit)] : []),
+      ...(waves ? ["-fs",String(waves.limit*(args.floating?2:1))] : []),
       outputPath,
     ];
 
@@ -516,8 +520,8 @@ async function renderWaveBufferWithFfmpeg(args: {
     });
 
     if(waves){
-      const result=await inspectWave(outputPath,waves.signal);
-      if(result.bytes>=waves.limit)throw Error("Audio working space exhausted.");
+      const result=await inspectWave(outputPath,waves.signal,args.floating);
+      if(result.bytes>=waves.limit*(args.floating?2:1))throw Error("Audio working space exhausted.");
       waves.outputs.set(result.head,result);
       return result.head;
     }
@@ -945,11 +949,10 @@ export async function handleHammerStudioRackRenderRequest(
       || seconds * 48000 * 4 > maxWave) {
       throw new Error("Audio exceeds the bounded render size. Use live preview and render a shorter section.");
     }
-    // The existing exact effects still require working PCM. Reject before
-    // allocating it, including the float pass, when it cannot fit.
+    // Never allocate an unbounded float on the original memory route.
     const staticGain = request.dsp_plan.operations.some(op => op.enabled && op.parameters.static_gain);
     const selective = request.dsp_plan.operations.some(op => op.enabled && op.parameters.selective);
-    if(context?.native?.staged && staticGain && seconds*48000*8>MAX_SOURCE_BYTES)
+    if(!waves && context?.native?.staged && staticGain && seconds*48000*8>MAX_SOURCE_BYTES)
       throw Error("Floating-point audio exceeds the verified working space.");
     const preLoudnessWaveBytes = await renderWaveBufferWithFfmpeg({ native: context?.native,
       sourceBytes: sourceMedia.sourceBytes,
@@ -962,8 +965,16 @@ export async function handleHammerStudioRackRenderRequest(
     });
     const loudnessOperation = request.dsp_plan.operations.find((operation) => operation.id === "loudness_normalization" && operation.enabled) ?? null;
     const limiterOperation = request.dsp_plan.operations.find((operation) => operation.id === "output_limiter" && operation.enabled) ?? null;
+    async function retire(input:Buffer){
+      if(!waves)return;
+      const receipt=waves.outputs.get(input);
+      if(!receipt)throw Error("Missing intermediate.");
+      await fsPromises.unlink(receipt.path);
+      waves.outputs.delete(input);
+    }
     async function refine(input: Buffer) {
-      const mask = await speechEnvelope(input);
+      if(input!==preLoudnessWaveBytes)await retire(preLoudnessWaveBytes);
+      const mask = waves ? "file" : await speechEnvelope(input);
       return renderWaveBufferWithFfmpeg({ native: context?.native, sourceBytes: input, sourceExtension: ".wav",
         sourceLabel: "selective speech", ffmpegBin: ffmpegBin!, filterComplex: speechFilter, outputLabel: "out", mask });
     }
@@ -983,6 +994,7 @@ export async function handleHammerStudioRackRenderRequest(
         const analysis = { native: context?.native, ffmpegBin, targetLufs, targetLra, truePeak };
         let gain = 0;
         for (let pass = 0; pass < 4; pass++) {
+          if(pass)await retire(renderedWaveBytes);
           secondPassParameters = { gain_db: gain };
           exactLoudnessFilter = "volume=" + gain + "dB,alimiter=limit=0.80:level=false:attack=5:release=100,aresample=48000";
           renderedWaveBytes = await renderWaveBufferWithFfmpeg({ native: context?.native, sourceBytes: preLoudnessWaveBytes,
@@ -1017,7 +1029,7 @@ export async function handleHammerStudioRackRenderRequest(
     }
     const outputWorkpiecePath = buildArtifactRelpath(request, sourceMedia.sourceLabel);
     const verified=waves?.outputs.get(renderedWaveBytes);
-    if(waves && !verified)throw Error("Missing WAV evidence.");
+    if(waves && verified?.stride!==4)throw Error("Missing WAV evidence.");
     const outputDurationMs = verified?.durationMs ?? readWavDurationMs(renderedWaveBytes);
     const outputContentHash = verified?.sha256 ?? crypto.createHash("sha256").update(renderedWaveBytes).digest("hex");
     if ((context?.native?.staged || parts.length || request.crossfades?.length) && (!outputDurationMs || Math.abs(outputDurationMs - seconds*1000) > 2))

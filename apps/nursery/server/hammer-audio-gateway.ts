@@ -1,3 +1,4 @@
+import {pollWave} from "./hammer-async-wave";
 import {stageRecording} from "../../../packages/tongs/src/server/hammer-stream";
 import {readAudioEnvelope,waveLayout,waveLimit} from "./hammer-wave-file";
 import { createHash } from "node:crypto";
@@ -36,7 +37,10 @@ export async function hammerAudioGateway(req: Request, config: ForgeFfmpegClient
     if (!context.userAuthorization || !context.tongs) return error(401, "Sign in to render.");
     const raw = await req.text();
     if (Buffer.byteLength(raw) > 512 * 1024) return error(413, "Audio request too large.");
-    const request = normalizeStudioRackRenderRequest(JSON.parse(raw));
+    const parsed=JSON.parse(raw);
+    const previous=parsed?.transfer_poll;
+    if(previous!==undefined)delete parsed.transfer_poll;
+    const request = normalizeStudioRackRenderRequest(parsed);
     if (!request?.canonical_workpiece_path || request.local_root_abs || request.requested_backend !== "ffmpeg" ||
         !/^[a-zA-Z0-9_-]+$/.test(request.workpiece_id) ||
         (!request.monitor_only && request.render_purpose !== "final")) return error(400, "Expected a canonical preview or final audio request.");
@@ -50,10 +54,13 @@ export async function hammerAudioGateway(req: Request, config: ForgeFfmpegClient
           render_plan_fingerprint: final.render_plan_fingerprint,
         })).digest("hex"))) return error(400, "Invalid master identity.");
     let result:Response;
+    let ack:(()=>Promise<void>)|undefined;
     // Polished derivatives use the established authenticated bounded path.
     // Never fall back following a failed reference or authority check.
     const resolveInputs=request.render_purpose==="final" && request.source_sha256 &&
       request.canonical_workpiece_path.startsWith("recordings/") ? context.fileInputs : undefined;
+    const asyncAudio=process.env.FORGE_HAMMER_ASYNC_AUDIO==="1" && !!resolveInputs;
+    if(previous!==undefined && !asyncAudio)return error(409,"Audio processing is no longer available.");
     if(resolveInputs){
       const url=process.env.FORGE_HAMMER_FILE_URL,token=process.env.FORGE_HAMMER_FILE_SERVICE_TOKEN;
       if(!url || !token || token.length<32 || !url.startsWith("https://") || new URL(url).origin!==url ||
@@ -63,7 +70,12 @@ export async function hammerAudioGateway(req: Request, config: ForgeFfmpegClient
       checkTime();
       if(!references[0] || request.source_sha256!==references[0].sha256 ||
           references[0].path!==request.canonical_workpiece_path)return error(409,"Recording changed. Reopen Hammer.");
-      result=await transport(url+"/render/studio-rack",{...options,method:"POST",
+      if(asyncAudio){
+        const transfer=await pollWave(url,token,request,references,previous,options.signal,transport);
+        result=transfer.response;
+        if(result.status===202)return result;
+        ack=transfer.ack;
+      }else result=await transport(url+"/render/studio-rack",{...options,method:"POST",
         headers:{authorization:"Bearer "+token,"content-type":"application/vnd.forge.hammer-audio-references-v1"},
         body:JSON.stringify({metadata:request,references})});
     }else{
@@ -110,6 +122,7 @@ export async function hammerAudioGateway(req: Request, config: ForgeFfmpegClient
     }) : await registerHammerOutput(request,context,packet!.bytes,data);
     if(envelope)checkTime();
     if (registered.commitError) return error(409, "Tongs did not acknowledge this audio master. Check editing access and Storage before retrying.");
+    await ack?.().catch(()=>undefined); // A lost cleanup acknowledgment never repeats registration.
     data.exact_audio_receipt = registered.exactAudioReceipt;
     data.canonical_audio_master = registered.canonicalAudioMaster;
     if (request.monitor_only && packet) data.monitor_wav = packet.bytes.toString("base64");

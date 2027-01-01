@@ -1,3 +1,4 @@
+import {open} from "node:fs/promises";
 // Offline 48 kHz detector. Keep the 1920-point transform (25 Hz bins) and
 // symmetric Hann window used by the listening comparison, without zero padding.
 const size = 1920;
@@ -51,31 +52,78 @@ export function pcmData(wav: Buffer) {
   throw new Error("Invalid exact audio intermediate");
 }
 
-export async function speechEnvelope(wav: Buffer) {
-  const data = pcmData(wav), bits = wav.readUInt16LE(34);
-  const samples = data.length / (bits / 4);
-  const mask = Buffer.alloc(samples * 4);
+// Read centered analysis windows with their neighboring samples. Only the
+// beginning and end of the whole recording are padded. The decay and
+// look-ahead use one continuous 100 Hz envelope across every I/O boundary.
+async function detectLevels(samples:number, stride:number,
+  read:(offset:number,count:number)=>Promise<Buffer>, signal?:AbortSignal) {
   const frame = new Float64Array(size), detect = spectrum();
   const levels = new Float64Array(Math.floor(samples / hop) + 1);
-  for (let t = 0; t < levels.length; t++) {
-    if (!(t % 128)) await new Promise<void>(resolve => setImmediate(resolve));
-    for (let i = 0; i < size; i++) {
-      const p = t * hop + i - size / 2;
-      const value = p < 0 || p >= samples ? 0 : bits === 32 ? data.readFloatLE(p * 8) : data.readInt16LE(p * 4) / 32768;
-      frame[i] = hann[i] * value;
+  for(let first=0; first<levels.length; first+=128){
+    signal?.throwIfAborted();
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    const stop=Math.min(first+128,levels.length);
+    const base=Math.max(0,first*hop-size/2);
+    const end=Math.min(samples,(stop-1)*hop+size/2);
+    const data=await read(base*stride,(end-base)*stride);
+    for(let t=first;t<stop;t++){
+      for(let i=0;i<size;i++){
+        const p=t*hop+i-size/2;
+        const value=p<0||p>=samples ? 0 : stride===8
+          ? data.readFloatLE((p-base)*8) : data.readInt16LE((p-base)*4)/32768;
+        frame[i]=hann[i]*value;
+      }
+      levels[t]=detect(frame);
     }
-    levels[t] = detect(frame);
   }
   for (let t = 0; t < levels.length; t++) {
     for (let j = 1; j < 4 && t + j < levels.length; j++) levels[t] = Math.max(levels[t], levels[t+j] * (1 - j/4));
     if (t) levels[t] = Math.max(levels[t], levels[t-1] * .72);
     if (levels[t] < .005) levels[t] = 0;
   }
-  for (let i = 0; i < samples; i++) {
-    const t = Math.floor(i / hop), next = levels[t+1] ?? levels[t];
-    mask.writeFloatLE(levels[t] + (next - levels[t]) * ((i % hop) / hop), i * 4);
+  return levels;
+}
+function interpolate(levels:Float64Array,start:number,end:number){
+  const mask=Buffer.alloc((end-start)*4);
+  for(let i=start;i<end;i++){
+    const t=Math.floor(i/hop),next=levels[t+1]??levels[t];
+    mask.writeFloatLE(levels[t]+(next-levels[t])*((i%hop)/hop),(i-start)*4);
   }
   return mask;
+}
+
+export async function speechEnvelope(wav:Buffer){
+  const data=pcmData(wav),stride=wav.readUInt16LE(34)/4;
+  const samples=data.length/stride;
+  return interpolate(await detectLevels(samples,stride,async (p,n)=>data.subarray(p,p+n)),0,samples);
+}
+
+// Private engine intermediates only. Never parse an uploaded header here.
+export async function writeSpeechEnvelope(wave:{path:string;bytes:number;offset:number;stride:number},output:string,signal:AbortSignal){
+  const samples=(wave.bytes-wave.offset)/wave.stride;
+  if(![4,8].includes(wave.stride)||!Number.isSafeInteger(samples)||samples<1||samples>268435456)
+    throw Error("Invalid control track.");
+  const file=await open(wave.path,"r");
+  try{
+    const levels=await detectLevels(samples,wave.stride,async(p,n)=>{
+      const buffer=Buffer.allocUnsafe(n);
+      for(let at=0;at<n;){
+        signal.throwIfAborted();
+        const {bytesRead}=await file.read(buffer,at,n-at,wave.offset+p+at);
+        if(!bytesRead)throw Error("Short audio intermediate.");
+        at+=bytesRead;
+      }
+      return buffer;
+    },signal);
+    const mask=await open(output,"wx",0o600);
+    try{
+      for(let p=0;p<samples;p+=65536){
+        signal.throwIfAborted();
+        await mask.writeFile(interpolate(levels,p,Math.min(p+65536,samples)));
+      }
+      if((await mask.stat()).size!==samples*4)throw Error("Incomplete control track.");
+    } finally {await mask.close();}
+  } finally {await file.close();}
 }
 
 export const speechFilter = "[0:a]asplit=3[dry][sub][wet];[wet]equalizer=f=6800:t=q:w=1.2:g=-2.4[eq];[sub]volume=-1[neg];[eq][neg]amix=inputs=2:normalize=0[diff];[1:a]pan=stereo|c0=c0|c1=c0[control];[diff][control]amultiply[delta];[dry][delta]amix=inputs=2:normalize=0[out]";

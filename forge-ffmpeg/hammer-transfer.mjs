@@ -33,7 +33,7 @@ export function storageSource(origin,episode,source,request=fetch) {
 
 // One process-local lease. Tongs retains durable jobs, asset identity and all
 // registration rights. A lost worker cannot resume or acknowledge a master.
-export function transferLane({origin,scratchBytes,maxOutput,maxDuration,deadlineMs=1800000,request,render=processLinearMedia}) {
+export function transferLane({origin,scratchBytes,maxOutput,maxDuration,deadlineMs=1800000,request,renderAudio,render=processLinearMedia}) {
   let current;
   const recent=new Map();
   const busy=()=>Boolean(current && !current.done);
@@ -50,11 +50,14 @@ export function transferLane({origin,scratchBytes,maxOutput,maxDuration,deadline
     const {operation,workspace,episode,revision,source,edit}=data;
     check(origin && positive(scratchBytes) && positive(deadlineMs),503);
     check(uuid(workspace)&&uuid(revision)&&uuid(episode)&&positive(source?.bytes)&&source.bytes<scratchBytes);
-    check(edit?.kind==="linear-v1" && (edit.profile==="proxy" || caller==="worker"),403);
-    check(/^recordings\//.test(source.path) && (edit.profile==="proxy" ? edit.frames===undefined : positive(edit.frames) && edit.frames*1000/30<=maxDuration));
+    const studio=edit?.kind==="studio-v1";
+    check(studio ? caller==="netlify" && renderAudio && edit.profile==="wave" :
+      edit?.kind==="linear-v1" && (edit.profile==="proxy" || caller==="worker"),403);
+    check(/^recordings\//.test(source.path) && (studio || edit.profile==="proxy" ? edit.frames===undefined : positive(edit.frames) && edit.frames*1000/30<=maxDuration));
     if(edit.profile==="proxy")check(edit.startFrame===0 && edit.fadeFrames===0);
     const input=storageSource(origin,episode,source,request);
-    const fingerprint=hash(JSON.stringify([caller,workspace,episode,revision,source.path,source.sha256,source.bytes,edit]));
+    const identity=studio ? [edit.metadata,edit.references.map(({path,bytes,sha256})=>[path,bytes,sha256])] : edit;
+    const fingerprint=hash(JSON.stringify([caller,workspace,episode,revision,source.path,source.sha256,source.bytes,identity]));
     if(current?.operation===operation){
       check(current.fingerprint===fingerprint,409);
       return current;
@@ -68,7 +71,7 @@ export function transferLane({origin,scratchBytes,maxOutput,maxDuration,deadline
     const deadline=setTimeout(()=>job.controller.abort(),deadlineMs);
     deadline.unref();
     const signal=job.controller.signal;
-    void render({source:input,edit,operation,scratchBytes,maxDuration,signal,
+    void (studio?renderAudio:render)({source:input,edit,operation,scratchBytes,maxDuration,signal,
       report:(stage,n,total)=>{Object.assign(job,{stage,n,total});},
       deliver:async(receipt,open)=>{
         check(receipt.bytes<=maxOutput,413);
@@ -84,7 +87,7 @@ export function transferLane({origin,scratchBytes,maxOutput,maxDuration,deadline
           }};
         });
       }
-    }).then(()=>{job.stage="complete";},()=>{job.stage=signal.aborted?"cancelled":"failed";}).finally(()=>{
+    }).then(()=>{job.stage="complete";},error=>{job.stage=signal.aborted?"cancelled":error?.statusCode===413?"capacity":"failed";}).finally(()=>{
       clearTimeout(deadline);
       job.done=true;
       job.result=null;
@@ -100,20 +103,31 @@ export function transferLane({origin,scratchBytes,maxOutput,maxDuration,deadline
     check(job && job.caller===caller && job.operation===data.operation,404);
     const result=job.result;
     if(data.action==="cancel")job.controller.abort();
-    else if(data.action==="read" || data.action==="ack") {
+    else if(data.action==="read" || data.action==="wave" || data.action==="ack") {
       check(result && result.receipt.sha256===data.sha256 && !result.reading && !job.controller.signal.aborted,409);
       if(data.action==="ack") result.ack();
       else {
         const {bytes,sha256}=result.receipt;
         const start=data.offset;
         check(Number.isSafeInteger(start) && start>=0 && start<bytes);
-        const end=Math.min(bytes,start+chunk)-1;
+        const wave=data.action==="wave";
+        if(wave)check(caller==="netlify" && result.receipt.kind==="wave",403);
+        // Stream adjacent bounded reads with backpressure in one authenticated
+        // response. A stalled consumer still loses the inactivity lease.
+        const end=wave?bytes-1:Math.min(bytes,start+chunk)-1;
         renew(job);
         result.reading=true;
         try {
           res.writeHead(206,{"cache-control":"no-store","content-type":"application/octet-stream",
             "x-forge-sha256":sha256,"content-length":end-start+1,"content-range":"bytes "+start+"-"+end+"/"+bytes});
-          await pipeline(result.open({start,end}),res,{signal:job.controller.signal});
+          async function* ranges(){
+            for(let pos=start;pos<=end;pos+=chunk){
+              job.controller.signal.throwIfAborted();
+              yield* result.open({start:pos,end:Math.min(end,pos+chunk-1)});
+              if(!job.controller.signal.aborted)renew(job);
+            }
+          }
+          await pipeline(wave?ranges():result.open({start,end}),res,{signal:job.controller.signal});
           return;
         } finally { result.reading=false; }
       }

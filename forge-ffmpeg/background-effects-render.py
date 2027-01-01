@@ -311,7 +311,11 @@ def codec(args, fps, timeline):
     encode = common + ["-thread_queue_size", "1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{args.width}x{args.height}",
                        "-framerate", str(fps), "-i", "pipe:0"]
     if args.audio:
-        encode += audio_inputs(args, timeline, fps) + ["-c:a", "aac"]
+        audio = audio_inputs(args, timeline, fps)
+        if getattr(args, "picture_end", None) is None:
+            encode += audio + ["-c:a", "aac"]
+        else:
+            encode += ["-an", "-bf", "0", "-f", "h264"]
     if args.bt709 or args.full_range:
         matrix = "bt709" if args.bt709 else "bt601"
         levels = "pc" if args.full_range else "tv"
@@ -372,7 +376,10 @@ def codec(args, fps, timeline):
                     center = (dip["start"] + dip["end"]) // 2
                     extent = center - dip["start"] if index < center else dip["end"] - center
                     frame = cv2.convertScaleAbs(frame, alpha=abs(index-center)/extent)
-            sink.stdin.write(memoryview(frame))
+            # Reconstruct the exact upstream temporal state on restart.
+            # Only emit the requested half-open interval to a fresh encoder.
+            if index >= getattr(args, "picture_start", 0):
+                sink.stdin.write(memoryview(frame))
         try:
             yield write
             sink.stdin.close()
@@ -387,6 +394,9 @@ def codec(args, fps, timeline):
 
 def render(args: argparse.Namespace) -> dict:
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+    stop = getattr(args, "picture_end", None)
+    if stop is not None and not (args.audio and 0 <= args.picture_start < stop <= plan["timeline"]["clips"][-1]["end"] <= 216000):
+        raise ValueError("invalid_picture_range")
     if plan.get("effect_kind") == "none":
         timeline = plan.get("timeline")
         if set(plan) != {"effect_kind", "timeline"} or not timeline or args.replacement or not args.audio:
@@ -400,7 +410,9 @@ def render(args: argparse.Namespace) -> dict:
             for original, _, _ in program_frames(args, timeline, 30):
                 write(original, count)
                 count += 1
-        if count != timeline["clips"][-1]["end"]:
+                if count == stop and stop < timeline["clips"][-1]["end"]:
+                    break
+        if count != (stop or timeline["clips"][-1]["end"]):
             raise ValueError("ordinary_video_incomplete")
         return {"frame_count": count, "fps": 30, "width": width, "height": height, "model_sha256": None}
     authority = plan["export_authority"]
@@ -456,6 +468,8 @@ def render(args: argparse.Namespace) -> dict:
     timeline = plan.get("timeline")
     with codec(args, fps, timeline) as write, mp.tasks.vision.ImageSegmenter.create_from_options(options) as segmenter:
         for original, program, reset in program_frames(args, timeline, fps):
+            if frame_count == stop:
+                break
             if reset:
                 previous = None
             if not program or (effect == "blur" and not settings["blur_px"]):
@@ -485,7 +499,7 @@ def render(args: argparse.Namespace) -> dict:
             mixed = cv2.blendLinear(original, bg, matte, 1 - matte)
             write(mixed, frame_count)
             frame_count += 1
-    if frame_count == 0:
+    if frame_count == 0 or (stop is not None and frame_count != stop):
         raise ValueError("background_effect_frames_missing")
     return {"frame_count": frame_count, "fps": fps, "width": width, "height": height, "minimum_confidence": confidence_min, "model_sha256": actual_sha}
 
@@ -503,9 +517,28 @@ def main() -> int:
     parser.add_argument("--plan", required=True)
     parser.add_argument("--replacement")
     parser.add_argument("--audio")
+    parser.add_argument("--picture-start", type=int, default=0)
+    parser.add_argument("--picture-end", type=int)
+    parser.add_argument("--assemble-picture")
     args = parser.parse_args()
     try:
-        print(json.dumps({"ok": True, "evidence": {**render(args), "kernel": 5}}, sort_keys=True))
+        if args.assemble_picture:
+            if args.picture_start or args.picture_end is not None or not args.output_limit:
+                raise ValueError("invalid_assembly")
+            timeline = json.loads(Path(args.plan).read_text(encoding="utf-8"))["timeline"]
+            subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-xerror", "-fflags", "+genpts",
+                            "-r", "30", "-protocol_whitelist", "file", "-f", "h264", "-i", args.assemble_picture,
+                            *audio_inputs(args, timeline, 30), "-c:v", "copy", "-c:a", "aac",
+                            "-fs", str(args.output_limit), "-n", args.output], check=True)
+            evidence = {"frame_count": timeline["clips"][-1]["end"], "fps": 30}
+        else:
+            if args.picture_start and args.picture_end is None:
+                raise ValueError("missing_picture_end")
+            evidence = render(args)
+            if args.picture_end is not None:
+                evidence.update(frame_start=args.picture_start, frame_end=args.picture_end,
+                                frame_count=args.picture_end - args.picture_start)
+        print(json.dumps({"ok": True, "evidence": {**evidence, "kernel": 5}}, sort_keys=True))
         return 0
     except Exception as error:
         print(json.dumps({"ok": False, "error": str(error)}, sort_keys=True), file=sys.stderr)

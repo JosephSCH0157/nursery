@@ -38,6 +38,7 @@ const RATE_LIMIT_WINDOW_MS = 60_000;
 
 const FILE_ONLY = process.env.FORGE_HAMMER_FILE_ONLY==="1" && !ASR_ONLY;
 const fileLane=transferLane({
+  renderAudio:processStudioFinal,
   deadlineMs:BACKGROUND_EFFECT_TIMEOUT_MS,
   origin:process.env.FORGE_HAMMER_STORAGE_ORIGIN,
   scratchBytes:readPositiveInteger(process.env.FORGE_HAMMER_SCRATCH_BYTES),
@@ -418,6 +419,40 @@ async function stageLegacyRender(req, directory) {
 }
 
 const audioReferenceType="application/vnd.forge.hammer-audio-references-v1";
+// Same exact Studio Rack engine as the synchronous reference route. Only
+// the transfer service may retain the scratch until the gateway confirms it.
+async function processStudioFinal({source,edit,signal,deliver,report}){
+  const {metadata,references}=edit;
+  if(!Array.isArray(references)||references.length>3||references.length!==1+(metadata.bookends?.length??0)||
+    metadata.render_purpose!=="final"||metadata.monitor_only||metadata.local_root_abs||metadata.local_relpath||
+    !metadata.final_audio_identity||metadata.canonical_workpiece_path!==references[0].path||
+    !references[0].path.startsWith("recordings/")||references[0].sha256!==metadata.source_sha256||
+    references[0].sha256!==source.sha256||references[0].bytes!==source.bytes||
+    references.slice(1).some((r,i)=>r.sha256!==metadata.bookends[i].hash))throw Error("Audio source conflict.");
+  return withTempDir(async dir=>{
+    const inputs=references.map(r=>storageSource(process.env.FORGE_HAMMER_STORAGE_ORIGIN,metadata.workpiece_id,r));
+    const free=await fsPromises.statfs(dir),scratch=readPositiveInteger(process.env.FORGE_HAMMER_SCRATCH_BYTES);
+    const available=scratch-inputs.reduce((n,s)=>n+s.bytes,0);
+    if(!Number.isSafeInteger(available)||available<1024**3||scratch>free.bavail*free.bsize)throw Object.assign(Error("Insufficient audio space."),{statusCode:413});
+    const files=[];
+    const staging=AbortSignal.any([signal,AbortSignal.timeout(120000)]);
+    for(const [i,input] of inputs.entries()){
+      const file=path.join(dir,"verified-"+i);
+      await stage(input,file,staging,(_,n,total)=>report("input",n,total));
+      const fd=await fsPromises.open(file,"r");
+      const head=Buffer.alloc(Math.min(input.bytes,65536));
+      try{await fd.read(head,0,head.length,0);}finally{await fd.close();}
+      files.push({head,path:file,sha256:input.sha256});
+    }
+    report("mix",0,1);
+    const {computeReferencedAudio}=await import("./hammer-audio.mjs");
+    const {header,wave}=await computeReferencedAudio(metadata,files,signal,dir,available);
+    if(!wave||wave.stride!==4)throw Error("Expected stereo master.");
+    await deliver({kind:"wave",bytes:wave.bytes,sha256:wave.sha256,metadata:JSON.parse(header.toString("utf8",4))},
+      ({start,end})=>createReadStream(wave.path,{start,end,signal}));
+  });
+}
+
 async function handleReferencedAudio(req,res) {
   if(req.forgeContext.callerId!=="netlify")return sendJson(res,403,{ok:false});
   if(fileLane.busy() || (activeRouteCounts.get("POST /render/background-effect")??0)>0)
@@ -784,7 +819,16 @@ const server = http.createServer(async (req, res) => {
     if (FILE_ONLY && method+" "+url.pathname===transferKey) {
       await runProtectedRoute(req,res,transferKey,async()=>{
         try {
-          const data=JSON.parse((await readRequestBuffer(req,32*1024)).toString("utf8"));
+          const audioRequest=req.headers["content-type"]==="application/vnd.forge.hammer-async-audio-v1";
+          const data=JSON.parse((await readRequestBuffer(req,audioRequest?512*1024:32*1024)).toString("utf8"));
+          if(audioRequest){
+            if(data?.action!=="start"||data?.edit?.kind!=="studio-v1"||data.source!==undefined)return sendJson(res,400,{ok:false});
+            data.source=data.edit.references?.[0];
+          }
+          if(data?.action==="start"&&data.edit?.kind==="studio-v1"&&(
+            data.episode!==data.edit.metadata?.workpiece_id || data.workspace!==data.edit.metadata?.workspace_id ||
+            data.revision!==data.edit.metadata?.final_audio_identity?.recording_revision_id ||
+            data.source?.path!==data.edit.references?.[0]?.path))return sendJson(res,400,{ok:false});
           if(data?.action==="start" && !fileLane.busy() && [...activeRouteCounts].some(([k,n])=>k!==transferKey && k.startsWith("POST ") && n>0))
             return sendJson(res,429,{ok:false,retryable:true});
           if(data?.action==="start" && !consumeRateLimit(req.forgeContext.callerId,"transfer-start",6))

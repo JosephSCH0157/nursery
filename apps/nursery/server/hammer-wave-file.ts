@@ -21,23 +21,44 @@ export function waveLayout(head:Buffer,bytes:number) {
   }
   throw Error("No audio payload.");
 }
-export async function inspectWave(path:string,signal:AbortSignal) {
+// Only for internally generated FFmpeg float intermediates. Public master
+// verification always calls waveLayout and requires signed PCM16.
+function floatLayout(head:Buffer,bytes:number){
+  if(bytes>2*waveLimit || head.length<68 || head.toString('ascii',0,4)!=='RIFF'
+    || head.readUInt32LE(4)+8!==bytes || head.toString('ascii',8,16)!=='WAVEfmt '
+    || head.readUInt32LE(16)!==40 || head.readUInt16LE(20)!==65534 || head.readUInt16LE(22)!==2
+    || head.readUInt32LE(24)!==48000 || head.readUInt32LE(28)!==384000 || head.readUInt16LE(32)!==8
+    || head.readUInt16LE(34)!==32 || head.readUInt16LE(36)!==22 || head.readUInt16LE(38)!==32
+    || head.toString("hex",44,60)!=="0300000000001000800000aa00389b71")throw Error("Unexpected float layout.");
+  for(let i=60;i+8<=head.length;){
+    const size=head.readUInt32LE(i+4);
+    if(head.toString("ascii",i,i+4)==="data"){
+      if(!size || size%8 || size+i+8!==bytes)throw Error("Incomplete float output.");
+      return {offset:i+8,durationMs:Math.round(size/384)};
+    }
+    i+=size+8+(size%2);
+  }
+  throw Error("Missing float output.");
+}
+export async function inspectWave(path:string,signal:AbortSignal,floating=false) {
   const fd=await fs.open(path,"r");
   const bytes=(await fd.stat()).size;
   const head=Buffer.alloc(Math.min(bytes,65536));
   try {await fd.read(head,0,head.length,0);} finally {await fd.close();}
-  const {offset,durationMs}=waveLayout(head,bytes);
+  const {offset,durationMs}=floating?floatLayout(head,bytes):waveLayout(head,bytes);
   const hash=createHash("sha256");
   hash.update(head.subarray(0,offset));
   let count=offset,peak=0;
   for await(const chunk of createReadStream(path,{start:offset,signal})){
-    if(chunk.length%2)throw Error("Invalid sample boundary.");
+    if(chunk.length%(floating?4:2))throw Error("Invalid sample boundary.");
     hash.update(chunk);
     count+=chunk.length;
-    for(let i=0;i<chunk.length;i+=2)peak=Math.max(peak,Math.abs(chunk.readInt16LE(i)));
+    if(floating){
+      for(let i=0;i<chunk.length;i+=4)if(!Number.isFinite(chunk.readFloatLE(i)))throw Error("Nonfinite audio.");
+    }else for(let i=0;i<chunk.length;i+=2)peak=Math.max(peak,Math.abs(chunk.readInt16LE(i)));
   }
   if(count!==bytes)throw Error("Wave size changed.");
-  return {path,bytes,head,sha256:hash.digest("hex"),durationMs,peak:peak ? 20*Math.log10(peak/32768) : null};
+  return {path,bytes,head,offset,stride:floating?8:4,sha256:hash.digest("hex"),durationMs,peak:peak ? 20*Math.log10(peak/32768) : null};
 }
 export type WaveReceipt=Awaited<ReturnType<typeof inspectWave>>;
 

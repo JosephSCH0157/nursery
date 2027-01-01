@@ -117,10 +117,18 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
   if (!attemptId) throw new Error("Final video render attempt returned no identity.");
   let releaseVideo: (()=>Promise<void>) | undefined;
   let possibleExternalCommit = false;
+  const fenced=process.env.FORGE_HAMMER_DURABLE_VIDEO==="1";
+  const pulse=async()=>{
+    if(!fenced)return;
+    const lease=await rpc.rpc("hammer_picture_fence",{p_job:job.id,p_runner:job.runner_id,p_epoch:job.attempt_count,
+      p_attempt:attemptId,p_action:"pulse",p_start:null,p_end:null,p_sha:null,p_bytes:null});
+    if(lease.error||!lease.data)throw Error("Video lease lost. Check processing status.");
+  };
   const heartbeat = setInterval(() => {
-    void updateJobProgressPercent(deps.service, job.id, 45).catch(() => undefined);
+    void (fenced?pulse():updateJobProgressPercent(deps.service, job.id, 45)).catch(() => undefined);
   }, 60_000);
   try {
+    await pulse();
     const revisionResult = await deps.service.supabase.schema("tongs").from("recording_revisions")
       .select("canonical_recording_id").eq("id", recordingRevisionId).eq("workspace_id", job.workspace_id).eq("workpiece_id", job.workpiece_id).maybeSingle();
     if (revisionResult.error || !revisionResult.data) throw new Error("Canonical recording revision could not be resolved.");
@@ -212,6 +220,7 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
     if(referenced && budget<240000)throw Error("Insufficient time to register this master.");
     const transfer=referenced ? AbortSignal.timeout(Math.min(240000,budget)) : undefined;
     const bucket=(transfer ? deps.service.fileStorage(transfer) : deps.service.supabase.storage).from("forge-workpieces");
+    await pulse();
     possibleExternalCommit=true;
     const uploaded=await bucket.upload(storageKey,output,{contentType:"video/mp4",upsert:false,
       ...(referenced?{metadata:{forge_user_authority:{actor_user_id:job.requested_by,workspace_id:job.workspace_id}}}:{})});
@@ -224,7 +233,11 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
     }
     if(referenced && Date.now()+10000>attemptDeadline)throw Error("Confirm the video upload before continuing.");
     const acknowledged = crypto.createHash("sha256").update(JSON.stringify({ operation_id: operationId, asset_hash: contentHash, render_plan_fingerprint: renderPlanFingerprint })).digest("hex");
-    const committed = await rpc.rpc("commit_hammer_video_master", { p_operation_id: operationId, p_operation_fingerprint: operationFingerprint, p_attempt_id: attemptId, p_path: outputPath, p_mime_type: "video/mp4", p_byte_size: byteSize, p_content_hash: contentHash, p_storage_bucket: "forge-workpieces", p_storage_key: storageKey, p_duration_ms: Math.round(frameCount * 1000 / fps), p_width: width, p_height: height, p_fps: fps, p_render_evidence: { ...evidence, recording_revision_id: recordingRevisionId, audio_master_asset_id: audioMasterAssetId, replacement_asset_id: replacementAssetId }, p_acknowledged_result_fingerprint: acknowledged });
+    await pulse();
+    const masterArgs = { p_operation_id: operationId, p_operation_fingerprint: operationFingerprint, p_attempt_id: attemptId, p_path: outputPath, p_mime_type: "video/mp4", p_byte_size: byteSize, p_content_hash: contentHash, p_storage_bucket: "forge-workpieces", p_storage_key: storageKey, p_duration_ms: Math.round(frameCount * 1000 / fps), p_width: width, p_height: height, p_fps: fps, p_render_evidence: { ...evidence, recording_revision_id: recordingRevisionId, audio_master_asset_id: audioMasterAssetId, replacement_asset_id: replacementAssetId }, p_acknowledged_result_fingerprint: acknowledged };
+    const committed = fenced ? await rpc.rpc("commit_hammer_fenced_master",{
+      p_job:job.id,p_runner:job.runner_id,p_epoch:job.attempt_count,p_attempt:attemptId,p_master:masterArgs,
+    }) : await rpc.rpc("commit_hammer_video_master",masterArgs);
     if (committed.error) throw new Error(committed.error.message ?? "Final video master commit failed.");
     if (readJsonObject(committed.data)?.disposition !== "committed") throw new Error("Video registration was rejected.");
     return { operation_id: operationId, attempt_id: attemptId, content_hash: contentHash, receipt: committed.data };
@@ -1481,14 +1494,23 @@ async function claimNextQueuedJob(service: TongsCommitService, runnerId: string)
 
 async function finalizeJob(
   service: TongsCommitService,
-  jobId: string,
+  job: WorkpieceJobRow,
   patch: Partial<Database["tongs"]["Tables"]["workpiece_jobs"]["Update"]>,
 ): Promise<void> {
-  await service.supabase
+  const {data,error}=await service.supabase
     .schema("tongs")
     .from("workpiece_jobs")
     .update(patch)
-    .eq("id", jobId);
+    .eq("id", job.id)
+    .eq("status", "running")
+    .eq("runner_id", job.runner_id!)
+    .eq("attempt_count", job.attempt_count)
+    .select("id").maybeSingle();
+  if(error || data?.id!==job.id){
+    console.error("[workpiece-job-runner] final state unconfirmed", {job_id:job.id});
+    return;
+  }
+  if(patch.status==="completed")console.info("[workpiece-job-runner] job completed", {job_id:job.id,job_type:job.job_type});
 }
 
 async function tickRunner(deps: RunnerDeps, state: RunnerState): Promise<void> {
@@ -1507,13 +1529,7 @@ async function tickRunner(deps: RunnerDeps, state: RunnerState): Promise<void> {
           throw new Error(`Unsupported job_type: ${job.job_type}`);
         })();
 
-      console.info("[workpiece-job-runner] job completed", {
-        job_id: job.id,
-        job_type: job.job_type,
-        workspace_id: job.workspace_id,
-        workpiece_id: job.workpiece_id,
-      });
-      await finalizeJob(deps.service, job.id, {
+      await finalizeJob(deps.service, job, {
         status: "completed",
         completed_at: new Date().toISOString(),
         lease_expires_at: null,
@@ -1596,7 +1612,7 @@ async function tickRunner(deps: RunnerDeps, state: RunnerState): Promise<void> {
           ...(transcriptPreflightDiagnostic ? { transcript_audio_preflight: transcriptPreflightDiagnostic } : {}),
         },
       }).catch(() => undefined);
-      await finalizeJob(deps.service, job.id, {
+      await finalizeJob(deps.service, job, {
         status: "failed",
         completed_at: new Date().toISOString(),
         lease_expires_at: null,
