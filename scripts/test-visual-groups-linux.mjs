@@ -227,7 +227,9 @@ lanes: for(const lane of ['permissive','restrictive']){
   });
   assert.equal(known.size,0);
   const repairDelta=databaseSha(JSON.stringify(added));
-  console.log('metadata',repaired.objectCount,repaired.contractSha256,repairDelta,added.map(x=>x.identity));
+  assert.equal(repaired.objectCount,17491);
+  assert.equal(repaired.contractSha256,'d8e2465d223e1b571ba2aa0f412b8d73280b32a426d2f720379c07ddfff202cb');
+  assert.equal(repairDelta,'b1becc90cde10dc32205f8963972df71f66068272c2551778272f7a00d459d1d');
   assert.ok(added.length && added.every(r=>r.identity.includes('asset_metadata')));
   if(agreedInstalled)assert.deepEqual(agreedInstalled,repaired.entries);
   agreedInstalled=repaired.entries;
