@@ -72,7 +72,7 @@ const sensitiveRules = [
   ],
   [
     "answer_unsafe_identity",
-    /\b(?:username|user name|account name|display name|full name|email address) (?:is|was|:)|\b(?:for|by|with|to|from|named|called|owner|editor|viewer|member) (?!(?:Black Anvil Studios|Launch Episode|Recording from Script|About Me|Channel [Aa]ccess|Recording [Ss]ettings|Mark (?:In|Out)|Edit Take|Current [Ee]dit|Open [Vv]erified|Production Dashboard|Billing & Usage|Import [Rr]ecording|Continue [Pp]roduction)\b)\p{Lu}[\p{L}'’-]+\s+\p{Lu}[\p{L}'’-]+/u,
+    /\b(?:username|user name|account name|display name|full name|email address) (?:is|was|:)|\b(?:for|by|with|to|from|named|called|owner|editor|viewer|member) (?!(?:Black Anvil Studios|Launch Episode|Recording from Script|My Account|Channel [Aa]ccess|Recording [Ss]ettings|Mark (?:In|Out)|Edit Take|Current [Ee]dit|Open [Vv]erified|Production Dashboard|Billing & Usage|Import [Rr]ecording|Continue [Pp]roduction)\b)\p{Lu}[\p{L}'’-]+\s+\p{Lu}[\p{L}'’-]+/u,
   ],
   [
     "answer_unsafe_identifier",

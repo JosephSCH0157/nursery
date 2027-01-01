@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-31T04:23:58.854Z",
+  "generated_at": "2027-01-01T02:26:39.243Z",
   "tree": [
     {
       "id": "forge",
@@ -82,13 +82,18 @@
       "items": [
         {
           "id": "profile",
-          "label": "About Me",
+          "label": "My Account",
           "to": "/app/account?section=profile"
         },
         {
           "id": "settings-home",
           "label": "Settings",
           "to": "/app/settings"
+        },
+        {
+          "id": "about",
+          "label": "About the Forge",
+          "to": "/app/about"
         },
         {
           "id": "help",

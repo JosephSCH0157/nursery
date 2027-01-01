@@ -58,7 +58,7 @@ function StorageSummary({ rows, workspace }: { rows: LibraryRow[]; workspace: st
           Workspace episode files · {known.length || !rows.length ? size(bytes) : "Unavailable"}
         </strong>
         <p>
-          Registered files and ready assets across {known.length} of {rows.length} episodes, including
+          Registered files and ready assets across {known.length} of {rows.length} {rows.length === 1 ? "episode" : "episodes"}, including
           archives. Other workspace files may use additional space.
         </p>
       </div>
@@ -353,7 +353,7 @@ export function EpisodeLibrary({
           </label>
         </div>
         <p>
-          {shown.length} episodes · {targets.length} selected
+          {shown.length} {shown.length === 1 ? "episode" : "episodes"} · {targets.length} selected
         </p>
         {editable && !!shown.length && (
           <div className="library-tools">
@@ -375,7 +375,7 @@ export function EpisodeLibrary({
         <section className="library-review" aria-label="Review selected episodes">
           <h4>
             {action === "delete" ? "Permanently delete" : action === "archive" ? "Archive" : "Restore"} ·{" "}
-            {title} · {targets.length} episodes
+            {title} · {targets.length} {targets.length === 1 ? "episode" : "episodes"}
           </h4>
           <ul>
             {targets.map((row) => (

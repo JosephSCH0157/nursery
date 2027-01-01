@@ -619,3 +619,5 @@
 .tongs-storage summary {cursor:pointer}
 .tongs-storage a {color:#ffcb8c}
 #episode-inspection {scroll-margin-top:6rem}
+/* A transient tip must never obscure the names or retention consequences. */
+body:has(.library-review) .henry-observation { display:none }

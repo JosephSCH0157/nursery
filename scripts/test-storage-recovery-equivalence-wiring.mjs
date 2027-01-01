@@ -157,7 +157,41 @@ test('exact-route validators and effective six-control implementation retain ori
       const lines = selection.split('\n');
       for (const [start, count] of [[43642,18],[12262,22],[3635,4]]) lines.splice(start-1,count);
       assert.ok(lines.join('\n') === render, 'Take selection must leave every prior byte unchanged');
-      expected = selection;
+      // Preserve the previous projections. Admit only the reviewed inventory,
+      // file registration, take selection and retention edits in the successor.
+      const library = normalized(execFileSync('git', ['show',
+        '3ffbf5031e376313994cdeb5c373ed575adbfc29:' + path],
+        {maxBuffer: 8 * 1024 * 1024, env: {...process.env, GIT_OPTIONAL_LOCKS: '0'}}));
+      const previous = selection.split('\n');
+      const candidate = library.split('\n');
+      // Zero-based, bottom up, so replacements cannot shift earlier offsets.
+      for (const [offset, removed, start, added] of [
+        [37145,0,37165,17],
+        [37144,0,37158,6],
+        [37131,1,37145,1],
+        [37106,1,37120,1],
+        [36912,5,36925,6],
+        [36883,27,36917,6],
+        [36877,0,36890,21],
+        [25838,0,25846,5],
+        [25794,33,25826,9],
+        [25593,1,25625,1],
+        [25270,10,25311,1],
+        [25269,0,25307,3],
+        [25231,37,25278,28],
+        [25230,0,25274,3],
+        [25203,26,25230,43],
+        [13083,0,13109,1],
+        [13064,0,13081,9],
+        [12303,0,12317,3],
+        [12280,0,12289,5],
+        [12268,0,12272,5],
+        [2453,0,2455,2],
+        [2439,0,2426,15],
+        [891,13,891,0],
+      ]) previous.splice(offset, removed, ...candidate.slice(start, start + added));
+      assert.ok(previous.join('\n') === library, 'Episode library must preserve all other Tongs bytes');
+      expected = library;
     }
     assert.ok(normalized(readFileSync(path)) === expected, path);
   }

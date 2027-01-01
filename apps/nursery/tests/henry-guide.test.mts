@@ -335,7 +335,7 @@ test("unseen requests traverse retrieval, free generation, validation and settle
     [
       "Could I clear ten old episodes?",
       ["Archive selected"],
-      "In Tongs, archive selected episodes. Review the names before deleting them.",
+      "In Tongs, review Archived Episodes. Archiving moves selected episodes out of active work.",
     ],
     [
       "Do optional images block readiness if I change the script?",
@@ -1595,7 +1595,7 @@ test("recovery cannot orphan qualifications or salvage unsafe, weak or contradic
   ])
     assert.equal((await checkClaim(answer, "workflow")).text, null, answer);
   const { response } = fixture();
-  const result = await response("Hearth is for writing. A blue room.", [0, 888]).json();
+  const result = await response("Hearth is for writing. A blue room.", [0, index.facts.length]).json();
   assert.equal(validateAnswer(result, index.facts).reason, "answer_citation");
 });
 

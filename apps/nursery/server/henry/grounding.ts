@@ -196,7 +196,7 @@ const facts = [
     "henry anvil",
     /\b(?:forge[- ]funded|funded by forge|(?:does not|do not|don't|doesn't|never) (?:use|draw|deduct|consume|cost)|no customer credits|separately authorized)\b/i,
   ),
-  relation("profile", "settings", /\b(?:about me|personal profile|remove from forge)\b/i),
+  relation("profile", "settings", /\b(?:my account|personal profile|remove from forge)\b/i),
   relation(
     "publishing",
     "quench",
@@ -367,7 +367,7 @@ const controls: Record<string, string[]> = {
   selection: ["choose recording", "edit take", "current edit", "refresh recordings"],
   cuts: ["mark in", "mark out", "cut selection", "undo", "redo"],
   dashboard: ["continue production", "import recording"],
-  profile: ["about me", "channel access", "remove from forge"],
+  profile: ["my account", "channel access", "remove from forge"],
   spark: ["launch episode", "send to hearth"],
   destinations: ["destinations"],
   devices: ["recording settings"],
