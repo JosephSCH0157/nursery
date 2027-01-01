@@ -189,6 +189,7 @@ try {
     "supabase/migrations/20261231164803_henry_governed_model_configuration.sql",
     "supabase/migrations/20270101041326_hammer_editorial_pointer_integrity.sql",
     "supabase/migrations/20270101064809_hearth_visual_group_decisions.sql",
+    "supabase/migrations/20270101113000_tongs_missing_asset_metadata.sql",
   ];
   assert.equal(published.successorFileCount, expectedSuccessorPaths.length);
   assert.deepEqual(

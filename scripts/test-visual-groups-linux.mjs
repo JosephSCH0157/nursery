@@ -1,7 +1,7 @@
 // Targeted B1 + shared tail. No external endpoints or credential inputs.
 import {deriveNativeInactiveRouteInsert,NATIVE_INACTIVE_ROUTE_SOURCE} from './lib/h444-er1-native-inactive-route-fixture.mjs';
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFile,execFileSync} from 'node:child_process';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {readFileSync,readdirSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -25,11 +25,16 @@ requireReviewedTree();
 run(process.execPath,['scripts/verify-frozen-git-evidence.mjs','--scope','all','--require-exact-worktree-bytes']);
 const name='20270101064809_hearth_visual_group_decisions.sql';
 const dir='supabase/migrations/';
+const repairName='20270101113000_tongs_missing_asset_metadata.sql';
+const raw=readFileSync(dir+repairName);
+const repair={name:repairName,base64:raw.toString('base64'),sha256:databaseSha(raw)};
+assert.equal(repair.sha256,'a0dfe5c16f51b407df12fdc675149571a76c6c542100c78d7d4ab94f9e490d49');
+assert.equal(repair.sha256,databaseSha(run('git',['show','HEAD:'+dir+repairName])));
 const b1='database/canonical-baseline-v1/supabase/';
 const base='20261021020814_canonical_baseline_v1.sql';
 assert.equal(git('rev-parse',predecessor+':supabase/migrations'),'984818f8f55e45f5cb99a153cc2f7585576fe67c');
 const names=git('ls-tree','--name-only',predecessor+':supabase/migrations').split(/\r?\n/).filter(n=>n.endsWith('.sql'));
-assert.deepEqual(readdirSync(dir).filter(n=>n.endsWith('.sql')).sort(),[...names,name]);
+assert.deepEqual(readdirSync(dir).filter(n=>n.endsWith('.sql')).sort(),[...names,name,repairName]);
 const files=[base,...names.filter(n=>n>='20261022000000'),name].map(n=>{
  const bytes=n===name?readFileSync(dir+n):
  run('git',['show',predecessor+':'+(n===base?b1+'migrations/':dir)+n]);
@@ -53,6 +58,62 @@ console.log('baseline-v1',name,files.at(-1).sha256);
 const capture=sql=>nativeGeneratedNormalCatalogCapture(JSON.parse(Buffer.from(
  sql("set statement_timeout='100s';"+DATABASE_CATALOG_ROLE_COMMITMENTS_SQL).replaceAll('\n',''),'base64'))).catalog;
 const proof={source:candidateSha,predecessor,migration:files.at(-1).sha256,lanes:[]};
+async function testRepairs({sql,pg,access,actor,otherActor,workspace,episode}) {
+  const service="begin;set local role service_role;set local request.jwt.claims='{\"role\":\"service_role\"}';";
+  const asService=stmt=>sql(service+stmt+';commit;');
+  const denied=(stmt,pattern)=>assert.throws(()=>asService(stmt),e=>pattern.test(String(e.stderr)));
+  const quote=value=>"'"+JSON.stringify(value)+"'::jsonb";
+  const fixture=(image,width=null,duration=false)=>{
+    const id=randomUUID(), kind=image?'image_map_candidate_image':'broll_candidate_video';
+    const path='media/'+id, key=workspace+'/'+episode+'/'+path, mime=image?'image/png':'video/mp4';
+    const meta=duration?{other:true,duration_ms:null}:{other:true};
+    sql(`insert into tongs.assets(id,workspace_id,workpiece_id,path,mime_type,bytes,storage_key,provider,created_by,
+      asset_kind,ready_at,metadata_json,width,content_hash)
+      values('${id}','${workspace}','${episode}','${path}','${mime}',128,'${key}','creator_upload','${actor}',
+        '${kind}',now(),${quote(meta)},${width},repeat('f',64));`);
+    const identity={workspace_id:workspace,workpiece_id:episode,id,asset_kind:kind,storage_bucket:'forge-workpieces',
+      storage_key:key,path,mime_type:mime,bytes:128,content_hash:'f'.repeat(64)};
+    const original={width,height:null,duration_ms:null,has_duration:duration};
+    const measured=image?{width:1536,height:1024}:{duration_ms:7168};
+    const call=({op=randomUUID(),user=actor,scope=workspace,asset={},before={},data=measured}={})=>
+      `select tongs.repair_missing_asset_metadata('${op}','${user}','${scope}','${episode}','${id}',
+        ${quote({...identity,...asset})},${quote({...original,...before})},${quote(data)})`;
+    return {id,call};
+  };
+  assert.equal(sql("select relrowsecurity from pg_class where oid='tongs.asset_metadata_repairs'::regclass"),'t');
+  for(const role of ['anon','authenticated','service_role']){
+    assert.equal(sql(`select has_table_privilege('${role}','tongs.asset_metadata_repairs','select,insert,update,delete,truncate')`),'f');
+    assert.equal(sql(`select has_function_privilege('${role}','tongs.repair_missing_asset_metadata(uuid,uuid,uuid,uuid,uuid,jsonb,jsonb,jsonb)','execute')`),role==='service_role'?'t':'f');
+  }
+  const {call,id}=fixture(true,1536),op=randomUUID();
+  assert.throws(()=>access(actor,call()),e=>/permission denied/.test(String(e.stderr)));
+  denied(call({user:otherActor}),/Editor required/);
+  denied(call({user:randomUUID()}),/admission required/);
+  denied(call({scope:randomUUID()}),/Editor required/);
+  for(const asset of [{bytes:127},{content_hash:'0'.repeat(64)},{path:'bad'},{storage_key:'bad'},{storage_bucket:'bad'},
+    {asset_kind:'thumbnail_image'},{workpiece_id:randomUUID()}])denied(call({asset}),/evidence mismatch/);
+  denied(call({data:{width:10,height:1024}}),/Invalid image/);
+  denied(call({before:{width:null}}),/Stale/);
+  assert.equal(asService(call({op})),op);
+  assert.equal(asService(call({op})),op);
+  denied(call({op,data:{width:1536,height:999}}),/operation conflict/);
+  denied(call(),/Stale/);
+  assert.equal(sql(`select width||'x'||height from tongs.assets where id='${id}'`),'1536x1024');
+  for(const duration of [false,true]){
+    const v=fixture(false,null,duration);
+    denied(v.call({data:{duration_ms:0}}),/Invalid duration/);
+    asService(v.call());
+    assert.deepEqual(JSON.parse(sql(`select metadata_json from tongs.assets where id='${v.id}'`)),{other:true,duration_ms:7168});
+  }
+  const race=fixture(true);
+  const compete=()=>new Promise((resolve,reject)=>{
+    const child=execFile('docker',pg(),(err,out,stderr)=>err&&!/Stale asset/.test(stderr)?reject(Error(stderr)):resolve(!err));
+    child.stdin.end(service+race.call()+';select pg_sleep(0.35);commit;');
+  });
+  assert.deepEqual((await Promise.all([compete(),compete()])).sort(),[false,true]);
+  assert.equal(sql('select count(*) from tongs.asset_metadata_repairs'),'4');
+}
+
 let agreed,agreedInstalled;
 lanes: for(const lane of ['permissive','restrictive']){
  const operationId=randomUUID(),owned=[];
@@ -148,6 +209,27 @@ lanes: for(const lane of ['permissive','restrictive']){
   assert.ok(changes.length && changes.every(r=>r.identity.includes('visual_group')));
   if(agreed)assert.deepEqual(agreed,after.entries);
   agreed=after.entries;
+  js(DATABASE_INSTALL_FILES,{config,files:[repair]});
+  js(DATABASE_NORMAL_CLI,{password});
+  assert.deepEqual(versions(),[...files,repair].map(f=>f.name.slice(0,14)));
+  const repaired=capture(sql);
+  assert.equal(inspectHammer('protected'),snapshot);
+  assert.equal(surface(),pre);
+  assert.equal(sql(query),henrySurface);
+  const known=new Map(after.entries.map(r=>[r.category+'|'+r.identity,r.sha256]));
+  const added=repaired.entries.filter(r=>{
+    const key=r.category+'|'+r.identity;
+    if(!known.has(key))return true;
+    if(key==='dependency_set|public+tongs') console.log('dependency',r.sha256);
+    else assert.equal(known.get(key),r.sha256,key);
+    known.delete(key);return false;
+  });
+  assert.equal(known.size,0);
+  const repairDelta=databaseSha(JSON.stringify(added));
+  console.log('metadata',repaired.objectCount,repaired.contractSha256,repairDelta,added.map(x=>x.identity));
+  assert.ok(added.length && added.every(r=>r.identity.includes('asset_metadata')));
+  if(agreedInstalled)assert.deepEqual(agreedInstalled,repaired.entries);
+  agreedInstalled=repaired.entries;
   const seed=buildSyntheticNativeIdentitySeed(randomUUID());
   const {actor,otherActor,workspace}=seed.ids;
   const episode=randomUUID(),approval=randomUUID(),map=randomUUID();
@@ -202,7 +284,8 @@ lanes: for(const lane of ['permissive','restrictive']){
   disposition('active',2);
   assert.deepEqual(JSON.parse(access(actor,'select '+ctx)).decisions.map(d=>d.id),[ac]);
   reject(actor,call(basis,randomUUID()),/Stale visual group/);
-  proof.lanes.push({lane,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
+  await testRepairs({sql,pg,access,actor,otherActor,workspace,episode});
+  proof.lanes.push({lane,repair:repair.sha256,repairDelta,successor:repaired.contractSha256,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
  }catch(e){
   console.error((e.stderr?.toString()||e.stack||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
   process.exitCode=1;break lanes;
@@ -217,5 +300,6 @@ if(!process.exitCode){
  assert.equal(candidateSha,git('rev-parse','HEAD'));
  requireReviewedTree();
  assert.equal(databaseSha(readFileSync(dir+name)),proof.migration);
+ assert.equal(databaseSha(readFileSync(dir+repairName)),repair.sha256);
  console.log('VISUAL_GROUP_FIXTURE '+JSON.stringify({...proof,completedAt:new Date().toISOString()}));
 }

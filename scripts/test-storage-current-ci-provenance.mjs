@@ -13,17 +13,17 @@ test('current admission changes only the 471 body pin and rejects drift',()=>{
  const expected=readFileSync('supabase/tests/storage_admission_447_contract.sql','utf8').trim().replace(/;$/,'')
   .replace('7f5e696e47478221534810e84b263473d02141e65320d67ddf5a022dc60ea33d','2602fe661db57cc6785b66fde6e1382ed27fe7fbae50678f73e94a924f0ded61');
  assert.equal(currentAdmissionSql(root,pinned),expected);
- for (const offset of [-1,-2,-3,-4,-5,-6]) {
+ for (const offset of [-1,-2,-3,-4,-5,-6,-7]) {
   const blobs=new Map(pinned.blobs);
   blobs.set(pinned.repositoryMigrations.at(offset).path,Buffer.from('changed'));
   assert.throws(()=>currentAdmissionSql(root,{...pinned,blobs}),assert.AssertionError);
  }
  assert.throws(()=>currentAdmissionSql(root,{...pinned,repositoryMigrations:pinned.repositoryMigrations.slice(0,-1)}),assert.AssertionError);
 });
-test('current CI requires the exact pinned 476-source/63-baseline inventory',()=>{
- assert.equal(versions.length,63);
- assert.equal(valid.head,'20270101064809');
- assert.deepEqual(validateRepositoryStorageCiProvenance(root,valid),{scope:'current-repository',head:valid.head,baselineVersionCount:63,repositoryMigrationCount:476});
+test('current CI requires the exact pinned 477-source/64-baseline inventory',()=>{
+ assert.equal(versions.length,64);
+ assert.equal(valid.head,'20270101113000');
+ assert.deepEqual(validateRepositoryStorageCiProvenance(root,valid),{scope:'current-repository',head:valid.head,baselineVersionCount:64,repositoryMigrationCount:477});
 });
 for(const [name,changed] of [
  ['historical marker',{...valid,lineage:'historical-v1'}],
