@@ -142,7 +142,9 @@ lanes: for(const lane of ['permissive','restrictive']){
   });
   assert.equal(prior.size,0);
   const delta=databaseSha(JSON.stringify(changes));
-  console.log(lane,after.objectCount,after.contractSha256,delta,changes.map(r=>r.identity.slice(0,90)));
+  assert.equal(after.objectCount,17479);
+  assert.equal(after.contractSha256,'5c87ed96122b584ef30690b0ea55c9417c91356e38fd3c2a7ec0bd853c7f0aa9');
+  assert.equal(delta,'23b6ccdf676e8848cef942ffe0cddb72a3e61129908e0ce2c74b0c56855864d6');
   assert.ok(changes.length && changes.every(r=>r.identity.includes('visual_group')));
   if(agreed)assert.deepEqual(agreed,after.entries);
   agreed=after.entries;
