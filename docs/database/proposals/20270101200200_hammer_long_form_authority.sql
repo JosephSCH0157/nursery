@@ -46,7 +46,7 @@ begin
  where m.workspace_id=w.id and m.user_id=p_actor and m.role in ('owner','editor','admin')));
  perform pg_advisory_xact_lock(hashtextextended('forge-storage-capacity:'||payer::text,0));
  select * into s from tongs.hammer_import_transfers where import_id=p_id for update;
- if p_action='attest' and r.provenance->>'transfer' is distinct from 'resumable-v1' then
+ if p_action='attest' then
    select * into strict obj from storage.objects where bucket_id=r.storage_bucket and name=r.storage_key
      and (metadata->>'size')::bigint=r.expected_media_bytes for share;
    insert into tongs.hammer_import_transfers(import_id,next_byte,verified_at,verified_object,verified_version)
@@ -57,7 +57,6 @@ begin
    if not found then raise exception 'Transfer conflict'; end if;
    return jsonb_build_object('offset',r.expected_media_bytes);
  end if;
- if r.provenance->>'transfer' is distinct from 'resumable-v1' then raise exception 'Wrong transfer type'; end if;
  if p_action='claim' then
    if s.expires_at<=clock_timestamp() then
      if exists(select from storage.objects where bucket_id=r.storage_bucket and name=r.storage_key)
@@ -77,7 +76,8 @@ begin
      join tongs.workspaces w on w.id=i.workspace_id where w.created_by=payer
      and i.state<>'committed' and h.expires_at>clock_timestamp()
      and not exists(select from storage.objects z where z.name=i.storage_key and z.bucket_id=i.storage_bucket
-       and (z.metadata->>'size')::bigint=i.expected_media_bytes and z.id=h.verified_object and z.version is not distinct from h.verified_version);
+       and (z.metadata->>'size')::bigint=i.expected_media_bytes and z.user_metadata#>>'{forge_user_authority,actor_user_id}'=i.imported_by::text
+       and z.user_metadata#>>'{forge_user_authority,workspace_id}'=i.workspace_id::text);
      if coalesce((used->>'unknown_size_objects')::bigint,1)<>0 or coalesce((used->>'unattributed_objects')::bigint,1)<>0
        or (entitlement->>'term' is distinct from 'forge.owner-storage.v1' and not coalesce((used->>'used_bytes')::numeric+reserved+r.expected_media_bytes<=quota,false))
      then raise exception 'Account capacity'; end if;
@@ -114,8 +114,12 @@ declare s tongs.hammer_import_transfers%rowtype;
 begin
  select * into s from tongs.hammer_import_transfers where import_id=new.id;
  if new.storage_bucket='bellows-capture' and exists(select from tongs.bellows_hammer_handoff_receipts b
-   where b.workspace_id=new.workspace_id and b.workpiece_id=new.workpiece_id and b.created_by=auth.uid()
-   and b.operation_id=new.operation_id and b.created_by=new.imported_by and b.state='pending')
+   join tongs.bellows_capture_packages p on p.id=b.package_id and p.workspace_id=b.workspace_id and p.workpiece_id=b.workpiece_id
+   join tongs.bellows_segments v on v.session_id=p.session_id and v.id=new.provenance->>'segment_id'
+   where p.session_id=new.provenance->>'session_id' and v.storage_key=new.storage_key and v.storage_bucket=new.storage_bucket
+   and v.integrity_state='verified' and v.sha256=new.verified_media_hash and v.byte_length=new.verified_media_bytes
+   and b.workspace_id=new.workspace_id and b.workpiece_id=new.workpiece_id and b.created_by=auth.uid()
+   and b.operation_id=new.operation_id and b.created_by=new.imported_by and b.state in ('pending','recoverable_failure'))
  then return new; end if;
  if s.import_id is null then raise exception 'Missing transfer'; end if;
  if not exists(select from storage.objects where id=s.verified_object and version is not distinct from s.verified_version
@@ -216,4 +220,15 @@ revoke all on function tongs._hammer_attempt_transition() from public,anon,authe
 create trigger hammer_attempt_transition before update of state on tongs.hammer_video_render_attempts
  for each row when(new.state in ('completed','failed','outcome_unknown') and old.state in ('reserved','running'))
  execute function tongs._hammer_attempt_transition();
+create function tongs._hammer_operation_transition() returns trigger language plpgsql security definer set search_path=pg_catalog as $$
+begin
+ if exists(select from tongs.hammer_video_render_attempts where operation_id=old.operation_id and state in ('reserved','running'))
+ then raise exception 'Active video attempt'; end if;
+ return new;
+end$$;
+alter function tongs._hammer_operation_transition() owner to postgres;
+revoke all on function tongs._hammer_operation_transition() from public,anon,authenticated,service_role;
+create trigger hammer_operation_transition before update of state on tongs.hammer_video_render_operations
+ for each row when(new.state in ('failed','outcome_unknown') and old.state='rendering')
+ execute function tongs._hammer_operation_transition();
 commit;

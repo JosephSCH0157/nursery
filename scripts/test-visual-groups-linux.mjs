@@ -192,6 +192,16 @@ lanes: for(const lane of ['permissive','restrictive']){
     assert.equal(inspectHammer('predecessor'),'1');
     const result=inspectHammerDelivery('surface');
     assert.equal(result,expectedSurfaces[stage-475]);
+    if(process.argv[2]==='--long-form'){
+      const raw=readFileSync('scripts/lib/hammer-delivery-surface.sql','utf8');
+      const hosted='d22ca2539c5f6f12a0fb8b3d80b093fdb38a7344fbd19c4fbdd10eca888f0aac';
+      const variants=['current_request_is_admitted','require_account_admission','has_workspace_role','resolve_canonical_asset_authority'].map(fn=>{
+        const query=raw.replace('pg_get_functiondef(p.oid)',"case when p.proname='"+fn+"' then replace(pg_get_functiondef(p.oid),p.prosrc,replace(p.prosrc,chr(10),chr(13)||chr(10))) else pg_get_functiondef(p.oid) end");
+        return [fn,sql('set search_path=pg_catalog;'+query)];
+      });
+      console.log('CRLF projections',stage,JSON.stringify(variants));
+      if(stage===475)console.log('Matched raw',variants.filter(v=>v[1]===hosted).length);
+    }
     console.log('DELIVERY',stage,result);
     return result;
   };
