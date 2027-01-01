@@ -87,13 +87,43 @@ export function buildBackgroundTimeline(composition: HammerCompositionV2, plan: 
     whiteBalance:composition.color?.whiteBalance ?? 0,colorAmount:composition.color?.colorAmount ?? 0});
   const first = clips.find(c => c.asset === -1)!.start;
   const last = clips.filter(c => c.asset === -1).at(-1)!.end;
+  // Locate the actual incoming source on the pre-overlap program clock.
+  // A join ends at a presenter split and must have a matching skipped head.
+  const blends = (graph?.operations ?? []).flatMap(({lifecycle,instruction:i})=>{
+    if (lifecycle!=="active" || i.type!=="crossfade") return [];
+    const a = i.start_sec, b = i.end_sec, d = i.duration_sec;
+    if (typeof a!=="number" || typeof b!=="number" || !Number.isFinite(a+b+d)
+      || i.segment_id===i.next_segment_id || Math.abs(b-a-d)>.000001
+      || !dipCuts.some(c=>c.startSec===b && Math.abs(c.endSec-b-d)<.000001)) throw Error("Unverified crossfade.");
+    const outgoing = clips.find(c=>c.asset===-1 && Math.abs(c.end-first-frame(cutTime(b,dipCuts)))<=1);
+    if (!outgoing) throw Error("Missing outgoing crossfade frames.");
+    // Walk structural cuts backwards to recover the head of the incoming shot.
+    let offset = b, limit = b+d;
+    for (const op of [...graph!.operations].sort((x,y)=>y.sequence-x.sequence)) {
+      const cut = op.instruction;
+      if (op.lifecycle!=="active" || cut.type!=="ripple_delete") continue;
+      if (offset>=cut.start_sec) {
+        offset+=cut.end_sec-cut.start_sec;
+        limit+=cut.end_sec-cut.start_sec;
+      } else if (limit>cut.start_sec+.000001) throw Error("A cut interrupts the incoming crossfade.");
+    }
+    const media = composition.source_media.find(m=>m.role==="program_video");
+    if (limit>(media?.duration_ms ?? 0)/1000+.000001) throw Error("Insufficient incoming frames.");
+    // Count frames on the incoming source grid up to its resumed offset.
+    // Anchor the overlap to the absolute end of the outgoing clip. Rounding
+    // the intro and program separately can repeat a frame at the join.
+    const start=outgoing.end-(frame(limit)-frame(offset));
+    if (start<outgoing.start || outgoing.end-start<2) throw Error("Missing outgoing crossfade frames.");
+    return [{start,end:outgoing.end,offset:frame(offset)}];
+  }).sort((a,b)=>a.start-b.start);
+  if (blends.some((b,i)=>i>0 && b.start<blends[i-1]!.end)) throw Error("Overlapping crossfade handles.");
   const dips = (graph?.operations ?? []).flatMap(({lifecycle,instruction:i})=>{
     if (lifecycle !== "active" || i.type !== "dip_to_black") return [];
     const start = first + frame(cutTime(i.start_sec,dipCuts)), end = first + frame(cutTime(i.end_sec,dipCuts));
     if (!(start >= first && end <= last && end-start >= 2)) throw Error("Check the dip-to-black frame range.");
     return [{start,end}];
   });
-  return { color, ...(dips.length ? {dips}:{}), clips, layers: layers.sort((a,b) => a.order-b.order), assets, sourceHash };
+  return { color, ...(blends.length ? {blends}:{}), ...(dips.length ? {dips}:{}), clips, layers: layers.sort((a,b) => a.order-b.order), assets, sourceHash };
 }
 
 export function backgroundRenderBody(timeline: ReturnType<typeof buildBackgroundTimeline>, plan: Record<string, unknown>,
@@ -104,7 +134,7 @@ export function backgroundRenderBody(timeline: ReturnType<typeof buildBackground
   verify(source, timeline.sourceHash);
   timeline.assets.forEach((a,i) => verify(visuals[i], a.hash));
   const parts = [source, audio, replacement ?? new Uint8Array(), ...visuals];
-  const header = Buffer.from(JSON.stringify({ plan, timeline: { audioMix: "program", dips:timeline.dips, color: timeline.color, clips: timeline.clips, layers: timeline.layers,
+  const header = Buffer.from(JSON.stringify({ plan, timeline: { audioMix: "program", blends:timeline.blends, dips:timeline.dips, color: timeline.color, clips: timeline.clips, layers: timeline.layers,
     images: timeline.assets.map(a => a.image) }, lengths: parts.map(p => p.length) }));
   const size = Buffer.alloc(4);
   size.writeUInt32BE(header.length);

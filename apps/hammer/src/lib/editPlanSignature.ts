@@ -46,6 +46,7 @@ type SemanticEditInstruction =
     type: "crossfade";
     segment_id: string;
     next_segment_id: string;
+    start_sec?:number; end_sec?:number;
     duration_sec: number;
   }
   | {
@@ -153,6 +154,7 @@ function toSemanticEditInstruction(
         type: instruction.type,
         segment_id: instruction.segment_id,
         next_segment_id: instruction.next_segment_id,
+        start_sec: instruction.start_sec, end_sec: instruction.end_sec,
         duration_sec: instruction.duration_sec,
       };
     case "audio_duck":

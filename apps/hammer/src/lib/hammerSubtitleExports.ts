@@ -27,29 +27,44 @@ function formatSubtitleTimestamp(totalSeconds: number, format: HammerSubtitleFor
 
 // Project generated or edited subtitles onto the release clock without rebuilding text.
 export function releaseCues(artifact: HammerPersistedSubtitleArtifact, intro: number,
-  cuts: readonly {start_sec:number;end_sec:number}[]) {
+  cuts: readonly {start_sec:number;end_sec:number;overlap?:boolean}[]) {
   if (!intro && !cuts.length) return artifact;
   const timestamp = (stamp:string) => {
     const [s,m,h] = stamp.replace(",",".").split(":").reverse().map(Number);
-    let at = (h ?? 0)*3600 + (m ?? 0)*60 + (s ?? 0);
-    for (const cut of cuts) at -= Math.max(0, Math.min(at,cut.end_sec)-cut.start_sec);
-    return Math.round((intro+at)*1000)/1000;
+    const at = (h ?? 0)*3600 + (m ?? 0)*60 + (s ?? 0);
+    return at;
   };
-  let count = 0;
+  const entries:{from:number;lines:string[];numbered:boolean}[]=[];
   const blocks = artifact.content.trim().replace(/\r\n/g,"\n").split(/\n{2,}/);
-  const content = blocks.flatMap(block => {
-    if (artifact.format === "vtt" && block === "WEBVTT") return [block];
+  for (const block of blocks) {
+    if (artifact.format === "vtt" && block === "WEBVTT") continue;
     const lines = block.split("\n");
     const line = lines[0]?.includes("-->") ? 0 : 1;
     const match = /^((?:\d+:)?\d\d:\d\d[.,]\d{3}) --> ((?:\d+:)?\d\d:\d\d[.,]\d{3})(.*)$/.exec(lines[line] ?? "");
     if (!match) throw Error("Review caption timing before exporting.");
-    const from = timestamp(match[1]!), to = timestamp(match[2]!);
-    if (from >= to) return [];
-    count++;
-    if (line && artifact.format === "srt") lines[0] = String(count);
-    lines[line] = formatSubtitleTimestamp(from,artifact.format) + " --> " + formatSubtitleTimestamp(to,artifact.format) + match[3];
-    return [lines.join("\n")];
-  }).join("\n\n") + "\n";
+    let from = timestamp(match[1]!), to = timestamp(match[2]!);
+    for (const cut of cuts) {
+      const d=cut.end_sec-cut.start_sec;
+      if (cut.overlap) {
+        if (from>=cut.start_sec) { from-=d; to-=d; }
+        else if (to>cut.start_sec) to=Math.max(cut.start_sec,to-d);
+      } else {
+        from-=Math.max(0,Math.min(from,cut.end_sec)-cut.start_sec);
+        to-=Math.max(0,Math.min(to,cut.end_sec)-cut.start_sec);
+      }
+    }
+    from=Math.round((intro+from)*1000)/1000;
+    to=Math.round((intro+to)*1000)/1000;
+    if (from >= to) continue;
+    const stamp=(value:number,original:string)=>timestamp(original)===value ? original : formatSubtitleTimestamp(value,artifact.format);
+    lines[line] = stamp(from,match[1]!) + " --> " + stamp(to,match[2]!) + match[3];
+    entries.push({from,lines,numbered:line===1 && artifact.format==="srt"});
+  }
+  const count=entries.length;
+  const content=(artifact.format==="vtt"?"WEBVTT\n\n":"")+entries.sort((a,b)=>a.from-b.from).map(({lines,numbered},i)=>{
+    if (numbered) lines[0]=String(i+1);
+    return lines.join("\n");
+  }).join("\n\n")+"\n";
   return count ? { ...artifact, entry_count:count, content } : null;
 }
 

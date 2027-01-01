@@ -280,7 +280,7 @@ export function buildHammerWorkspaceShellReleasePackage(
   // A current build already follows the edited transcript. Only source cues require remapping.
   const cuts: {start_sec:number;end_sec:number}[] = priorOutputs !== transcriptForRelease.subtitle_outputs ? [] : canonicalGraph.operations.filter(op => op.lifecycle === "active").sort((a,b)=>a.sequence-b.sequence)
     .flatMap(({instruction}) => instruction.type === "ripple_delete" ? [instruction] : []);
-  cuts.push(...applyWaveformCuts(renderAssembly,input.audioPolish?.audio_edit,canonicalGraph));
+  cuts.push(...applyWaveformCuts(renderAssembly,input.audioPolish?.audio_edit,canonicalGraph,input.transcriptSegments));
   const intro = timing && !timing.issue ? timing.introDurationSec : 0;
   const outputs = transcriptForRelease.subtitle_outputs;
   if (outputs && (intro || cuts.length)) {

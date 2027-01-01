@@ -162,6 +162,7 @@ function applyCutSelectionsToAudioEdit(args: {
   audioEdit: HammerEditorStateSerializable["audioEdit"];
   cutSelections: Array<{ startSec: number; endSec: number }>;
   operationIdPrefix: string;
+  mirroredCount?: number;
   durationSec: number;
 }): HammerEditorStateSerializable["audioEdit"] {
   let nextAudioEdit = cloneHammerAudioEdit(args.audioEdit);
@@ -178,7 +179,7 @@ function applyCutSelectionsToAudioEdit(args: {
       audioPolish,
       selection: args.cutSelections[index],
       durationSec: args.durationSec,
-      operationId: `${args.operationIdPrefix}:${index}`,
+      operationId: `${index < (args.mirroredCount ?? 0) ? "composition:mirror:" : ""}${args.operationIdPrefix}:${index}`,
     });
     if (committed) {
       audioPolish = committed.audioPolish;
@@ -324,7 +325,7 @@ function applySequentialRippleDeletes(args: {
       authorityFallback: args.authorityFallback,
       nowIso: args.nowIso,
     }),
-    { ...args.state, audioEdit: rebaseWaveformEdit(args.state.audioEdit,args.rippleDeletes) },
+    { ...args.state, audioEdit: rebaseWaveformEdit(args.state.audioEdit,args.rippleDeletes,args.state.editorialAuthorityGraph) },
   );
 }
 
@@ -409,7 +410,8 @@ export function applyTranscriptCleanupPreviewComposition(args: {
     audioEdit: applyCutSelectionsToAudioEdit({
       audioEdit: args.before.audioEdit,
       cutSelections: [...structuralCuts, ...textCuts],
-      operationIdPrefix: `cleanup:${args.op.toolId ?? "polish"}:${args.op.label.toLowerCase().replace(/\s+/g, "-")}`,
+      mirroredCount: structuralCuts.length,
+      operationIdPrefix: `program:cleanup:${args.op.toolId ?? "polish"}:${args.op.label.toLowerCase().replace(/\s+/g, "-")}`,
       durationSec: args.context.playbackDurationSec,
     }),
     selectedSegmentId: synced.selectedSegmentId,

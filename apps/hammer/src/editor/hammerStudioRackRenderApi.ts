@@ -22,6 +22,7 @@ export interface HammerStudioRackRenderRequest {
   source_sha256?: string | null;
   monitor_only?: boolean;
   render_purpose?: "preview" | "final";
+  crossfades?: import("./hammerWaveformCuts").WaveCut[];
   fades?: import("./hammerAudioFade").AudioFade[];
   bookends?: import("../lib/hammerAudioBookends").Bookend[];
   final_audio_identity?: HammerFinalAudioRenderIdentity | null;

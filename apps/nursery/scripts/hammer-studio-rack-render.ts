@@ -1,3 +1,4 @@
+import { checkCrossfades, mixCrossfades } from "../../hammer/src/editor/hammerCrossfadeAudio";
 import { checkFades, fadeFilters } from "../../hammer/src/editor/hammerAudioFade";
 import { checkedBookends, matchesBookends, type Bookend } from "../../hammer/src/lib/hammerAudioBookends";
 import { pcmData, speechEnvelope, speechFilter } from "./hammer-speech-envelope";
@@ -373,6 +374,7 @@ export function normalizeStudioRackRenderRequest(body: unknown): NormalizedStudi
     source_sha256: readTrimmed(row.source_sha256),
     monitor_only: row.monitor_only === true && renderPurpose !== "final",
     render_purpose: renderPurpose === "final" ? "final" : "preview",
+    ...(row.crossfades !== undefined ? {crossfades:checkCrossfades(row.crossfades)} : {}),
     ...(row.fades !== undefined ? { fades: checkFades(row.fades) } : {}),
     ...(row.bookends !== undefined ? { bookends: checkedBookends(row.bookends) } : {}),
     final_audio_identity: finalAudioIdentity,
@@ -773,7 +775,7 @@ export async function handleHammerStudioRackRenderRequest(
     };
   }
 
-  if (request.render_purpose !== "final" && !request.fades?.length
+  if (request.render_purpose !== "final" && !request.fades?.length && !request.crossfades?.length
     && (!request.rack_state.is_enabled || request.rack_state.is_bypassed || isHammerStudioRackIdentity(request.rack_state))) {
     return {
       status: 200,
@@ -864,7 +866,8 @@ export async function handleHammerStudioRackRenderRequest(
     const postFilterChain = shouldApplyRack ? exactDspPlan.preLoudnessFilters.join(",") : "";
     const timelinePlan = buildHammerTimelineAudioRenderPlan({
       segments: request.timeline_segments,
-      postFilterChain: postFilterChain || null,
+      // Both preview sources feed the same rack after their gain envelopes.
+      postFilterChain: null,
       seamFadeSec: CUT_SEAM_FADE_SEC,
     });
     if (!timelinePlan) {
@@ -895,11 +898,19 @@ export async function handleHammerStudioRackRenderRequest(
       (parts[0]?.role === "intro" ? "[intro]" : "") + "[program]" + (parts.at(-1)?.role === "outro" ? "[outro]" : "")
         + `concat=n=${parts.length+1}:v=0:a=1[packaged]`,
     ] : [];
-    const fade = fadeFilters(request.fades ?? [],timelinePlan.activeSegments.reduce((s,p)=>s+p.end_sec-p.start_sec,0));
-    const programGraph = fade.length ? timelinePlan.filterComplex.replace(/\[outa\]$/, ","+fade.join(",")+"[outa]") : timelinePlan.filterComplex;
+    const mix = mixCrossfades(timelinePlan.filterComplex,request.crossfades ?? [],
+      timelinePlan.activeSegments.reduce((s,p)=>s+p.end_sec-p.start_sec,0));
+    const fade = fadeFilters(request.fades ?? [],mix.seconds);
+    const filters = postFilterChain ? [postFilterChain] : [];
+    // Echo produces an extra decay tail. Confine it to the selected program,
+    // never trim the source to a fixed duration or extend into a bookend.
+    if (postFilterChain && request.dsp_plan.operations.some(op=>op.id==="reverb" && op.enabled && !op.bypassed))
+      filters.push("aresample=48000","atrim=end_sample="+Math.round(mix.seconds*48000));
+    filters.push(...fade);
+    const programGraph = filters.length ? mix.source.replace(/\[outa\]$/, ","+filters.join(",")+"[outa]") : mix.source;
     const graph = [programGraph, ...packageGraph].join(";");
     const label = parts.length ? "packaged" : timelinePlan.outputLabel;
-    const seconds = parts.reduce((sum,p) => sum+p.durationMs/1000,0) + timelinePlan.activeSegments.reduce((total, segment) => total + segment.end_sec - segment.start_sec, 0);
+    const seconds = parts.reduce((sum,p) => sum+p.durationMs/1000,0) + mix.seconds;
     if (timelinePlan.activeSegments.length > 1000 || Buffer.byteLength(graph) > 120000
       || seconds * 48000 * 4 > (request.monitor_only ? 96 : 256) * 1024 * 1024) {
       throw new Error("Audio exceeds the bounded render size. Use live preview and render a shorter section.");
@@ -973,7 +984,7 @@ export async function handleHammerStudioRackRenderRequest(
     const outputWorkpiecePath = buildArtifactRelpath(request, sourceMedia.sourceLabel);
     const outputDurationMs = readWavDurationMs(renderedWaveBytes);
     const outputContentHash = crypto.createHash("sha256").update(renderedWaveBytes).digest("hex");
-    if (parts.length && (!outputDurationMs || Math.abs(outputDurationMs - seconds*1000) > 2))
+    if ((parts.length || request.crossfades?.length) && (!outputDurationMs || Math.abs(outputDurationMs - seconds*1000) > 2))
       throw Error("Incomplete bookend audio or unexpected package duration");
     const operationDecisions = request.dsp_plan.operations.map((operation) => ({ id: operation.id, order: operation.order, state: operation.enabled ? (shouldApplyRack ? "applied" as const : "failed" as const) : "bypassed" as const, detail: operation.enabled && !shouldApplyRack ? "ffmpeg_exact_lane_not_selected" : operation.enabled ? null : operation.bypassed ? "rack_bypassed" : "operation_disabled" }));
     let exactAudioReceipt = buildHammerExactAudioRenderReceipt({
@@ -993,7 +1004,7 @@ export async function handleHammerStudioRackRenderRequest(
     if (monitor && renderedWaveBytes.length > 96 * 1024 * 1024) throw new Error("Exact preview exceeds the in-memory limit. Use live preview.");
     const committed = context?.workerInput ? null : await registerHammerOutput(request, context, renderedWaveBytes, {
       exact_audio_receipt: exactAudioReceipt, resolved_backend: shouldApplyRack ? "ffmpeg" : "native",
-      settings_summary: { ...timelinePlan.summary, ...chain.summary },
+      settings_summary: { ...timelinePlan.summary, ...chain.summary, post_filter_chain_applied:Boolean(postFilterChain) },
     });
     const commitError = committed?.commitError ?? null;
     const canonicalAudioMaster = committed?.canonicalAudioMaster ?? null;
@@ -1040,7 +1051,7 @@ export async function handleHammerStudioRackRenderRequest(
             export_audio_processing_active: request.render_purpose === "final" && shouldApplyRack,
             preview_audio_filter_chain: monitor ? postFilterChain : null,
             export_audio_filter_mode: "filter_complex",
-            export_audio_filter_chain: timelinePlan.filterComplex,
+            export_audio_filter_chain: graph,
             exact_audio_post_filter_chain: exactLoudnessFilter || null,
             exact_audio_receipt_fingerprint: exactAudioReceipt.receiptFingerprint,
             export_audio_filter_args: `-filter_complex <graph> -map [${timelinePlan.outputLabel}]`,
@@ -1059,6 +1070,7 @@ export async function handleHammerStudioRackRenderRequest(
             export_output_mime_type: OUTPUT_MIME_TYPE,
             timeline_order_preserved: true,
             ...timelinePlan.summary,
+            post_filter_chain_applied:Boolean(postFilterChain),
             ...chain.summary,
           },
           canonical_audio_master: canonicalAudioMaster,

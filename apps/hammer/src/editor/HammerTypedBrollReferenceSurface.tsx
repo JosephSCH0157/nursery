@@ -46,6 +46,7 @@ export function HammerTypedBrollReferenceSurface(props: { context: Context }): J
                   <div className="hammer-source-card__actions">
                     <button type="button" onClick={() => addMinimalTransition("hard_cut")}>Add Hard Cut</button>
                     <button type="button" onClick={() => addMinimalTransition("crossfade")}>Add Crossfade</button>
+                    <p>Blends adjacent recording segments with a 0.6 s overlap. Choose another length in Recording crossfades.</p>
                     <button type="button" onClick={() => addMinimalTransition("dip_to_black")}>Add Dip To Black</button>
                     <button type="button" onClick={() => addMinimalTransition("fade_audio")}>Add Fade Audio</button>
                   </div>

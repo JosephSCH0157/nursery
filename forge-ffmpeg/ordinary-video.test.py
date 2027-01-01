@@ -1,10 +1,20 @@
 """Offline Linux render and decode regression. Only synthetic frames and test tones."""
 import json
+import runpy
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 import numpy as np
+
+
+# Compare the worker's BGR filter stack against actual Chromium canvas
+# samples from rehearse-hammer-crossfade.mjs, before lossy encoding.
+renderer = runpy.run_path(str(Path(__file__).with_name("background-effects-render.py")))
+for row in json.loads(Path(__file__).with_name("color.test.json").read_text()):
+    patch = np.array([[[158, 110, 76]]], dtype=np.uint8)
+    patch = renderer["grade_frame"](patch, list(renderer["color_matrices"](row["steps"])))
+    assert np.max(np.abs(patch[0, 0, ::-1].astype(int) - row["rgb"])) <= 2, (row, patch)
 
 
 def ff(*args):
@@ -85,7 +95,7 @@ with tempfile.TemporaryDirectory() as td:
         assert evidence["frame_count"] == intro + 90 and evidence["model_sha256"] is None
         decoded = np.frombuffer(ff("-i", output, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"),
                                 dtype=np.uint8).reshape((-1, 96, 160, 3))
-        assert len(decoded) == intro + 90 and evidence["kernel"] == 4
+        assert len(decoded) == intro + 90 and evidence["kernel"] == 5
         if offset:
             assert 204 < decoded[intro, 48, 80, 2] < 226
         check_color(decoded[intro - 1], 80, 48, 0)

@@ -186,7 +186,7 @@ export function useHammerWorkspaceShellCleanupCandidateReview(args: UseHammerWor
           computeAfter: (before) => {
             const remaining = before.transcriptSegments.flatMap((segment) => { const edit = edits.find((item) => item.segmentId === segment.segment_id); return !edit ? [segment] : edit.nextText.trim() ? [{ ...segment, text: edit.nextText }] : []; });
             const synced = syncEditableTranscriptSegments(remaining, before.selectedSegmentId);
-            const nextAudioEdit = applyCuts(before.audioEdit, cuts, `cleanup:${card.kind}:${card.id}`);
+            const nextAudioEdit = applyCuts(before.audioEdit, cuts, `program:cleanup:${card.kind}:${card.id}`);
             const changed = transcriptWouldChange || (nextAudioEdit?.operations?.length ?? 0) !== (before.audioEdit?.operations?.length ?? 0);
             return { ...before, transcriptSegments: synced.segments, selectedSegmentId: synced.selectedSegmentId, audioEdit: nextAudioEdit, transcriptTimingHint: changed ? null : before.transcriptTimingHint };
           },

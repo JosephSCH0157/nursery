@@ -1,0 +1,8 @@
+[
+  {"lookPreset":"neutral","steps":[{"kind":"brightness","value":1.06},{"kind":"hue-rotate","value":7.7},{"kind":"saturate","value":1.1}],"rgb":[85,113,177]},
+  {"lookPreset":"warm_studio","steps":[{"kind":"sepia","value":0.08},{"kind":"saturate","value":1.08},{"kind":"brightness","value":1.06},{"kind":"hue-rotate","value":7.7},{"kind":"saturate","value":1.1}],"rgb":[88,116,175]},
+  {"lookPreset":"clean_daylight","steps":[{"kind":"contrast","value":1.03},{"kind":"saturate","value":1.05},{"kind":"brightness","value":1.06},{"kind":"hue-rotate","value":7.7},{"kind":"saturate","value":1.1}],"rgb":[82,112,180]},
+  {"lookPreset":"cool_evening","steps":[{"kind":"hue-rotate","value":-8},{"kind":"saturate","value":0.95},{"kind":"contrast","value":1.02},{"kind":"brightness","value":1.06},{"kind":"hue-rotate","value":7.7},{"kind":"saturate","value":1.1}],"rgb":[77,115,170]},
+  {"lookPreset":"high_contrast","steps":[{"kind":"contrast","value":1.12},{"kind":"saturate","value":1.04},{"kind":"brightness","value":1.06},{"kind":"hue-rotate","value":7.7},{"kind":"saturate","value":1.1}],"rgb":[78,110,183]},
+  {"lookPreset":"soft_documentary","steps":[{"kind":"brightness","value":1.02},{"kind":"contrast","value":0.96},{"kind":"saturate","value":0.92},{"kind":"brightness","value":1.06},{"kind":"hue-rotate","value":7.7},{"kind":"saturate","value":1.1}],"rgb":[90,116,173]}
+]

@@ -154,6 +154,10 @@ export interface HammerExportTimelineUnsupportedOperation {
 
 export interface HammerExportTimelineAssembly {
   ambiguousWaveform?: boolean;
+  invalidCrossfade?: boolean;
+  sourceDucks?: HammerExportTimelineAssembly["audio_layers"];
+  audioCuts?: import("./hammerWaveformCuts").WaveCut[];
+  crossfades?: import("./hammerWaveformCuts").WaveCut[];
   waveformCuts?: import("./hammerWaveformCuts").WaveCut[];
   final_duration_sec: number;
   final_duration_ms: number;

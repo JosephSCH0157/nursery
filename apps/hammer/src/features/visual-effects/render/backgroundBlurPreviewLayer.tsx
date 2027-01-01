@@ -134,7 +134,24 @@ function resolveRuntimeStatusMessage(args: {
   }
 }
 
-function drawPassthroughFrame(args: { source: HTMLVideoElement; output: HTMLCanvasElement }): void {
+const overlapFrames = new WeakMap<HTMLVideoElement, HTMLCanvasElement>();
+export function blendedPreviewFrame(video:HTMLVideoElement):CanvasImageSource {
+  const next=video.nextElementSibling;
+  if (!(next instanceof HTMLVideoElement) || !next.dataset.hammerIncoming || next.readyState<2 || !Number(next.style.opacity)) return video;
+  const frame=overlapFrames.get(video)??document.createElement("canvas");
+  overlapFrames.set(video,frame);
+  if (frame.width!==video.videoWidth) frame.width=video.videoWidth;
+  if (frame.height!==video.videoHeight) frame.height=video.videoHeight;
+  const ctx=frame.getContext("2d");
+  if (!ctx) return video;
+  ctx.globalAlpha=1;
+  ctx.drawImage(video,0,0);
+  ctx.globalAlpha=Number(next.style.opacity);
+  ctx.drawImage(next,0,0,frame.width,frame.height);
+  return frame;
+}
+
+function drawPassthroughFrame(args: { source: CanvasImageSource; output: HTMLCanvasElement }): void {
   const ctx = args.output.getContext("2d");
   if (!ctx) return;
   drawSourceContained({
@@ -1120,12 +1137,13 @@ export default function BackgroundBlurPreviewLayer(props: {
         return;
       }
 
+      const programFrame = blendedPreviewFrame(video);
       const settings = settingsRef.current;
       const policy = qualityPolicyRef.current;
       const effectActive = (settings.enabled && settings.blurPx > 0) || settings.replacementEnabled || settings.washEnabled;
       const needsComposite = effectActive || maskPreviewModeRef.current;
       if (!needsComposite && !analysisFrameQueue.hasPending()) {
-        drawPassthroughFrame({ source: video, output: canvas });
+        drawPassthroughFrame({ source: programFrame, output: canvas });
         publishStatus((prev) => ({
           ...prev,
           provider: { name: provider.name, readiness: provider.getReadiness() },
@@ -1141,7 +1159,7 @@ export default function BackgroundBlurPreviewLayer(props: {
         format: "htmlvideoelement" as const,
       };
       if (frameInput.width <= 0 || frameInput.height <= 0) {
-        drawPassthroughFrame({ source: video, output: canvas });
+        drawPassthroughFrame({ source: programFrame, output: canvas });
         const providerStatus = resolveProviderStatus(provider.getReadiness());
         logSegmentationDiagnostics({
           providerName: provider.name,
@@ -1198,7 +1216,7 @@ export default function BackgroundBlurPreviewLayer(props: {
       const enoughSourceDelta = lastSegSource == null || Math.abs(sourceTimeSec - lastSegSource) >= minSegSourceDeltaSec;
       const hasNoMaskYet = latestMatteFrameRef.current == null;
       let analysisFrame = analysisFrameQueue.take();
-      if (analysisFrame && (analysisFrame.frameRef.sourceIdentity !== (video.currentSrc || video.src)
+      if (analysisFrame && (programFrame !== video || analysisFrame.frameRef.sourceIdentity !== (video.currentSrc || video.src)
           || Math.abs(analysisFrame.frameRef.sourcePresentationTimeSec - sourceTimeSec) * 1000 > MASK_FRESH_MAX_AGE_MS
           || !analysisFrameReady(analysisFrame.pixels, analysisFrame.frameRef.sourcePresentationTimeSec))) {
         analysisFrame.release();
@@ -1211,7 +1229,7 @@ export default function BackgroundBlurPreviewLayer(props: {
         lastSegmentationSourceTimeSecRef.current = sourceTimeSec;
         const frameToken = ++frameTokenRef.current;
         void runSegmentationJob({
-          source: analysisFrame?.pixels ?? video,
+          source: analysisFrame?.pixels ?? programFrame,
           canvas,
           frameInput: analysisFrame
             ? { width: analysisFrame.frameRef.width, height: analysisFrame.frameRef.height, format: "htmlvideoelement" }
@@ -1253,7 +1271,7 @@ export default function BackgroundBlurPreviewLayer(props: {
         previewRuntimeRef.current?.recordDegradedDuration(previousPerformanceTickAtMs == null ? 0 : Math.max(0, now - previousPerformanceTickAtMs));
         if (cachedMatte) {
           if (Math.abs(sourceTimeSec - cachedMatte.sourceTimeSec) * 1000 > MASK_FRESH_MAX_AGE_MS) {
-            drawPassthroughFrame({ source: video, output: canvas });
+            drawPassthroughFrame({ source: programFrame, output: canvas });
             publishStatus(prev => ({ ...prev, degradedReason: "segmentation_unavailable",
               statusMessage: "Showing the source frame while subject detection catches up." }));
             return;
@@ -1263,7 +1281,7 @@ export default function BackgroundBlurPreviewLayer(props: {
             statusMessage: "Preview effect unavailable · retaining last processed frame" }));
           return;
         }
-        drawPassthroughFrame({ source: video, output: canvas });
+        drawPassthroughFrame({ source: programFrame, output: canvas });
         previewRuntimeRef.current?.recordRawFrameFlash();
         const nowForDegrade = nowMs();
         if (degradedReasonSinceMsRef.current == null) degradedReasonSinceMsRef.current = nowForDegrade;
@@ -1320,16 +1338,16 @@ export default function BackgroundBlurPreviewLayer(props: {
       let composite = !effectActive
         ? { compositingMs: 0, droppedFrame: false, degradedReason: null, warnings: [] }
         : settings.washEnabled
-        ? washRenderer.render({ source: video, matte, settings: renderSettings, output: canvas, geometry })
+        ? washRenderer.render({ source: programFrame, matte, settings: renderSettings, output: canvas, geometry })
         : settings.replacementEnabled
-        ? replacementRenderer.render({ source: video, matte, settings: renderSettings, output: canvas, geometry })
-        : blurRenderer.render({ source: video, matte, settings: renderSettings, output: canvas, geometry });
+        ? replacementRenderer.render({ source: programFrame, matte, settings: renderSettings, output: canvas, geometry })
+        : blurRenderer.render({ source: programFrame, matte, settings: renderSettings, output: canvas, geometry });
 
       const cadenceSnapshot = computeCadenceSnapshot();
       const segRate = cadenceSnapshot.effectiveSegmentationFps ?? targetSegFps;
       const underLoad = inFlightRef.current || segRate < (targetSegFps * 0.55);
       if (settings.replacementEnabled && underLoad) {
-        composite = blurRenderer.render({ source: video, matte, settings: renderSettings, output: canvas, geometry });
+        composite = blurRenderer.render({ source: programFrame, matte, settings: renderSettings, output: canvas, geometry });
         composite = {
           ...composite,
           degradedReason: composite.degradedReason ?? "replacement_degraded_under_load",
@@ -1338,7 +1356,7 @@ export default function BackgroundBlurPreviewLayer(props: {
       }
 
       if (settings.replacementEnabled && cachedMatte.providerSource === "secondary") {
-        composite = blurRenderer.render({ source: video, matte, settings: renderSettings, output: canvas, geometry });
+        composite = blurRenderer.render({ source: programFrame, matte, settings: renderSettings, output: canvas, geometry });
         composite = {
           ...composite,
           degradedReason: composite.degradedReason ?? "replacement_downgraded_to_blur",

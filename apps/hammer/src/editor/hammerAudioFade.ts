@@ -16,7 +16,7 @@ function direction(f:AudioFade,length:number) {
 }
 
 export function fadeGain(f:AudioFade,t:number,length:number) {
-  if (t < f.start || t > f.end) return 1;
+  if (f.end<=f.start || t < f.start || t > f.end) return 1;
   const x = (t-f.start)/(f.end-f.start);
   const d = direction(f,length);
   const y = d === "in" ? x : d === "out" ? 1-x : Math.abs(1-2*x);

@@ -2,7 +2,7 @@ import type { HammerStudioRackState } from "./hammerStudioRack";
 
 export const HAMMER_AUDIO_DSP_SCHEMA_VERSION = "HammerAudioDspPlanV1" as const;
 export const HAMMER_AUDIO_DSP_IMPLEMENTATION_VERSION = "hammer-audio-dsp.4" as const;
-export const HAMMER_AUDIO_RENDERER_VERSION = "hammer-audio-ffmpeg.6" as const;
+export const HAMMER_AUDIO_RENDERER_VERSION = "hammer-audio-ffmpeg.7" as const;
 
 export type HammerAudioDspOperationId =
   | "input_gain" | "highpass_cleanup" | "noise_reduction" | "gate"

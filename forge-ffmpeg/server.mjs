@@ -315,6 +315,11 @@ export function unpackBackgroundRender(body, total = body.length) {
         || !Number.isInteger(clip.asset) || clip.asset < -1 || clip.asset >= t.images.length || t.images[clip.asset]) throw invalid();
     end = clip.end;
   }
+  if (t.blends !== undefined && (!Array.isArray(t.blends) || t.blends.length > 1000 || t.blends.some((b,i) =>
+      !Number.isInteger(b?.start) || !Number.isInteger(b.end) || !Number.isInteger(b.offset)
+      || b.start < (t.blends[i-1]?.end ?? 0) || b.end > end || b.end-b.start < 2
+      || b.offset < 0 || b.offset+b.end-b.start > 216000
+      || !t.clips.some(c=>c.asset===-1 && c.start<=b.start && b.end===c.end)))) throw invalid();
   if (t.dips !== undefined && (!Array.isArray(t.dips) || t.dips.length > 2048 || t.dips.some(d =>
       !Number.isInteger(d?.start) || !Number.isInteger(d.end) || d.start < 0 || d.end > end || d.end-d.start < 2))) throw invalid();
   for (const layer of t.layers) {

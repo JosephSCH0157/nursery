@@ -108,7 +108,8 @@ export function commitAudioCutSelection(args: {
 
   const nextAudioPolish = cloneHammerAudioPolish(args.audioPolish) ?? buildNotStartedHammerAudioPolish();
   const existingEffectiveCutRegions = getEffectiveCutRegions(
-    nextAudioPolish.audio_edit,
+    nextAudioPolish.audio_edit ? {...nextAudioPolish.audio_edit,operations:nextAudioPolish.audio_edit.operations.filter(o=>
+      !o.id.startsWith("composition:mirror:") && !o.id.startsWith("composition:transcript-delete-range:"))} : null,
     args.durationSec,
   );
   if (isTimeRangeFullyCoveredByCuts({

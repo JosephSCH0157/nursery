@@ -1,15 +1,15 @@
 import type { HammerRenderRuntimeCapabilities } from "./hammerRenderAssembly";
 
 export const HAMMER_RELEASE_RENDER_RUNTIME_CAPABILITIES: HammerRenderRuntimeCapabilities = {
-  preview_supported_operation_types: ["delete", "mute", "trim", "split", "merge", "hard_cut", "dip_to_black", "fade_audio", "apply_look", "apply_exposure", "apply_background_effect"],
+  preview_supported_operation_types: ["delete", "mute", "trim", "split", "merge", "hard_cut", "crossfade", "dip_to_black", "fade_audio", "apply_look", "apply_exposure", "apply_background_effect"],
   export_supported_operation_types: [
     "delete", "mute", "trim", "split", "merge", "hard_cut", "ripple_delete",
-    "insert_broll", "dip_to_black", "fade_audio", "audio_duck",
+    "insert_broll", "crossfade", "dip_to_black", "fade_audio", "audio_duck",
     "apply_look", "apply_exposure", "apply_background_effect",
   ],
   handoff_supported_operation_types: [
     "delete", "mute", "trim", "split", "merge", "hard_cut", "ripple_delete",
-    "insert_broll", "dip_to_black", "fade_audio", "audio_duck",
+    "insert_broll", "crossfade", "dip_to_black", "fade_audio", "audio_duck",
     "apply_look", "apply_exposure", "apply_background_effect", "podcast_master_pass",
   ],
 };

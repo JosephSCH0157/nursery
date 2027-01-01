@@ -1,6 +1,7 @@
-import { cutTime, waveformCuts } from "./hammerWaveformCuts";
+import { cutTime, crossfadePlan, waveformCuts } from "./hammerWaveformCuts";
 import { previewProgram } from "./hammerBackgroundProjection";
-import { fadeGain } from "./hammerAudioFade";
+import { HammerRecordingJoins } from "./HammerRecordingJoins";
+import { useHammerProgramEnvelope } from "./useHammerProgramEnvelope";
 import { HammerBrollDurationCheck } from "./HammerBrollDurationCheck";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type WheelEvent as ReactWheelEvent } from "react";
 import { createPortal } from "react-dom";
@@ -904,8 +905,9 @@ function HammerWorkspaceShellWithContext(
       ? transportDurationAuthority.verifiedDurationAuthority : null,
   });
   const { resolveMediaTimeForTransportTime: resolveActiveMediaTimeForTransportTime, resolveTransportTimeForMediaTime: resolveTransportTimeForActiveMediaTime } = useHammerShortMediaTimeMapping(packagingTransport, props.canonicalTimingMap, programClock);
-  const programCuts = useMemo(() => waveformCuts(editableAudioPolish?.audio_edit,programDurationSec,editableEditorialAuthorityGraph),
-    [editableAudioPolish?.audio_edit,editableEditorialAuthorityGraph,programDurationSec]);
+  const {valid:validJoins, joins, cuts:programCuts} = useMemo(() => crossfadePlan(editableEditorialAuthorityGraph,programDurationSec,
+    waveformCuts(editableAudioPolish?.audio_edit,programDurationSec,editableEditorialAuthorityGraph),editableTranscriptSegments),
+    [editableAudioPolish?.audio_edit,editableEditorialAuthorityGraph,programDurationSec,editableTranscriptSegments]);
   const effectivePlaybackCutRegions = useMemo(
     () => programCuts.map((region) => ({
       ...region,
@@ -1446,28 +1448,12 @@ function HammerWorkspaceShellWithContext(
       : ((visualPreviewFilter === "none" ? "" : visualPreviewFilter || "") + " brightness(" + brightness + ")").trim();
   }, [visualPreviewFilter, compositionPlayheadSec, editableEditorialAuthorityGraph, activePackagingMediaPath, programCuts]);
 
-  const gainBeforeFade = useRef<{media: HTMLMediaElement; level: number} | null>(null);
-  useEffect(() => {
-    const media = previewAudioRef.current;
-    let factor = !activePackagingMediaPath && editableTranscriptSegments.some(s =>
-      s.is_disabled && compositionPlayheadSec >= s.start_sec && compositionPlayheadSec < s.end_sec) ? 0 : 1;
-    for (const {lifecycle,instruction:i} of editableEditorialAuthorityGraph?.operations ?? []) {
-      if (lifecycle === "active" && i.type === "fade_audio" && !activePackagingMediaPath)
-        factor *= fadeGain({start:cutTime(i.start_sec,programCuts),end:cutTime(i.end_sec,programCuts),curve:i.fade_curve ?? "linear"},
-          cutTime(compositionPlayheadSec,programCuts),cutTime(programDurationSec,programCuts));
-    }
-    const prior = gainBeforeFade.current;
-    if (prior && (media !== prior.media || factor === 1)) {
-      delete prior.media.dataset.hammerEnvelope;
-      prior.media.volume = prior.level;
-      gainBeforeFade.current = null;
-    }
-    if (media && factor < 1 && factor >= 0) {
-      gainBeforeFade.current ??= {media,level:media.volume};
-      media.dataset.hammerEnvelope = "active";
-      media.volume = factor * gainBeforeFade.current.level;
-    }
-  }, [activePackagingMediaPath, programDurationSec, compositionPlayheadSec, editableEditorialAuthorityGraph, editableTranscriptSegments, programCuts]);
+  useHammerProgramEnvelope({
+    audio:previewAudioRef,video:previewVideoRef,enabled:packagingTransport.phase==="composition",
+    time:compositionPlayheadSec,offset:compositionOffsetSec,duration:programDurationSec,joins,cuts:programCuts,
+    graph:editableEditorialAuthorityGraph,segments:editableTranscriptSegments,toSource:resolveActiveMediaTimeForTransportTime,
+    toTransport:resolveTransportTimeForActiveMediaTime,progress:handlePlaybackProgressWithOrigin,warn:setTranscriptTimingHint,
+  });
 
   const { backgroundBlurSettings, previewBackgroundBlurSettings } = useHammerBackgroundBlurProjection({
     enabled: visualBackgroundBlur, blurPx: visualBackgroundBlurPx,
@@ -2024,8 +2010,8 @@ function HammerWorkspaceShellWithContext(
     setStudioRackRenderStatus,
     inferPlaybackMimeTypeFromPath,
   });
-  const monitorLabel = useHammerAudioFinishingNativePreviewEffect({ mode: activePackagingMediaPath ? "before" : audioFinalizationCompareMode, rack: editableStudioRack, monitor: activePackagingMediaPath ? null : audioMonitor, mediaSrc: effectivePlaybackMediaSrc, videoRef: previewVideoRef, audioRef: previewAudioRef });
-  const studioRackComparePreviewStatusLabel = editableStudioRack.backend_preference === "ffmpeg" && !audioMonitor && monitorLabel === "Live preview"
+  const monitorLabel = useHammerAudioFinishingNativePreviewEffect({ mode: activePackagingMediaPath ? "before" : audioFinalizationCompareMode, rack: editableStudioRack, monitor: activePackagingMediaPath || joins.length ? null : audioMonitor, mediaSrc: effectivePlaybackMediaSrc, videoRef: previewVideoRef, audioRef: previewAudioRef });
+  const studioRackComparePreviewStatusLabel = joins.length ? "Live crossfade preview" : editableStudioRack.backend_preference === "ffmpeg" && !audioMonitor && monitorLabel === "Live preview"
     ? "Live preview · Exact preview unavailable" : monitorLabel;
   const mediaLabelMismatchWarning = recordingIdentity.labelMismatchWarning;
   const actualRecordingMismatchWarning = recordingIdentity.actualRecordingMismatchWarning;
@@ -2693,7 +2679,8 @@ function HammerWorkspaceShellWithContext(
     focusBoundAttentionOperation(operationId);
   }
 
-  const { addMinimalTransition } = createHammerTransitionCommands({
+  const { addMinimalTransition,removeCrossfade } = createHammerTransitionCommands({
+    compositionOffsetSec,
     transcriptDurationSec: programDurationSec,
     applyHistoryMutation,
     appendAuthorityInstruction: appendAuthorityInstructionForState,
@@ -3802,6 +3789,8 @@ const readinessStatusLabel = readinessVerdict.status === "ready"
             ? " The saved version differs. Reconcile before reloading."
             : <button type="button" disabled={historyEpochPending} onClick={() => historyAuthority.schedulePersist(true)}>Retry canonical save</button>}
         </div> : historyEpochPending ? <span role="status">Saving edits…</span> : null}
+        <HammerRecordingJoins graph={editableEditorialAuthorityGraph} valid={validJoins} selected={editableTranscriptSegments.find(s=>s.segment_id===selectedSegmentId)}
+          editable={visualPlacementEditingEnabled && !isPlaybackActive} add={addMinimalTransition} remove={removeCrossfade} />
         <HammerBrollDurationCheck
           key={selectedVisualClip?.clip_id + ":" + selectedVisualClip?.asset_id}
           clip={selectedVisualClip} timeline={editableVisualTimeline}

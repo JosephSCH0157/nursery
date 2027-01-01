@@ -56,7 +56,7 @@ function fixture() {
 test("transition commands preserve types, timing defaults, neighboring identity, and history intent", () => {
   const expected = [
     ["hard_cut", 1.2, 1.3],
-    ["crossfade", 1.2, 1.8],
+    ["crossfade", 1.4, 2],
     ["dip_to_black", 1.2, 1.7],
     ["fade_audio", 1.2, 1.7],
   ] as const;
@@ -70,6 +70,21 @@ test("transition commands preserve types, timing defaults, neighboring identity,
       tool: current.mutations[0]?.toolId, immediate: current.mutations[0]?.immediatePersist },
     { label: `Add ${type.replace("_", " ")}`, kind: "visual_adjustment", tool: "video", immediate: true });
   }
+});
+
+test("crossfades use creator timing, reject duplicate handles and are explicitly removable",()=>{
+  const current=fixture();
+  const commands=createHammerTransitionCommands({transcriptDurationSec:5,...current});
+  commands.addMinimalTransition("crossfade",.25);
+  const join=current.getState().editorialAuthorityGraph!.operations.at(-1)!;
+  assert.equal(join.instruction.type,"crossfade");
+  if(join.instruction.type==="crossfade") assert.equal(join.instruction.start_sec,1.75);
+  commands.addMinimalTransition("crossfade",.3);
+  assert.equal(current.getState().editorialAuthorityGraph!.operations.length,1);
+  commands.removeCrossfade(join.operation_id);
+  assert.equal(current.getState().editorialAuthorityGraph!.operations[0]!.lifecycle,"reverted");
+  commands.addMinimalTransition("crossfade",.3);
+  assert.equal(current.getState().editorialAuthorityGraph!.operations.at(-1)!.lifecycle,"active");
 });
 
 test("Podcast Master command preserves canonical defaults and duplicate no-op", () => {

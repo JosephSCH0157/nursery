@@ -59,6 +59,7 @@ const registrar = masterRegistrar({
       path:args.p_path, bytes:args.p_byte_size, mime_type:args.p_mime_type, storage_bucket:args.p_storage_bucket, workspace_id:"workspace", workpiece_id:"episode" }}};
   }}),
 }, "Bearer fixture");
+let program = input, introMedia=book, outroMedia=input;
 function call(data: unknown, user: string | null = "Bearer fixture", credential = token) {
   return hammerAudioGateway(new Request("https://app.invalid", data ? {method:"POST",body:JSON.stringify(data)} : {}),
     {baseUrl:"https://worker.invalid", serviceToken:credential, callerId:"netlify", timeoutMs:120000, maxAttempts:1,retryDelayMs:0},
@@ -66,7 +67,7 @@ function call(data: unknown, user: string | null = "Bearer fixture", credential 
       packagePath: async (_,p)=>p.role === "intro" ? "intro.mp4" : "outro.wav",
       tongs:async (url, init) => {
         assert.equal(new Headers(init.headers).get("x-forge-user-authorization"), "Bearer fixture");
-        if (url.pathname.endsWith("/read-file")) return new Response(new Uint8Array(url.searchParams.get("path")==="intro.mp4"?book:input));
+        if (url.pathname.endsWith("/read-file")) return new Response(new Uint8Array(url.searchParams.get("path")==="intro.mp4"?introMedia:url.searchParams.get("path")==="outro.wav"?outroMedia:program));
         assert.equal(url.pathname, "/tongs/workpieces/episode/commit-file");
         if (reject) return new Response(null,{status:403});
         writes.push(Buffer.from(JSON.parse(String(init.body)).bytes_base64,"base64"));
@@ -107,6 +108,53 @@ try {
     return p;
   };
   assert.ok(peak(.2)>100 && peak(.95)<5 && peak(1.75)>100, "Mute must preserve time and silence only the selected interval.");
+  const plain = createDefaultHammerStudioRackState();
+  const neutral = buildHammerAudioDspPlan(plain);
+  const joinRequest = {...body,rack_state:plain,dsp_plan:neutral,
+    timeline_segments:[{segment_id:"left",start_sec:0,end_sec:1},{segment_id:"right",start_sec:1,end_sec:2,is_muted:true}],
+    render_identity:buildHammerAudioRenderIdentity({sourceIdentity:"recording",timelineIdentity:hash("join"),historyHead:"head",dspFingerprint:neutral.dspFingerprint}),
+    crossfades:[{startSec:.6,endSec:1}]};
+  const joined = await (await call(joinRequest)).json();
+  assert.ok(joined.data?.monitor_wav,JSON.stringify(joined.error));
+  const joinPcm = execFileSync("ffmpeg",["-loglevel","error","-i","pipe:0","-ar","48000","-ac","1","-f","s16le","pipe:1"],
+    {input:Buffer.from(joined.data.monitor_wav,"base64")});
+  assert.equal(joinPcm.length,1600*96);
+  const amp = (ms:number)=>Math.max(...Array.from({length:240},(_,i)=>Math.abs(joinPcm.readInt16LE(ms*96+2*i))));
+  assert.ok(amp(100)>100 && Math.abs(amp(800)/amp(100)-.5)<.025 && amp(1010)<5);
+  const bad = await call({...joinRequest,crossfades:[{startSec:1,endSec:1.8}]});
+  assert.ok(!bad.ok);
+  // With identical input, each live module must leave an independent,
+  // measurable signature without moving the join or lengthening the show.
+  const reference=async(module?:keyof typeof rack.modules)=>{
+    const testRack=createDefaultHammerStudioRackState();
+    testRack.is_enabled=true;
+    if(module) testRack.modules[module].is_enabled=true;
+    testRack.modules.gate.threshold_db=-6;
+    testRack.modules.eq.mid_hz=825;
+    testRack.modules.eq.mid_gain_db=6;
+    testRack.modules.reverb.mix=.25;
+    const plan=buildHammerAudioDspPlan(testRack);
+    const rendered=await (await call({...body,rack_state:testRack,dsp_plan:plan,crossfades:[{startSec:.6,endSec:1}],
+      render_identity:buildHammerAudioRenderIdentity({sourceIdentity:"recording",timelineIdentity:hash("rack-join"),historyHead:"head",dspFingerprint:plan.dspFingerprint})})).json();
+    assert.ok(rendered.data?.monitor_wav,module+" "+JSON.stringify(rendered.error));
+    const bytes=execFileSync("ffmpeg",["-loglevel","error","-i","pipe:0","-ar","48000","-ac","1","-f","s16le","pipe:1"],
+      {input:Buffer.from(rendered.data.monitor_wav,"base64")});
+    assert.equal(bytes.length,1600*96,module);
+    let sum=0;
+    for(let i=24000;i<48000;i+=2) sum+=bytes.readInt16LE(i)**2;
+    return Math.sqrt(sum/12000);
+  };
+  // Six measurements plus preview and package tests exceed a single
+  // worker admission window. Respect its ordinary rate limit.
+  await new Promise(resolve=>setTimeout(resolve,60050));
+  const baseline=await reference();
+  for(const name of ["eq","gate","compressor","tubeMicCharacter","reverb"] as const){
+    const ratio=await reference(name)/baseline;
+    assert.ok(Number.isFinite(ratio) && ratio>0 && Math.abs(ratio-1)>.005,name+" "+ratio);
+    if(name==="eq") assert.ok(Math.abs(ratio-2)<.08);
+    if(name==="gate" || name==="compressor") assert.ok(ratio<1);
+    console.log("Rack RMS / reference",name,ratio);
+  }
   for (const curve of ["linear","log"]) {
     const originalRack = createDefaultHammerStudioRackState();
     const bypass = buildHammerAudioDspPlan(originalRack);
@@ -143,4 +191,19 @@ try {
   assert.ok(Math.abs(hz(7000)-880)<=20 && Math.abs(hz(7300)-825)<=20 && Math.abs(hz(9500)-825)<=20);
   console.log("PASS decoded standalone 11168ms WAV with 7168ms MP4 soundtrack and independent audio override");
   console.log("PASS protected Linux audio preview, final, Tongs fixture and denials");
+  if(process.env.HAMMER_LONG_FORM==="1") {
+    const {rehearse}=await import("./hammer-long-form.mts");
+    await rehearse(endpoint,token,async(source,length,crossfades,pack)=>{
+      program=source;
+      if (pack) {introMedia=pack.intro;outroMedia=pack.outro;}
+      const proof=hash(JSON.stringify([hash(source),crossfades,pack?.bookends]));
+      const key={...id,render_plan_fingerprint:proof,render_job_id:"hammer-audio:"+proof};
+      const result=await (await call({...final,media_kind:"video",canonical_workpiece_path:"recordings/test.mp4",
+        source_sha256:hash(source),bookends:pack?.bookends,timeline_segments:[{segment_id:"program",start_sec:0,end_sec:length}],
+        rack_state:plain,dsp_plan:neutral,crossfades,final_audio_identity:{...final.final_audio_identity,...key,operation_fingerprint:hash(JSON.stringify(key))},
+        render_identity:buildHammerAudioRenderIdentity({sourceIdentity:"recording",timelineIdentity:proof,historyHead:"head",dspFingerprint:neutral.dspFingerprint})})).json();
+      assert.equal(result.data?.canonical_audio_master?.canonical_asset_id,"asset",JSON.stringify(result.error));
+      return writes.pop()!;
+    });
+  }
 } finally { server.close(); }

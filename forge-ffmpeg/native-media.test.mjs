@@ -139,6 +139,16 @@ test('actual protected routes preserve media and reject inert indirection before
       delete description.plan.settings_v1.blur_px;
       Object.assign(description.plan.settings_v1,settings);
       const inputs=[...parts];
+      if(kind==="wash"){
+        const twoShots=path.join(dir,'two-shots.mp4');
+        const camera=spawnSync('/usr/bin/ffmpeg',['-v','error','-f','lavfi','-i','color=red:s=64x64:r=30:d=0.3',
+          '-f','lavfi','-i','color=blue:s=64x64:r=30:d=0.3','-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0',
+          '-c:v','libx264','-threads:v','1',twoShots],{timeout:15000});
+        assert.equal(camera.status,0,camera.stderr.toString());
+        inputs[0]=await readFile(twoShots);
+        description.timeline.clips=[{start:0,end:9,offset:0,asset:-1},{start:9,end:12,offset:15,asset:-1}];
+        description.timeline.blends=[{start:3,end:9,offset:9}];
+      }
       if(kind==="replacement_image") inputs[2]=png.stdout;
       description.lengths=inputs.map(p=>p.length);
       const json=Buffer.from(JSON.stringify(description)), size=Buffer.alloc(4);
@@ -181,7 +191,7 @@ test('actual protected routes preserve media and reject inert indirection before
     if (presenter.status !== 200) assert.fail(await presenter.text());
     const plainProof=JSON.parse(Buffer.from(presenter.headers.get('x-forge-render-evidence'),'base64url'));
     assert.equal(plainProof.frame_count,12);
-    assert.equal(plainProof.kernel,4);
+    assert.equal(plainProof.kernel,5);
     assert.equal(plainProof.model_sha256,null);
     const decoded=spawnSync('/usr/bin/ffmpeg',['-v','error','-f','mov','-i','pipe:0','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],
       {input:Buffer.from(await presenter.arrayBuffer()),timeout:15000});

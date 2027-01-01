@@ -1,4 +1,4 @@
-import { visualReason } from "./hammerAudioReadiness";
+import { invalidJoin, visualReason } from "./hammerAudioReadiness";
 import type { HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
 import type { HammerVisualTimelineState } from "../visuals/model/hammerVisualTypes";
 import {
@@ -113,6 +113,14 @@ export function evaluateHammerReadinessGate(args: {
     (finding.severity === "blocking" ? blocking : review).push(brollReadinessReason(finding));
   }
 
+  if (args.renderAssembly.export_timeline.ambiguousWaveform) blocking.push(createHammerReadinessReason({
+    code:"operation_unavailable",label:"Review the order of historical cuts and ripple edits before export.",
+    severity:"blocking",source:"gate",operationId:null,
+  }));
+  if (invalidJoin(args.renderAssembly.export_timeline)) blocking.push(createHammerReadinessReason({
+    code:"operation_unavailable",label:"Review the crossfade. Both adjacent recording ranges must be intact.",
+    severity:"blocking",source:"gate",operationId:null,
+  }));
   if (args.renderAssembly.export_timeline.export_posture === "unavailable") {
     blocking.push(createHammerReadinessReason({
       code: "export_posture_unavailable",

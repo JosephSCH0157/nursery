@@ -117,7 +117,7 @@ export async function projectBackgroundTracks(base: HammerLegacyCompositionProje
     tracks.push({ ...track, clips: ranges.map(({start,end},i) => {
       const at = cursor;
       cursor += end - start;
-      const dipCuts = cuts.length && !i && graph.operations.some(o=>o.lifecycle==="active" && o.instruction.type==="dip_to_black")
+      const dipCuts = cuts.length && !i && graph.operations.some(o=>o.lifecycle==="active" && ["dip_to_black","crossfade"].includes(o.instruction.type))
         ? {payload:{...first.payload,dip_cuts:cuts}} : {};
       return { ...first, ...dipCuts, clip_id: first.clip_id + "-" + i, linked_group_id: first.linked_group_id + "-" + i,
         source_start_sec: start, source_end_sec: end, timeline_start_sec: at, timeline_end_sec: cursor };

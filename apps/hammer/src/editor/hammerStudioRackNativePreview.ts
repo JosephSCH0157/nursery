@@ -44,7 +44,7 @@ export function buildHammerNativePreviewPlan(rack: HammerStudioRackState): Hamme
   return filters;
 }
 
-type NativePreviewGraph = { context: AudioContext; source: MediaElementAudioSourceNode; beforeGain: GainNode; afterInput: GainNode; afterOutput: GainNode; master: GainNode; signature?: string; replaceableNodes: AudioNode[] };
+type NativePreviewGraph = { context: AudioContext; program: GainNode; source: MediaElementAudioSourceNode; beforeGain: GainNode; afterInput: GainNode; afterOutput: GainNode; master: GainNode; signature?: string; replaceableNodes: AudioNode[] };
 const graphs = new WeakMap<HTMLMediaElement, NativePreviewGraph>();
 
 export type HammerNativePreviewRuntime = Readonly<{
@@ -75,8 +75,29 @@ export function buildDeterministicReverbImpulse(context: BaseAudioContext, args:
 function createGraph(element: HTMLMediaElement, Context: typeof AudioContext): NativePreviewGraph {
   const context = new Context(); const source = context.createMediaElementSource(element); const beforeGain = context.createGain(); const afterInput = context.createGain(); const afterOutput = context.createGain(); const master = context.createGain();
   afterOutput.gain.value = 0;
-  source.connect(beforeGain); beforeGain.connect(master); source.connect(afterInput); afterOutput.connect(master); master.connect(context.destination);
-  return { context, source, beforeGain, afterInput, afterOutput, master, replaceableNodes: [] };
+  const program = context.createGain();
+  source.connect(program); program.connect(beforeGain); beforeGain.connect(master); program.connect(afterInput); afterOutput.connect(master); master.connect(context.destination);
+  return { context, program, source, beforeGain, afterInput, afterOutput, master, replaceableNodes: [] };
+}
+
+// Route both handles through the same live rack and comparison switch.
+export function joinPreviewInput(primary:HTMLVideoElement, incoming:HTMLVideoElement) {
+  const graph=graphs.get(primary);
+  if (!graph) return null;
+  const node=graph.context.createMediaElementSource(incoming);
+  const gain=graph.context.createGain();
+  gain.gain.value=0;
+  node.connect(gain);
+  gain.connect(graph.beforeGain);
+  gain.connect(graph.afterInput);
+  return {gain:gain.gain,release(){node.disconnect();gain.disconnect();}};
+}
+
+export function setPreviewProgramGain(primary:HTMLVideoElement, gain:number) {
+  const graph=graphs.get(primary);
+  if (!graph) return false;
+  graph.program.gain.value=gain;
+  return true;
 }
 
 export function inspectHammerStudioRackNativePreview(element: HTMLMediaElement | null): HammerNativePreviewRuntime {
@@ -212,6 +233,7 @@ export function monitorHammerExactAudio(element: HTMLMediaElement, buffer: Audio
       node = null;
       afterOutput.gain.setTargetAtTime(1, context.currentTime, 0.006);
     }
+    if (element.dataset) delete element.dataset.hammerExact;
     report(false);
   };
   const sync = () => {
@@ -234,6 +256,7 @@ export function monitorHammerExactAudio(element: HTMLMediaElement, buffer: Audio
         source.start(0, offset);
         node = source;
         afterOutput.gain.setTargetAtTime(0, context.currentTime, 0.004);
+        if (element.dataset) element.dataset.hammerExact="1";
         report(true);
         return;
       }

@@ -100,7 +100,7 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
   const segmentationAuthority = readJsonObject(payload.segmentation_authority);
   const effectPlan = readJsonObject(payload.background_effect_plan);
   const ordinary = effectPlan?.effect_kind === "none";
-  if (rendererVersion !== "hammer-kernel-v4" || !Number.isInteger(compositionRevision) || compositionRevision <= 0 || !effectPlan ||
+  if (rendererVersion !== "hammer-kernel-v5" || !Number.isInteger(compositionRevision) || compositionRevision <= 0 || !effectPlan ||
       (ordinary ? segmentationAuthority || backgroundEffectFingerprint || replacementAssetId || Object.keys(effectPlan).length !== 1
         : !segmentationAuthority || !backgroundEffectFingerprint)) throw new Error("Final video render authority is invalid.");
   const rpc = deps.service.supabase.schema("tongs") as unknown as { rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: { message?: string } | null }> };
@@ -155,7 +155,7 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
     const evidence = encodedEvidence ? readJsonObject(JSON.parse(Buffer.from(encodedEvidence, "base64url").toString("utf8"))) : null;
     if (!evidence) throw new Error("Forge final video render returned no verified evidence.");
     const fps = Number(evidence.fps); const frameCount = Number(evidence.frame_count); const width = Number(evidence.width); const height = Number(evidence.height);
-    if (evidence.kernel !== 4 || fps !== 30 || frameCount !== timeline.clips.at(-1)?.end || evidence.model_sha256 !== (ordinary ? null : segmentationAuthority?.model_sha256) || !(width > 0 && height > 0)) throw new Error("Forge final video render evidence is invalid.");
+    if (evidence.kernel !== 5 || fps !== 30 || frameCount !== timeline.clips.at(-1)?.end || evidence.model_sha256 !== (ordinary ? null : segmentationAuthority?.model_sha256) || !(width > 0 && height > 0)) throw new Error("Forge final video render evidence is invalid.");
     const contentHash = crypto.createHash("sha256").update(output).digest("hex");
     const outputPath = `hammer/renders/video/${operationId}.mp4`; const storageKey = `workpieces/${job.workpiece_id}/${outputPath}`;
     const uploaded = await deps.service.supabase.storage.from("forge-workpieces").upload(storageKey, output, { contentType: "video/mp4", upsert: false });

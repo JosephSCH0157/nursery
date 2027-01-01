@@ -1,3 +1,4 @@
+import { invalidJoin } from "./hammerAudioReadiness";
 import { keptSpans } from "./hammerWaveformCuts";
 import { presenterRanges } from "./hammerBackgroundProjection";
 import type { HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
@@ -21,18 +22,19 @@ export { canRenderProgramAudio } from "./hammerAudioReadiness";
 export function buildProgramSegments(segments: HammerTranscriptSegment[], renderAssembly: HammerRenderAssemblyResult,
   graph: HammerEditorialAuthorityGraph | null, durationMs: number | undefined) {
   if (renderAssembly.export_timeline.ambiguousWaveform) throw Error("Review the historical manual cut and ripple order before exporting.");
-  if (renderAssembly.export_timeline.transition_layers?.some(l => l.kind === "crossfade")
-    || graph?.operations.some(op => op.lifecycle === "active" && op.instruction.type === "crossfade"))
+  const t = renderAssembly.export_timeline;
+  const overlaps = t.crossfades ?? [];
+  if (invalidJoin(t) || (graph?.operations.filter(op=>op.lifecycle==="active" && op.instruction.type==="crossfade").length ?? 0)!==overlaps.length)
     throw Error("Review the crossfade before export. Both source ranges must be known to mix the transition.");
   const layers = renderAssembly.export_timeline.audio_layers;
   const primary = layers.find(layer => layer.kind === "primary_dialogue");
-  const ducks = layers.filter(layer => layer.kind === "duck_region");
+  const ducks = t.sourceDucks ?? layers.filter(layer => layer.kind === "duck_region");
   if (!primary || !durationMs || durationMs <= 0) throw Error("Verify the recording length before exporting audio.");
   if (layers.some(l => l.posture !== "authoritative"))
     throw Error("This audio treatment needs a matching final renderer.");
   const ranges = graph ? presenterRanges(durationMs / 1000, graph) : [{start:0,end:durationMs/1000}];
   let cursor = primary.start_sec;
-  const output = keptSpans(ranges,renderAssembly.export_timeline.waveformCuts ?? []).flatMap(({start,end,at}, index) => {
+  const output = keptSpans(ranges,t.audioCuts ?? t.waveformCuts ?? []).flatMap(({start,end,at}, index) => {
     const shift = cursor - start;
     cursor += end - start;
     // Transcript edits are on the rippled program clock, before packaging.
@@ -58,7 +60,7 @@ export function buildProgramSegments(segments: HammerTranscriptSegment[], render
         is_muted:active.some(s => !!s.is_disabled),gain_db:gain+duck};
     });
   });
-  if (!output.length || Math.abs(cursor - primary.end_sec) > 0.001)
+  if (!output.length || Math.abs(cursor - primary.end_sec - overlaps.reduce((s,j)=>s+j.endSec-j.startSec,0)) > 0.001)
     throw Error("Audio and video program ranges disagree. Check the saved edit.");
   return output;
 }
@@ -112,6 +114,7 @@ export async function executeHammerFinalAudioRender(args: {
     localRootAbs: args.bookends || polished && !args.preferredPlayback.local_relpath ? null : args.playbackLocalRootAbs, localRelpath: polished ? args.preferredPlayback.local_relpath : (args.mediaRef.local_relpath ?? null),
     canonicalWorkpiecePath: polished ? args.preferredPlayback.workpiece_path : args.mediaRef.local_relpath,
     mimeType: polished ? args.preferredPlayback.mime_type : null, runtimeSummary: args.runtimeSummary, renderPurpose: "final",
+    crossfades: args.renderAssembly.export_timeline.crossfades,
     fades: fades.length ? fades : undefined, bookends: args.bookends,
     finalAudioIdentity: { recording_revision_id: args.recordingRevisionId, composition_revision: compositionRevision, composition_fingerprint: compositionFingerprint, render_job_id: renderJobId, render_plan_fingerprint: renderPlanFingerprint, operation_fingerprint: operationFingerprint, renderer_version: renderIdentity.rendererVersion, output_profile_id: "hammer-audio-master-wav-v1" },
     podcastMaster, renderIdentity,

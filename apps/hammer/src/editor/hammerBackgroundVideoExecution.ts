@@ -1,4 +1,4 @@
-import {waveformCuts} from "./hammerWaveformCuts";
+import {crossfadePlan,waveformCuts} from "./hammerWaveformCuts";
 import { normalizeVisualTimelineForFingerprint } from "../lib/hammerVisualEditIdentity";
 import { previewProgram, projectBackgroundTracks } from "./hammerBackgroundProjection";
 import { compileHammerRenderPlan } from "../composition/hammerRenderPlanV1";
@@ -50,7 +50,8 @@ export async function executeBackgroundVideo(args: {
     acknowledgedRevision: revision.composition_revision ?? null, acknowledgedFingerprint: revision.composition_fingerprint ?? null,
     acknowledgedHistoryHeadId: revision.composition_history_head_id ?? null });
   const duration = previewProgram((recording.media_duration_ms ?? 0)/1000,graph).length;
-  const cuts = waveformCuts(saved.audio_polish?.audio_edit,duration,graph);
+  const {valid,cuts} = crossfadePlan(graph,duration,waveformCuts(saved.audio_polish?.audio_edit,duration,graph));
+  if (!valid || timeline.invalidCrossfade) throw Error("Review the crossfade source handles before rendering.");
   if (stable(cuts) !== stable(timeline.waveformCuts ?? [])) throw Error("Save the current waveform edits before rendering.");
   const projected = projectLegacyHammerCompositionV2(
     await projectBackgroundTracks(buildHammerBaseMediaProjection({ ...target, recordingRevisionId, canonicalRecordingId: recording.id,
@@ -95,14 +96,14 @@ export async function executeBackgroundVideo(args: {
       : !["blur","wash","replacement_solid","replacement_image"].includes(String(effect.effect_kind)) || !plan.segmentation_authority)
       || Math.abs(plan.duration_sec - timeline.final_duration_sec) > 1/30
       || timeline.visual_layers.some(l => !["background_effect", "primary_video", "broll", "dip_to_black", "look_treatment", "exposure_adjustment"].includes(l.kind))
-      || timeline.transition_layers.some(l => !["hard_cut","dip_to_black","fade_audio"].includes(l.kind) || l.posture !== "authoritative")
+      || timeline.transition_layers.some(l => !["hard_cut","crossfade","dip_to_black","fade_audio"].includes(l.kind) || l.posture !== "authoritative")
       || visuals.some(c => !plan.operations.some(o => o.operation_id === "clip:" + c.clip_id && stable(o.payload.saved_clip) === stable(c)))
       || plan.operations.some(o => o.payload.saved_clip && !visuals.some(c => o.operation_id === "clip:" + c.clip_id))
       || (!saved.visual_timeline && saved.visual_placements?.placements.length)
       || timeline.visual_layers.some(l => l.kind === "broll" && !plan.operations.some(o =>
         o.kind === "video" && Math.round(o.start_sec*1000) === Math.round(l.start_sec*1000) && Math.round(o.end_sec*1000) === Math.round(l.end_sec*1000) && o.payload.asset_ref === l.meta?.asset_ref)))
     throw new Error("The committed video composition does not cover the current timeline. No partial master was submitted.");
-  const rendererVersion = "hammer-kernel-v4", outputProfileId = "hammer-video-master-mp4-v1";
+  const rendererVersion = "hammer-kernel-v5", outputProfileId = "hammer-video-master-mp4-v1";
   const fingerprint = await digest({ ...target, recordingRevisionId, compositionRevision: composition.revision,
     compositionFingerprint: composition.fingerprint, renderPlanFingerprint: plan.fingerprint, audioMasterAssetId,
     plan: effect, rendererVersion, outputProfileId });

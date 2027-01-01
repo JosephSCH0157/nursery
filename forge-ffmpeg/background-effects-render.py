@@ -154,6 +154,37 @@ def overlay_frames(asset, layer, width, height, fps):
 
 
 def program_frames(args, timeline, fps):
+    blends = iter((timeline or {}).get("blends", []))
+    blend = next(blends, None)
+    incoming = None
+    source = {"format": args.container, "path": args.input}
+    try:
+        for index, (frame, presenter, reset) in enumerate(source_frames(args, timeline, fps)):
+            if blend and index >= blend["start"]:
+                count = blend["end"] - blend["start"]
+                if not presenter or count < 2 or index >= blend["end"]:
+                    raise ValueError("invalid_crossfade")
+                if incoming is None:
+                    incoming = media_frames(source, blend["offset"], count, args.width, args.height, fps)
+                other = next(incoming, None)
+                if other is None:
+                    raise ValueError("incomplete_crossfade")
+                alpha = (index - blend["start"]) / (count - 1)
+                frame = cv2.addWeighted(frame, 1 - alpha, other, alpha, 0)
+                if index + 1 == blend["end"]:
+                    if next(incoming, None) is not None:
+                        raise ValueError("unexpected_crossfade_frames")
+                    incoming = None
+                    blend = next(blends, None)
+            yield frame, presenter, reset
+        if blend:
+            raise ValueError("missing_crossfade")
+    finally:
+        if incoming is not None:
+            incoming.close()
+
+
+def source_frames(args, timeline, fps):
     source = {"format": args.container, "path": args.input}
     if timeline is None:
         for index, frame in enumerate(media_frames(source, 0, 216001, args.width, args.height, fps)):
@@ -263,6 +294,17 @@ def color_matrices(steps):
         yield np.column_stack((m[::-1, ::-1], np.full(3, offset))).astype(np.float32)
 
 
+def grade_frame(frame, grade):
+    if not grade:
+        return frame
+    # Browser filters keep fractional channel values between steps.
+    value = frame.astype(np.float32)
+    for matrix in grade:
+        value = cv2.transform(value, matrix)
+        np.clip(value, 0, 255, out=value)
+    return cv2.convertScaleAbs(value)
+
+
 @contextmanager
 def codec(args, fps, timeline):
     common = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-xerror", "-filter_threads", "1", "-threads", "2"]
@@ -322,8 +364,7 @@ def codec(args, fps, timeline):
                 if index + 1 == layer["end"]:
                     if next(layers.pop(n), None) is not None:
                         raise ValueError("background_effect_layer_overrun")
-            for matrix in grade:
-                frame = cv2.transform(frame, matrix)
+            frame = grade_frame(frame, grade)
             for dip in (timeline or {}).get("dips", []):
                 if dip["start"] <= index < dip["end"]:
                     center = (dip["start"] + dip["end"]) // 2
@@ -461,7 +502,7 @@ def main() -> int:
     parser.add_argument("--audio")
     args = parser.parse_args()
     try:
-        print(json.dumps({"ok": True, "evidence": {**render(args), "kernel": 4}}, sort_keys=True))
+        print(json.dumps({"ok": True, "evidence": {**render(args), "kernel": 5}}, sort_keys=True))
         return 0
     except Exception as error:
         print(json.dumps({"ok": False, "error": str(error)}, sort_keys=True), file=sys.stderr)
