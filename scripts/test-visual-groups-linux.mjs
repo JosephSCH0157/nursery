@@ -184,11 +184,28 @@ lanes: for(const lane of ['permissive','restrictive']){
   const inspectHammer = name => sql("set search_path=pg_catalog;"+readFileSync('scripts/lib/hammer-475-'+name+'.sql','utf8'));
   assert.equal(inspectHammer('predecessor'),'1');
   assert.equal(inspectHammer('surface'),'475');
+  const observe=stage=>{
+    assert.equal(inspectHammer('surface'),'475');
+    assert.equal(inspectHammer('predecessor'),'1');
+    const result=inspectHammerDelivery('surface');
+    console.log('DELIVERY',stage,result);
+    return result;
+  };
+  const inspectHammerDelivery=key=>sql("set search_path=pg_catalog;"+readFileSync('scripts/lib/hammer-delivery-'+key+'.sql','utf8'));
+  const extra=readFileSync('scripts/lib/hammer-delivery-extra.sql','utf8').trim().split(/\r?\n/);
+  const protectedData=stage=>sql("set search_path=pg_catalog;"+readFileSync('scripts/lib/hammer-475-protected.sql','utf8')
+    .replace(/\)\s*select encode\(sha256\(convert_to\(coalesce\(string_agg/,m=>extra.slice(0,stage===476?-1:undefined).join('\n')+'\n'+m));
+  const surfaces=[observe(475)];
+  const before476=protectedData(476);
   const snapshot=inspectHammer('protected');
   js(DATABASE_INSTALL_FILES,{config,files:files.slice(-1)});
   js(DATABASE_NORMAL_CLI,{password});
   assert.deepEqual(versions(),files.map(f=>f.name.slice(0,14)));
   const after=capture(sql);
+  surfaces.push(observe(476));
+  assert.equal(protectedData(476),before476);
+  assert.equal(sql("select count(*) from tongs.visual_group_decisions"),"0");
+  const before477=protectedData(477);
   assert.equal(inspectHammer('protected'),snapshot);
   assert.equal(surface(),pre);
   assert.equal(sql(query),henrySurface);
@@ -214,6 +231,9 @@ lanes: for(const lane of ['permissive','restrictive']){
   js(DATABASE_NORMAL_CLI,{password});
   assert.deepEqual(versions(),[...files,repair].map(f=>f.name.slice(0,14)));
   const repaired=capture(sql);
+  surfaces.push(observe(477));
+  assert.equal(protectedData(477),before477);
+  assert.equal(sql("select count(*) from tongs.asset_metadata_repairs"),"0");
   assert.equal(inspectHammer('protected'),snapshot);
   assert.equal(surface(),pre);
   assert.equal(sql(query),henrySurface);
@@ -287,8 +307,22 @@ lanes: for(const lane of ['permissive','restrictive']){
   disposition('active',2);
   assert.deepEqual(JSON.parse(access(actor,'select '+ctx)).decisions.map(d=>d.id),[ac]);
   reject(actor,call(basis,randomUUID()),/Stale visual group/);
+  access(actor,call([items[0],items[2]],randomUUID(),"'"+ac+"'","declined"));
+  const families=readFileSync('scripts/lib/hammer-delivery-families.sql','utf8');
+  sql(families.replace(/\{(workspace|episode|approval|actor)\}/g,(_,key)=>({workspace,episode,approval,actor})[key]));
+  const all=JSON.parse(access(actor,'select '+ctx)).items;
+  assert.deepEqual([...new Set(all.map(i=>i.kind))].sort(),['broll','image','reference_clip','reference_visual']);
+  for(const pair of [['reference_clip','reference_visual'],['image','broll']]){
+    const companions=all.filter(i=>pair.includes(i.kind)&&i.start===(pair[0]==='image'?4:16));
+    assert.equal(companions.length,2);
+    const request=call(companions,randomUUID());
+    reject(otherActor,request,/Editor required/);
+    const group=access(actor,request);
+    assert.equal(access(actor,request),group);
+    assert.ok(JSON.parse(access(otherActor,'select '+ctx)).decisions.some(d=>d.id===group&&d.state==='approved'));
+  }
   await testRepairs({sql,pg,access,actor,otherActor,workspace,episode});
-  proof.lanes.push({lane,repair:repair.sha256,repairDelta,successor:repaired.contractSha256,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
+  proof.lanes.push({lane,surfaces,crossFamily:true,protectedUnchanged:true,repair:repair.sha256,repairDelta,successor:repaired.contractSha256,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
  }catch(e){
   console.error((e.stderr?.toString()||e.stack||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
   process.exitCode=1;break lanes;

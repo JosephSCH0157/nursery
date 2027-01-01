@@ -1,0 +1,21 @@
+-- Append to the 475 protected projection before its aggregation.
+union all select 'tongs.assets',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.assets t
+union all select 'tongs.script_approval_revisions',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.script_approval_revisions t
+union all select 'tongs.workpiece_script_approval_sequences',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.workpiece_script_approval_sequences t
+union all select 'tongs.image_map_revisions',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.image_map_revisions t
+union all select 'tongs.workpiece_image_map_sequences',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.workpiece_image_map_sequences t
+union all select 'tongs.broll_plan_sequences',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.broll_plan_sequences t
+union all select 'tongs.broll_plan_revisions',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.broll_plan_revisions t
+union all select 'tongs.broll_plan_beat_membership',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.broll_plan_beat_membership t
+union all select 'tongs.broll_beat_revisions',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.broll_beat_revisions t
+union all select 'tongs.reference_clip_plan_sequences',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.reference_clip_plan_sequences t
+union all select 'tongs.reference_clip_plan_revisions',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.reference_clip_plan_revisions t
+union all select 'tongs.reference_clip_plan_membership',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.reference_clip_plan_membership t
+union all select 'tongs.reference_clip_opportunity_revisions',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.reference_clip_opportunity_revisions t
+union all select 'tongs.reference_visual_plan_sequences',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.reference_visual_plan_sequences t
+union all select 'tongs.reference_visual_plan_revisions',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.reference_visual_plan_revisions t
+union all select 'tongs.reference_visual_plan_membership',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.reference_visual_plan_membership t
+union all select 'tongs.reference_visual_opportunity_revisions',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.reference_visual_opportunity_revisions t
+union all select 'tongs.visual_opportunity_disposition_sequences',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.visual_opportunity_disposition_sequences t
+union all select 'tongs.visual_opportunity_disposition_revisions',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.visual_opportunity_disposition_revisions t
+union all select 'tongs.visual_group_decisions',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex') from tongs.visual_group_decisions t
