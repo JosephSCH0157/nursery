@@ -38,6 +38,7 @@ jobs:
       - name: Build Hammer audio worker and disposable test harness
         run: |
           pnpm install --frozen-lockfile
+          pnpm build:hammer:deps
           node apps/nursery/scripts/build-hammer-worker.mjs --test-fixture
           docker build --target production -t forge-ffmpeg-audio:ci forge-ffmpeg
       - name: Verify Linux audio preview, final rendering, Tongs registration and denials
