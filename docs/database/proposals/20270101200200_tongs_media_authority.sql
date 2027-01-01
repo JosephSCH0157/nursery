@@ -34,10 +34,10 @@ create table tongs.media_generations (
  purpose text not null check(purpose in ('import','asset','proxy','checkpoint','wave','video')),
  provider text not null check(provider='r2'), scope text not null check(scope ~ '^[a-z0-9-]{3,63}$'),
  logical_key text not null unique, revision text not null check(revision ~ '^[0-9a-f]{64}$'),
- byte_count bigint not null check(byte_count between 1 and 335544320000),
+ byte_count bigint not null check(byte_count between 1 and 83886080000),
  sha256 text not null check(sha256 ~ '^[0-9a-f]{64}$'),
  phase text not null default 'reserved' check(phase in ('reserved','uploading','sealing','verified','cancelled','aborting')),
- upload_id text, part_receipts jsonb not null default '{}', object_version text,
+ upload_id text, claims jsonb not null default '{}', part_receipts jsonb not null default '{}', object_version text,
  created_at timestamptz not null default clock_timestamp(), verified_at timestamptz,
  unique(scope,id), check ((phase='verified')=(verified_at is not null and object_version is not null))
 );
@@ -96,8 +96,11 @@ begin
   perform 1 from tongs.workspace_members where workspace_id=w and user_id=p_actor and role in ('admin','editor','owner') for share;
   if not found then raise exception 'Editor required';end if;
  end if;
- if k is null or k !~ ('^workpieces/'||e||'/[a-zA-Z0-9._/-]+$') or k ~ '(^|/)\.\.?(/|$)|//' or length(k)>768
+ if k is null or k !~ ('^workpieces/'||e||'/[a-zA-Z0-9._:/-]+$') or k ~ '(^|/)\.\.?(/|$)|//' or length(k)>768
  then raise exception 'Invalid logical key';end if;
+ if p_data->>'purpose'='import' then
+  perform 1 from tongs.hammer_recording_import_requests where id=p_operation for update;
+ end if;
  perform pg_advisory_xact_lock(hashtextextended('forge-media-key:'||k,0));
  perform pg_advisory_xact_lock(hashtextextended('forge-storage-capacity:'||owner_id::text,0));
  select * into g from tongs.media_generations where operation=p_operation for update;
@@ -108,11 +111,19 @@ begin
    perform 1 from tongs.hammer_recording_import_requests r where r.id=p_operation and r.imported_by=p_actor
     and r.workspace_id=w and r.workpiece_id=e and r.expected_media_hash=p_data->>'sha256'
     and r.expected_media_bytes=amount and r.storage_key=k and r.storage_bucket='forge-workpieces'
+    and r.storage_key='workpieces/'||e||'/'||r.media_path
+    and r.media_path ~ ('^recordings/imports/'||r.operation_id||'/'||r.expected_media_hash||'[.][a-z0-9]+$')
     and r.request_fingerprint=p_data->>'revision' and r.state<>'committed' for update;
    if not found or exists(select from tongs.hammer_import_transfers where import_id=p_operation)
    then raise exception 'Invalid import';end if;
-  elsif not coalesce(k='workpieces/'||e||'/hammer/renders/video/'||p_operation||'.mp4' and p_data->>'purpose'='video',false)
-   and not coalesce(k='workpieces/'||e||'/media/'||(p_data->>'purpose')||'/'||p_operation,false)
+  elsif p_data->>'purpose'='video' then
+   if not exists(select from tongs.workpiece_jobs j where j.id=p_operation and j.workspace_id=w
+    and j.workpiece_id=e and j.requested_by=p_actor and j.status='running' and j.lease_expires_at>clock_timestamp()
+    and j.job_type='hammer_final_video_render' and j.payload_json->>'operation_fingerprint'=p_data->>'revision'
+    and j.payload_json->>'operation_id'='hammer-video:'||(p_data->>'revision')
+    and k='workpieces/'||e||'/hammer/renders/video/'||(j.payload_json->>'operation_id')||'.mp4')
+   then raise exception 'Video authority';end if;
+  elsif not coalesce(k='workpieces/'||e||'/media/'||(p_data->>'purpose')||'/'||p_operation,false)
   then raise exception 'Invalid derivative';end if;
   insert into tongs.media_generations(operation,workspace_id,workpiece_id,payer,actor,purpose,provider,scope,logical_key,revision,byte_count,sha256)
    values(p_operation,w,e,owner_id,p_actor,p_data->>'purpose','r2',p_data->>'scope',k,p_data->>'revision',amount,p_data->>'sha256')
@@ -130,7 +141,7 @@ begin
   if p_action='verify' and p_data->>'version' is distinct from g.object_version then raise exception 'Changed version';end if;
   return to_jsonb(g);
  end if;
- if p_action in ('reserve','seal','verify') then
+ if p_action in ('reserve','seal','claim','verify') then
   ent:=tongs._storage_capacity_entitlement(owner_id);
   u:=tongs._storage_capacity_usage(owner_id);
   select coalesce(sum(i.expected_media_bytes),0) into held
@@ -145,13 +156,17 @@ begin
     (u->>'used_bytes')::numeric+(u->>'reserved_bytes')::numeric+held <= (ent->>'total_bytes')::numeric,false))
   then raise exception 'Account capacity';end if;
  end if;
- total:=((amount-1)/33554432+1)::int;
- if p_action='reserve' and g.phase in ('reserved','uploading','sealing','aborting','cancelled') then return to_jsonb(g);
+ total:=((amount-1)/8388608+1)::int;
+ if p_action='reserve' and g.phase in ('reserved','uploading','sealing','aborting','cancelled') then return to_jsonb(g)-'claims';
+ elsif p_action='claim' and g.phase='uploading' and part ~ '^[1-9][0-9]{0,4}$' and part::int<=total
+   and p_data->>'hash' ~ '^[0-9a-f]{64}$' then
+  if g.claims ? part and g.claims->>part is distinct from p_data->>'hash' then raise exception 'Changed part';end if;
+  g.claims:=g.claims||jsonb_build_object(part,p_data->>'hash');
  elsif p_action='open' and g.phase='reserved' and length(p_data->>'upload') between 1 and 2048 then
   g.upload_id:=p_data->>'upload';g.phase:='uploading';
  elsif p_action='part' and g.phase='uploading' and part ~ '^[1-9][0-9]{0,4}$' and part::int<=total
-  and receipt->>'hash' ~ '^[0-9a-f]{64}$' and length(receipt->>'etag') between 1 and 256
-  and (receipt->>'bytes')::bigint=least(33554432,amount-(part::bigint-1)*33554432) then
+  and g.claims->>part=receipt->>'hash' and receipt->>'hash' ~ '^[0-9a-f]{64}$' and length(receipt->>'etag') between 1 and 256
+  and (receipt->>'bytes')::bigint=least(8388608,amount-(part::bigint-1)*8388608) then
   if g.part_receipts ? part and g.part_receipts->part is distinct from receipt then raise exception 'Changed part';end if;
   g.part_receipts:=g.part_receipts||jsonb_build_object(part,receipt);
  elsif p_action='seal' and g.phase='uploading' and (select count(*) from jsonb_object_keys(g.part_receipts))=total then
@@ -161,9 +176,13 @@ begin
  elsif p_action='cancel' and g.phase in ('reserved','uploading','aborting') then g.phase:='aborting';
  elsif p_action='aborted' and g.phase='aborting' then g.phase:='cancelled';
  else raise exception 'Invalid media transition';end if;
- update tongs.media_generations set phase=g.phase,upload_id=g.upload_id,part_receipts=g.part_receipts,
+ update tongs.media_generations set claims=g.claims,phase=g.phase,upload_id=g.upload_id,part_receipts=g.part_receipts,
    verified_at=g.verified_at,object_version=g.object_version where id=g.id;
- return to_jsonb(g);
+ if p_action in ('claim','part') then
+  return (to_jsonb(g)-'part_receipts'-'claims')||jsonb_build_object('part_receipts',
+    case when g.part_receipts ? part then jsonb_build_object(part,g.part_receipts->part) else '{}'::jsonb end);
+ end if;
+ return to_jsonb(g)-'claims';
 end$$;
 alter function tongs.media_transition(uuid,uuid,text,jsonb) owner to postgres;
 revoke all on function tongs.media_transition(uuid,uuid,text,jsonb) from public,anon,authenticated,service_role;
@@ -421,7 +440,7 @@ begin
   and (metadata->>'size')::bigint=(p_master->>'p_byte_size')::bigint for share;
  if not found and not exists(select from tongs.media_generations g where g.purpose='video'
     and g.phase='verified' and g.workspace_id=j.workspace_id and g.workpiece_id=j.workpiece_id
-    and g.actor=j.requested_by and g.operation::text=p_master->>'p_operation_id'
+    and g.actor=j.requested_by and g.operation=j.id and 'hammer-video:'||g.revision=p_master->>'p_operation_id'
     and g.logical_key=p_master->>'p_storage_key' and g.revision=p_master->>'p_operation_fingerprint'
     and g.sha256=p_master->>'p_content_hash' and g.byte_count=(p_master->>'p_byte_size')::bigint)
  then raise exception 'Master not stored'; end if;

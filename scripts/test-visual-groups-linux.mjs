@@ -22,7 +22,7 @@ const candidateSha=git('rev-parse','HEAD');
 function requireReviewedTree(){
  const paths=['scripts/test-visual-groups-linux.mjs','supabase/migrations','scripts/lib'];
  if(process.argv[2]==='--long-form')paths.push('scripts/hammer-long-form-fixture.mjs','packages/tongs/src/server/hammer-resume.ts','docs/database/proposals/20270101200200_hammer_long_form_authority.sql');
- if(provider)paths.push('docs/database/proposals/20270101200200_tongs_media_authority.sql','scripts/tongs-provider-fixture.mjs');
+ if(provider)paths.push('docs/database/proposals/20270101200200_tongs_media_authority.sql','scripts/tongs-provider-fixture.mjs','scripts/test-forge-r2.mjs','packages/tongs/src/server/media-r2.mjs','packages/tongs/src/server/media-transfer.ts');
  assert.equal(git('status','--porcelain','--',...paths),'','Commit certification inputs before running');
  assert.equal(candidateSha,git('rev-parse','HEAD'));
 }
@@ -388,7 +388,7 @@ lanes: for(const lane of ['permissive','restrictive']){
     await verifyLongForm({sql,js,token:settings.SERVICE_KEY,actor,otherActor,workspace,episode,access,usage});
     if(provider){
       const {verifyProvider}=await import('./tongs-provider-fixture.mjs');
-      await verifyProvider({sql,actor,otherActor,workspace,episode,access,usage});
+      await verifyProvider({sql,js,token:settings.SERVICE_KEY,actor,otherActor,workspace,episode,access,usage});
     }
     const catalog=capture(sql).contractSha256;
     if(provider)assert.equal(catalog,observed);
