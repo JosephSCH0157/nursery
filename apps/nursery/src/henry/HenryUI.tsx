@@ -8,7 +8,7 @@ type HenryLauncherProps = {
 };
 
 export function HenryLauncher({ muted, statusLabel, onClick }: HenryLauncherProps) {
-  const visibleStatus = muted ? "muted" : (statusLabel?.trim() || "Local guide");
+  const visibleStatus = muted ? "muted" : (statusLabel?.trim() || "AI guide");
   return (
     <button
       type="button"
@@ -54,7 +54,8 @@ type HenryPanelProps = {
   aiReady: boolean;
   availability?: string;
   busy: boolean;
-  onAskAI: () => void;
+  notice: string;
+  onCheckStatus: () => void;
   onClear: () => void;
   onClose: () => void;
   onAction: (actionId: string) => void;
@@ -93,23 +94,78 @@ export function HenryPanel(props: HenryPanelProps) {
     <aside className="henry-panel" role="dialog" aria-modal="false" aria-label="Henry panel">
       <header className="henry-panel__header">
         <div>
-          <h2>Henry - Apprentice of the Forge</h2>
+          <h2>Henry · Apprentice of the Forge</h2>
           <p>{title}</p>
         </div>
         <button type="button" onClick={onClose} aria-label="Close Henry panel">Close</button>
       </header>
 
       <section className="henry-panel__section">
-        <h3>Context summary</h3>
+        <div className="henry-panel__chat-header">
+          <h3>AI conversation</h3>
+          <button type="button" onClick={onToggleChat}>
+            {showChat ? "Hide chat" : "Show chat"}
+          </button>
+        </div>
+        {showChat ? (
+          <div className="henry-panel__chat">
+            <p role="status">{props.busy ? "Waiting for Henry…"
+              : props.aiReady ? "Send or press Enter to share your question, up to two previous questions, the current tool, role, episode selection status and activity with OpenAI. Leave out private details."
+              : props.availability === "checking" ? "Checking AI access…"
+              : props.availability === "local" ? "AI chat is off. The tool guide is available below."
+              : props.availability === "no-session" ? "Sign in and select a workspace to chat."
+              : props.availability === "excluded" ? "AI not included or unavailable for this account"
+              : props.availability === "unavailable" ? "AI unavailable"
+              : "AI temporarily unavailable"}</p>
+            {!props.aiReady && !props.busy && props.availability !== "checking" && props.availability !== "no-session" &&
+              <button type="button" onClick={props.onCheckStatus}>Check AI availability</button>}
+            <button type="button" onClick={props.onClear}>Clear chat</button>
+            <div ref={log} className="henry-panel__chat-log" aria-live="polite">
+              {conversation.length === 0 ? <p>Conversation starts when you ask.</p> : null}
+              {conversation.map((turn, index) => (
+                <p key={`${turn.role}-${turn.timestampIso}-${index}`}>
+                  <strong>{turn.role === "assistant" ? "Henry" : "You"}:</strong> {turn.text}
+                </p>
+              ))}
+            </div>
+            {props.notice && <p role="alert">{props.notice}</p>}
+            <div className="henry-panel__chat-row">
+              <input
+                type="text"
+                value={chatDraft}
+                onChange={(event) => onChangeChatDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter") return;
+                  if (event.shiftKey || event.repeat || event.nativeEvent.isComposing || !props.aiReady) return;
+                  event.preventDefault();
+                  onSendChat();
+                }}
+                disabled={props.busy}
+                maxLength={600}
+                autoComplete="off"
+                aria-label="Question for Henry"
+                placeholder="Ask Henry"
+              />
+              <button type="button" onClick={onSendChat} disabled={!props.aiReady || props.busy || !chatDraft.trim()}>
+                Send to AI
+              </button>
+            </div>
+            <p>Changing tools, accounts, workspaces or episodes clears this chat.</p>
+          </div>
+        ) : null}
+      </section>
+
+      <section className="henry-panel__section">
+        <h3>On this screen</h3>
         <ul>
           {summaryLines.map((line) => <li key={line}>{line}</li>)}
         </ul>
       </section>
 
       <section className="henry-panel__section">
-        <h3>Quick actions</h3>
+        <h3>Local tool guide</h3>
         <div className="henry-panel__actions">
-          {actions.map((action) => (
+          {actions.filter(action => action.id !== "ask-henry").map((action) => (
             <button
               key={action.id}
               type="button"
@@ -124,61 +180,10 @@ export function HenryPanel(props: HenryPanelProps) {
 
       {actionAnswer ? (
         <section className="henry-panel__section">
-          <h3>Henry</h3>
+          <h3>Tool reference</h3>
           <pre className="henry-panel__answer">{actionAnswer}</pre>
         </section>
       ) : null}
-
-      <section className="henry-panel__section">
-        <div className="henry-panel__chat-header">
-          <h3>Conversation</h3>
-          <button type="button" onClick={onToggleChat}>
-            {showChat ? "Hide chat" : "Ask Henry"}
-          </button>
-        </div>
-        {showChat ? (
-          <div className="henry-panel__chat">
-            <p>Send uses local guidance. Changing tools, accounts, workspaces or episodes clears this chat.</p>
-            <p role="status">{props.aiReady
-              ? "AI available · Ask AI shares your question, up to two previous AI questions, the tool and limited status hints (role, episode selected and activity) with OpenAI. Send stays local. Leave out private details."
-              : props.availability==="local" ? "Local help available"
-              : props.availability==="excluded" ? "AI not included or unavailable for this account · Local help available"
-              : props.availability==="unavailable" ? "AI unavailable · Local help available"
-              : "AI temporarily unavailable · Local help available"} </p>
-            <button type="button" onClick={props.onClear}>Clear chat</button>
-            <div ref={log} className="henry-panel__chat-log" aria-live="polite">
-              {conversation.length === 0 ? <p>Conversation starts when you ask.</p> : null}
-              {conversation.map((turn, index) => (
-                <p key={`${turn.role}-${turn.timestampIso}-${index}`}>
-                  <strong>{turn.role === "assistant" ? "Henry" : "You"}:</strong> {turn.text}
-                </p>
-              ))}
-            </div>
-            <div className="henry-panel__chat-row">
-              <input
-                type="text"
-                value={chatDraft}
-                onChange={(event) => onChangeChatDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter") return;
-                  if (event.shiftKey) return;
-                  event.preventDefault();
-                  onSendChat();
-                }}
-                disabled={props.busy}
-                maxLength={600}
-                autoComplete="off"
-                aria-label="Question for Henry"
-                placeholder="Ask Henry"
-              />
-              <button type="button" onClick={() => onSendChat()} disabled={props.busy || !chatDraft.trim()}>Send</button>
-            </div>
-            {props.aiReady && <button type="button" disabled={props.busy || !chatDraft.trim()} onClick={props.onAskAI}>
-              {props.busy ? "Checking…" : "Ask AI"}
-            </button>}
-          </div>
-        ) : null}
-      </section>
 
       <section className="henry-panel__section">
         <h3>Preferences</h3>

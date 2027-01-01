@@ -26,16 +26,23 @@ const FREE_HELP_PATTERNS: RegExp[] = [
   /\bexplain\b/i,
 ];
 
+// A question about doing the work oneself is distinct from delegating it.
+// Match the entire intent, so a second request never inherits this exception.
+export function isCreationHelp(text: string): boolean {
+  return /^(?:(?:how|where) (?:do|can|should) i|how to) (?:write|rewrite|generate|create) (?:(?:my|the|a|an|some) )?(?:script|draft|outline|titles?|thumbnails?|images?)(?: (?:in|using|with) (?:hearth|forge))?\??$/i.test(text);
+}
+
 export function classifyHenryAiLane(question: string, context: HenryContext): HenryAILane {
   const text = question.trim();
   if (!text) return "none";
 
   const startsAsHelpQuestion = /^(how do i|how to|what does|why|where)\b/i.test(text);
-  if (startsAsHelpQuestion) return "free_help";
+  if (isCreationHelp(text)) return "free_help";
 
   for (const pattern of USER_METERED_PATTERNS) {
     if (pattern.test(text)) return "user_metered";
   }
+  if (startsAsHelpQuestion) return "free_help";
   for (const pattern of FREE_HELP_PATTERNS) {
     if (pattern.test(text)) return "free_help";
   }

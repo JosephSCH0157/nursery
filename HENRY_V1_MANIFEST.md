@@ -1,6 +1,7 @@
 # Henry v1 Manifest
 
-Henry is the Forge orientation layer. It explains context, keeps workflow optional, and remains non-blocking.
+Henry is Forge’s conversational AI assistant. He explains the tools and the
+creator’s options while leaving every production decision to the creator.
 
 Henry speaks as the blacksmith’s son and apprentice. He knows the tools and
 can show a creator where to strike next and why. The creator holds the hammer.
@@ -9,9 +10,13 @@ inspect private work, or claim more than the available evidence shows.
 
 ## Product role
 - Persistent launcher across Forge surfaces
-- Deterministic context summary and next-step guidance
+- Separate local tool guide for screen context and next steps
 - Rare non-modal observations with suppression/cooldown
-- Optional, user-invoked chat inside panel only
+- Optional, user-invoked online chat inside the panel. Send to AI and Enter
+  use the same verified service. Opening the panel checks availability only.
+- Only validated AI output appears as Henry in conversation. Keep a blocked
+  or unanswered question editable. Display availability and safety notices
+  separately. Never substitute a prepared answer or automatically retry.
 
 ## Funding and cost policy
 
@@ -51,6 +56,6 @@ documents the earlier implementation.
 - Provider: `apps/nursery/src/henry/HenryProvider.tsx`
 - UI: `apps/nursery/src/henry/HenryUI.tsx`
 - Engine: `apps/nursery/src/henry/henryMessageEngine.ts`
-- Reviewed knowledge: `apps/nursery/src/henry/guide.ts`
-- Optional AI route: `apps/nursery/server/henry/guide-service.ts`
+- Reviewed knowledge: `apps/nursery/scripts/henry-knowledge.mjs`
+- AI conversation: `apps/nursery/server/henry/guide-service.ts`
 - Persistence: `apps/nursery/src/henry/henryService.ts`

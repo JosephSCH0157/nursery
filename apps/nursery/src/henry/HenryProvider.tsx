@@ -1,3 +1,4 @@
+import { classifyHenryAiLane } from "./henry-ai-cost-policy";
 import { HenrySettings } from "./HenrySettings";
 import type {
   HearthHenrySignal,
@@ -16,10 +17,8 @@ import { useOptionalEpisodeWorkspace } from "../workspace/EpisodeWorkspaceContex
 import { buildHenryContext } from "./henryContext";
 import {
   buildHenryActionAnswer,
-  buildHenryChatReply,
   buildHenryContextSummary,
   resolveHenryObservation,
-  resolveHenryRecommendation,
 } from "./henryMessageEngine";
 import { getHenryDeterministicSuggestion } from "./henry-deterministic-suggestions";
 import { matchesHearthSignalRoute, readHearthHenrySignal } from "./henry-hearth-signal";
@@ -152,9 +151,10 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
   const [panelOpen, setPanelOpen] = useState(false);
   useImperativeHandle(open, () => () => setPanelOpen(true), []);
   const [actionAnswer, setActionAnswer] = useState<string | null>(null);
-  const [showChat, setShowChat] = useState(false);
+  const [showChat, setShowChat] = useState(true);
+  const [notice, setNotice] = useState("");
   const offeredOperation = useRef<string | undefined>(undefined);
-  const [availability,setAvailability]=useState("local");
+  const [availability,setAvailability]=useState("checking");
   const [aiReady, setAiReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const pending = useRef<AbortController | null>(null);
@@ -168,7 +168,14 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
     return () => pending.current?.abort();
   }, [panelOpen, showChat]);
   useEffect(() => {
-    if (!panelOpen || !showChat || !routeContext.workspaceId || !userId) return;
+    if (!panelOpen || !showChat) return;
+    if (!routeContext.workspaceId || !userId) {
+      setAvailability("no-session");
+      setAiReady(false);
+      return;
+    }
+    setAvailability("checking");
+    setAiReady(false);
     const controller = new AbortController();
     void askService(userId, henryContext, controller.signal)
       .then(result => {
@@ -457,7 +464,7 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
       setActionAnswer("Contextual tips are now hidden. You can re-enable them anytime.");
     } else if (actionId === "ask-henry") {
       setShowChat(true);
-      setActionAnswer("Ask a question and I will answer with concise orientation.");
+      setActionAnswer(null);
     } else {
       setActionAnswer(buildHenryActionAnswer(actionId, henryContext, {
         activity: readHenryActivity(henryContext),
@@ -546,65 +553,64 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
     };
   }, [henryContext, hearthSignal]);
 
-  async function handleSendChat(withAi = false): Promise<void> {
+  async function handleSendChat(): Promise<void> {
     const prompt = chatDraft.trim();
-    if (!prompt || pending.current) return;
-    const nowIso = new Date().toISOString();
-    const reply = buildHenryChatReply(prompt, henryContext, {
-      previous: conversation.at(-2)?.text,
-      activity: readHenryActivity(henryContext),
-      mode: henryMode,
-      suggestion: deterministicSuggestion,
-      hearthSignal,
-    });
-    // Recall stays local, even if the last question was never shared.
-    const recall = /what (?:did i|was my).*(?:ask|question)|repeat my (?:last|previous)/i.test(prompt);
-    if (withAi && aiReady && userId && reply.lane !== "user_metered" && !recall) {
-      const activity = liveHints.current();
-      const controller = new AbortController();
-      pending.current = controller;
-      setBusy(true);
-      const result = await askService(userId, henryContext, controller.signal, {
-        id: offeredOperation.current ?? crypto.randomUUID(), question: prompt,
-        previous: aiQuestions.current, activity,
-      }).catch(() => null);
-      if (controller.signal.aborted || pending.current !== controller) return;
-      pending.current = null;
-      setBusy(false);
-      if (JSON.stringify(activity) !== JSON.stringify(liveHints.current())) {
-        setAiReady(false);
-        refreshStatus(n => n+1);
-        setActionAnswer("Your screen changed while I was answering. Ask again for the current state.");
-        return;
-      }
-      if (result?.blocked || result?.local) {
-        reply.text = result.text ?? reply.text;
-      } else if (typeof result?.text === "string") {
-        reply.text = "AI · " + result.text;
-        setAiReady(false);
-        refreshStatus(n => n+1);
-        aiQuestions.current = [...aiQuestions.current, prompt].slice(-2);
-      } else {
-        setAiReady(false);
-        setAvailability(result?.state??"temporary");
-        reply.text = "AI guidance is unavailable. " + reply.text;
-      }
+    if (!prompt || pending.current || !aiReady || !userId || !panelOpen || !showChat) return;
+    const lane = classifyHenryAiLane(prompt, henryContext);
+    if (lane === "user_metered") {
+      setNotice("Use the creation tools in Hearth for generation requests. Nothing was sent to AI.");
+      return;
     }
+    // Display the existing turn directly. Never submit a draft or reconstruct history.
+    if (/what (?:did i|was my).*(?:ask|question)|repeat my (?:last|previous)/i.test(prompt)) {
+      const last = aiQuestions.current.at(-1);
+      setNotice(last ? "Previous question · " + last : "No earlier question in this chat.");
+      return;
+    }
+    const activity = liveHints.current();
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setNotice("");
+    const nowIso = new Date().toISOString();
+    const result = await askService(userId, henryContext, controller.signal, {
+      id: offeredOperation.current ?? crypto.randomUUID(), question: prompt,
+      previous: aiQuestions.current, activity,
+    }).catch(() => null);
+    if (controller.signal.aborted || pending.current !== controller) return;
+    pending.current = null;
+    setBusy(false);
+    if (JSON.stringify(activity) !== JSON.stringify(liveHints.current())) {
+      setAiReady(false);
+      refreshStatus(n => n+1);
+      setNotice("Your screen changed. Review your question before sending it again.");
+      return;
+    }
+    // Only a validated provider response may become an assistant turn.
+    if (result?.blocked || result?.local) {
+      setNotice("This question can’t be sent to AI. Ask about using a Forge tool and leave out private details.");
+      return;
+    }
+    setAiReady(false);
+    if (typeof result?.text !== "string" || !result.text.trim() || result.available === false) {
+      setAvailability(result?.state ?? "temporary");
+      setNotice("No verified reply was received. Your draft is still here.");
+      return;
+    }
+    refreshStatus(n => n+1);
+    aiQuestions.current = [...aiQuestions.current, prompt].slice(-2);
     const userTurn: HenryConversationTurn = { role: "user", text: prompt, timestampIso: nowIso };
     const assistantTurn: HenryConversationTurn = {
-      role: "assistant",
-      text: reply.text,
-      timestampIso: new Date().toISOString(),
+      role: "assistant", text: result.text, timestampIso: new Date().toISOString(),
     };
     setConversation((prev): HenryConversationTurn[] => [...prev, userTurn, assistantTurn].slice(-20));
     setChatDraft("");
-    setActionAnswer(reply.text);
     void trackHenryEvent({
       workspaceId: routeContext.workspaceId,
       workpieceId: routeContext.workpieceId,
       eventName: "freeform_asked",
       surface: henryContext.surface,
-      metadata: { ai_lane: reply.lane },
+      metadata: { ai_lane: lane },
     }).catch(() => {
       // non-fatal in ambient assistant surface
     });
@@ -628,7 +634,6 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
     }
   }
 
-  const recommendation = useMemo(() => resolveHenryRecommendation(henryContext), [henryContext]);
 
   useEffect(() => {
     const pendingFollowThrough = pendingFollowThroughRef.current;
@@ -682,16 +687,6 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
               }).catch(() => {
                 // non-fatal in ambient assistant surface
               });
-              setActionAnswer(
-                actionAnswer
-                ?? buildHenryActionAnswer("what-next", henryContext, {
-                  activity: readHenryActivity(henryContext),
-                  mode: henryMode,
-                  suggestion: deterministicSuggestion,
-                  hearthSignal,
-                })
-                ?? `Best next step: ${recommendation.primary}\nWhy: ${recommendation.why}\nYou could also: ${recommendation.alternatives.join(" or ")}`,
-              );
               handleOpenPanel();
             }}
           />
@@ -708,13 +703,17 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
               busy={busy}
               aiReady={aiReady}
               availability={availability}
-              onAskAI={() => void handleSendChat(true)}
+              notice={notice}
+              onCheckStatus={() => refreshStatus(n => n+1)}
               onClear={() => {
                 pending.current?.abort();
                 pending.current = null;
                 setBusy(false);
                 aiQuestions.current = [];
                 setConversation([]);
+                setNotice("");
+                setAiReady(false);
+                refreshStatus(n => n+1);
                 setChatDraft("");
                 setActionAnswer(null);
               }}
@@ -724,7 +723,7 @@ function HenrySession({ userId, open, pendingFollowThroughRef }: SessionProps & 
               onSetHideTips={(value) => persistPreferences({ ...preferences, hideTips: value })}
               onSetMutedForMinutes={handleMuteFor}
               onToggleChat={() => { setAiReady(false); setShowChat((prev) => !prev); }}
-              onChangeChatDraft={setChatDraft}
+              onChangeChatDraft={value => { setNotice(""); setChatDraft(value); }}
               onSendChat={() => void handleSendChat()}
             />
           ) : null}

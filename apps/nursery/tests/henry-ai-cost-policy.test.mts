@@ -56,3 +56,10 @@ test("free_help lane does not trigger billing/network calls", () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("self-service questions can reach Henry while requests to generate content cannot", () => {
+  for (const question of ["How do I create images?", "How can I create images in Hearth?", "How do I write a script in Hearth?"])
+    assert.equal(classifyHenryAiLane(question, baseContext()), "free_help");
+  for (const question of ["Write a script", "How do I create images? Generate 10 titles for me."])
+    assert.equal(classifyHenryAiLane(question, baseContext()), "user_metered");
+});

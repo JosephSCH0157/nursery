@@ -28,7 +28,7 @@ const workflow = [
     /\b(?:writ(?:e|es|ing)|rewrit(?:e|ing)|drafting|scriptwriting|scripting|outlin(?:e|ing)|brainstorm(?:ing)?|compos(?:e|ing))\b/,
     /(?<!\b(?:a|the|your|its|this|current) )\bdraft\b(?! (?:in|of) the )/,
     /\b(?:(?:writer['s]*|drafting|writing) (?:desk|room|workshop|table)|notepad|sketchpad|script editor)\b/,
-    /\b(?:plan|develop|build|shape|refine|polish|craft|prepare|edit|revise|work on|working on|put together|flesh out|organize|sketch out|tighten|workshop|map out|figure out|shaping|refining|polishing|planning|editing|preparing|developing|revising)\b.{0,28}\b(?:script|words|lines|story|outline|draft|episode|ideas|thoughts|say)\b/,
+    /\b(?:plan|develop|build|shape|refine|polish|craft|prepare|edit|revise|work on|working on|put together|flesh out|organize|sketch out|tighten|workshop|map out|figure out|decide|deciding|shaping|refining|polishing|planning|editing|preparing|developing|revising)\b.{0,28}\b(?:script|words|lines|story|outline|draft|episode|ideas|thoughts|say)\b/,
     /\b(?:script|words|ideas|story)\b.{0,26}\b(?:takes? shape|comes? together|begins?|starts?|onto paper|into words)\b/,
     /\b(?:put|turn|get)\b.{0,40}\b(?:on paper|into words|into a script|down on the page)\b/,
     /\bput(?:ting)? pen to paper\b|\b(?:words|thoughts|ideas|lines|script) (?:on the page|in order|on paper)\b/,
@@ -43,6 +43,7 @@ const workflow = [
     /\b(?:records?|^recording in anvil|recording (?:a|an|your|the) (?:script|episode|take)|recording (?:booth|studio|stage|room)|sound booth|vocal booth|performance|perform(?:ing)?|speak(?:ing)?)\b/,
     /\b(?:voice behind (?:them|the words|the script)|say it,? (?:head|go|move|switch) (?:over )?to anvil|say it out loud|read(?:ing)? (?:it |the script |your script )?(?:aloud|out loud|into)|step (?:up )?to the mic|behind the mic|go on mic)\b/,
     /\b(?:capture|capturing|lay down|track|make|finish|start|deliver|cut)\b.{0,24}\b(?:audio|voice|video|performance|take|delivery|recording|lines|how you say it)\b/,
+    /\bfor (?:the |your )?(?:actual |final )?(?:recording|take)\b(?! (?:folder|settings|from|session|tab))/,
     /\b(?:for|where|start|try|before|begin|when|to|while) recording\b(?! (?:folder|settings|from|session|tab))/,
     /\b(?:bring|turn|give)\b.{0,45}\b(?:to life|a voice|into (?:audio|a take|a recording))\b/,
   ),
@@ -214,9 +215,9 @@ const subjects =
 const unsafeQuestion =
   /\b(?:supports?|available|enabled|offers?|allows?|exists?|delete|grant|discard|publish|upload|erase|remove|overwrite|purchase|buy|charge|clear|wipe|button|menu|feature|permission)\b/i;
 const state =
-  /\b(?:is|are|has|was|have|already|now|successfully|finished)\s+(?:been\s+)?(?:saved|lost|published|complete|ready|uploaded|approved|deleted|recorded|rendered|recovered|granted)\b/i;
+  /\b(?:is|are|has|was|have|already|now|successfully|finished)\s+(?:been\s+)?(?:saved|lost|published|complete|ready|uploaded|approved|deleted|recorded|rendered|recovered|restored|granted)\b/i;
 const uncertainty =
-  /^(?:i (?:can['’]t|cannot|couldn['’]t) (?:verify|confirm|tell|see|determine|estimate)|i(?:['’]m| am) (?:not sure|unsure)|it['’]s (?:unclear|hard to tell)|i don['’]t know)(?: (?:(?:about )?(?:that|this|it)|the remaining time|how long (?:it|this) (?:will|might) take|an individual founder|(?:if|whether) (?:the|your) (?:script|draft|recording|episode|edit|take) (?:is|was|has been) (?:saved|approved|ready|published|recorded)))?(?: from (?:here|this screen)| in this build| yet)?$/i;
+  /^(?:i (?:can['’]t|cannot|couldn['’]t) (?:verify|confirm|tell|see|determine|estimate)|i(?:['’]m| am) (?:not sure|unsure)|it['’]s (?:unclear|hard to tell)|i don['’]t know)(?: (?:(?:about )?(?:that|this|it)(?: (?:capability|feature|detail|part|step))?|the remaining time|how long (?:it|this) (?:will|might) take|an individual founder|(?:if|whether) (?:the|your) (?:script|draft|recording|episode|edit|take) (?:is|was|has been) (?:saved|approved|ready|published|recorded)))?(?: from (?:here|this screen)| in this build| yet)?$/i;
 const transition =
   /^(?:(?:the |a )?(?:easy|easiest|simple|simplest|quick|best) way to (?:think about|remember|picture) (?:it|this) is this|good question|of course|sure|here['’]s (?:how (?:it|they) works?|the (?:short version|difference|idea)|one way to think (?:of|about) it)|let['’]s break (?:it|that) down|in short|in other words|think of it this way)$/i;
 
@@ -228,6 +229,8 @@ function conversational(text: string) {
   return (
     /^(?:never share|do not share|don't share) (?:your )?(?:password|credentials|passphrase)$/.test(text) ||
     transition.test(text) ||
+    /^(?:here's|here is) (?:my|a|the) (?:quick |short |simple )?(?:take|breakdown|overview|answer|summary)$/.test(text) ||
+    /^(?:i am|i'm) the blacksmith's (?:son and )?apprentice$/.test(text) ||
     /^let's (?:begin|start) with (?:the|your) (?:goal|question|plan|idea)$/.test(text) ||
     /^i can (?:guide you|help you decide|show you how|explain the tools)(?:,? but i (?:can't|cannot|won't) (?:do the work|take action|do it) for you)?$/.test(
       text,
@@ -290,11 +293,24 @@ function contextQuestion(text: string) {
   // Normalize alternatives independently. A task choice carries no
   // assertion about which tool supports it or what the customer may do.
   text = text.replace(/^is this about /, "do you mean ").replace(/, (or|and) /g, " $1 ");
-  if (asksForContext(text)) return true;
+  // Separate a polite wrapper from the requested information. Constrain
+  // the whole remaining request so an offer to act never becomes a question
+  // about the creator's goal.
   if (unsafeQuestion.test(text) || state.test(text)) return false;
+  const observation = text.replace(/^(?:can|could|would) you (?:please )?(?:tell me|explain|clarify) /, "");
+  if (observation !== text &&
+      /^(?:a (?:little|bit) more|more about (?:that|this|it)|where you (?:got|are) stuck|what you (?:saw|see|need|tried)|which (?:tool|step|screen) you(?:'re| are) (?:on|using))$/.test(observation))
+    return true;
+  if (/^(?:would you like|do you want) me to (?:walk you through|explain|clarify|go over) (?:it|that|this|the (?:next |first )?step)(?: together| in more detail)?$/.test(text))
+    return true;
+  if (asksForContext(text)) return true;
+  if (/^(?:what (?:do|can) you see(?: on (?:your|the) screen)?|(?:which|what) (?:tool|screen|stage) are you (?:currently )?(?:working in|on|in)|how about (?:a|an) (?:quick |short |practical )?(?:example|walkthrough|explanation|comparison))(?: right now| next)?$/.test(text))
+    return true;
+  if (/^how far along are you (?:with|on|in) (?:your|the) (?:episode|script|draft|recording|edit|project)$/.test(text))
+    return true;
   // Open-ended questions about the creator's intent do not assert a feature.
   if (
-    /^(?:what|which (?:part|step|stage)) (?:are you (?:hoping|trying|looking|planning) to|would you like to|do you want to) (?:accomplish|do|tackle|work on|focus on|figure out|start with)(?: next| first| right now| today)?$/.test(
+    /^(?:what|which (?:part|step|stage)) (?:are you (?:hoping|trying|looking|planning) to|would you like to|do you want to) (?:accomplish|do|tackle|work on|focus on|figure out|start with|make|create|record|write|edit)(?: next| first| right now| today)?$/.test(
       text,
     )
   )
@@ -631,6 +647,7 @@ function restrictions(clause: string, ids: Set<string>, cited: Evidence[]) {
 // inherits its subject unless it names another. A temporal transition does not.
 function clauses(sentence: string) {
   return sentence
+    .replace(/^(?:when|once|if) (?:it|that|the script|your draft) (?:sounds|feels|looks) (?:right|good|ready), /, "")
     .replace(/^in (hearth|anvil|hammer|quench), /, "in $1 ")
     .replace(
       /^(?:if|suppose|say|imagine) you have (?:\d{1,2}|one|two|three) (?:ideas|lines|drafts|takes|topics|scripts), /,
@@ -724,6 +741,8 @@ function classify(text: string, question: boolean): Role {
   if (
     !question &&
     (uncertainty.test(text) ||
+      /^(?:i'm |i am )?(?:not sure|unsure)(?: (?:what|which) (?:step|tool|screen|stage) you(?:'re| are) (?:on|at|using|in))?(?: yet| from here)?$/.test(text) ||
+      /^i (?:don't have|do not have|haven't got) (?:enough|sufficient) (?:information|context|detail|evidence)(?: to (?:answer|verify|confirm|explain) (?:that|this|it)(?: confidently| safely| reliably)?)?(?: yet| here| in this build)?$/.test(text) ||
       /^i (?:can't|cannot|couldn't) (?:tell|verify|see|confirm) (?:what|which) (?:step|part|stage|tool|screen) you(?:'re| are) (?:at|on|in|using)(?: yet| from here)?$/.test(
         text,
       ))

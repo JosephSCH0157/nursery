@@ -492,12 +492,12 @@ test("Henry isolates chat and drafts on workspace changes, sign-out and late ans
     await expect(page.locator(".henry-panel")).not.toContainText(/late answer|Black Anvil|private draft/);
   };
   await open();
-  await input.fill("Who wrote this program?");
-  await input.press("Enter");
-  await expect(page.locator(".henry-panel__answer")).toContainText("Black Anvil");
+  const send=page.getByRole("button",{name:"Send to AI",exact:true});
+  await expect(send).toBeDisabled();
+  await expect(page.locator(".henry-panel__chat")).toContainText("OpenAI");
   await input.fill("What did I just ask you?");
   await input.press("Enter");
-  await expect(page.locator(".henry-panel__answer")).toContainText("Who wrote this program?");
+  await expect(page.locator(".henry-panel__chat [role=alert]")).toContainText("No earlier question");
   expect(asks).toBe(0);
   await input.fill("private draft");
   await close();
@@ -506,10 +506,10 @@ test("Henry isolates chat and drafts on workspace changes, sign-out and late ans
   await page.getByRole("button",{name:"Clear chat"}).click();
   await expect(input).toHaveValue("");
   await input.fill("private local question");
-  await input.press("Enter");
+  await page.getByRole("button",{name:"Clear chat"}).click();
   await expect(input).toHaveValue("");
   await input.fill("What makes a good opening?");
-  await page.getByRole("button",{name:"Ask AI",exact:true}).click();
+  await send.click();
   await expect.poll(()=>asks).toBe(1);
   expect(submitted).toEqual([[]]);
   await close();
@@ -518,8 +518,6 @@ test("Henry isolates chat and drafts on workspace changes, sign-out and late ans
   finish?.();
   await open();
   await empty();
-  await input.fill("Who created the Forge?");
-  await input.press("Enter");
   await input.fill("private draft");
   await close();
   await page.getByRole("button",{name:"Sign out",exact:true}).click();
@@ -529,7 +527,10 @@ test("Henry isolates chat and drafts on workspace changes, sign-out and late ans
   await expect(page.getByRole("heading",{name:/Welcome to Podcasters Forge/i})).toBeVisible();
   await open();
   await empty();
-  await expect(page.getByRole("button",{name:"Ask AI",exact:true})).toHaveCount(0);
+  await input.fill("Signed out draft");
+  await expect(send).toBeDisabled();
+  await input.press("Enter");
+  await expect(input).toHaveValue("Signed out draft");
   expect(asks).toBe(1);
 });
 
@@ -547,14 +548,20 @@ test("Henry converses about known topics, retains only AI questions and rejects 
   });
   await page.goto("/app/settings?workspace_id="+first);
   await page.getByLabel("Open Henry").click();
-  await page.locator(".henry-panel__chat-header button").click();
   const input=page.getByPlaceholder("Ask Henry");
-  const ask=page.getByRole("button",{name:"Ask AI",exact:true});
+  const ask=page.getByRole("button",{name:"Send to AI",exact:true});
   await input.fill("Who created the Forge?");
-  await ask.click();
-  await expect(page.locator(".henry-panel__chat-log")).toContainText("AI · Original conversational explanation");
-  await input.fill("this question stays local");
+  await expect(ask).toBeEnabled();
   await input.press("Enter");
+  await expect(page.locator(".henry-panel__chat-log")).toContainText("Henry: Original conversational explanation");
+  await expect(page.locator(".henry-panel")).not.toContainText("Black Anvil");
+  await input.fill("What did I just ask you?");
+  await expect(ask).toBeEnabled();
+  await input.press("Enter");
+  await expect(page.locator(".henry-panel__chat [role=alert]")).toContainText("Who created the Forge?");
+  await input.fill("Write me a full script");
+  await ask.click();
+  await expect(page.locator(".henry-panel__chat [role=alert]")).toContainText("Nothing was sent");
   await input.fill("What changed?");
   await ask.click();
   await expect.poll(()=>submissions.length).toBe(2);
@@ -563,7 +570,7 @@ test("Henry converses about known topics, retains only AI questions and rejects 
     (event as CustomEvent).detail.facts.push("viewer","editor");
   }));
   release();
-  await expect(page.locator(".henry-panel__answer")).toContainText("screen changed");
+  await expect(page.locator(".henry-panel__chat [role=alert]")).toContainText("screen changed");
   await expect(page.locator(".henry-panel")).not.toContainText("Stale reply");
   await page.getByRole("button",{name:"Clear chat"}).click();
   await expect(input).toHaveValue("");
@@ -579,7 +586,7 @@ test("Henry separates financial eligibility from verified availability and keeps
   });
   for(const [state,label] of [
     ["temporary","AI temporarily unavailable"],["unavailable","AI unavailable"],
-    ["excluded","AI not included or unavailable for this account"],["local","Local help available"],
+    ["excluded","AI not included or unavailable for this account"],["local","AI chat is off"],
     ["unverified","AI temporarily unavailable"]
   ]){
     status=state==="unverified"?{available:true}:{available:false,state};
@@ -590,7 +597,51 @@ test("Henry separates financial eligibility from verified availability and keeps
     await expect(page.locator(".henry-panel")).toContainText(label);
     await input.fill("Who wrote this program?");
     await input.press("Enter");
-    await expect(page.locator(".henry-panel__chat-log")).toContainText("Black Anvil");
+    await expect(input).toHaveValue("Who wrote this program?");
+    await expect(page.getByRole("button",{name:"Send to AI"})).toBeDisabled();
+    await expect(page.locator(".henry-panel__chat-log")).not.toContainText("Henry:");
+    await page.getByRole("button",{name:"Explain this screen"}).click();
+    await expect(page.locator(".henry-panel__answer")).toContainText("Settings");
+    await expect(page.locator(".henry-panel__chat-log")).not.toContainText("Settings");
   }
   expect(submissions).toBe(0);
+});
+
+test("Henry keeps failed drafts out of history and never simulates a reply or retries", async({page,baseURL})=>{
+  await fixture(page,baseURL!);
+  const submissions: string[][]=[];
+  const answers = [
+    {status:400,json:{blocked:true}},
+    {status:200,json:{local:true,text:"legacy canned response"}},
+    {status:503,json:{available:false,state:"temporary"}},
+    {status:200,json:{text:"Let’s start with the words you want to say."}},
+  ];
+  await page.route("**/api/henry", route=>{
+    const data=route.request().postDataJSON();
+    if(data.action==="status") return route.fulfill({json:{available:true,verified:true}});
+    submissions.push(data.previous);
+    return route.fulfill(answers[submissions.length-1]);
+  });
+  await page.goto("/app/settings?workspace_id="+first);
+  await page.getByLabel("Open Henry").click();
+  const input=page.getByPlaceholder("Ask Henry");
+  const chat=page.locator(".henry-panel__chat");
+  const send=chat.getByRole("button",{name:"Send to AI"});
+  for (const question of ["protected topic","old server response","What is the difference between Hearth and Anvil?"]){
+    await input.fill(question);
+    await send.click();
+    await expect(chat.getByRole("alert")).toBeVisible();
+    await expect(input).toHaveValue(question);
+    await expect(chat.locator(".henry-panel__chat-log")).not.toContainText("Henry:");
+    await expect(chat).not.toContainText("legacy canned response");
+  }
+  await expect(send).toBeDisabled();
+  await input.press("Enter");
+  await chat.getByRole("button",{name:"Check AI availability"}).click();
+  await expect(send).toBeEnabled();
+  expect(submissions.length).toBe(3);
+  await input.fill("How should I start?");
+  await send.click();
+  await expect(chat.locator(".henry-panel__chat-log")).toContainText("Let’s start with the words");
+  expect(submissions).toEqual([[],[],[],[]]);
 });

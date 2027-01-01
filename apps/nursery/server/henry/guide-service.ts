@@ -5,7 +5,6 @@ import { createClient } from "@supabase/supabase-js";
 import { permittedQuestion, prepare, screenHints, validateAnswer, type Knowledge } from "./conversation";
 import { deliver, trace, type PublicTestResult } from "./validation-trace";
 import { publicQuestion, publicContentIssue, type PublicProbe } from "./public-probe";
-import { guide, knownAnswer } from "../../src/henry/guide";
 import { readAdmissionGuardRuntime, readAdmissionUserToken } from "../auth/admission-enforcement";
 import { resolveOwnerRuntimeEnvironment } from "../accounting/owner-runtime-environment";
 
@@ -192,15 +191,11 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
       typeof data.question !== "string" ||
       !Array.isArray(data.previous) ||
       data.previous.length > 2 ||
-      !data.previous.every(
-        (q) => permittedQuestion(q) && knownAnswer(q) !== guide.private && knownAnswer(q) !== guide.rights,
-      ) ||
+      !data.previous.every(permittedQuestion) ||
       typeof data.screen !== "string" ||
       !/^(forge-hub|bar-stock|hearth|tongs|anvil|hammer|quench|ledger|settings|unknown)$/.test(data.screen)
     )
       return unavailable();
-    const local = knownAnswer(data.question);
-    if (local === guide.private || local === guide.rights) return reply({ text: local, local: true });
     const hints = screenHints(data.screen, data.activity);
     if (!hints || !permittedQuestion(data.question)) return reply({ blocked: true }, 400);
     const prepared = prepare(

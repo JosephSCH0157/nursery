@@ -253,7 +253,7 @@ const relationships = [
   [
     "guidance",
     "Henry local help assistant question identity tasks guide conversation difference Hearth",
-    "Henry explains Forge workflows and suggests steps. Send is local and Ask AI requires separate availability. Use explicit Hearth tools for editorial generation. Henry cannot take action for you.",
+    "Henry explains Forge workflows and suggests steps. Chat sends explicit questions to AI when authorized. The local tool guide is separate. Use explicit Hearth tools for editorial generation. Henry cannot take action for you.",
     ["HENRY_V1_MANIFEST.md", "No autonomous task execution"],
   ],
   [

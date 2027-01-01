@@ -20,7 +20,9 @@ The owner's recollection of personality work is corroborated. Reachable history 
 
 ## What changes for a creator
 
-**Send** and Enter still answer locally. **Ask AI** requests an original explanation, including for familiar subjects. The button depends on server configuration, authentication, current authority, funding and a readable index. A successful eligibility check cannot guarantee upstream availability. Service failure falls back to local help. AI answers are labelled. Recall stays local.
+The January 1 correction supersedes the earlier two-button chat. Opening Henry shows the AI conversation first. **Send to AI** and Enter use the same explicit submission with a visible OpenAI disclosure. The tool guide, preferences and local recall stay separate. Screen explanations and quick actions require no provider submission. Older deterministic reply helpers are outside the chat path.
+
+Server configuration, authentication, current authority, funding and a readable index still control availability. A denied, stale or failed request leaves the draft editable. Only validated provider replies enter the conversation. Checking availability cannot resubmit a question. Clear, account changes and scope changes discard the corresponding local conversation. This describes the development source only. Live verification and any restart of the suspended rehearsal require separate authorization.
 
 Examples below illustrate controlled test responses or expected guidance. No live model produced them.
 

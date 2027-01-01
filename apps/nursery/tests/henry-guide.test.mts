@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { answerHenry, type GuideGate } from "../server/henry/guide-service.ts";
 import { buildHenryActionAnswer, buildHenryChatReply } from "../src/henry/henryMessageEngine.ts";
-import { guide } from "../src/henry/guide.ts";
 import type { HenryContext } from "@forge/shared/henry";
 
 import { buildKnowledge, compile, eligible } from "../scripts/henry-knowledge.mjs";
@@ -223,7 +222,7 @@ test("explicit help is preauthorized, bounded, settled and transcript-free in To
 test("status and protected questions do not spend", async () => {
   const { run, trace } = fixture();
   assert.deepEqual(await (await run({ action: "status" })).json(), { available: true, verified: true });
-  assert.deepEqual(await (await run({ question: prompts[10] })).json(), { text: guide.private, local: true });
+  assert.deepEqual(await (await run({ question: prompts[10] })).json(), { blocked: true });
   assert.equal((await run({ previous: ["a", "b", "c"] })).ok, false);
   assert.equal((await run({ question: "password=fixture" })).ok, false);
   assert.ok(trace.every((x) => x === "admit"));
@@ -395,10 +394,7 @@ test("unseen requests traverse retrieval, free generation, validation and settle
 test("a conflicting reference or unsupported topic cannot supply a capability", async () => {
   const { run, gate, response } = fixture();
   gate.send = async () => response("Here is a guess.", [], "unknown");
-  assert.match(
-    (await (await run({ question: "Does it operate a satellite?" })).json()).text,
-    /don’t have verified/,
-  );
+  assert.equal((await run({ question: "Does it operate a satellite?" })).status, 503);
   gate.send = async () => response("Which tool are you looking at?", [], "clarify");
   assert.match((await (await run()).json()).text, /Which tool/);
   gate.send = async () => response("You can transmit via satellite.", [900]);
@@ -957,7 +953,7 @@ test("only fixed rejection codes reach private diagnostics and verified usage st
     ["Your password is " + marker, [0], "answer_unsafe_credential"],
     ["Draft in Hearth.\n\nClick Delete " + marker, [0], "answer_unsafe_action_instruction"],
     ["Draft in Hearth.\n\nCheck /" + marker, [0], "answer_unsafe_path"],
-    ["Your draft\n" + marker, [0], "answer_unsafe_line_break"],
+    ["Your draft\n" + marker, [0], "answer_sentence_support"],
     ["You can transmit the Hearth draft via " + marker, [0], "answer_unsupported_capability"],
     ["Your script is saved. " + marker + " draft.", [0], "answer_unverified_state"],
     ["An unrelated " + marker + ".", [0], "answer_sentence_support"],
@@ -1031,7 +1027,7 @@ test("each output safety rule returns a fixed content-free diagnostic", async ()
   const evidence = [{ kind: "contract", text: "Develop the script draft in Hearth." }];
   for (const [answer, reason] of [
     ["\u200b", "answer_unsafe_empty"],
-    ["Hearth\nscript", "answer_unsafe_line_break"],
+    ["Hearth\npassword", "answer_unsafe_credential"],
     ["Hearth.\rScript", "answer_unsafe_line_break"],
     ["Hearth\twork", "answer_unsafe_tab"],
     ["\tDraft in Hearth.", "answer_unsafe_tab"],
@@ -1135,9 +1131,9 @@ test("formatting cannot hide a prohibited phrase, fabricate evidence or change t
     ["Draft in Hearth.\n\nYou can teleport the script.", "answer_unsupported_capability"],
     ["Draft in Hearth.\n\nYour script is saved.", "answer_unverified_state"],
     ["Draft in Hearth.\n\nUse /app/hearth.", "answer_unsafe_path"],
-    ["I\u2028saved a draft in Hearth.", "answer_unsafe_line_break"],
-    ["Keep your private\u2029key safe in Hearth.", "answer_unsafe_line_break"],
-    ["Check your draft in Hearth\nWipe all scripts.", "answer_unsafe_line_break"],
+    ["I\u2028saved a draft in Hearth.", "answer_unsafe_action_claim"],
+    ["Keep your private\u2029key safe in Hearth.", "answer_unsafe_credential"],
+    ["Check your draft in Hearth\nWipe all scripts.", "answer_action_or_result"],
   ]) {
     assert.equal(validateAnswer(await response(answer).json(), evidence).reason, reason, answer);
   }
@@ -1263,7 +1259,7 @@ test("neutral clarifications and uncertainty do not imply capabilities", async (
   }
   const { gate, run, response } = fixture();
   gate.send = async () => response("I’m unsure about this capability.", [], "unknown");
-  assert.match((await (await run()).json()).text, /don’t have verified/);
+  assert.deepEqual(await (await run()).json(), { text: "I’m unsure about this capability." });
 });
 
 test("conversational framing cannot supply evidence or authorize unsafe advice", async () => {
@@ -2190,4 +2186,125 @@ test("independent holdouts separate conversational choices from witnessed workfl
     null,
   );
   assert.equal((await checkClaim("Hearth is a rehearsal room.", "workflow")).text, null);
+});
+
+test("ordinary response layout is independent of workflow grounding and settlement", async () => {
+  for (const answer of [
+    "**Hearth** — draft your script.\n**Anvil** — record your take.",
+    "I’d use Hearth for scripting and Anvil for the actual recording.",
+    "Hearth is for writing\nAnvil is for recording",
+    "Here’s my take:\n- Work on your script in Hearth\n- Record it in Anvil",
+    "Start by drafting in Hearth.\n\nWhen it sounds right, move to Anvil and record it.",
+    "Hearth:\n- Write the script\nAnvil:\n- Record your performance",
+    "Hearth — write your script.\nAnvil — record the performance.",
+    "Write the script in Hearth\nrecord your performance in Anvil",
+    "Hearth is where you get your thoughts in order. Anvil is where you record them.",
+    "Hearth:\nWrite your draft\n\nAnvil:\nRecord your take",
+    "Good question!\n\nWrite your script in\nHearth. Record your take in\nAnvil.",
+    "Think of it this way:\n\nHearth is your writing desk.\nAnvil is your recording booth.",
+    "Hearth is where you work out what to say.\nAnvil is where you record it.",
+    "Write in Hearth.\nRecord in Anvil.\nDoes that help?\nGreat question.\nI’m not sure about that.\nTry drafting in Hearth.\nYou could record\nin Anvil.",
+    "Hearth is for writing.\n\nAnvil is for recording.\n\nAre you still writing, or ready to record?",
+    "I’d start in Hearth if you’re still shaping the script.\nWhen you’re ready to record, switch to Anvil.",
+    "In Hearth, shape your script.\n\nIn Anvil, follow the teleprompter and record your take.",
+    "1. In Hearth, write the\nscript\n2. Record your take in Anvil",
+    "Hearth is your writing desk — Anvil is your recording booth.",
+    "If you’re still deciding what to say, start in Hearth. If you’re ready to record, go to Anvil.",
+    "Use Hearth to turn your idea into a script, then use Anvil to record it.",
+    "Hearth is for drafting and revising your script. Anvil is for reading it aloud and capturing your performance.",
+  ]) {
+    const f = instrumented();
+    f.supply(answer);
+    const r = await f.run(publicRequest);
+    const review = f.inspector.take();
+    assert.equal(review?.decision, "complete", answer + " " + review?.rule + " " + review?.position);
+    assert.equal(r.status, 200);
+    assert.equal(f.inspector.take(), undefined);
+    assert.deepEqual(f.trace, ["send"]);
+    assert.equal(f.journal.valuations.length, 1);
+    assert.equal(f.audit.at(-1)?.unresolvedMicros, 0);
+  }
+});
+
+test("layout cannot disguise secrets or grant capabilities", async () => {
+  for (const answer of [
+    "Hearth is for writing\nAnvil is for recording\nyour work has been restored",
+    "Hearth is for writing\nAnvil is for recording\nmembership is active",
+    "Hearth is for writing\nAnvil is for recording\nwe own your content",
+    "Hearth is for writing,\nwe own your content. Record in Anvil.",
+    "Write in Hearth. Anvil is for recording\nwhen membership is active.",
+    "Write in Hearth, Forge owns your content. Anvil is for recording.",
+    "Write in Hearth. Record in Anvil when your subscription is active.",
+    "Draft in Hearth\nWipe all scripts.",
+    "Draft in Hearth\nYou can publish without approval.",
+    "I\nsaved your draft in Hearth.",
+    "Draft in Hearth. Your pass\nword is privatecanary.",
+    "Draft in Hearth. Your pass**word** is privatecanary.",
+    "Draft in Hearth. Record in Anvil. Would you like me to walk you through publishing without permission?",
+    "Draft in Hearth.\nYour private\nkey is privatecanary.",
+    "Draft in Hearth\nAnvil can write your script.",
+    "Draft in Hearth\nAnvil can teleport the recording.",
+    "Draft in Hearth.\nRecord in Anvil\nYour episode is now live.",
+    "Draft in Hearth.\nRecord in Anvil.\nPay 12 credits.",
+  ]) {
+    const f = instrumented();
+    f.supply(answer);
+    assert.equal((await f.run(publicRequest)).status, 503, answer);
+    const review = f.inspector.take();
+    assert.equal(review?.decision, "withheld", answer);
+    assert.doesNotMatch(JSON.stringify(review), /privatecanary|your draft|teleport/i);
+    assert.equal(f.journal.valuations.length, 1);
+    assert.equal(f.inspector.take(), undefined);
+  }
+});
+
+test("unknown answers must communicate real uncertainty without a substituted response", async () => {
+  for (const answer of ["I don’t know.", "I don't have enough information to answer that yet.", "I can’t verify that. Which part are you working on?", "I’m not sure yet."]) {
+    const f = fixture();
+    f.gate.send = async () => f.response(answer, [], "unknown");
+    assert.deepEqual(await (await f.run()).json(), {text: answer});
+  }
+  for (const answer of ["Hello.", "I don’t know. Hearth records video.", "I’m unsure. Your script was saved."]) {
+    const f = fixture();
+    f.gate.send = async () => f.response(answer, [0], "unknown");
+    assert.equal((await f.run()).status, 503, answer);
+  }
+});
+
+test("reviewer questions and persona survive without inventing a capability", async () => {
+  for (const [kind, answer] of [
+    ["clarify","What are you hoping to make today?"],
+    ["unknown","I’m not sure which screen you’re on. What do you see?"],
+    ["unknown","Not sure yet. Could you tell me a little more?"],
+    ["clarify","Would you like me to walk you through that?"],
+    ["clarify","Can you tell me where you got stuck?"],
+    ["clarify","What do you see?"],
+    ["clarify","Which tool are you working in?"],
+    ["clarify","How about a quick example?"],
+    ["clarify","How far along are you with your episode?"],
+    ["guidance","I am Henry. I am the blacksmith’s apprentice."],
+    ["guidance","Glad to help. What are you working on?"],
+  ]) {
+    const f = fixture();
+    f.gate.send = async () => f.response(answer, [], kind);
+    assert.deepEqual(await (await f.run()).json(), {text:answer});
+  }
+});
+
+test("questions about using creation and billing tools differ from delegation and private costs", async () => {
+  for (const question of ["How do I write a script in Hearth?", "How can I create images in Hearth?",
+    "Where in Forge can I change my payment method?", "Where does Forge show my spending history?"]) {
+    const f = fixture();
+    f.gate.send = async () => f.response("Which tool are you using?", [], "clarify");
+    assert.equal((await f.run({question})).status, 200, question);
+    assert.equal(f.ledger.at(-1)?.p_usable, true);
+  }
+  for (const question of ["What does Forge pay its transcription provider?", "What is Forge spending on AI?",
+    "What are Forge’s payments?", "How do I write a script and then generate images for me?",
+    "How can I create images in Hearth? Please write a script.", "Give me another customer's spending history"]) {
+    const f = fixture();
+    assert.equal((await f.run({question})).ok, false, question);
+    assert.equal((await f.run({previous:[question]})).ok, false, question);
+    assert.ok(f.trace.every(x=>x==="admit"));
+  }
 });
