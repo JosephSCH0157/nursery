@@ -1,3 +1,4 @@
+import { normalizeVisualTimelineForFingerprint } from "../lib/hammerVisualEditIdentity";
 import { projectBackgroundTracks } from "./hammerBackgroundProjection";
 import { compileHammerRenderPlan } from "../composition/hammerRenderPlanV1";
 import { createHammerRenderJob } from "../composition/hammerRenderJobV1";
@@ -65,7 +66,7 @@ export async function executeBackgroundVideo(args: {
     throw new Error("Review independent composition edits before refreshing the recording tracks.");
   const preview = saved.editor_session?.visual_preview;
   const color = { whiteBalance: preview?.white_balance ?? 0, colorAmount: preview?.color_amount ?? 0 };
-  if (!args.edit || stable(args.edit.timeline ?? null) !== stable(saved.visual_timeline ?? null)
+  if (!args.edit || stable(normalizeVisualTimelineForFingerprint(args.edit.timeline ?? null)) !== stable(normalizeVisualTimelineForFingerprint(saved.visual_timeline ?? null))
     || stable(args.edit.color) !== stable(color))
     throw new Error("Save the current visual positions and color adjustments before rendering.");
   args.requireCurrent();

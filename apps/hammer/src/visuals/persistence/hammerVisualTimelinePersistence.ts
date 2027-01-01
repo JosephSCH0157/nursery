@@ -272,7 +272,17 @@ export function buildHammerVisualTimelineSaveRequest(args: {
   active_session_id?: string | null;
   last_opened_at?: string;
 }): Pick<HammerPersistenceSaveRequest, "written_by" | "active_session_id" | "last_opened_at" | "visual_timeline"> {
-  const persistedClips = args.timeline.clips.filter((clip) => clip.system_type !== "intro" && clip.system_type !== "outro");
+  // Only omit an unbound temporary projection. A role alone says nothing
+  // about whether the creator chose the saved range.
+  const persistedClips = args.timeline.clips.filter((clip) => {
+    const role = clip.system_type;
+    if (!role || !clip.locked || !clip.system_managed || clip.source_mode !== "packaging"
+      || clip.package_end_ms != null || clip.canonical_asset_state || clip.canonical_asset_id) return true;
+    const selected = args.timeline.packaging[`${role}_asset_id`];
+    return !(selected && clip.asset_id === selected && clip.system_asset_id === selected
+      && clip.entry_id === `packaging:${role}` && clip.clip_id === `${clip.entry_id}:projection`
+      && !args.timeline.assets.some(asset => asset.asset_id === selected && asset.canonical_asset_id));
+  });
   const persistedClipIds = new Set(persistedClips.map((clip) => clip.clip_id));
   return {
     written_by: { ...HAMMER_RUNTIME_WRITTEN_BY },

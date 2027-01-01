@@ -63,6 +63,7 @@ function blockedMedia(pkg: HammerReleasePrepPackage) {
 }
 
 export function resolveHammerReleasePrepOverallStatus(pkg: HammerReleasePrepPackage): HammerReleasePrepStatus {
+  if (pkg.requires_package_mix) return "unsupported";
   if (blockedMedia(pkg).length) return "failed";
   const relevant = profileRelevantStatuses(pkg);
   return relevant.find((status) => status !== "ready") ?? "ready";
@@ -102,6 +103,10 @@ export function buildHammerReleasePrepArtifactReasonDetails(pkg: HammerReleasePr
         missing: "artifact_subtitles_srt_missing",
         stale: "artifact_subtitles_srt_stale",
       },
+    }) : null,
+    pkg.requires_package_mix ? createHammerReadinessReason({
+      code: "artifact_audio_unsupported", severity: "blocking", source: "artifact",
+      label: "Standalone audio cannot yet include the selected intro or outro. Download program WAV for the edited recording alone.",
     }) : null,
     ...blockedMedia(pkg).map(clipId => createHammerReadinessReason({
       code: "export_posture_unavailable", clipId, severity: "blocking", source: "artifact",

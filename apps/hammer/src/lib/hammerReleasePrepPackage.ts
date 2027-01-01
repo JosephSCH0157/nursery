@@ -1,3 +1,4 @@
+import { missingPackageRoles } from "./hammerVisualEditIdentity";
 import type { HammerLaunchSourceMode } from "../../../../packages/contracts/hammer/launch-context.contract";
 import type { HammerPreviewMode } from "../../../../packages/contracts/hammer/edit-plan.contract";
 import { buildHammerMediaPrepOutputsPackage } from "./hammerMediaPrepOutputsPackage";
@@ -48,6 +49,7 @@ type ReleaseEditEvidence = {
 };
 
 export interface HammerReleasePrepPackage {
+  requires_package_mix?: boolean;
   edit_evidence?: ReleaseEditEvidence;
   schema_version: 1;
   release_profile_authority: HammerReleaseProfileAuthority;
@@ -226,7 +228,7 @@ export function buildHammerReleasePrepPackage(
   const transcriptOutputStatus = resolveTranscriptOutputStatus(textOutputs);
   const subtitleSrtStatus = resolveSubtitleStatus(textOutputs?.subtitles.srt.freshness);
   const subtitleVttStatus = resolveSubtitleStatus(textOutputs?.subtitles.vtt.freshness);
-  const visualsStatus = args.packagingMedia && args.packagingMedia.readiness.state !== "ready"
+  const visualsStatus = missingPackageRoles(args.editEvidence?.timeline).length || (args.packagingMedia && args.packagingMedia.readiness.state !== "ready")
     ? "failed" : args.confirmedPresenterOnly && args.editorSession?.media_ref?.kind === "recording_video"
       && args.visualPlacements?.status === "not_started" && !args.visualPlacements.placements.length
       && !args.visualPlacements.uncertainty_flags.length ? "ready" : resolveVisualStatus(mediaPrepOutputs);
@@ -234,10 +236,20 @@ export function buildHammerReleasePrepPackage(
     mediaPrepOutputs,
     audioPlan,
   });
+  // The current dialogue receipt covers the edited recording alone. Never
+  // certify that receipt as a standalone mix with selected bookends.
+  const timeline = args.editEvidence?.timeline;
+  const bookend = (p: { entry_id?: string | null; visual_mode?: string | null }) =>
+    /^packaging:(intro|outro)$/i.test(p.entry_id?.trim() ?? "") || /^packaging_(intro|outro)$/i.test(p.visual_mode?.trim() ?? "");
+  const requiresPackageMix = releaseProfileAuthority.profile === "audio_episode" && Boolean(
+    timeline?.packaging?.intro_asset_id || timeline?.packaging?.outro_asset_id
+    || timeline?.clips.some(clip => clip.enabled && (clip.system_type || bookend(clip)))
+    || args.visualPlacements?.placements.some(bookend));
   const readinessStatuses: HammerReleasePrepStatus[] = releaseProfileAuthority.profile === "video_episode"
     ? [transcriptOutputStatus, subtitleSrtStatus, visualsStatus, audioPolishStatus]
     : [
       transcriptOutputStatus,
+      ...(requiresPackageMix ? ["unsupported" as const] : []),
       ...(releaseProfileAuthority.audio_visual_intent === "visual_deliverable" ? [visualsStatus] : []),
       audioPolishStatus,
     ];
@@ -245,6 +257,7 @@ export function buildHammerReleasePrepPackage(
   return {
     schema_version: 1,
     release_profile_authority: releaseProfileAuthority,
+    ...(requiresPackageMix ? { requires_package_mix: true } : {}),
     edit_evidence: args.editEvidence && {...args.editEvidence, color: {
       whiteBalance: args.editorSession?.visual_preview?.white_balance ?? 0,
       colorAmount: args.editorSession?.visual_preview?.color_amount ?? 0,

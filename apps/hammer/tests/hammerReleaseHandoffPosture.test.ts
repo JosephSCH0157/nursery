@@ -1,3 +1,4 @@
+import { createEmptyVisualTimelineState } from "../src/visuals/model/hammerVisualDefaults";
 import assert from "node:assert/strict";
 import { buildHammerReleasePrepPackage } from "../src/lib/hammerReleasePrepPackage";
 import { deriveHammerReleaseHandoffPosture } from "../src/lib/hammerReleaseHandoffPosture";
@@ -145,6 +146,22 @@ function buildGate(status: "ready" | "needs_review" | "blocked") {
   });
 }
 
+async function testAudioPackagingRequiresFinalMix() {
+  const prep = buildHammerReleasePrepPackage({
+    releaseProfileAuthority: { profile: "audio_episode", audio_visual_intent: "none" },
+    workspaceId: "ws_posture", workpieceId: "wp_posture", prepStatus: "prepared", alignmentStatus: "aligned",
+    structuredTranscript: transcript, visualPlacements: null, audioPolish, editorSession: null,
+    editEvidence: { timeline: createEmptyVisualTimelineState({
+      packaging: {version:1, intro_asset_id:"selected", outro_asset_id:null, intro_source:"manual", outro_source:null},
+    }) },
+  });
+  const posture = deriveHammerReleaseHandoffPosture({releasePrepPackage: prep, readinessGate: buildGate("ready")});
+  assert.equal(prep.readiness.fully_prepared, false);
+  assert.equal(posture.handoff_status, "blocked");
+  assert.ok(posture.blocking_reason_codes.includes("artifact_audio_unsupported"));
+  assert.equal(prep.readiness.audio_polish, "ready");
+}
+
 async function testAudioEpisodeDoesNotRequireVisuals() {
   const prep = buildHammerReleasePrepPackage({
     releaseProfileAuthority: { profile: "audio_episode", audio_visual_intent: "none" },
@@ -233,6 +250,7 @@ async function run() {
   assert.equal(failed.artifact_status, "failed");
   assert.equal(failed.ready_for_quench, false);
   assert.ok(failed.blocking_reason_details.some(reason => reason.clipId === "clip-A"));
+  await testAudioPackagingRequiresFinalMix();
   await testAudioEpisodeDoesNotRequireVisuals();
   await testAudioEpisodeWithVisualIntentRequiresVisuals();
   await testVideoEpisodeStillRequiresVisuals();

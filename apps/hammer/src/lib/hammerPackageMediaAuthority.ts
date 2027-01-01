@@ -1,3 +1,4 @@
+import { missingPackageRoles } from "./hammerVisualEditIdentity";
 import type {
   CanonicalAssetAuthority,
   CanonicalAssetId,
@@ -108,6 +109,10 @@ export function projectHammerPackagingIntent(args: {
     return { ...common, state: "validated", canonicalAssetId: expectedCanonicalAssetId,
       canonicalContentHash: asset.authority_content_hash as MediaContentHash, assetKind: clip.system_type ? "source_desk_video" : asset.kind };
   });
+  for (const role of missingPackageRoles(args.timeline)) {
+    media.push({ workspaceId: args.workspaceId, workpieceId: args.workpieceId, placementId: `packaging:${role}`,
+      state: "unresolved", expectedCanonicalAssetId: null, reason: "placement_unconfirmed" });
+  }
   return { schemaVersion: 1, workspaceId: args.workspaceId, workpieceId: args.workpieceId, media, readiness: readiness(media) };
 }
 

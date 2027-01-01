@@ -2,7 +2,7 @@ import type { OriginalVideoWindow } from "../visuals/model/hammerVideoWindow";
 import { verifiedVideoSeconds, fullVideoEnd } from "./hammerBrollDuration";
 import { beginVisualGesture, timelinePaint, visualWindow } from "./hammerVisualGesture";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { measureRegisteredPackageMedia } from "./hammerPackagingTiming";
+import { beginPackageSelection, measureRegisteredPackageMedia } from "./hammerPackagingTiming";
 import { dragBox, fullFrame } from "./hammerOverlayLayout";
 import type { Dispatch, MouseEvent, MutableRefObject, SetStateAction } from "react";
 import type {
@@ -639,6 +639,7 @@ export function useHammerWorkspaceShellVisualEditing(
       system_asset_id: string;
     };
   }): void => {
+    let reason: string | undefined;
     args.applyHistoryMutation({
       label: `Apply ${placementArgs.label}`,
       kind: "visual_adjustment",
@@ -646,10 +647,10 @@ export function useHammerWorkspaceShellVisualEditing(
       immediatePersist: true,
       computeAfter: (before) => {
         const anchorSegment = before.transcriptSegments[0] ?? null;
-        if (!anchorSegment) return before;
+        if (!anchorSegment) { reason = "Wait for the transcript to load before applying this placement."; return before; }
         const visualTimeline = args.resolveCanonicalVisualTimeline(before);
         const existingClip = visualTimeline.clips.find((clip) => clip.entry_id === placementArgs.entryId) ?? null;
-        if (existingClip?.locked) return before;
+        if (existingClip?.locked) { reason = "Unlock this placement before changing it."; return before; }
         const placementId = existingClip ? existingClip.clip_id : createVisualPlacementId();
         const updatedAt = new Date().toISOString();
         const nextPlacement: HammerVisualPlacementRecord = {
@@ -685,6 +686,8 @@ export function useHammerWorkspaceShellVisualEditing(
           overlay_z_index: existingClip?.z_index ?? (visualTimeline.clips.length + 1),
         };
         const assetId = placementArgs.assetId;
+        const nextAsset = migrateLegacyPlacementRecordToAsset({ record: nextPlacement, asset_id: assetId, updated_at: updatedAt });
+        if (placementArgs.systemMeta) nextAsset.kind = "broll";
         const nextClipBase = migrateLegacyPlacementRecordToClip({ record: nextPlacement, asset_id: assetId, updated_at: updatedAt });
         const nextClip: HammerVisualClip = placementArgs.systemMeta
           ? {
@@ -725,9 +728,9 @@ export function useHammerWorkspaceShellVisualEditing(
           } : nextTimeline.packaging;
           const nextAssets = nextTimeline.assets.some((asset) => asset.asset_id === assetId)
             ? nextTimeline.assets.map((asset) => (asset.asset_id === assetId
-              ? migrateLegacyPlacementRecordToAsset({ record: nextPlacement, asset_id: assetId, updated_at: updatedAt })
+              ? nextAsset
               : asset))
-            : [...nextTimeline.assets, migrateLegacyPlacementRecordToAsset({ record: nextPlacement, asset_id: assetId, updated_at: updatedAt })];
+            : [...nextTimeline.assets, nextAsset];
           const nextClips = nextTimeline.clips.map((clip) => (
             clip.clip_id === existingClip.clip_id
               ? {
@@ -789,7 +792,7 @@ export function useHammerWorkspaceShellVisualEditing(
           }] : []),
           {
             type: "UPSERT_ASSETS",
-            assets: [migrateLegacyPlacementRecordToAsset({ record: nextPlacement, asset_id: assetId, updated_at: updatedAt })],
+            assets: [nextAsset],
             updated_at: updatedAt,
           },
           {
@@ -800,13 +803,14 @@ export function useHammerWorkspaceShellVisualEditing(
         ]);
       },
     });
+    if (reason) args.setSourceDeskError(reason);
   }, [args, packagingLogoPosition, packagingLogoSize]);
 
-  const packageRequests = useRef(new Map<string, { assetId: string }>());
+  const packageRequests = useRef(new Map<string, object>());
   useLayoutEffect(() => {
     const requests = packageRequests.current;
     return () => requests.clear();
-  }, [args.workpieceId, args.workspaceId]);
+  }, [args.workpieceId, args.workspaceId, args.sessionId, args.transcriptSourceId]);
   const removePackagingPlacement = useCallback((entryId: string, label: string): void => {
     packageRequests.current.delete(entryId);
     args.applyHistoryMutation({
@@ -848,10 +852,8 @@ export function useHammerWorkspaceShellVisualEditing(
   const applyPackage = useCallback(async (role: "intro" | "outro", assetId: string, assetPath: string,
     source: "profile" | "episode" | "manual", restore = false, seconds?: number) => {
     const entryId = role === "intro" ? PACKAGING_INTRO_ENTRY_ID : PACKAGING_OUTRO_ENTRY_ID;
-    const pending = packageRequests.current.get(entryId);
-    if (pending && (restore || pending.assetId === assetId)) return;
-    const request = { assetId };
-    packageRequests.current.set(entryId, request);
+    const request = beginPackageSelection(packageRequests.current, entryId, restore);
+    if (!request) return;
     try {
       const authority = await requireReadyHammerCanonicalAssetAuthority({ workspaceId, workpieceId, canonicalAssetId: assetId as CanonicalAssetId, expectedPath: assetPath });
       const measured = await measureRegisteredPackageMedia(workpieceId, assetId, assetPath);

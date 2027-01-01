@@ -42,11 +42,15 @@ with tempfile.TemporaryDirectory() as td:
     picture = root / "still.png"
     ff("-f", "lavfi", "-i", "color=red:s=40x24", "-frames:v", "1", "-threads", "1", picture)
     assets.append({"path": str(picture), "format": "png_pipe", "image": True})
-    for ms, offset in [(7168, 0), (6000, 12)]:
+    # These exact clips must match the serialized Hammer save/reopen compiler regression.
+    cases = json.loads(Path(__file__).with_name("packaging.test.json").read_text())
+    assert [case["duration"] for case in cases] == [7168, 6000]
+    assets[1], assets[3] = assets[3], assets[1]
+    for case, offset in [(cases[0], 0), (cases[1], 0), (cases[1], 12)]:
+        ms = case["duration"]
         intro = round(ms * 30 / 1000)
-        clips = [{"asset": 0, "start": 0, "end": intro, "offset": offset},
-                 {"asset": -1, "start": intro, "end": intro + 60, "offset": 0},
-                 {"asset": 3, "start": intro + 60, "end": intro + 90, "offset": 0}]
+        clips = [dict(c) for c in case["clips"]]
+        clips[0]["offset"] = offset
         layers = [{"asset": asset, "start": intro, "end": intro + 30, "offset": 0,
                    "rect": [left, top, 25, 25], "cover": True}
                   for asset, left, top in [(2, 0, 0), (2, 75, 0), (4, 0, 75), (4, 75, 75), (4, 12.5, 0)]]
@@ -59,7 +63,7 @@ with tempfile.TemporaryDirectory() as td:
         plan.write_text(json.dumps({"effect_kind": "none", "timeline": timeline}))
         output = root / "master.mp4"
         cmd = [sys.executable, str(Path(__file__).with_name("background-effects-render.py")),
-               "--input", assets[1]["path"], "--audio", str(wav), "--output", str(output),
+               "--input", assets[3]["path"], "--audio", str(wav), "--output", str(output),
                "--width", "160", "--height", "96", "--container", "mov", "--plan", str(plan)]
         evidence = json.loads(subprocess.check_output(cmd))["evidence"]
         assert evidence["frame_count"] == intro + 90 and evidence["model_sha256"] is None

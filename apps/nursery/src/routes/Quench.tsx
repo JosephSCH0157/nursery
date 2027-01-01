@@ -794,6 +794,7 @@ function ReleaseReview() {
         workspace={canonicalProjection.workspace_id}
         workpiece={canonicalProjection.workpiece_id}
         audio={canonicalProjection.hammer.manifest.audio}
+        audioEpisode={readJsonObject(canonicalProjection.hammer.manifest.release_profile_authority)?.profile === "audio_episode"}
         video={canonicalProjection.hammer.manifest.video}
         title={readString(selectedTitleChoice.text) ?? ""}
         description={selectedDescription}

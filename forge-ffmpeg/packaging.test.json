@@ -1,0 +1,48 @@
+[
+  {
+    "duration": 7168,
+    "clips": [
+      {
+        "asset": 0,
+        "start": 0,
+        "end": 215,
+        "offset": 0
+      },
+      {
+        "asset": -1,
+        "start": 215,
+        "end": 275,
+        "offset": 0
+      },
+      {
+        "asset": 1,
+        "start": 275,
+        "end": 305,
+        "offset": 0
+      }
+    ]
+  },
+  {
+    "duration": 6000,
+    "clips": [
+      {
+        "asset": 0,
+        "start": 0,
+        "end": 180,
+        "offset": 0
+      },
+      {
+        "asset": -1,
+        "start": 180,
+        "end": 240,
+        "offset": 0
+      },
+      {
+        "asset": 1,
+        "start": 240,
+        "end": 270,
+        "offset": 0
+      }
+    ]
+  }
+]

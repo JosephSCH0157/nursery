@@ -178,6 +178,18 @@ function buildCurrentReleasePrep(args?: {
 }
 
 {
+  const current = buildCurrentReleasePrep();
+  current.release_profile_authority = { profile: "audio_episode", audio_visual_intent: "none" };
+  const old = buildHammerPreparedReleasePackage({current, recordingRevisionId: "r1"});
+  const ready = { ...old, overallStatus: "ready", finalAudioMaster: {
+    readiness: "ready", recording_revision_id: "r1", workspace_id: current.identity.workspace_id,
+    workpiece_id: current.identity.workpiece_id, exact_audio_receipt_fingerprint: "test-receipt",
+  }, exactAudioReceipt: {receiptFingerprint: "test-receipt"} } as unknown as typeof old;
+  assert.equal(compareHammerPreparedReleasePackageToCurrent(ready, current).preparedStatus, "current");
+  assert.equal(compareHammerPreparedReleasePackageToCurrent(ready, {...current, requires_package_mix:true}).preparedStatus, "partial");
+}
+
+{
   const prepared = buildHammerPreparedReleasePackage({ current: buildCurrentReleasePrep() });
   const changed = buildCurrentReleasePrep({
     transcriptText: "Welcome back to our rebuilt show.",

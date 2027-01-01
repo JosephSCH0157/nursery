@@ -1,3 +1,8 @@
+import { readFileSync } from "node:fs";
+import { createEmptyVisualTimelineState } from "../src/visuals/model/hammerVisualDefaults";
+import { buildHammerVisualTimelineSaveRequest, loadHammerVisualTimelineStateFromSnapshot } from "../src/visuals/persistence/hammerVisualTimelinePersistence";
+import { migrateLegacyPlacementRecordToAsset, migrateLegacyPlacementRecordToClip } from "../src/visuals/model/hammerVisualMigrations";
+import { resolvePackagingTransport } from "../src/editor/hammerPackagingTransport";
 import { createServer } from "node:http";
 import { requestHammerVideoMaster } from "../../nursery/server/tongs/hammer-video-transport";
 
@@ -99,6 +104,9 @@ test("visual plan survives JSON reopening without promoting a legacy playback re
     z_index:0, animation:{ preset:"none" }, opacity:1, start_sec:1, end_sec:5,
     geometry:{ x:0, y:0, width:0.3, height:0.3, anchor:"top_left" } };
   const visual = { assets:[asset], clips:[clip] } as unknown as Parameters<typeof projectBackgroundTracks>[2];
+  await assert.rejects(projectBackgroundTracks(base, graph, {
+    ...visual!, packaging: {version:1, intro_asset_id:id, outro_asset_id:null, intro_source:"manual", outro_source:null},
+  }), /selected intro/);
   const globals = { window:globalThis, __forge_supabase_client__:{
     auth:{ getSession: async () => ({ access_token:"fixture" }) },
   } };
@@ -139,6 +147,57 @@ test("visual plan survives JSON reopening without promoting a legacy playback re
   await assert.rejects(intervals(),/Review/);
   Object.assign(clip,{package_end_ms:6000});
   assert.deepEqual(await intervals(),[[0,180],[180,480]]);
+
+  // The offline Linux decoder consumes the exact same frame manifests.
+  const cases = JSON.parse(readFileSync(new URL("../../../forge-ffmpeg/packaging.test.json", import.meta.url), "utf8"));
+  const outroId = "91a78ee0-1223-4638-bc34-1bff317a9331";
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    const isOutro = String(input).includes(outroId);
+    const file = isOutro ? "assets/outro.mp4" : "assets/intro.mp4";
+    return Response.json({data:{authority:{
+      state:"ready", code:null, canonicalAssetId:isOutro ? outroId : id, workspaceId:"ws",
+      assetKind:"source_desk_video", path:file, durationMs:isOutro ? 1000 : 7168,
+      scope:{kind:"workpiece",workpieceId:"episode",workspaceReusePolicy:"not_applicable"},
+      contentHash:"b".repeat(64), storageBucket:"forge-workpieces", storageObjectKey:"workpieces/episode/" + file,
+      assetStatus:"ready", readyAt:"2026-01-01T00:00:00Z", mimeType:"video/mp4",bytes:10,
+    }}});
+  });
+  const source = buildHammerBaseMediaProjection({ workspaceId:"ws", workpieceId:"episode",
+    recordingRevisionId:"revision", canonicalRecordingId:"recording", mediaId:"camera", mediaPath:"camera.webm",
+    mediaSha256:"a".repeat(64), mimeType:"video/webm", durationMs:2000, transcriptId:null, createdAt:"2026-01-01T00:00:00Z" });
+  assert.deepEqual(cases.map((c:{duration:number}) => c.duration), [7168,6000]);
+  for (const expected of cases) {
+    const parts = (["intro","outro"] as const).map((role, index) => {
+      const assetId = index ? outroId : id;
+      const record = {placement_id:role, entry_id:"packaging:" + role, anchor_segment_id:"seg",
+        matched_segment_ids:["seg"], anchor_text:null, asset_id:assetId, asset_ref:assetId,
+        canonical_asset_id:assetId, canonical_asset_state:"canonical_proven" as const, canonical_asset_content_hash:"b".repeat(64),
+        asset_path:"assets/" + role + ".mp4", storage_key:null, label:role, visual_mode:"packaging_" + role,
+        start_sec:index ? 2 : 0, end_sec:index ? 3 : expected.duration/1000, confidence:null,
+        timing_source:"ordered_fallback" as const, status:"placed" as const, ingest_state:"approved" as const,
+        uncertainty_flags:[], overlay_z_index:index+1, overlay_opacity:1, animation_preset:"none" as const,
+        overlay_geometry:{x:0,y:0,width:1,height:1,anchor:"top_left" as const}};
+      const input = {record, asset_id:assetId};
+      return {asset:{...migrateLegacyPlacementRecordToAsset(input),kind:"broll" as const},
+        clip:{...migrateLegacyPlacementRecordToClip(input),system_type:role,system_asset_id:assetId,system_managed:true,
+          ...(!index && expected.duration === 6000 ? {package_end_ms:6000} : {})}};
+    });
+    const timeline = createEmptyVisualTimelineState({ assets:parts.map(p=>p.asset), clips:parts.map(p=>p.clip),
+      packaging:{version:1,intro_asset_id:id,outro_asset_id:outroId,intro_source:"manual",outro_source:"manual"},
+      lanes:[{lane_id:"lane:primary", label:"Visuals",clip_ids:["intro","outro"]}] });
+    const restored = loadHammerVisualTimelineStateFromSnapshot(JSON.parse(JSON.stringify({
+      ...buildHammerVisualTimelineSaveRequest({timeline}), visual_placements:{data:null}, editor_session:{data:null},
+    })));
+    const timing = resolvePackagingTransport({introDurationSec:restored.clips[0]!.end_sec, compositionDurationSec:2,
+      outroDurationSec:1, playheadSec:expected.duration/1000});
+    assert.equal(timing.phase,"composition");
+    const projection = await projectBackgroundTracks(source, graph, restored);
+    const saved = JSON.parse(JSON.stringify(projectLegacyHammerCompositionV2(projection)));
+    const compiled = buildBackgroundTimeline(saved,compileHammerRenderPlan(saved));
+    assert.deepEqual(compiled.assets.map(a=>a.id),[id,outroId]);
+    assert.deepEqual(compiled.clips,expected.clips);
+    assert.equal(compiled.clips[1]!.start,Math.round(timing.compositionOffsetSec*30));
+  }
 });
 
 test("program audio keeps silence and muted time, removes only ripple cuts and shifts ducking past intro", () => {

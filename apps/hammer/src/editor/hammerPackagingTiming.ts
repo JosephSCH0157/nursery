@@ -4,6 +4,13 @@ import { readPackageRegistration } from "../lib/hammerVisualPlayback";
 import { loadWorkpieceMediaPreviewUrl } from "../lib/hammerSourceDeskMediaApi";
 import { resolvePackagingTransport, compositionTimeToTransportTime } from "./hammerPackagingTransport";
 
+export function beginPackageSelection(requests: Map<string, object>, entry: string, restore: boolean) {
+  if (restore && requests.has(entry)) return null;
+  const token = {};
+  requests.set(entry, token);
+  return token;
+}
+
 export function measurePackageMedia(url: string, signal?: AbortSignal): Promise<number> {
   return new Promise((resolve, reject) => {
     const media = document.createElement("video");
@@ -45,6 +52,20 @@ export async function verifiedPackageSeconds(registration: Registration, bytes: 
   return durationMs / 1000;
 }
 
+export async function resolvePackageLength(url: string, pending: Promise<Registration | null>,
+  signal: AbortSignal, legacyPreview: boolean) {
+  const registration = await pending;
+  signal.throwIfAborted();
+  if (registration) {
+    if (!url.startsWith("blob:")) throw Error("Package bytes unavailable");
+    const response = await fetch(url, { signal });
+    if (!response.ok) throw Error("Package bytes unavailable");
+    return verifiedPackageSeconds(registration, await response.arrayBuffer());
+  }
+  if (!legacyPreview) throw Error("Package registration unavailable");
+  return measurePackageMedia(url, signal);
+}
+
 // Resolve alongside the download. Never wait for the whole library or infer
 // duration from a saved placement. Older system IDs may be local edit keys.
 function useMediaLength(workspaceId: string, workpieceId: string, part: PackagePart | null, urls: Record<string, string>) {
@@ -53,27 +74,22 @@ function useMediaLength(workspaceId: string, workpieceId: string, part: PackageP
   const hash = part?.hash;
   const url = path ? urls[path] : undefined;
   const proof = useMemo(() => ({
-    target: { workspaceId, workpieceId }, path, id, hash, current: undefined as Registration | undefined,
+    target: { workspaceId, workpieceId }, path, id, hash, pending: undefined as Promise<Registration | null> | undefined,
   }), [workspaceId, workpieceId, path, id, hash]);
   const [result, setResult] = useState<{ url: string; proof: typeof proof; seconds: number | null }>();
   useEffect(() => {
     if (!proof.path) return;
-    let active = true;
-    void readPackageRegistration(proof.target, proof.path, proof.id, proof.hash).then(registration => {
-      if (active && registration.durationMs && registration.contentHash && registration.bytes) proof.current = registration;
-    }).catch(() => { /* Unregistered legacy files require browser measurement. */ });
-    return () => { active = false; };
+    proof.pending = readPackageRegistration(proof.target, proof.path, proof.id, proof.hash)
+      .then(({ durationMs, bytes, contentHash }) => ({ durationMs: durationMs ?? undefined,
+        bytes: bytes ?? undefined, contentHash: contentHash ?? undefined }), () => null);
   }, [proof]);
 
   useEffect(() => {
-    if (!url) return;
+    if (!url || !proof.pending) return;
     const controller = new AbortController();
     const signal = controller.signal;
-    const registration = proof.current;
-    // Read only the already downloaded object URL. Never fetch the asset twice.
-    const duration = registration && url.startsWith("blob:")
-      ? fetch(url, { signal }).then(response => response.arrayBuffer()).then(bytes => verifiedPackageSeconds(registration, bytes))
-      : measurePackageMedia(url, signal);
+    // A cached URL can arrive first. Wait for the scoped proof and verify the downloaded bytes.
+    const duration = resolvePackageLength(url, proof.pending, signal, !proof.id && !proof.hash);
     void duration.then(seconds => {
       if (!signal.aborted) setResult({ url, proof, seconds });
     }, () => {

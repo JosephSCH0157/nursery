@@ -1,3 +1,4 @@
+import { normalizeVisualTimelineForFingerprint } from "./hammerVisualEditIdentity";
 import type { HammerReleasePrepPackage } from "./hammerReleasePrepPackage";
 import type { HammerPackagingIntent } from "./hammerPackageMediaAuthority";
 import type { HammerFinalAudioMasterAuthority } from "../composition/hammerFinalAudioAuthority";
@@ -164,7 +165,9 @@ export function buildHammerPreparedReleasePackage(args: {
   const srtContent = normalizeText(args.current.text_outputs?.subtitles.srt.artifact?.content ?? null);
   const vttContent = normalizeText(args.current.text_outputs?.subtitles.vtt.artifact?.content ?? null);
   const mediaFingerprint = stableHashString(toStableJson({
-    ...(args.current.edit_evidence ? { edit: JSON.parse(JSON.stringify(args.current.edit_evidence)) } : {}),
+    ...(args.current.edit_evidence ? { edit: JSON.parse(JSON.stringify({
+      ...args.current.edit_evidence, timeline: normalizeVisualTimelineForFingerprint(args.current.edit_evidence.timeline),
+    })) } : {}),
     media_id: args.current.media_prep_outputs.audio.raw_source.media_id,
     media_signature: args.current.media_prep_outputs.audio.raw_source.media_signature,
     preferred_playback_kind: args.current.media_prep_outputs.audio.preferred_playback.kind,
@@ -182,7 +185,7 @@ export function buildHammerPreparedReleasePackage(args: {
   const video = args.current.release_profile_authority.profile === "video_episode";
   const status = resolveOverallStatus(video ? [transcriptStatus, srtStatus, mediaStatus] : [transcriptStatus, mediaStatus]);
   const requiresVisuals = video || args.current.release_profile_authority.audio_visual_intent === "visual_deliverable";
-  const complete = args.finalAudioMaster && args.exactAudioReceipt
+  const complete = !args.current.requires_package_mix && args.finalAudioMaster && args.exactAudioReceipt
     && (video ? args.finalVideoMaster?.readiness === "ready" : !args.finalVideoMaster)
     && (!requiresVisuals || (args.current.readiness.visuals === "ready" && args.current.packaging_media.readiness.state === "ready"));
   return {
@@ -289,7 +292,7 @@ export function compareHammerPreparedReleasePackageToCurrent(
     staleReasons.push("Timeline changed");
   }
   const audio = prepared.finalAudioMaster;
-  const verified = audio?.readiness === "ready" && prepared.exactAudioReceipt
+  const verified = !current.requires_package_mix && audio?.readiness === "ready" && prepared.exactAudioReceipt
     && audio.workspace_id === current.identity.workspace_id && audio.workpiece_id === current.identity.workpiece_id
     && audio.recording_revision_id === prepared.recordingRevisionId
     && audio.exact_audio_receipt_fingerprint === prepared.exactAudioReceipt.receiptFingerprint

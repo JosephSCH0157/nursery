@@ -1,3 +1,4 @@
+import { missingPackageRoles } from "../lib/hammerVisualEditIdentity";
 import type { HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
 import type { HammerLegacyCompositionProjectionInput } from "../composition/hammerLegacyCompositionProjection";
 import type { HammerCompositionTrackV2 } from "../composition/hammerCompositionV2";
@@ -27,6 +28,8 @@ export function presenterRanges(duration: number, graph: HammerEditorialAuthorit
 // Existing compositions always retain their own tracks, media and history.
 export async function projectBackgroundTracks(base: HammerLegacyCompositionProjectionInput,
   graph: HammerEditorialAuthorityGraph, visual: HammerVisualTimelineState | null) {
+  const missing = missingPackageRoles(visual);
+  if (missing.length) throw Error(`Review the selected ${missing.join(" and ")} before rendering.`);
   const target = { workspaceId: base.workspace_id, workpieceId: base.workpiece_id };
   const media = [...base.source_media];
   const ranges = presenterRanges(base.projected_tracks[0].clips[0].source_end_sec, graph);
