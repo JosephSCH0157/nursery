@@ -174,7 +174,7 @@ export function readDatabaseMigrationPlan(root){
   ['20261231091702_henry_operating_authority.sql','86115e22917741d99c559edd08652444a3b26ee7f076a931200979c9f137538b'],
   ['20261231164803_henry_governed_model_configuration.sql','6fe889161d0ac4c4c62ab135d25805ca58452145bee562bea9d761862b09d04f'],
   ['20270101041326_hammer_editorial_pointer_integrity.sql','add273025339de0153c62f88343d638a2f4b47fd5c2f383bf725b9afb4ec73ae'],
-  ['20270101064809_hearth_visual_group_decisions.sql','5203e800168d417a99926f711a78939c88109bbf4050bb7d754385fc3ac4339a'],
+  ['20270101064809_hearth_visual_group_decisions.sql','60abb48a1ff4011b46c1090ffa15735461e9b178be2f2cfcd1faf0c4f5866af8'],
  ],'exact_separately_certified_anvil_accounting');
  assert.deepEqual(successors.map(f=>[f.name,f.sha256]),[
   ['20261229180953_hammer_retained_take_selection.sql','192e92da76432bd347fd364cbdb716ce3e1885b263de81f5c25641c04651aece'],

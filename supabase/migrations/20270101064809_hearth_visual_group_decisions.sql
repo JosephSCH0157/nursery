@@ -5,7 +5,7 @@ create table tongs.visual_group_decisions (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null,
   workpiece_id uuid not null,
-  script_approval_id uuid not null references tongs.script_approval_revisions(id),
+  script_approval_id uuid not null references tongs.script_approval_revisions(id) on delete cascade,
   basis jsonb not null check (jsonb_typeof(basis)='array' and jsonb_array_length(basis)=2),
   state text not null check (state in ('approved','declined')),
   previous_id uuid references tongs.visual_group_decisions(id),
@@ -41,35 +41,45 @@ begin
     select 'image',e->>'id',r.id,e->>'id',coalesce(e#>>'{script_anchor,span_text}',e->>'anchor'),null::integer
       from tongs.workpiece_image_map_sequences s join tongs.image_map_revisions r on r.id=s.current_revision_id
       cross join lateral jsonb_array_elements(r.document_json->'entries') e
-      where s.workspace_id=p_workspace_id and s.workpiece_id=p_workpiece_id and r.source_script_approval_id=a.id
+      where s.workspace_id=p_workspace_id and s.workpiece_id=p_workpiece_id and r.workspace_id=s.workspace_id and r.workpiece_id=s.workpiece_id and r.source_script_approval_id=a.id
+        and r.provenance_state='current' and r.source_script_content_hash=a.script_content_hash
+        and r.source_script_approval_revision=a.approval_revision
     union all
     select 'broll',r.beat_id::text,s.current_plan_revision_id,r.id::text,r.context_focus,r.duration_target_ms
-      from tongs.broll_plan_sequences s join tongs.broll_plan_beat_membership m on m.plan_revision_id=s.current_plan_revision_id
+      from tongs.broll_plan_sequences s
+      join tongs.broll_plan_revisions p on p.id=s.current_plan_revision_id and p.workspace_id=s.workspace_id and p.workpiece_id=s.workpiece_id
+      join tongs.broll_plan_beat_membership m on m.plan_revision_id=s.current_plan_revision_id
       join tongs.broll_beat_revisions r on r.id=m.beat_revision_id and r.beat_id=m.beat_id
-      where s.workspace_id=p_workspace_id and s.workpiece_id=p_workpiece_id and r.script_approval_id=a.id
+      where s.workspace_id=p_workspace_id and s.workpiece_id=p_workpiece_id and p.script_approval_id=a.id
+        and p.script_approval_revision=a.approval_revision and p.script_content_hash=a.script_content_hash
         and r.workspace_id=s.workspace_id and r.workpiece_id=s.workpiece_id
     union all
     select 'reference_clip',r.opportunity_id::text,s.current_plan_revision_id,r.id::text,r.context_focus,r.duration_target_ms
-      from tongs.reference_clip_plan_sequences s join tongs.reference_clip_plan_membership m on m.plan_revision_id=s.current_plan_revision_id
+      from tongs.reference_clip_plan_sequences s
+      join tongs.reference_clip_plan_revisions p on p.id=s.current_plan_revision_id and p.workspace_id=s.workspace_id and p.workpiece_id=s.workpiece_id
+      join tongs.reference_clip_plan_membership m on m.plan_revision_id=s.current_plan_revision_id
       join tongs.reference_clip_opportunity_revisions r on r.id=m.opportunity_revision_id and r.opportunity_id=m.opportunity_id
-      where s.workspace_id=p_workspace_id and s.workpiece_id=p_workpiece_id and r.script_approval_id=a.id
+      where s.workspace_id=p_workspace_id and s.workpiece_id=p_workpiece_id and p.script_approval_id=a.id
+        and p.script_approval_revision=a.approval_revision and p.script_content_hash=a.script_content_hash
         and r.workspace_id=s.workspace_id and r.workpiece_id=s.workpiece_id
     union all
     select 'reference_visual',r.opportunity_id::text,s.current_plan_revision_id,r.id::text,r.context_focus,r.duration_target_ms
-      from tongs.reference_visual_plan_sequences s join tongs.reference_visual_plan_membership m on m.plan_revision_id=s.current_plan_revision_id
+      from tongs.reference_visual_plan_sequences s
+      join tongs.reference_visual_plan_revisions p on p.id=s.current_plan_revision_id and p.workspace_id=s.workspace_id and p.workpiece_id=s.workpiece_id
+      join tongs.reference_visual_plan_membership m on m.plan_revision_id=s.current_plan_revision_id
       join tongs.reference_visual_opportunity_revisions r on r.id=m.opportunity_revision_id and r.opportunity_id=m.opportunity_id
-      where s.workspace_id=p_workspace_id and s.workpiece_id=p_workpiece_id and r.script_approval_id=a.id
+      where s.workspace_id=p_workspace_id and s.workpiece_id=p_workpiece_id and p.script_approval_id=a.id
+        and p.script_approval_revision=a.approval_revision and p.script_content_hash=a.script_content_hash
         and r.workspace_id=s.workspace_id and r.workpiece_id=s.workpiece_id
   ), anchored as (
-    select *,strpos(a.script_text,focus) as pos from members m
-    where length(btrim(focus))>0 and length(item)>0 and not exists (
-      select 1 from tongs.visual_opportunity_disposition_sequences s
-      join tongs.visual_opportunity_disposition_revisions d on d.id=s.current_revision_id
-      where s.workspace_id=p_workspace_id and s.workpiece_id=p_workpiece_id
-        and s.child_kind=m.kind and s.opportunity_id=m.item and d.disposition='skipped')
+    select m.*,strpos(a.script_text,focus) as pos,d.id as disposition_revision from members m
+    left join tongs.visual_opportunity_disposition_sequences s on s.workspace_id=p_workspace_id
+      and s.workpiece_id=p_workpiece_id and s.child_kind=m.kind and s.opportunity_id=m.item
+    left join tongs.visual_opportunity_disposition_revisions d on d.id=s.current_revision_id
+    where length(btrim(focus))>0 and length(item)>0 and d.disposition is distinct from 'skipped'
   )
   select coalesce(jsonb_agg(jsonb_build_object('kind',kind,'id',item,'plan',plan,'revision',revision,
-    'start',pos-1,'end',pos-1+length(focus),'estimateMs',estimate,'script',a.id) order by pos,kind,item),'[]'::jsonb)
+    'start',pos-1,'end',pos-1+length(focus),'estimateMs',estimate,'script',a.id,'disposition',disposition_revision) order by pos,kind,item),'[]'::jsonb)
     into candidates from anchored where pos>0 and strpos(substr(a.script_text,pos+1),focus)=0;
   select coalesce(jsonb_agg(jsonb_build_object('id',d.id,'basis',d.basis,'state',d.state)),'[]'::jsonb)
     into decisions from tongs.visual_group_decisions d where d.workspace_id=p_workspace_id and d.workpiece_id=p_workpiece_id

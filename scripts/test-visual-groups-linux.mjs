@@ -36,7 +36,7 @@ const files=[base,...names.filter(n=>n>='20261022000000'),name].map(n=>{
  return {name:n,base64:bytes.toString('base64'),sha256:databaseSha(bytes)};
 });
 assert.equal(files.length,63);
-assert.equal(files.at(-1).sha256,'5203e800168d417a99926f711a78939c88109bbf4050bb7d754385fc3ac4339a');
+assert.equal(files.at(-1).sha256,'60abb48a1ff4011b46c1090ffa15735461e9b178be2f2cfcd1faf0c4f5866af8');
 assert.equal(files.at(-2).sha256,'add273025339de0153c62f88343d638a2f4b47fd5c2f383bf725b9afb4ec73ae');
 assert.equal(files.at(-3).sha256,'6fe889161d0ac4c4c62ab135d25805ca58452145bee562bea9d761862b09d04f');
 assert.equal(files.at(-4).sha256,'86115e22917741d99c559edd08652444a3b26ee7f076a931200979c9f137538b');
@@ -160,15 +160,16 @@ lanes: for(const lane of ['permissive','restrictive']){
     insert into tongs.episodes(id,workspace_id,label,created_by) values('${episode}','${workspace}','Synthetic visual group','${actor}');
     insert into tongs.script_approval_revisions(id,workspace_id,workpiece_id,approval_revision,source_file_path,source_file_revision,
       script_content_hash,semantic_state_hash,immutable_revision_hash,script_text,approval_contract_version,created_by)
-      values('${approval}',${ids},1,'script/script.md',1,repeat('1',64),repeat('2',64),repeat('3',64),'The map and the photo.','fixture','${actor}');
+      values('${approval}',${ids},1,'script/script.md',1,repeat('1',64),repeat('2',64),repeat('3',64),'The map and the photo and chart.','fixture','${actor}');
     insert into tongs.workpiece_script_approval_sequences(workspace_id,workpiece_id,current_approval_id,current_revision) values(${ids},'${approval}',1);
     insert into tongs.image_map_revisions(id,workspace_id,workpiece_id,revision,source_script_approval_id,source_script_approval_revision,
       source_script_content_hash,anchor_contract_version,provenance_state,document_json,document_content_hash,semantic_state_hash,immutable_revision_hash,created_by)
-      values('${map}',${ids},1,'${approval}',1,repeat('1',64),'fixture','current','{"entries":[{"id":"a","anchor":"map"},{"id":"b","anchor":"photo"}]}',
+      values('${map}',${ids},1,'${approval}',1,repeat('1',64),'fixture','current','{"entries":[{"id":"a","anchor":"map"},{"id":"b","anchor":"photo"},{"id":"c","anchor":"chart"}]}',
       repeat('4',64),repeat('5',64),repeat('6',64),'${actor}');
     insert into tongs.workpiece_image_map_sequences(workspace_id,workpiece_id,current_revision_id,current_revision) values(${ids},'${map}',1);`);
-  const basis=JSON.parse(access(actor,'select '+ctx)).items;
-  assert.equal(basis.length,2);
+  const items=JSON.parse(access(actor,'select '+ctx)).items;
+  assert.equal(items.length,3);
+  const basis=items.slice(0,2);
   const call=(items,op,prior='null',state='approved')=>"select tongs.decide_visual_group("+ids+",'"+JSON.stringify(items)+"',"+prior+",'"+state+"','"+op+"')";
   const op=randomUUID();
   const approved=access(actor,call(basis,op));
@@ -186,6 +187,19 @@ lanes: for(const lane of ['permissive','restrictive']){
   const read=JSON.parse(access(otherActor,'select '+ctx));
   assert.equal(read.decisions.length,1);
   assert.equal(read.decisions[0].state,'declined');
+  access(actor,call(basis,randomUUID(),"'"+read.decisions[0].id+"'"));
+  const disposition=(state,n)=>sql(`with r as (
+    insert into tongs.visual_opportunity_disposition_revisions(workspace_id,workpiece_id,child_kind,opportunity_id,opportunity_revision_identity,
+      child_plan_revision_id,child_plan_revision,revision,disposition,skip_reason,operation_id,operation_fingerprint,content_hash,created_by)
+      values(${ids},'image','b','b','${map}',1,${n},'${state}',${n===1?"'other'":"null"},gen_random_uuid()::text,repeat('4',64),repeat('5',64),'${actor}') returning id)
+    insert into tongs.visual_opportunity_disposition_sequences(workspace_id,workpiece_id,child_kind,opportunity_id,current_revision_id,current_revision)
+    select ${ids},'image','b',id,${n} from r on conflict (workspace_id,workpiece_id,child_kind,opportunity_id)
+    do update set current_revision_id=excluded.current_revision_id,current_revision=excluded.current_revision;`);
+  disposition('skipped',1);
+  const ac=access(actor,call([items[0],items[2]],randomUUID()));
+  disposition('active',2);
+  assert.deepEqual(JSON.parse(access(actor,'select '+ctx)).decisions.map(d=>d.id),[ac]);
+  reject(actor,call(basis,randomUUID()),/Stale visual group/);
   proof.lanes.push({lane,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
  }catch(e){
   console.error((e.stderr?.toString()||e.stack||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
