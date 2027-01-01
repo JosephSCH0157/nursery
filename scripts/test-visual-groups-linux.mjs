@@ -354,7 +354,12 @@ lanes: for(const lane of ['permissive','restrictive']){
     js(DATABASE_NORMAL_CLI,{password});
     assert.equal(versions().at(-1),migration.name.slice(0,14));
     assert.equal(protectedData(477),baseline);
-    assert.equal(surface(),pre);
+    // The operation failure fence is the sole trigger added to the
+    // pre-existing financial surface. Pin both the raw and prior projections.
+    assert.equal(surface(),'1506c0a8f6f8fde8e801f3e23a225af1fba9b597255df4978e954c40d2729826');
+    const priorSurface=readFileSync('scripts/lib/anvil-472-surface.sql','utf8')
+      .replace("and not t.tgisinternal","and not t.tgisinternal and not (r.relname='hammer_video_render_operations' and t.tgname='hammer_operation_transition')");
+    assert.equal(sql("set search_path=pg_catalog;"+priorSurface),pre);
     assert.equal(sql(query),henrySurface);
     assert.equal(observe(477),expectedSurfaces[2]);
     const {verifyLongForm}=await import('./hammer-long-form-fixture.mjs');
