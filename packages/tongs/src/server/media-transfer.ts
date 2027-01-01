@@ -4,6 +4,7 @@ import {createHash,createHmac} from "node:crypto";
 // resolves this description from the operation, never arbitrary browser JSON.
 export type MediaIdentity={
   workspace:string;episode:string;key:string;revision:string;bytes:number;sha256:string;
+  attempt?:string;runner?:string;epoch?:number;render?:string;job?:string;start?:number;
   purpose:"import"|"asset"|"video"|"wave"|"checkpoint"|"proxy";scope:string
 };
 type Receipt={hash:string;etag:string;bytes:number};

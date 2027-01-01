@@ -19,7 +19,7 @@ export function cloudConfig(client:unknown):CloudConfig{
 function ticket(secret:string,fields:Record<string,unknown>){
  const key=createHmac("sha256",secret).update("forge-media-ticket-v1").digest();
  const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',key,iv);
- const body=cipher.update(JSON.stringify({...fields,expires:Date.now()+60000}));
+ const body=cipher.update(JSON.stringify({...fields,expires:Date.now()+(fields.action==="play"?300000:60000)}));
  return Buffer.concat([iv,body,cipher.final(),cipher.getAuthTag()]).toString("base64url");
 }
 function cursor(g:Generation){
@@ -52,9 +52,9 @@ export async function coordinateCloud(config:CloudConfig,actor:string,operation:
  requireOk(body&&mac&&/^[0-9a-f]{64}$/.test(mac)&&timingSafeEqual(
    createHmac("sha256",config.secret).update("receipt."+body).digest(),Buffer.from(mac,"hex")));
  const ack=JSON.parse(Buffer.from(body,"base64url").toString());
- const g=await transition("reserve");
- requireOk(g.id===ack.id&&ack.part===part&&ack.receipt.bytes===size);
- await transition("part",{part,receipt:ack.receipt});
+ requireOk(typeof ack.id==="string"&&ack.part===part&&ack.receipt.bytes===size);
+ const g=await transition("part",{part,generation:ack.id,receipt:ack.receipt});
+ requireOk(g.id===ack.id);
  return {outcome:"transferring",offset:offset+size,length:Math.min(mediaPartBytes,media.bytes-offset-size)};
 }
 export async function cloudMediaUrl(client:unknown,actor:string,workspace:string,episode:string,key:string,mime:string){
@@ -65,6 +65,6 @@ export async function cloudMediaUrl(client:unknown,actor:string,workspace:string
  const g=data as Generation;
  requireOk(g.scope===config.scope&&g.logical_key===key&&g.object_version&&g.phase==="verified");
  const capability=ticket(config.secret,{action:"play",scope:g.scope,episode,operation:g.operation,id:g.id,
-  bytes:g.byte_count,digest:g.sha256,version:g.object_version,mime});
- return {url:config.endpoint+"?access="+capability,content_type:mime,expires_at:new Date(Date.now()+59000).toISOString()};
+  bytes:g.byte_count,digest:g.sha256,version:g.object_version,mime,key});
+ return {url:config.endpoint+"?access="+capability,content_type:mime,expires_at:new Date(Date.now()+299000).toISOString()};
 }

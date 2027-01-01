@@ -20,12 +20,12 @@ with rel as (
  union all select jsonb_build_array('trigger',r.relname,pg_get_triggerdef(t.oid),t.tgenabled)
  from pg_class r join pg_trigger t on t.tgrelid=r.oid and not t.tgisinternal
  where (r.relnamespace='storage'::regnamespace and t.tgname='forge_media_collision') or r.relnamespace='tongs'::regnamespace and (r.oid in(select oid from rel)
- or t.tgname in ('hammer_import_transfer_proof','hammer_attempt_transition','hammer_operation_transition'))
+ or t.tgname in ('private_media_registration','hammer_import_transfer_proof','hammer_attempt_transition','hammer_operation_transition'))
  union all select jsonb_build_array('fn',p.proname,p.proowner::regrole::text,p.proacl,pg_get_functiondef(p.oid),
  has_function_privilege('authenticated',p.oid,'execute'),has_function_privilege('anon',p.oid,'execute'),
  has_function_privilege('service_role',p.oid,'execute'))
  from pg_proc p where p.pronamespace='tongs'::regnamespace and to_regclass('tongs.media_generations') is not null and p.proname in
- ('resolve_media_generation','media_transition','_media_collision','_storage_capacity_usage','_supabase_capacity_usage','hammer_import_part','_hammer_check_transfer','hammer_picture_fence','_hammer_attempt_transition',
+ ('_guard_media_registration','resolve_media_generation','media_transition','_media_collision','_storage_capacity_usage','_supabase_capacity_usage','hammer_import_part','_hammer_check_transfer','hammer_picture_fence','_hammer_attempt_transition',
   '_hammer_operation_transition','commit_hammer_fenced_master')
 )
 select encode(sha256(convert_to(coalesce(string_agg(v::text,chr(10) order by v::text collate "C"),''),'UTF8')),'hex') as successor from rows;

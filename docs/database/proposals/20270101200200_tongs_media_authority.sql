@@ -100,12 +100,35 @@ begin
  then raise exception 'Invalid logical key';end if;
  if p_data->>'purpose'='import' then
   perform 1 from tongs.hammer_recording_import_requests where id=p_operation for update;
+ elsif p_data->>'purpose'='video' and p_action not in ('cancel','aborted','read') then
+  -- Follow the publication lock order. Never trust a runner merely because
+  -- a previous call by that runner received a grant.
+  perform tongs.hammer_picture_fence(p_operation,p_data->>'runner',(p_data->>'epoch')::int,
+   (p_data->>'attempt')::uuid,'pulse',null,null,null,null);
+ elsif p_data->>'purpose'='checkpoint' and p_action not in ('cancel','aborted') then
+  perform tongs.hammer_picture_fence((p_data->>'job')::uuid,p_data->>'runner',(p_data->>'epoch')::int,
+   (p_data->>'attempt')::uuid,'pulse',null,null,null,null);
+  if not exists(select from tongs.workpiece_jobs j where j.id=(p_data->>'job')::uuid and j.requested_by=p_actor
+   and j.workpiece_id=e and j.workspace_id=w and j.payload_json->>'operation_fingerprint'=p_data->>'revision'
+   and p_operation=left(encode(sha256(convert_to(j.id::text||':'||(p_data->>'start'),'UTF8')),'hex'),32)::uuid
+   and (p_data->>'start')::integer>=0)
+  then raise exception 'Checkpoint scope';end if;
+ elsif p_data->>'purpose'='wave' and p_action not in ('cancel','aborted','read') then
+  perform 1 from tongs.hammer_audio_render_operations a join tongs.episodes ep on ep.id=a.workpiece_id
+   where a.workspace_id=w and a.workpiece_id=e and a.created_by=p_actor and ep.active_revision_id=a.recording_revision_id
+   and a.operation_fingerprint=p_data->>'revision' and a.operation_id=p_data->>'render'
+   and a.state in ('pending','rendering') and p_operation=left(a.operation_fingerprint,32)::uuid
+   and k ~ ('^workpieces/'||e||'/hammer/render/studio-rack/'||e||'/[a-z0-9_.-]+--[0-9a-f]{12}[.]wav$')
+   for share;
+  if not found then raise exception 'Audio authority';end if;
  end if;
  perform pg_advisory_xact_lock(hashtextextended('forge-media-key:'||k,0));
  perform pg_advisory_xact_lock(hashtextextended('forge-storage-capacity:'||owner_id::text,0));
  select * into g from tongs.media_generations where operation=p_operation for update;
  if not found then
-  if p_action is distinct from 'reserve' or exists(select from storage.objects where bucket_id='forge-workpieces' and name=k)
+  if p_action is distinct from 'reserve' or exists(select from tongs.assets where storage_bucket='forge-workpieces' and storage_key=k)
+    or exists(select from tongs.workpiece_files where storage_bucket='forge-workpieces' and storage_key=k)
+    or exists(select from storage.objects where bucket_id='forge-workpieces' and name=k)
   then raise exception 'Missing or conflicting operation';end if;
   if p_data->>'purpose'='import' then
    perform 1 from tongs.hammer_recording_import_requests r where r.id=p_operation and r.imported_by=p_actor
@@ -123,7 +146,7 @@ begin
     and j.payload_json->>'operation_id'='hammer-video:'||(p_data->>'revision')
     and k='workpieces/'||e||'/hammer/renders/video/'||(j.payload_json->>'operation_id')||'.mp4')
    then raise exception 'Video authority';end if;
-  elsif not coalesce(k='workpieces/'||e||'/media/'||(p_data->>'purpose')||'/'||p_operation,false)
+  elsif p_data->>'purpose'<>'wave' and not coalesce(k='workpieces/'||e||'/media/'||(p_data->>'purpose')||'/'||p_operation,false)
   then raise exception 'Invalid derivative';end if;
   insert into tongs.media_generations(operation,workspace_id,workpiece_id,payer,actor,purpose,provider,scope,logical_key,revision,byte_count,sha256)
    values(p_operation,w,e,owner_id,p_actor,p_data->>'purpose','r2',p_data->>'scope',k,p_data->>'revision',amount,p_data->>'sha256')
@@ -165,6 +188,7 @@ begin
  elsif p_action='open' and g.phase='reserved' and length(p_data->>'upload') between 1 and 2048 then
   g.upload_id:=p_data->>'upload';g.phase:='uploading';
  elsif p_action='part' and g.phase='uploading' and part ~ '^[1-9][0-9]{0,4}$' and part::int<=total
+  and (not (p_data ? 'generation') or p_data->>'generation'=g.id::text)
   and g.claims->>part=receipt->>'hash' and receipt->>'hash' ~ '^[0-9a-f]{64}$' and length(receipt->>'etag') between 1 and 256
   and (receipt->>'bytes')::bigint=least(8388608,amount-(part::bigint-1)*8388608) then
   if g.part_receipts ? part and g.part_receipts->part is distinct from receipt then raise exception 'Changed part';end if;
@@ -201,20 +225,43 @@ begin
       and m.role in ('owner','editor','admin','viewer'))))
   or not coalesce(p_key like 'workpieces/'||p_episode||'/%',false) then raise exception 'Denied'; end if;
  select * into g from tongs.media_generations where logical_key=p_key;
- if not found then return null;end if;
+ if not found or g.phase='cancelled' then return null;end if;
  if g.workspace_id<>p_workspace or g.workpiece_id<>p_episode or g.phase<>'verified' or not (
   (g.purpose='import' and exists(select from tongs.hammer_recording_import_requests i where i.id=g.operation
     and i.workspace_id=p_workspace and i.workpiece_id=p_episode and i.state='committed' and i.storage_key=p_key
     and i.verified_media_bytes=g.byte_count and i.verified_media_hash=g.sha256))
   or (g.purpose in ('video','asset','wave','proxy') and exists(select from tongs.assets a where
     a.workspace_id=p_workspace and a.workpiece_id=p_episode and a.storage_key=p_key and a.bytes=g.byte_count
-    and a.content_hash=g.sha256 and a.storage_bucket='forge-workpieces')))
+    and a.status='ready' and a.content_hash=g.sha256 and a.storage_bucket='forge-workpieces')))
  then raise exception 'Unregistered media';end if;
  return to_jsonb(g)-'upload_id'-'claims'-'part_receipts';
 end$$;
 alter function tongs.resolve_media_generation(uuid,uuid,uuid,text) owner to postgres;
 revoke all on function tongs.resolve_media_generation(uuid,uuid,uuid,text) from public,anon,authenticated,service_role;
 grant execute on function tongs.resolve_media_generation(uuid,uuid,uuid,text) to service_role;
+
+-- An asset at a private logical key cannot become ready by echoing a hash
+-- while the physical generation is missing or unverified.
+create function tongs._guard_media_registration() returns trigger language plpgsql security definer set search_path=pg_catalog as $$
+declare g tongs.media_generations%rowtype;
+begin
+ if new.storage_bucket='forge-workpieces' and new.status='ready' then
+  perform pg_advisory_xact_lock(hashtextextended('forge-media-key:'||new.storage_key,0));
+  select * into g from tongs.media_generations where logical_key=new.storage_key and phase<>'cancelled';
+  if found and (g.phase<>'verified' or (g.workspace_id,g.workpiece_id,g.sha256,g.byte_count)
+    is distinct from (new.workspace_id,new.workpiece_id,new.content_hash,new.bytes)
+    or g.purpose not in ('video','wave','asset','proxy')
+    or (g.purpose in ('video','wave') and (new.created_by is distinct from g.actor
+     or new.operation_fingerprint is distinct from g.revision or new.asset_kind is distinct from
+       (case when g.purpose='wave' then 'hammer_audio_master' else 'hammer_video_master' end))))
+  then raise exception 'Unverified generation';end if;
+ end if;
+ return new;
+end$$;
+alter function tongs._guard_media_registration() owner to postgres;
+revoke all on function tongs._guard_media_registration() from public,anon,authenticated,service_role;
+create trigger private_media_registration before insert or update of storage_key,storage_bucket,status,content_hash,bytes on tongs.assets
+ for each row execute function tongs._guard_media_registration();
 
 create function tongs.hammer_import_part(p_id uuid,p_actor uuid,p_fingerprint text,p_lease uuid,
  p_action text,p_position bigint,p_handle text)
@@ -237,7 +284,7 @@ begin
  where m.workspace_id=w.id and m.user_id=p_actor and m.role in ('owner','editor','admin')));
  perform pg_advisory_xact_lock(hashtextextended('forge-storage-capacity:'||payer::text,0));
  select * into s from tongs.hammer_import_transfers where import_id=p_id for update;
- if exists(select from tongs.media_generations where operation=p_id) then raise exception 'Provider conflict';end if;
+ if exists(select from tongs.media_generations where operation=p_id and phase<>'cancelled') then raise exception 'Provider conflict';end if;
  if p_action='attest' then
    select * into strict obj from storage.objects where bucket_id=r.storage_bucket and name=r.storage_key
      and (metadata->>'size')::bigint=r.expected_media_bytes for share;

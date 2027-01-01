@@ -71,6 +71,9 @@ async function test({config,counts,browser}){
  Object.assign(process.env,{FORGE_MEDIA_ENDPOINT:config.endpoint,FORGE_MEDIA_KEY:config.secret,FORGE_MEDIA_SCOPE:config.scope});
  const url=async()=> (await cloudMediaUrl({rpc:async()=>({data:g})},actor,media.workspace,episode,media.key,'video/mp4')).url;
  const playback=await url();
+ const renewed=await cloudMediaUrl({rpc:async()=>({data:g})},actor,media.workspace,episode,media.key,'video/mp4');
+ assert.ok(Date.parse(renewed.expires_at)-Date.now()>60000);
+ assert.notEqual(renewed.url,playback);
  assert.equal((await browser(playback,{headers:{origin:'https://bad.invalid'}})).status,403);
  assert.equal((await browser(playback+'xyz',{headers})).status,401);
  assert.equal((await browser(playback,{headers:{...headers,range:'bytes=0-1,2-4'}})).status,416);

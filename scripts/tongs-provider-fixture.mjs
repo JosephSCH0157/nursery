@@ -24,7 +24,8 @@ export async function verifyProvider({sql,js,token,actor,otherActor,workspace,ep
  const resolve=(user=actor,k=key)=>JSON.parse(service('select coalesce(tongs.resolve_media_generation('+[user,workspace,episode,k].map(q).join(',')+"),'null'::jsonb)"));
  const held=call('reserve');
  deny(()=>resolve(),/Unregistered/);
- deny(()=>resolve(otherActor),/Denied/);
+ deny(()=>resolve(otherActor),/Unregistered/); // admitted viewer
+ deny(()=>resolve(randomUUID()),/Denied/);
  assert.equal(call('reserve').id,held.id);
  assert.equal(usage().reserved_bytes,bytes);
  assert.equal(usage().used_bytes,before);
@@ -38,6 +39,7 @@ export async function verifyProvider({sql,js,token,actor,otherActor,workspace,ep
  call('cancel',derivative,actor,extra);
  assert.equal(usage().reserved_bytes,bytes*2);
  call('aborted',derivative,actor,extra);
+ assert.equal(resolve(actor,derivative.key),null);
  assert.equal(usage().reserved_bytes,bytes);
  call('open',{upload:'isolated'});
  const receipt={hash:sha256,etag:'local',bytes};
@@ -56,6 +58,7 @@ export async function verifyProvider({sql,js,token,actor,otherActor,workspace,ep
  assert.equal(finish().outcome,'committed');
  assert.equal(finish().outcome,'duplicate');
  assert.equal(resolve().id,held.id);
+ assert.equal(resolve(otherActor).id,held.id);
  assert.equal(resolve(actor,key+'.legacy'),null);
  assert.equal(usage().used_bytes,before+bytes);
  assert.equal(usage().reserved_bytes,0);
@@ -99,10 +102,11 @@ export async function verifyProvider({sql,js,token,actor,otherActor,workspace,ep
    assert.equal(usage().reserved_bytes,0);
    const previous=JSON.parse(sql("select to_jsonb(o) from tongs.hammer_video_render_operations o where workpiece_id="+q(episode)+" and state='completed' limit 1"));
    const original=JSON.parse(sql("select to_jsonb(a) from tongs.assets a where id="+q(previous.output_asset_id)));
-   const body=Buffer.from(js(`(async()=>{const {token,path}=JSON.parse(require('fs').readFileSync(0,'utf8'));
+   const loadAsset=source=>Buffer.from(js(`(async()=>{const {token,path}=JSON.parse(require('fs').readFileSync(0,'utf8'));
     const response=await fetch('http://127.0.0.1:5000/object/forge-workpieces/'+path,{headers:{authorization:'Bearer '+token,apikey:token}});
     if(!response.ok)throw Error('Fixture source');process.stdout.write(Buffer.from(await response.arrayBuffer()).toString('base64'));})()`,
-    {token,path:original.storage_key}),'base64');
+    {token,path:source.storage_key}),'base64');
+   const body=loadAsset(original);
    assert.equal(digest(body),original.content_hash);
    const job=randomUUID(),fp=digest(job),renderId='hammer-video:'+fp;
    const {recording_revision_id:revId,composition_fingerprint:composition,audio_master_asset_id:master}=previous;
@@ -115,22 +119,48 @@ export async function verifyProvider({sql,js,token,actor,otherActor,workspace,ep
    const invoke=(fn,values)=>JSON.parse(service('select tongs.'+fn+'('+values.map(x=>x===null?'null':q(x)).join(',')+')'));
    invoke('begin_hammer_video_render',[renderId,fp,workspace,episode,revId,1,composition,fp,null,master,null,'hammer-kernel-v5',profile,null,actor]);
    const attempt=invoke('reserve_hammer_video_render_attempt',[renderId,fp,'test',300]).attempt.attempt_id;
+   const checkpointOp=digest(job+':0').slice(0,32).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5');
+   const chunk={...data,purpose:'checkpoint',job,runner:'test',attempt,epoch:1,start:0,bytes:body.length,revision:fp,
+     key:'workpieces/'+episode+'/media/checkpoint/'+checkpointOp,sha256:digest(body)};
+   const cp=mediaTransfer({...config,transition,transport},actor,checkpointOp,chunk);
+   await cp.publish(async()=>body,signal);
+   invoke('hammer_picture_fence',[job,'test',1,attempt,'record',0,30,chunk.sha256,chunk.bytes]);
+   deny(()=>resolve(actor,chunk.key),/Unregistered/);
+   assert.equal(invoke('hammer_picture_fence',[job,'test',1,attempt,'lookup',0,null,null,null]).sha256,chunk.sha256);
+   assert.deepEqual(Buffer.from(await new Response(await cp.read(0,body.length,signal)).arrayBuffer()),body);
    const path='hammer/renders/video/'+renderId+'.mp4',target='workpieces/'+episode+'/'+path;
-   const video=mediaTransfer({...config,transition,transport},actor,job,{...data,purpose:'video',bytes:body.length,revision:fp,key:target,sha256:digest(body)});
+   const video=mediaTransfer({...config,transition,transport},actor,job,{...data,purpose:'video',runner:'test',attempt,epoch:1,bytes:body.length,revision:fp,key:target,sha256:digest(body)});
    const args={p_operation_id:renderId,p_operation_fingerprint:fp,p_attempt_id:attempt,p_path:path,
     p_mime_type:'video/mp4',p_byte_size:body.length,p_content_hash:digest(body),p_storage_bucket:'forge-workpieces',
     p_storage_key:target,p_duration_ms:1000,p_width:160,p_height:96,p_fps:30,
     p_render_evidence:{recording_revision_id:revId,audio_master_asset_id:master},p_acknowledged_result_fingerprint:fp};
    const finishVideo=(epoch=1)=>invoke('commit_hammer_fenced_master',[job,'test',epoch,attempt,JSON.stringify(args)]);
    deny(()=>finishVideo(),/Master not stored/);
+   const stale={...data,purpose:'video',runner:'test',attempt,epoch:2,bytes:body.length,revision:fp,key:target,sha256:digest(body)};
+   deny(()=>call('reserve',stale,actor,job),/no rows/);
    lost='complete';
    await assert.rejects(video.publish(async()=>body,signal),/Lost acknowledgment/);
+   deny(()=>call('verify',{...stale,version:'wrong'},actor,job),/no rows/);
    await video.publish(async()=>{throw Error('Duplicate transfer');},signal);
    deny(()=>finishVideo(2),/no rows/);
    assert.equal(finishVideo().disposition,'committed');
    assert.equal(sql('select count(*) from tongs.assets where operation_id='+q(renderId)),'1');
    assert.deepEqual(Buffer.from(await new Response(await video.read(0,body.length,signal)).arrayBuffer()),body);
    assert.equal(resolve(actor,target).sha256,digest(body));
+   const wav=loadAsset(JSON.parse(sql("select to_jsonb(a) from tongs.assets a where id="+q(master))));
+   const render=randomUUID(),revision=digest(render),audioOp=revision.slice(0,32).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5');
+   const wavPath='hammer/render/studio-rack/'+episode+'/sample--'+revision.slice(0,12)+'.wav';
+   const wave={...data,purpose:'wave',render,revision,bytes:wav.length,sha256:digest(wav),key:'workpieces/'+episode+'/'+wavPath};
+   sql("update tongs.episodes set active_revision_id="+q(revId)+",canonical_recording_id=(select canonical_recording_id from tongs.recording_revisions where id="+q(revId)+") where id="+q(episode));
+   invoke('begin_hammer_audio_render',[render,revision,workspace,episode,revId,1,composition,revision,'hammer-audio-ffmpeg.7','hammer-audio-master-wav-v1',actor]);
+   const pub=mediaTransfer({...config,transition,remoteDigest:true},actor,audioOp,wave);
+   const register=()=>invoke('commit_hammer_audio_master',[render,revision,wavPath,'audio/wav',wav.length,wave.sha256,'forge-workpieces',wave.key,1000,'{}']);
+   await pub.begin(signal);
+   deny(register,/Unverified generation/);
+   await pub.publish(async()=>wav,signal);
+   assert.deepEqual(register(),register());
+   assert.equal(resolve(actor,wave.key).sha256,wave.sha256);
+   assert.deepEqual(Buffer.from(await new Response(await pub.read(0,wav.length,signal)).arrayBuffer()),wav);
    console.log('R2_DB verified upload and cross-part read',JSON.stringify(counts));
  });
  console.log('VERIFIED private generation, capacity, replay, cancellation, stored proof and legacy registration');
