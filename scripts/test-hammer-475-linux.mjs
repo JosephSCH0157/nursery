@@ -118,14 +118,22 @@ lanes: for(const lane of ['permissive','restrictive']){
   const inspect=n=>sql(readFileSync('scripts/lib/henry-474-'+n+'.sql','utf8'));
   assert.equal(sql(query),henrySurface);
   assert.equal(inspect('post'),'1');
+  const inspectHammer = name => sql("set search_path=pg_catalog;"+readFileSync('scripts/lib/hammer-475-'+name+'.sql','utf8'));
+  assert.equal(inspectHammer('predecessor'),'1');
+  assert.equal(inspectHammer('surface'),'474');
   const acl=verifyRpc(sql);
   const verify=hammerFixture(sql);
+  const hammerSnapshot=inspectHammer('protected');
+  assert.match(hammerSnapshot,/^[a-f0-9]{64}$/);
   const snapshot=inspect('protected');
   assert.match(snapshot,/^[a-f0-9]{64}$/);
   js(DATABASE_INSTALL_FILES,{config,files:files.slice(-1)});
   js(DATABASE_NORMAL_CLI,{password});
   assert.deepEqual(versions(),files.map(f=>f.name.slice(0,14)));
   const after=capture(sql);
+  assert.equal(inspectHammer('protected'),hammerSnapshot);
+  assert.equal(inspectHammer('predecessor'),'1');
+  assert.equal(inspectHammer('surface'),'475');
   assert.equal(inspect('protected'),snapshot);
   assert.equal(inspect('post'),'1');
   assert.equal(sql(query),henrySurface);
@@ -156,7 +164,7 @@ lanes: for(const lane of ['permissive','restrictive']){
   console.log(lane,'475 all invariants passed');
   proof.lanes.push({lane,prior:before.contractSha256,catalog:after.contractSha256,
    delta,changes:changes.length,count:after.objectCount,installed,protectedUnchanged:true,
-   reproducedMismatch:true,replay:true,conflicts:true,editorOnly:true,postVerified:true});
+   isolatedControlQueries:true,reproducedMismatch:true,replay:true,conflicts:true,editorOnly:true,postVerified:true});
  }catch(e){
   console.error((e.stderr?.toString()||e.stack||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
   process.exitCode=1;break lanes;

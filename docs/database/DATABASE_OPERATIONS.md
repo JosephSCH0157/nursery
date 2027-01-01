@@ -88,6 +88,9 @@ Run the certification in sections 5 and 6 before review. Do not amend an already
 
 ## 3. Apply a shared-tail migration
 
+For Hammer 475 use only the [475 entrypoint and evidence procedure](HAMMER_475_EXECUTION.md).
+Registration grants no hosted authority.
+
 For Henry 474 use only the [474 entrypoint and evidence procedure](HENRY_474_EXECUTION.md).
 Registration authorizes no hosted writes. The single-use owner decision is pending.
 
@@ -897,6 +900,15 @@ versions and the pinned 468-source inventory; legacy 446/448/449 contracts retai
 their original execution sets and cannot accept this later scope implicitly.
 
 ## 6. Test an existing historical-database upgrade
+
+### Hammer 475 targeted candidate (2027-01-01)
+
+Use only `scripts/invoke-hammer-475-release.ps1 -Stage 475` on the exact reviewed
+development candidate. The [proposed 475-only amendment](HAMMER_475_EXECUTION.md)
+covers the historical-v1 predecessor through 474, read-only Observe, fresh recovery
+evidence, Preflight, single-use Apply, mandatory automatic postflight and read-only
+PostVerify. This entrypoint never repairs existing revisions. Sections 9–12 and the
+production release hold remain in force.
 
 ### Henry 474 targeted candidate (2026-12-31)
 
