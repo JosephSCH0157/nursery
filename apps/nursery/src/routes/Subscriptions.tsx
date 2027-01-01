@@ -854,7 +854,7 @@ async function readYoutubeChannels(ownerId: string) {
   const [connections, destinations] = await Promise.all([
     tongsSupabase.rpc("get_my_publishing_connection_authorities"),
     tongsSupabase.from("publishing_executable_destinations")
-      .select("connection_id,display_label,external_destination_id,state,current_capability_revision_id")
+      .select("id,connection_id,display_label,external_destination_id,state,current_capability_revision_id")
       .eq("owner_user_id", ownerId).eq("provider", "google").eq("destination_kind", "channel")
       .order("observed_at", { ascending: false }),
   ]);
@@ -866,6 +866,33 @@ function YoutubeChannels({ ownerId }: { ownerId: string }) {
   const shell = useOutletContext<AppShellContext>();
   const workspace = shell.workspaces.find(row => row.id === shell.workspaceId);
   const [grants, setGrants] = useState<string[] | null>(null);
+  async function changeGrant(channel: YoutubeChannel, destination: string, granted: boolean) {
+    if (!workspace || busy || !channel.destinationIds?.includes(destination)) return;
+    const state = granted ? "revoked" : "active";
+    if (!window.confirm(`${granted ? "Revoke" : "Allow"} publishing for ${workspace.name} (${workspace.id}) on ${channel.name} (${channel.id}) via destination ${destination}? Other grants remain unchanged.`)) return;
+    setRemoving(destination);
+    setNotice("");
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user.id !== ownerId) throw new Error();
+      const head = await tongsSupabase.from("publishing_workspace_destination_grant_heads")
+        .select("current_revision").eq("workspace_id", workspace.id).eq("executable_destination_id", destination).maybeSingle();
+      if (head.error) throw new Error();
+      const response = await fetch("/.netlify/functions/publishing-destination-grant", {
+        method: "POST", redirect: "error", cache: "no-store",
+        headers: { authorization: "Bearer " + session.access_token, "content-type": "application/json" },
+        body: JSON.stringify({ workspace_id: workspace.id, destination_id: destination, expected_revision: head.data?.current_revision ?? 0, state }),
+      });
+      if (!response.ok || (await response.json()).authority?.state !== state) throw new Error();
+      setNotice(granted ? "Workspace permission revoked for this destination." : "Workspace permission granted. Nothing has been published.");
+    } catch {
+      setNotice("Permission change unconfirmed. Check your workspace admin role and refresh before retrying.");
+    } finally {
+      setGrants(null);
+      setChannels(rows => Array.isArray(rows) ? [...rows] : rows);
+      setRemoving(null);
+    }
+  }
   const [channels, setChannels] = useState<YoutubeChannel[] | "error" | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -888,14 +915,16 @@ function YoutubeChannels({ ownerId }: { ownerId: string }) {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session || session.user.id !== ownerId) throw new Error("Session changed");
       const result = await disconnectChannel(channel, session.access_token);
+      const warning = (result.googleConfirmed ? "" : " Google did not confirm every revocation. Check your Google Account permissions.") +
+        " Stored data deletion is separate and unverified.";
+      setNotice("Could not verify the updated connection list." + warning);
       setGrants(null);
       const updated = await readYoutubeChannels(ownerId);
       setChannels(updated);
       if (!result.complete || updated.some(row => row.id === channel.id)) {
-        setNotice("Could not confirm removal of every connection. Review the updated list before retrying.");
+        setNotice("Could not confirm removal of every connection. Review the updated list before retrying." + warning);
       } else {
-        setNotice(`${channel.name} removed from Forge.` + (result.googleConfirmed ? "" :
-          " Google did not confirm every revocation. Check your Google Account permissions."));
+        setNotice(`${channel.name} removed from Forge.` + warning);
       }
     } catch {
       setChannels("error");
@@ -918,11 +947,11 @@ function YoutubeChannels({ ownerId }: { ownerId: string }) {
     if (workspace && Array.isArray(channels)) {
       void tongsSupabase.rpc("get_workspace_publishing_destination_authorities", {p_workspace_id: workspace.id}).then(({ data, error }) => {
         if (!active || error || !Array.isArray(data)) return;
-        setGrants(channels.filter(channel => data.some(entry => {
+        setGrants(channels.flatMap(channel => (channel.destinationIds ?? []).filter(id => data.some(entry => {
           const grant = entry as Record<string, unknown>;
           return grant.workspace_id === workspace.id && grant.provider === "google" && grant.destination_kind === "channel"
-            && grant.external_destination_id === channel.id && channel.connectionIds.includes(String(grant.provider_connection_id));
-        })).map(channel => channel.id));
+            && grant.executable_destination_id === id && grant.external_destination_id === channel.id && channel.connectionIds.includes(String(grant.provider_connection_id));
+        }))));
       });
     }
     return () => { active = false; };
@@ -937,7 +966,13 @@ function YoutubeChannels({ ownerId }: { ownerId: string }) {
           {channel.connectionIds.length > 1 && ` (${channel.connectionIds.length} saved connections)`}
           <br /><small>Channel ID {channel.id}</small>
           {workspace && <p>{workspace.name} · {grants === null ? "Workspace permission unverified" :
-            grants.includes(channel.id) ? "Workspace grant found. Confirm this release in Quench." : "No active workspace grant found"}</p>}
+            channel.destinationIds?.some(id => grants.includes(id)) ? "Workspace grant found. Confirm this release in Quench." : "No active workspace grant found"}</p>}
+          {workspace && grants && channel.destinationIds?.map(id => (
+            <button key={id} type="button" className="subscriptions-button subscriptions-button--ghost" disabled={busy}
+              onClick={() => void changeGrant(channel, id, grants.includes(id))}>
+              {grants.includes(id) ? "Revoke" : "Allow"} publishing · {workspace.name} · {id.slice(-8)}
+            </button>
+          ))}
         </div>
         <button className="subscriptions-button subscriptions-button--ghost" type="button"
           aria-label={`Remove ${channel.name} from Forge`} disabled={busy} onClick={() => void remove(channel)}>
@@ -946,6 +981,7 @@ function YoutubeChannels({ ownerId }: { ownerId: string }) {
       </li>
     ))}</ul> : <p>No YouTube channels connected.</p>)}
     {notice && <p role="status">{notice}</p>}
+    <p><a href="https://security.google.com/settings/security/permissions">Check Google Account permissions</a> · <a href="mailto:support@podcastersforge.com?subject=YouTube%20data%20deletion">Request YouTube data deletion</a>. Include your channel ID, never a token.</p>
     <p>Connecting a channel does not grant workspace access or publish content.</p>
     <p>By connecting, you agree to the <a href="/privacy">Privacy Policy</a>, <a href="/terms">Terms of Service</a> and <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>.</p>
     <button type="button" disabled={busy} onClick={() => void connectYoutube()}>

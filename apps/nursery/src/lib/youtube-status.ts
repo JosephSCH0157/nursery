@@ -1,4 +1,5 @@
 type Destination = {
+  id?: string;
   connection_id: string;
   display_label: string;
   external_destination_id: string;
@@ -11,6 +12,7 @@ export type YoutubeChannel = {
   name: string;
   connected: boolean;
   connectionIds: string[];
+  destinationIds?: string[];
 };
 
 export function youtubeChannels(authorities: unknown, destinations: Destination[]) {
@@ -31,6 +33,8 @@ export function youtubeChannels(authorities: unknown, destinations: Destination[
       id, name: previous?.name ?? d.display_label,
       connected: connected || !!previous?.connected,
       connectionIds: [...new Set([...(previous?.connectionIds ?? []), d.connection_id])],
+      ...(connected && d.id ? { destinationIds: [...new Set([...(previous?.destinationIds ?? []), d.id])] }
+        : previous?.destinationIds ? { destinationIds: previous.destinationIds } : {}),
     });
   }
   return [...channels.values()];
@@ -45,7 +49,7 @@ export function removalPrompt(channel: YoutubeChannel, channels: YoutubeChannel[
     `This disconnects ${count === 1 ? "one saved connection" : "all " + count + " saved connections"}. Workspaces using them may lose publishing access.`,
     ...shared.map(other => `Also disconnects shared access for ${other.name} (${other.id}).`),
     "Google may require you to reconnect other channels using the same Google account.",
-    "Your YouTube channel, published videos and Forge recordings will remain intact.",
+    "This does not erase stored YouTube data or remove videos. Contact support to track deletion.",
   ].join("\n\n");
 }
 

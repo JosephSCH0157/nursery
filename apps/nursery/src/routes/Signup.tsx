@@ -29,6 +29,7 @@ export default function Signup() {
             New accounts are created from an approved beta invitation. Public account creation is retired.
           </p>
           <p className="forge-login-card__meta">Private beta · invitation required</p>
+          <p>The demo loads from YouTube. <a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms of Service</a></p>
           <div className="forge-login-card__actions">
             <Link className="forge-login-card__back" to={`/login?next=${encodeURIComponent(next)}`}>
               Sign in

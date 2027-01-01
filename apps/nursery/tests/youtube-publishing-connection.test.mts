@@ -82,17 +82,18 @@ function fakeAuthority() {
   let encryptedRefresh = "";
   const rpc: PublishingRpc = { async rpc(fn, params) {
     calls.push({ fn, params });
+    if (fn === "read_my_storage_capacity") return { data: { term: "forge.owner-storage.v1" }, error: null };
     if (fn === "create_publishing_provider_connection_authority") return { data: { disposition: "created", provider_connection_id: "connection-1", credential_authority_id: "credential-1" }, error: null };
     if (fn === "create_publishing_oauth_connection_attempt") { attempt = params; return { data: { disposition: "created", oauth_attempt_id: "attempt-1", connection_id: "connection-1" }, error: null }; }
     if (fn === "consume_publishing_oauth_connection_attempt") return { data: { disposition: "consumed", oauth_attempt_id: "attempt-1", connection_id: "connection-1", owner_user_id: "user-1", encrypted_pkce_verifier: attempt.p_encrypted_pkce_verifier, encryption_key_version: attempt.p_encryption_key_version, ciphertext_version: attempt.p_ciphertext_version }, error: null };
-    if (fn === "get_publishing_credential_execution_authority") return { data: { connection_id: "connection-1", owner_user_id: "user-1", provider: "google", credential_authority_id: "credential-1", generation, encrypted_refresh_token: encryptedRefresh, encryption_key_version: "test-k1", ciphertext_version: "v1" }, error: null };
+    if (fn === "get_publishing_credential_execution_authority") return { data: { connection_id: "connection-1", owner_user_id: "user-1", provider: "google", connection_state: "active", credential_state: "available", credential_authority_id: "credential-1", generation, encrypted_refresh_token: encryptedRefresh, encryption_key_version: "test-k1", ciphertext_version: "v1" }, error: null };
     if (fn === "commit_publishing_credential_generation") { assert.equal(params.p_expected_generation, generation); generation += 1; encryptedRefresh = String(params.p_encrypted_refresh_token); return { data: { disposition: "committed", generation }, error: null }; }
     if (fn === "record_publishing_provider_account") return { data: { disposition: "recorded", provider_account_id: "account-1" }, error: null };
     if (fn === "record_publishing_executable_destination") { const native = String(params.p_external_destination_id); const id = destinations.get(native) ?? `destination-${destinations.size + 1}`; destinations.set(native, id); return { data: { disposition: "recorded", executable_destination_id: id }, error: null }; }
     if (fn === "get_publishing_destination_capability_head") return { data: { capability_revision: generation > 1 ? 1 : 0 }, error: null };
     if (fn === "commit_publishing_destination_capability_revision") return { data: { disposition: generation > 1 ? "no_change" : "committed", revision: 1 }, error: null };
     if (fn === "complete_publishing_oauth_connection_attempt") return { data: { disposition: "completed", success: params.p_success }, error: null };
-    if (fn === "set_publishing_provider_connection_state") return { data: { disposition: "committed" }, error: null };
+    if (fn === "set_publishing_provider_connection_state") return { data: { disposition: "committed", connection_id: params.p_connection_id, connection_state: params.p_connection_state, credential_state: params.p_credential_state }, error: null };
     return { data: { disposition: "prepared" }, error: null };
   } };
   return { rpc, calls, generation: () => generation };
@@ -238,12 +239,18 @@ test("disconnect revokes server-side credentials and returns only safe confirmat
   const opened = await initiateYoutubeConnection({ rpc: authority.rpc, ownerUserId: "user-1", config });
   await completeYoutubeConnection({ rpc: authority.rpc, code: "one-time-code", state: new URL(opened.authorizationUrl).searchParams.get("state")!, browserState: new URL(opened.authorizationUrl).searchParams.get("state")!, config });
   let revokeBody = "";
-  const result = await disconnectYoutubeConnection({ rpc: authority.rpc, ownerUserId: "user-1", connectionId: "connection-1", config: { ...config, fetchImpl: (async (_input, init) => { revokeBody = String(init?.body); return new Response(null, { status: 200 }); }) as typeof fetch } });
+  const result = await disconnectYoutubeConnection({ rpc: authority.rpc, ownerUserId: "user-1", connectionId: "connection-1", config: { ...config, fetchImpl: (async (_input, init) => { assert.equal(authority.calls.at(-1)?.params.p_connection_state, "revoked"); assert.equal(init?.redirect, "error"); revokeBody = String(init?.body); return new Response(null, { status: 200 }); }) as typeof fetch } });
   assert.equal(result.providerRevocationConfirmed, true);
   assert.match(revokeBody, /^token=/);
   const transition = authority.calls.findLast((call) => call.fn === "set_publishing_provider_connection_state");
   assert.equal(transition?.params.p_connection_state, "revoked");
   assert.doesNotMatch(JSON.stringify(result), /token|secret|cipher/i);
+  for (const failure of [async () => new Response(null, {status: 503}), async () => { throw Error("timeout"); }]) {
+    const unconfirmed = await disconnectYoutubeConnection({rpc:authority.rpc, ownerUserId:"user-1", connectionId:"connection-1",
+      config:{...config,fetchImpl:failure}});
+    assert.deepEqual(unconfirmed,{providerRevocationConfirmed:false});
+    assert.equal(authority.calls.at(-1)?.params.p_connection_state,"revoked");
+  }
 });
 
 test("migration makes OAuth state single-use, expiring, server-only, and context-bound", async () => {
