@@ -2156,3 +2156,38 @@ test("one diagnostic survives early stops and compound failures without changing
     assert.equal(f.inspector.take(), undefined);
   }
 });
+test("independent holdouts separate conversational choices from witnessed workflow comparisons", async () => {
+  for (const [answer, comparison] of [
+    ["I’m Henry, the blacksmith’s apprentice. I can guide you, but I can’t do the work for you.", false],
+    ["Put pen to paper in Hearth. Step up to the mic in Anvil.", true],
+    ["Are you editing a script, or are you ready to make a recording?", false],
+    ["Use Hearth for words on the page. Use Anvil for the voice behind them.", true],
+    [
+      "If you’re still polishing what to say, stay in Hearth. If you’re ready to say it, head over to Anvil.",
+      true,
+    ],
+    ["Let’s start with your goal. Is this about writing or recording?", false],
+    ["Happy to help! Are you working on a script or about to record?", false],
+    ["Use Hearth to get your words in order. Use Anvil when you want to turn them into a take.", true],
+    ["Start in Hearth to get your thoughts on paper. Switch to Anvil to record the take.", true],
+  ] as const) {
+    const f = instrumented();
+    f.supply(answer);
+    const r = await f.run(publicRequest);
+    const record = f.inspector.take();
+    assert.equal(r.ok, comparison, answer + " " + record?.rule);
+    assert.equal(record?.rule, comparison ? "accepted" : "answer_non_guidance_probe", answer);
+    assert.equal(f.journal.valuations.length, 1);
+    if (!comparison) {
+      const help = fixture();
+      help.gate.send = async () => help.response(answer, []);
+      assert.deepEqual(await (await help.run()).json(), { text: answer });
+    }
+  }
+  // A switch of tools cannot be used to claim take selection in Anvil.
+  assert.equal(
+    (await checkClaim("Switch to Anvil and choose a different retained take.", "workflow")).text,
+    null,
+  );
+  assert.equal((await checkClaim("Hearth is a rehearsal room.", "workflow")).text, null);
+});

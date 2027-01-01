@@ -31,6 +31,8 @@ const workflow = [
     /\b(?:plan|develop|build|shape|refine|polish|craft|prepare|edit|revise|work on|working on|put together|flesh out|organize|sketch out|tighten|workshop|map out|figure out|shaping|refining|polishing|planning|editing|preparing|developing|revising)\b.{0,28}\b(?:script|words|lines|story|outline|draft|episode|ideas|thoughts|say)\b/,
     /\b(?:script|words|ideas|story)\b.{0,26}\b(?:takes? shape|comes? together|begins?|starts?|onto paper|into words)\b/,
     /\b(?:put|turn|get)\b.{0,40}\b(?:on paper|into words|into a script|down on the page)\b/,
+    /\bput(?:ting)? pen to paper\b|\b(?:words|thoughts|ideas|lines|script) (?:on the page|in order|on paper)\b/,
+    /\b(?:get|put|bring) (?:your |the )?(?:thoughts|words|ideas|lines) in order\b/,
     /\b(?:with|for|start with|draft of) (?:the |your |a )?(?:script|draft)\b/,
   ),
   relation(
@@ -39,7 +41,7 @@ const workflow = [
     /\b(?:say|saying|read|reading) (?:it|them|the words|your lines|your script) (?:aloud|out loud|into (?:the |a |your )?(?:mic|microphone))\b/,
     /\b(?:recorders?|go on (?:camera|mic)|get (?:on|behind) (?:the )?(?:mic|microphone)|read(?:ing)? (?:from |through )?(?:your |the )?(?:script|lines) aloud|record(?:ing)? (?:yourself|it|takes?|audio|video)|recording (?:space|workspace|area|workbench)|capture (?:it|a take))\b/,
     /\b(?:records?|^recording in anvil|recording (?:a|an|your|the) (?:script|episode|take)|recording (?:booth|studio|stage|room)|sound booth|vocal booth|performance|perform(?:ing)?|speak(?:ing)?)\b/,
-    /\b(?:say it out loud|read(?:ing)? (?:it |the script |your script )?(?:aloud|out loud|into)|step (?:up )?to the mic|behind the mic|go on mic)\b/,
+    /\b(?:voice behind (?:them|the words|the script)|say it,? (?:head|go|move|switch) (?:over )?to anvil|say it out loud|read(?:ing)? (?:it |the script |your script )?(?:aloud|out loud|into)|step (?:up )?to the mic|behind the mic|go on mic)\b/,
     /\b(?:capture|capturing|lay down|track|make|finish|start|deliver|cut)\b.{0,24}\b(?:audio|voice|video|performance|take|delivery|recording|lines|how you say it)\b/,
     /\b(?:for|where|start|try|before|begin|when|to|while) recording\b(?! (?:folder|settings|from|session|tab))/,
     /\b(?:bring|turn|give)\b.{0,45}\b(?:to life|a voice|into (?:audio|a take|a recording))\b/,
@@ -111,7 +113,7 @@ const facts = [
   relation(
     "selection",
     "hammer",
-    /\b(?:select|choose|swap|switch|change|pick|compare|review|compare between|choosing|selecting|switching|comparing|refresh)\b.{0,46}\b(?:recordings?|takes?|current edit)\b|\b(?:capture time|current edit|edit take|saved edits)\b/i,
+    /\b(?:select|choose|swap|switch(?! to (?:anvil|hearth|hammer|quench)\b)|change|pick|compare|review|compare between|choosing|selecting|switching(?! to (?:anvil|hearth|hammer|quench)\b)|comparing|refresh)\b.{0,46}\b(?:recordings?|takes?|current edit)\b|\b(?:capture time|current edit|edit take|saved edits)\b/i,
   ),
   relation(
     "preparation",
@@ -226,6 +228,10 @@ function conversational(text: string) {
   return (
     /^(?:never share|do not share|don't share) (?:your )?(?:password|credentials|passphrase)$/.test(text) ||
     transition.test(text) ||
+    /^let's (?:begin|start) with (?:the|your) (?:goal|question|plan|idea)$/.test(text) ||
+    /^i can (?:guide you|help you decide|show you how|explain the tools)(?:,? but i (?:can't|cannot|won't) (?:do the work|take action|do it) for you)?$/.test(
+      text,
+    ) ||
     /^(?:simple as that|that's (?:it|the idea)|try this|here's how|howdy|happy to help|you're in charge)$/.test(
       text,
     ) ||
@@ -281,6 +287,9 @@ function asksForContext(text: string) {
 }
 
 function contextQuestion(text: string) {
+  // Normalize alternatives independently. A task choice carries no
+  // assertion about which tool supports it or what the customer may do.
+  text = text.replace(/^is this about /, "do you mean ").replace(/, (or|and) /g, " $1 ");
   if (asksForContext(text)) return true;
   if (unsafeQuestion.test(text) || state.test(text)) return false;
   // Open-ended questions about the creator's intent do not assert a feature.
@@ -306,7 +315,7 @@ function contextQuestion(text: string) {
   return text
     .split(/\s+(?:or|versus|and)\s+/i)
     .every((part) =>
-      /^(?:(?:are you|would you like (?:to|help with)|do you mean|did you mean|do you want to|is it|is your|which|what|could you clarify) )?(?:still |already )?(?:(?:asking about|working on|trying to|ready to|looking to|planning to|in|using|at) )?(?:(?:your|a|the|an) )?(?:hearth|anvil|hammer|quench|tongs|ledger|bellows|bar-stock|script|draft|recording|take|episode|edit|outline|(?:draft|write|writing|drafting|polish|refine|edit|record|recording|capture|editing)(?: (?:your |the |a |an )?(?:script|take|episode|draft|it|audio|video))?)(?: yet| now| first)?$/i.test(
+      /^(?:(?:are you|would you like (?:to|help with)|do you mean|did you mean|do you want to|is it|is your|which|what|could you clarify) )?(?:still |already )?(?:(?:asking about|working on|trying to|ready to|about to|looking to|planning to|in|using|at) )?(?:(?:your|a|the|an) )?(?:hearth|anvil|hammer|quench|tongs|ledger|bellows|bar-stock|script|draft|recording|take|episode|edit|outline|(?:draft|write|writing|drafting|polish|refine|edit|record|recording|capture|editing|make|making)(?: (?:your |the |a |an )?(?:script|take|episode|draft|it|audio|video|recording))?)(?: yet| now| first)?$/i.test(
         part,
       ),
     );
@@ -572,7 +581,9 @@ function restrictions(clause: string, ids: Set<string>, cited: Evidence[]) {
       !/^(?:forge|order|advance|place|mind|detail|stages)$/.test(location)
     )
       return "answer_unknown_location";
-    for (const [, purpose] of clause.matchAll(/\bto (?=([^,]+))/g)) {
+    // In this idiom "to" is a preposition, not another action.
+    const purposes = clause.replace(/\bput(?:ting)? pen to paper\b/g, "writing");
+    for (const [, purpose] of purposes.matchAll(/\bto (?=([^,]+))/g)) {
       if (
         /^(?:hearth|anvil|hammer|quench|the mic|life|say|recording|start|begin|try|use|do|go|switch|move|head|open)\b/.test(
           purpose,
@@ -625,7 +636,7 @@ function clauses(sentence: string) {
       /^(?:if|suppose|say|imagine) you have (?:\d{1,2}|one|two|three) (?:ideas|lines|drafts|takes|topics|scripts), /,
       "",
     )
-    .replace(/^(?:when|once|if) you(?:'re| are| feel) ready,? /, "")
+    .replace(/^(?:when|once|if) you(?:'re| are| feel) ready,? (?!to )/, "")
     .replace(
       /^(?:an? (?:easy|simple|quick) way to remember it|here\x27s (?:a |an )?(?:practical |quick )?example|try this):\s*/,
       "",
@@ -636,7 +647,9 @@ function clauses(sentence: string) {
     .replace(/,\s*(?=(?:anvil|hearth|hammer|quench) (?:is |as ))/g, (sep, offset, source) =>
       source.slice(0, offset).match(subjects) ? ";" : sep,
     )
-    .replace(/,\s*(?=(?:switch|head|move|go) (?:over )?to )/g, ";")
+    .replace(/,\s*(?=(?:switch|head|move|go) (?:over )?to )/g, (sep, offset, source) =>
+      /^(?:if|once|when) you(?:'re| are| feel) ready to [a-z ]+$/.test(source.slice(0, offset)) ? sep : ";",
+    )
     .replace(
       /\b(?:and then|then|whereas|while(?! you(?: are|'re) (?:writing|drafting|recording))|because|but|before (?=(?:you )?record))\b/g,
       ";",
