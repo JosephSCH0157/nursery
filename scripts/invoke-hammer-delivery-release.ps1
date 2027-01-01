@@ -116,6 +116,11 @@ select (not has_column_privilege('authenticated','tongs.hammer_transcription_ope
   $hammer="set search_path=pg_catalog;"+(Get-Content -Raw "$PSScriptRoot/lib/hammer-475-surface.sql")
   if ((Read-InspectionRows $hammer 'hammer').hammer -cne '475'){throw 'Hammer routine, grants or installed statements changed.'}
   $delivery="set search_path=pg_catalog;"+(Get-Content -Raw "$PSScriptRoot/lib/hammer-delivery-surface.sql")
+  # Require the exact hosted byte representation AND the original Linux
+  # fingerprint. Change only the old text-array overload for the latter.
+  $raw=$delivery.Replace(' as delivery from rows',' as hosted from rows')
+  if((Read-InspectionRows $raw 'hosted').hosted -cne $plan.hostedSurfaces[$expected-475]){throw 'Hosted delivery bytes changed.'}
+  $delivery=$delivery.Replace('pg_get_functiondef(p.oid)',"case when p.oid='tongs.has_workspace_role(uuid,text[])'::regprocedure then replace(pg_get_functiondef(p.oid),chr(13)||chr(10),chr(10)) else pg_get_functiondef(p.oid) end")
   if((Read-InspectionRows $delivery 'delivery').delivery -cne $plan.surfaces[$expected-475]){throw 'Installed statements or access controls changed.'}
   if($expected -eq $Stage){
     $table=if($Stage -eq 476){'visual_group_decisions'}else{'asset_metadata_repairs'}

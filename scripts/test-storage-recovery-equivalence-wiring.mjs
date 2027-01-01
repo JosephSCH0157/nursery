@@ -259,7 +259,18 @@ test('exact-route validators and effective six-control implementation retain ori
         [2356,0,2358,1], [0,0,0,2],
       ]) rebuilt.splice(offset, removed, ...changes.slice(start, start + added));
       assert.ok(rebuilt.join('\n') === transport, 'Unexpected Tongs edits outside Hammer transport projection');
-      expected = transport;
+      // Reviewed resumable intake and service-side attestation only.
+      const resumed = normalized(execFileSync('git', ['show',
+        '8e412b3a5d38c1e3ffa2fa3a3acd11ab369b87ed:' + path],
+        {maxBuffer: 8 * 1024 * 1024, env: {...process.env, GIT_OPTIONAL_LOCKS: '0'}}));
+      const priorTransport = transport.split('\n'), partial = resumed.split('\n');
+      for (const [offset, removed, start, added] of [
+        [41234,1,41269,7], [37681,0,37715,1], [18497,0,18530,1], [18387,0,18412,8],
+        [18336,8,18367,2], [18326,0,18333,24], [18191,1,18195,4], [9696,0,9699,1],
+        [9694,0,9696,1], [9667,0,9668,1], [2358,1,2359,1], [0,0,0,1],
+      ]) priorTransport.splice(offset, removed, ...partial.slice(start, start + added));
+      assert.ok(priorTransport.join('\n') === resumed, 'Unexpected Tongs edits outside Hammer resume');
+      expected = resumed;
     }
     assert.ok(normalized(readFileSync(path)) === expected, path);
   }

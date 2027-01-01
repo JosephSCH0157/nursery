@@ -59,7 +59,7 @@ const hash=(value:string|Buffer)=>createHash("sha256").update(value).digest("hex
 const rack = createDefaultHammerStudioRackState();
 rack.is_enabled = true;
 if(!long&&!camera)rack.voice_polish = applyHammerVoicePolishPreset(rack.voice_polish!, "warm_full");
-const advanced=process.argv[3];
+const advanced=process.argv[3]==="plain"?undefined:process.argv[3];
 if(advanced){
   assert.ok(["gain","combined","selective"].includes(advanced));
   rack.voice_polish=applyHammerVoicePolishPreset(rack.voice_polish!,advanced==="gain"?"warm_full":advanced==="combined"?"clean_bright":"podcast_voice_balanced");

@@ -9,7 +9,7 @@ foreach($name in 'Invoke-HammerDeliverySequence','Test-HammerDeliveryState','Ope
 }
 . "$PSScriptRoot/lib/forge-supabase-cli.ps1"
 $Candidate='a'*40
-$plan=[pscustomobject]@{project='wtvdjndyxegudufrompx';surfaces=@("a","b","c");versions=(1..$Stage);migration=@{path=$(if($Stage -eq 476){'supabase/migrations/20270101064809_hearth_visual_group_decisions.sql'}else{'supabase/migrations/20270101113000_tongs_missing_asset_metadata.sql'})}}
+$plan=[pscustomobject]@{project='wtvdjndyxegudufrompx';hostedSurfaces=@("raw1","raw2","raw3");surfaces=@("a","b","c");versions=(1..$Stage);migration=@{path=$(if($Stage -eq 476){'supabase/migrations/20270101064809_hearth_visual_group_decisions.sql'}else{'supabase/migrations/20270101113000_tongs_missing_asset_metadata.sql'})}}
 $evidence=[IO.Directory]::CreateTempSubdirectory('hammer475-').FullName
 $dir=$evidence
 function Read-HammerDeliveryLineage {
@@ -26,6 +26,7 @@ function Read-InspectionRows($sql,$column){
       }else{@{surface='138b762f164d68bf2744129b2c23c725036c1227a19b8fd130a198885b89271b'}}
     }
     'hammer' {@{hammer=$(if($case -eq 'routine' -or ($case -eq 'postRoutine' -and $script:count -eq $Stage)){'unexpected'}else{'475'})}}
+    'hosted' {@{hosted=$(if($case -eq 'hosted' -or !$sql.Contains("as hosted from rows")){'drift'}else{$plan.hostedSurfaces[$script:count-475]})}}
     'delivery' {@{delivery=$(if($case -eq 'delivery'){'drift'}else{$plan.surfaces[$script:count-475]})}}
     'newrows' {@{newrows=$(if($case -eq 'rows'){'1'}else{'0'})}}
     default {@{$column='1'}}
@@ -60,7 +61,7 @@ try{
     try{$second=Open-HammerDeliveryLock;$second.Dispose()}catch [IO.IOException]{$blocked=$true}
     if(!$blocked){throw 'Lock not exclusive'}
   }finally{$lock.Dispose()}
-  foreach($case in 'ok','lineage','order','delivery','pending','routine','failed','ambiguous','changed','surface','postRoutine','rows'){
+  foreach($case in 'ok','lineage','order','hosted','delivery','pending','routine','failed','ambiguous','changed','surface','postRoutine','rows'){
     $script:count=$Stage-1;$script:steps=@();$script:claimed=$false;$script:pushes=0
     $Action='Apply'
     $errorText=''
@@ -69,7 +70,7 @@ try{
       if($errorText -or !$receipt.verified -or ($script:steps -join ',') -ne 'check,consume,close'){throw "Good dispatch failed $errorText"}
       if($receipt.history.count -ne $Stage -or $receipt.history.versionsSha256.Length -ne 64){throw 'Missing history evidence'}
     }elseif(!$errorText){throw "Expected refusal $case"}
-    if($case -in 'lineage','order','delivery','pending','routine'){
+    if($case -in 'lineage','order','hosted','delivery','pending','routine'){
       if($script:claimed -or $script:pushes){throw "Preflight bypass $case"}
       continue
     }

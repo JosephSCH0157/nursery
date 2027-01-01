@@ -1,7 +1,7 @@
 // Targeted B1 + shared tail. No external endpoints or credential inputs.
 import {deriveNativeInactiveRouteInsert,NATIVE_INACTIVE_ROUTE_SOURCE} from './lib/h444-er1-native-inactive-route-fixture.mjs';
 import {testStoredRepair} from './lib/hammer-delivery-media.mjs';
-import {surfaces as expectedSurfaces} from './lib/hammer-delivery-gate.mjs';
+import {surfaces as expectedSurfaces,hostedSurfaces} from './lib/hammer-delivery-gate.mjs';
 import assert from 'node:assert/strict';
 import {execFile,execFileSync} from 'node:child_process';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -192,14 +192,16 @@ lanes: for(const lane of ['permissive','restrictive']){
     assert.equal(inspectHammer('predecessor'),'1');
     const result=inspectHammerDelivery('surface');
     assert.equal(result,expectedSurfaces[stage-475]);
-    if(process.argv[2]==='--long-form'){
+    {
       const raw=readFileSync('scripts/lib/hammer-delivery-surface.sql','utf8');
       const hosted='d22ca2539c5f6f12a0fb8b3d80b093fdb38a7344fbd19c4fbdd10eca888f0aac';
       const variants=['tongs.has_workspace_role(uuid,text[])','tongs.has_workspace_role(uuid,text)'].map(fn=>{
         const query=raw.replace('pg_get_functiondef(p.oid)',"case when p.oid='"+fn+"'::regprocedure then replace(pg_get_functiondef(p.oid),p.prosrc,replace(p.prosrc,chr(10),chr(13)||chr(10))) else pg_get_functiondef(p.oid) end");
         return [fn,sql('set search_path=pg_catalog;'+query)];
       });
-      console.log('CRLF projections',stage,JSON.stringify(variants));
+      assert.equal(variants[0][1],hostedSurfaces[stage-475]);
+      assert.notEqual(variants[1][1],hostedSurfaces[stage-475]);
+      console.log('Historical overload',stage,variants[0][1]);
       if(stage===475)assert.equal(variants.filter(v=>v[1]===hosted).length,1);
     }
     console.log('DELIVERY',stage,result);
@@ -350,10 +352,20 @@ lanes: for(const lane of ['permissive','restrictive']){
     assert.equal(databaseSha(raw),databaseSha(run('git',['show','HEAD:'+pending])));
     const migration={name:pending.split('/').at(-1),base64:raw.toString('base64'),sha256:databaseSha(raw)};
     const baseline=protectedData(477);
+    const control=()=>sql("set search_path=pg_catalog;"+readFileSync('scripts/lib/hammer-478-surface.sql','utf8'));
+    assert.equal(control(),databaseSha(''));
+    const checkJobs=()=>sql("select encode(sha256(convert_to(coalesce(string_agg(v,chr(10) order by v collate \"C\"),''),'UTF8')),'hex') from ("+
+      ['hammer_video_render_attempts','hammer_video_render_operations','workpiece_jobs','asset_metadata_repairs'].map(t=>
+         "select '"+t+"'||to_jsonb(r)::text v from tongs."+t+" r").join(' union all ')+") s");
+    const priorJobs=checkJobs();
     js(DATABASE_INSTALL_FILES,{config,files:[migration]});
     js(DATABASE_NORMAL_CLI,{password});
     assert.equal(versions().at(-1),migration.name.slice(0,14));
     assert.equal(protectedData(477),baseline);
+    assert.equal(checkJobs(),priorJobs);
+    assert.equal(migration.sha256,'c2f4fd18146d597f9063951d845a67e42372bd2391814d619f36ea2edd16b923');
+    assert.equal(capture(sql).contractSha256,'bf506e9776a5aa33690e328f76a7081300f7294757e4d191827e852f47cf3e5d');
+    console.log('SCOPED',lane,control());
     // The operation failure fence is the sole trigger added to the
     // pre-existing financial surface. Pin both the raw and prior projections.
     assert.equal(surface(),'1506c0a8f6f8fde8e801f3e23a225af1fba9b597255df4978e954c40d2729826');
