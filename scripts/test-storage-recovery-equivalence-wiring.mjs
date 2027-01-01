@@ -191,7 +191,44 @@ test('exact-route validators and effective six-control implementation retain ori
         [891,13,891,0],
       ]) previous.splice(offset, removed, ...candidate.slice(start, start + added));
       assert.ok(previous.join('\n') === library, 'Episode library must preserve all other Tongs bytes');
-      expected = library;
+      // Project only the reviewed inventory, readiness and lifecycle hunks.
+      // Every other byte must still match the independently pinned predecessor.
+      const reviewed = normalized(execFileSync('git', ['show',
+        '2c8fa8cfd8c197341b925161221db045157d6abb:' + path],
+        {maxBuffer: 8 * 1024 * 1024, env: {...process.env, GIT_OPTIONAL_LOCKS: '0'}}));
+      const projected = library.split('\n'), source = reviewed.split('\n');
+      for (const [offset, removed, start, added] of [
+        [26339,70,26254,11],
+        [26337,0,26248,4],
+        [26288,33,26232,0],
+        [26265,0,26208,1],
+        [26259,0,26201,1],
+        [26244,1,26186,1],
+        [25895,32,25869,0],
+        [25881,1,25855,1],
+        [25875,0,25848,1],
+        [25868,2,25842,1],
+        [25851,0,25771,54],
+        [25826,0,25744,2],
+        [25804,1,25722,1],
+        [25309,1,25221,7],
+        [25306,0,25217,1],
+        [25301,4,25209,7],
+        [25295,0,25202,1],
+        [25291,1,25197,2],
+        [25284,1,25190,1],
+        [25278,1,25184,1],
+        [25275,0,25171,10],
+        [25251,1,25147,1],
+        [25231,0,25125,2],
+        [10113,1,10007,1],
+        [9980,112,9986,0],
+        [9979,0,9983,2],
+        [2427,0,2428,3],
+        [2426,0,2426,1],
+      ]) projected.splice(offset,removed,...source.slice(start,start+added));
+      assert.ok(projected.join('\n') === reviewed, 'Storage changes outside the reviewed lifecycle and inventory edits');
+      expected = reviewed;
     }
     assert.ok(normalized(readFileSync(path)) === expected, path);
   }
