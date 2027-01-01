@@ -333,7 +333,7 @@ lanes: for(const lane of ['permissive','restrictive']){
   assert.equal(usage().used_bytes,0);
   await testStoredRepair({sql,js,token:settings.SERVICE_KEY,actor,otherActor,workspace,episode});
   assert.ok(usage().used_bytes>0);
-  proof.lanes.push({lane,surfaces,storedRepair:true,preservedDecisions:true,crossFamily:true,protectedUnchanged:true,repair:repair.sha256,repairDelta,successor:repaired.contractSha256,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
+  proof.lanes.push({lane,surfaces,masters:true,storedRepair:true,preservedDecisions:true,crossFamily:true,protectedUnchanged:true,repair:repair.sha256,repairDelta,successor:repaired.contractSha256,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
  }catch(e){
   console.error((e.stderr?.toString()||e.stack||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
   process.exitCode=1;break lanes;
