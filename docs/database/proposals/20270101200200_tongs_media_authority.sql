@@ -252,7 +252,12 @@ begin
     is distinct from (new.workspace_id,new.workpiece_id,new.content_hash,new.bytes)
     or g.purpose not in ('video','wave','asset','proxy')
     or (g.purpose in ('video','wave') and (new.created_by is distinct from g.actor
-     or new.operation_fingerprint is distinct from g.revision or new.asset_kind is distinct from
+     or new.operation_fingerprint is distinct from g.revision
+     or (g.purpose='video' and new.operation_id is distinct from 'hammer-video:'||g.revision)
+     or (g.purpose='wave' and not exists(select from tongs.hammer_audio_render_operations a
+      where a.operation_id=new.operation_id and a.operation_fingerprint=g.revision and a.workpiece_id=g.workpiece_id
+       and a.workspace_id=g.workspace_id and a.created_by=g.actor))
+     or new.asset_kind is distinct from
        (case when g.purpose='wave' then 'hammer_audio_master' else 'hammer_video_master' end))))
   then raise exception 'Unverified generation';end if;
  end if;
@@ -260,7 +265,7 @@ begin
 end$$;
 alter function tongs._guard_media_registration() owner to postgres;
 revoke all on function tongs._guard_media_registration() from public,anon,authenticated,service_role;
-create trigger private_media_registration before insert or update of storage_key,storage_bucket,status,content_hash,bytes on tongs.assets
+create trigger private_media_registration before insert or update on tongs.assets
  for each row execute function tongs._guard_media_registration();
 
 create function tongs.hammer_import_part(p_id uuid,p_actor uuid,p_fingerprint text,p_lease uuid,

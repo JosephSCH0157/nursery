@@ -147,6 +147,7 @@ export async function verifyProvider({sql,js,token,actor,otherActor,workspace,ep
    assert.equal(sql('select count(*) from tongs.assets where operation_id='+q(renderId)),'1');
    assert.deepEqual(Buffer.from(await new Response(await video.read(0,body.length,signal)).arrayBuffer()),body);
    assert.equal(resolve(actor,target).sha256,digest(body));
+   deny(()=>service("update tongs.assets set operation_fingerprint="+q(digest('wrong'))+" where operation_id="+q(renderId)),/Unverified generation/);
    const wav=loadAsset(JSON.parse(sql("select to_jsonb(a) from tongs.assets a where id="+q(master))));
    const render=randomUUID(),revision=digest(render),audioOp=revision.slice(0,32).replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/,'$1-$2-$3-$4-$5');
    const wavPath='hammer/render/studio-rack/'+episode+'/sample--'+revision.slice(0,12)+'.wav';
