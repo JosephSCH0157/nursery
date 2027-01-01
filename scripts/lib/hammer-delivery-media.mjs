@@ -13,7 +13,11 @@ const transfer=`
  const headers={authorization:'Bearer '+token,apikey:token};
  if(body){
    const r=await fetch(url,{method:'POST',headers:{...headers,'content-type':'image/png'},body:Buffer.from(body,'base64')});
-   if(!r.ok)throw Error('Upload failed '+r.status);
+   if(!r.ok){
+     const msg=await r.text();
+     const known=msg.match(/storage_[a-z_]+|permission denied|row.level security|EACCES|not found|duplicate key|ENOENT|invalid signature|Invalid JWT|does not exist/ig);
+     throw Error('Upload failed '+r.status+' '+(known||[]).join(' '));
+   }
    if((await fetch(url)).ok)throw Error('Anonymous access');
  }
  const r=await fetch(url,{headers});

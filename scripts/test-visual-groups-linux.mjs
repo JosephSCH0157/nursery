@@ -8,7 +8,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {readFileSync,readdirSync} from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
 import {nativeAuthMigrationScript} from './lib/h444-er1-native-auth-bootstrap.mjs';
-import {buildSyntheticNativeIdentitySeed} from './lib/h444-er1-native-execution.mjs';
+import {buildFiniteSyntheticCapacitySeed,buildSyntheticNativeIdentitySeed} from './lib/h444-er1-native-execution.mjs';
 import {databaseContainerArgs,verifyDatabaseContainer,databaseSha,databaseJwt,
   DATABASE_CATALOG_ROLE_COMMITMENTS_SQL,nativeGeneratedNormalCatalogCapture,
   DATABASE_RESTRICT_DEFAULTS_SQL,DATABASE_INSTALL_FILES,DATABASE_NORMAL_CLI,
@@ -229,7 +229,7 @@ lanes: for(const lane of ['permissive','restrictive']){
   assert.ok(changes.length && changes.every(r=>r.identity.includes('visual_group')));
   if(agreed)assert.deepEqual(agreed,after.entries);
   agreed=after.entries;
-  const seed=buildSyntheticNativeIdentitySeed(randomUUID());
+  const fixtureId=randomUUID(),seed=buildSyntheticNativeIdentitySeed(fixtureId);
   const {actor,otherActor,workspace}=seed.ids;
   const episode=randomUUID(),approval=randomUUID(),map=randomUUID();
   const access=(id,statement)=>sql("begin;set local role authenticated;set local request.jwt.claims='"+JSON.stringify({sub:id,role:'authenticated'})+"';"+statement+";commit;");
@@ -327,7 +327,12 @@ lanes: for(const lane of ['permissive','restrictive']){
   agreedInstalled=repaired.entries;
   assert.deepEqual(JSON.parse(access(actor,'select '+ctx)),JSON.parse(decisionState));
   await testRepairs({sql,pg,access,actor,otherActor,workspace,episode});
+  const finite=buildFiniteSyntheticCapacitySeed(fixtureId,{environmentProfile:'canonical-baseline-test-seed-v1'});
+  sql(finite.sql);
+  const usage=()=>JSON.parse(access(actor,'select tongs.read_my_storage_capacity()'));
+  assert.equal(usage().used_bytes,0);
   await testStoredRepair({sql,js,token:settings.SERVICE_KEY,actor,otherActor,workspace,episode});
+  assert.ok(usage().used_bytes>0);
   proof.lanes.push({lane,surfaces,storedRepair:true,preservedDecisions:true,crossFamily:true,protectedUnchanged:true,repair:repair.sha256,repairDelta,successor:repaired.contractSha256,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
  }catch(e){
   console.error((e.stderr?.toString()||e.stack||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
