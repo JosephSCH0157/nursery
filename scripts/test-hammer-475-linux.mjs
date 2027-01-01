@@ -133,6 +133,7 @@ lanes: for(const lane of ['permissive','restrictive']){
   assert.deepEqual(verifyRpc(sql),acl);
   const installed=sql("select encode(sha256(convert_to(to_jsonb(statements)::text,'UTF8')),'hex') from supabase_migrations.schema_migrations where version='20270101041326' and name='hammer_editorial_pointer_integrity' and cardinality(statements)>0");
   assert.match(installed,/^[a-f0-9]{64}$/);
+  assert.equal(installed,'b49ed9675a0cbb9a5b3ab4c907ab5680f91999e088662e36a9b9e1907498643a');
   if(agreedInstalled)assert.equal(installed,agreedInstalled);
   agreedInstalled=installed;
   const old=new Map(before.entries.map(r=>[r.category+'|'+r.identity,r.sha256]));
@@ -144,7 +145,10 @@ lanes: for(const lane of ['permissive','restrictive']){
   console.log('475',lane,'installed',installed,'catalog',after.objectCount,after.contractSha256,'delta',delta,
     changes.map(r=>[r.category,r.identity.slice(0,65)]));
   assert.equal(after.objectCount,before.objectCount);
+  assert.equal(after.contractSha256,'f09b03f8e4b97056e4fce59ae871eaeb7b235b42f45443f5bcbe4387f9ccc488');
+  assert.equal(delta,'eb263b8160f7c340dfe46a8395ad3e651bd1cb8bef6da8700473c0c3ce258218');
   assert.equal(changes.length,1);
+  assert.equal(changes[0].category,'function');
   assert.match(changes[0].identity,/^tongs\.commit_hammer_history_epoch_head_with_components\(/);
   if(agreed)assert.deepEqual(agreed,after.entries);
   agreed=after.entries;
