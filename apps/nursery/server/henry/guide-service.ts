@@ -3,8 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { permittedQuestion, prepare, screenHints, validateAnswer, type Knowledge } from "./conversation";
-import { coversToolRoles } from "./grounding";
-import { publicQuestion, safePublicCandidate, type PublicProbe } from "./public-probe";
+import { deliver, trace, type PublicTestResult } from "./validation-trace";
+import { publicQuestion, publicContentIssue, type PublicProbe } from "./public-probe";
 import { guide, knownAnswer } from "../../src/henry/guide";
 import { readAdmissionGuardRuntime, readAdmissionUserToken } from "../auth/admission-enforcement";
 import { resolveOwnerRuntimeEnvironment } from "../accounting/owner-runtime-environment";
@@ -47,10 +47,17 @@ const report = (code: string) => console.warn("HENRY_DIAGNOSTIC", code);
 const unavailable = (state: PublicState = "temporary") => reply({ available: false, state }, 503);
 function supportedInput(details: RecordValue) {
   const breakdown = details.cache_write_tokens_details;
-  return details.cache_write_tokens === 0 &&
-    Object.keys(details).every(k => ["cached_tokens", "cache_write_tokens", "cache_write_tokens_details"].includes(k)) &&
-    (breakdown === undefined || (record(breakdown) && breakdown.ttl_30m_tokens === 0 &&
-      breakdown.ttl_12h_tokens === 0 && Object.keys(breakdown).length === 2));
+  return (
+    details.cache_write_tokens === 0 &&
+    Object.keys(details).every((k) =>
+      ["cached_tokens", "cache_write_tokens", "cache_write_tokens_details"].includes(k),
+    ) &&
+    (breakdown === undefined ||
+      (record(breakdown) &&
+        breakdown.ttl_30m_tokens === 0 &&
+        breakdown.ttl_12h_tokens === 0 &&
+        Object.keys(breakdown).length === 2))
+  );
 }
 
 function supportedOutput(item: unknown) {
@@ -89,6 +96,8 @@ function usage(result: RecordValue) {
 }
 
 export async function answerHenry(request: Request, gate: GuideGate): Promise<Response> {
+  let inspect: ReturnType<PublicProbe["bind"]> = null;
+  let pending = "eligibility_recheck";
   try {
     const token = readAdmissionUserToken(request);
     if (
@@ -173,7 +182,8 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
       !contracts.length ||
       contracts.some((entry) => !entry.fact || !entry.origins.length) ||
       new Set(contracts.map((entry) => entry.fact)).size !== contracts.length
-    ) return unavailable();
+    )
+      return unavailable();
     if (data.action === "status")
       return reply({ available: true, verified: true, operation: ticket?.operation });
     if (
@@ -206,8 +216,8 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
     if (!prepared || request.signal.aborted) return unavailable();
     const { body, evidence: references } = prepared;
     // Only an explicitly instrumented, authenticated local probe can inspect
-    // sanitized prose. Reject any deviation before the reservation.
-    let inspect: ReturnType<PublicProbe["bind"]> = null;
+    // content-free validation evidence. Reject any deviation before the reservation.
+
     if (gate.publicProbe) {
       const fields = ["action", "id", "workspace", "episode", "screen", "previous", "question", "activity"];
       if (
@@ -228,7 +238,12 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
         Object.keys(data).some((key) => !fields.includes(key))
       )
         return stopped("ineligible");
-      inspect = gate.publicProbe.bind({ commit: index.commit, version: config.version, operation: data.id, body });
+      inspect = gate.publicProbe.bind({
+        commit: index.commit,
+        version: config.version,
+        operation: data.id,
+        body,
+      });
       if (!inspect) return stopped("ineligible");
     }
     if (rehearsal && (!(await rehearsal.eligible()) || !rehearsal.open() || request.signal.aborted))
@@ -241,8 +256,11 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
       p_fingerprint: hash(body),
       p_version: config.version,
     };
+    pending = "reservation_unconfirmed";
     const approved = await gate.rpc("henry_gate", { ...args, p_phase: "reserve" });
+    pending = "reservation_denied";
     if (!record(approved) || approved.reserved !== true) return unavailable();
+    pending = "dispatch_preconditions";
     const reserved = config.ceiling;
     const audit = (fields: RecordValue) =>
       rehearsal?.audit({
@@ -266,7 +284,9 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
         request.signal.aborted
       )
         throw Error("Henry suspended");
+      pending = "dispatch_unconfirmed";
       const submitted = await gate.rpc("henry_gate", { ...args, p_phase: "dispatch" });
+      pending = "dispatch_denied";
       if (!record(submitted) || submitted.submitted !== true) throw Error("Henry dispatch denied");
     } catch (error) {
       // A lost dispatch acknowledgement cannot be treated as a free cancellation.
@@ -289,7 +309,11 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
       audit({ state: "dispatch-withheld", unresolvedMicros: unresolved });
       throw error;
     }
+    pending = "response_interrupted";
     const started = performance.now();
+    let review: PublicTestResult | undefined;
+    let privacy: ReturnType<typeof publicContentIssue> = null;
+    let envelopeIssue = "transport_interrupted";
     let text: string | null = null,
       outcome = "unknown",
       model: string | null = null,
@@ -304,7 +328,9 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
       const id = response.headers.get("x-request-id");
       if (id && /^[a-zA-Z0-9_-]{1,128}$/.test(id)) requestId = id;
       outcome = response.ok ? "ambiguous_response" : providerFailure(response.status);
+      envelopeIssue = "provider_json";
       const result: unknown = await response.json();
+      envelopeIssue = "provider_shape";
       if (record(result)) {
         if (typeof result.model === "string" && /^[a-z0-9._-]{1,96}$/.test(result.model))
           model = result.model;
@@ -347,14 +373,25 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
             result.error == null
           ) {
             verified = true;
-            const answer = validateAnswer(result, references, inspect ?? undefined);
+            const roles = inspect ? new Set<string>() : undefined;
+            const answer = validateAnswer(
+              result,
+              references,
+              inspect
+                ? (r) => {
+                    review = r;
+                  }
+                : undefined,
+              roles,
+            );
             // A partial answer can help a creator. It cannot certify a model.
             rejection = answer.reason;
             if (probe && answer.text) {
               if (answer.partial) rejection = "answer_partial_probe";
               else if (answer.nonAnswer) rejection = "answer_non_guidance_probe";
-              else if (inspect && !safePublicCandidate(answer.text)) rejection = "answer_non_public_probe";
-              else if (inspect && !coversToolRoles(answer.text, ["hearth", "anvil"]))
+              else if (inspect && (privacy = publicContentIssue(answer.text)))
+                rejection = "answer_non_public_probe";
+              else if (roles && !(roles.has("hearth") && roles.has("anvil")))
                 rejection = "answer_incomplete_comparison";
             }
             text = rejection ? null : answer.text;
@@ -363,6 +400,20 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
               : result.output.some((m) => m?.content?.[0]?.type === "refusal")
                 ? "refused"
                 : "unusable";
+          } else {
+            envelopeIssue = !observed
+              ? "provider_usage"
+              : !supportedUsage
+                ? "provider_token_categories"
+                : reasoning === null || reasoning < 0 || reasoning > observed.p_output
+                  ? "provider_reasoning"
+                  : observed.p_input > config.input_limit || observed.p_output > config.output_limit
+                    ? "provider_limits"
+                    : !["completed", "incomplete"].includes(String(result.status))
+                      ? "provider_status"
+                      : !Array.isArray(result.output) || !result.output.every(supportedOutput)
+                        ? "provider_output"
+                        : "provider_error";
           }
         }
       }
@@ -370,6 +421,34 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
       if (error instanceof Error && (error.name === "TimeoutError" || error.message === "timeout"))
         outcome = "timeout";
     }
+    const reportProbe = (unconfirmed = false) => {
+      if (!inspect) return;
+      const transport = outcome === "ambiguous_response" || outcome === "unknown" ? envelopeIssue : outcome;
+      const assessment = review ?? trace("transport", transport);
+      const finalRule = unconfirmed ? "settlement_unconfirmed" : rejection;
+      const sendReview = inspect;
+      inspect = null;
+      deliver(
+        sendReview,
+        finalRule && finalRule !== assessment.reason
+          ? {
+              ...assessment,
+              probeRule: rejection !== assessment.reason ? rejection : null,
+              trigger: privacy?.trigger ?? finalRule,
+              position: privacy?.position ?? assessment.position,
+              stage: unconfirmed ? "settlement" : "probe",
+              rule: finalRule,
+              reason: finalRule,
+              category: unconfirmed
+                ? "protocol"
+                : finalRule === "answer_non_public_probe"
+                  ? "confidentiality"
+                  : "grounding",
+              decision: assessment.decision === "partial" && !unconfirmed ? "partial" : "withheld",
+            }
+          : assessment,
+      );
+    };
     const evidence = verified ? observed : null;
     const actualMicros = evidence
       ? expense(config, evidence.p_input, evidence.p_cached, evidence.p_output)
@@ -396,10 +475,12 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
         p_diagnostic: outcome,
       });
     } catch {
+      reportProbe(true);
       gate.report?.("settlement_unconfirmed");
       audit({ ...usageReceipt, state: "settlement-unconfirmed", unresolvedMicros: reserved });
       return unavailable();
     }
+    reportProbe();
     if (ticket)
       audit({
         ...usageReceipt,
@@ -414,6 +495,9 @@ export async function answerHenry(request: Request, gate: GuideGate): Promise<Re
     const [code, state] = diagnostic(error);
     gate.report?.(code);
     return unavailable(state);
+  } finally {
+    // No bound request should silently lose a pre-dispatch decision.
+    if (inspect) deliver(inspect, trace("admission", pending));
   }
 }
 

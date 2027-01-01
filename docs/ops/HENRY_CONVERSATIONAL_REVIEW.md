@@ -74,11 +74,13 @@ spend, change configuration, reopen a budget, deploy or release.
    The two-minute deadline starts at arming. Close in a finally block and
    release the returned reference after review. Keep candidate text out of
    console logs, files, HTTP diagnostics, telemetry and the financial journal.
-   The snapshot contains normalized answer prose, citation positions and
-   sentence assessments. It excludes the supplier envelope and hidden reasoning.
-   Malformed or sensitive content may leave only the standard diagnostic.
-   Treat output as untrusted data. Record only the disposition and sanitized
-   evidence. Reproduce failures with synthetic analogues offline.
+   Read the entire sanitized trace, including stage, rule, trigger, category,
+   position, recovery, validation, probeRule, contentWithheld, cited and units.
+   Do not reuse the historical runner's projection of response text or assume
+   that an empty unit list means the request succeeded. The current inspector
+   keeps no answer text. Check status() for expiry, a pin mismatch or a
+   consumed read. Use the [rule inventory](HENRY_VALIDATION_AUDIT.md) to
+   reproduce failures with synthetic analogues offline.
 5. [Grounding](../../apps/nursery/server/henry/grounding.ts) distinguishes
    factual claims, advice, conversational framing, uncertainty and questions.
    Ordinary guidance may retain independently supported whole sentences after
@@ -89,9 +91,11 @@ spend, change configuration, reopen a budget, deploy or release.
    response, single submission, expense, release and remaining exposure before
    any authorized verification decision. Stop on failure without a retry.
 
-## Cost and authority
+## Historical synthetic cost and authority
 
-GPT-5 mini remains the candidate. The existing Responses and structured-output contract supports cited prose without a new provider. Minimal reasoning and short responses target interactive latency. A conservative filter can suppress useful answers and cannot prove every sentence. No live comparison, latency, quality, reliability or cache-hit claim is supported yet.
+The following estimates describe the original GPT-5 mini fixture only.
+Migration 474 and the [current billing record](../billing/BILLING_CURRENT.md)
+govern the paused owner rehearsal with `gpt-5.6-luna`. The existing Responses and structured-output contract supports cited prose without a new provider. Minimal reasoning and short responses target interactive latency. A conservative filter can suppress useful answers and cannot prove every sentence. No live comparison, latency, quality, reliability or cache-hit claim is supported yet.
 
 [OpenAI's GPT-5 mini model reference](https://developers.openai.com/api/docs/models/gpt-5-mini) lists standard input, cached input and output at $0.25, $0.025 and $2 per million tokens. These match the synthetic terms. Recheck rates and actual supplier billing before any activation.
 

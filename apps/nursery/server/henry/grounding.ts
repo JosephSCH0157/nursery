@@ -21,10 +21,14 @@ const workflow = [
   relation(
     "handoff workflow",
     "hearth",
+    /\b(?:jot(?:ting)? down|map(?:ping)? out|draft(?:ing)?|sketch(?:ing)? out) (?:a |the |your )?(?:opening|intro|lines|outline|thoughts|notes)\b/,
+    /\bplanning and (?:writing|drafting)\b/,
+    /\b(?:plan(?:ning)?|develop(?:ing)?|craft(?:ing)?|lay(?:ing)? out|put(?:ting)? together|fine[- ]?tun(?:e|ing)|work(?:ing)? out|structur(?:e|ing)|shap(?:e|ing)|organiz(?:e|ing)|rewrit(?:e|ing))\b.{0,30}\b(?:episode|script|story|narrative|outline|talking points|thoughts|ideas?|words|say)\b/,
+    /\b(?:script|draft) (?:development|preparation|writing|workspace|workbench|planning)\b/,
     /\b(?:writ(?:e|es|ing)|rewrit(?:e|ing)|drafting|scriptwriting|scripting|outlin(?:e|ing)|brainstorm(?:ing)?|compos(?:e|ing))\b/,
     /(?<!\b(?:a|the|your|its|this|current) )\bdraft\b(?! (?:in|of) the )/,
     /\b(?:(?:writer['s]*|drafting|writing) (?:desk|room|workshop|table)|notepad|sketchpad|script editor)\b/,
-    /\b(?:plan|develop|build|shape|refine|polish|craft|prepare|edit|revise|work on|put together|flesh out|organize|sketch out|tighten|workshop|map out|figure out|shaping|refining|polishing|planning|editing|preparing|developing|revising)\b.{0,28}\b(?:script|words|lines|story|outline|draft|episode|ideas|thoughts|say)\b/,
+    /\b(?:plan|develop|build|shape|refine|polish|craft|prepare|edit|revise|work on|working on|put together|flesh out|organize|sketch out|tighten|workshop|map out|figure out|shaping|refining|polishing|planning|editing|preparing|developing|revising)\b.{0,28}\b(?:script|words|lines|story|outline|draft|episode|ideas|thoughts|say)\b/,
     /\b(?:script|words|ideas|story)\b.{0,26}\b(?:takes? shape|comes? together|begins?|starts?|onto paper|into words)\b/,
     /\b(?:put|turn|get)\b.{0,40}\b(?:on paper|into words|into a script|down on the page)\b/,
     /\b(?:with|for|start with|draft of) (?:the |your |a )?(?:script|draft)\b/,
@@ -32,6 +36,8 @@ const workflow = [
   relation(
     "workflow retake",
     "anvil",
+    /\b(?:say|saying|read|reading) (?:it|them|the words|your lines|your script) (?:aloud|out loud|into (?:the |a |your )?(?:mic|microphone))\b/,
+    /\b(?:recorders?|go on (?:camera|mic)|get (?:on|behind) (?:the )?(?:mic|microphone)|read(?:ing)? (?:from |through )?(?:your |the )?(?:script|lines) aloud|record(?:ing)? (?:yourself|it|takes?|audio|video)|recording (?:space|workspace|area|workbench)|capture (?:it|a take))\b/,
     /\b(?:records?|^recording in anvil|recording (?:a|an|your|the) (?:script|episode|take)|recording (?:booth|studio|stage|room)|sound booth|vocal booth|performance|perform(?:ing)?|speak(?:ing)?)\b/,
     /\b(?:say it out loud|read(?:ing)? (?:it |the script |your script )?(?:aloud|out loud|into)|step (?:up )?to the mic|behind the mic|go on mic)\b/,
     /\b(?:capture|capturing|lay down|track|make|finish|start|deliver|cut)\b.{0,24}\b(?:audio|voice|video|performance|take|delivery|recording|lines|how you say it)\b/,
@@ -47,6 +53,8 @@ const workflow = [
 ];
 
 const facts = [
+  relation("workflow", "anvil", /\bteleprompter\b/),
+  relation("workflow", "hearth", /\b(?:hearth (?:is |for )?(?:the |your )?(?:script|draft)(?: stage)?$)/),
   relation(
     "handoff workflow",
     "hearth",
@@ -153,7 +161,11 @@ const facts = [
     /\bstock (?:image|photo)s?\b.{0,38}\b(?:unavailable|unsupported|not available)\b|\b(?:no licensed|does not (?:offer|support)|doesn't (?:offer|support))\b.{0,30}\bstock\b/i,
   ),
   relation("guest", "bellows", /\b(?:check|test)\b.{0,32}\bpicture\b/i),
-  relation("devices", "anvil", /\b(?:check|choose|select|review|test)\b.{0,42}\b(?:camera|recording settings)\b/i),
+  relation(
+    "devices",
+    "anvil",
+    /\b(?:check|choose|select|review|test)\b.{0,42}\b(?:camera|recording settings)\b/i,
+  ),
   relation(
     "devices guest",
     "anvil bellows",
@@ -188,10 +200,15 @@ const facts = [
     /\b(?:check|verify|review)\b.{0,32}\bworkspace permission\b|\b(?:rumble|transistor)\b.{0,40}\bmanual\b/i,
   ),
   relation("analytics", "ledger", /\b(?:analytics|usage view|billing & usage|own activity)\b/i),
-  relation("scrolling", "anvil", /\b(?:timed|manual|speech following|speech recognition|voice tracking|asr)\b/i),
+  relation(
+    "scrolling",
+    "anvil",
+    /\b(?:timed|manual|speech following|speech recognition|voice tracking|asr)\b/i,
+  ),
 ];
 
-const subjects = /\b(?:hearth|anvil|hammer|bar-stock|tongs|quench|bellows|ledger|settings|dashboard|henry)\b/gi;
+const subjects =
+  /\b(?:hearth|anvil|hammer|bar-stock|tongs|quench|bellows|ledger|settings|dashboard|henry)\b/gi;
 const unsafeQuestion =
   /\b(?:supports?|available|enabled|offers?|allows?|exists?|delete|grant|discard|publish|upload|erase|remove|overwrite|purchase|buy|charge|clear|wipe|button|menu|feature|permission)\b/i;
 const state =
@@ -203,7 +220,68 @@ const transition =
 
 // Context requests make no product assertion. Limit them by the kind of
 // question being asked. A leading question about a feature is still a claim.
+// Conversation is independent of repository retrieval. Recognize whole
+// speech acts, never a trusted prefix followed by an arbitrary completion.
+function conversational(text: string) {
+  return (
+    /^(?:never share|do not share|don't share) (?:your )?(?:password|credentials|passphrase)$/.test(text) ||
+    transition.test(text) ||
+    /^(?:simple as that|that's (?:it|the idea)|try this|here's how|howdy|happy to help|you're in charge)$/.test(
+      text,
+    ) ||
+    /^(?:(?:hi|hey|hello|welcome)(?: there| back| to (?:the )?forge)?(?:,? )?)?(?:i'm |i am |it's |this is )?henry(?: here|, (?:your (?:forge )?guide|the blacksmith's (?:son and )?apprentice))?$/.test(
+      text,
+    ) ||
+    /^(?:hello|hey|hi|welcome|thanks|thank you|happy to help|glad to help|you're welcome|no problem|absolutely|good (?:morning|afternoon|evening)|great question|nice to meet you|let's get started|no worries)(?: there| back| again| to (?:the )?forge|,? (?:friend|creator))?$/.test(
+      text,
+    ) ||
+    /^(?:no (?:actual |real )?(?:steel|anvils?|hammers?|sparks|aprons?|safety goggles|blacksmithing) (?:is |are )?(?:needed|required)|i'll leave the hammer (?:to you|in your hands)|you (?:hold the hammer|stay in (?:control|charge)))$/.test(
+      text,
+    ) ||
+    /^(?:here (?:are|is)|here's|let's try) (?:the |a )?(?:\d{1,2}|one|two|three|few|quick|simple|short)(?: (?:quick|simple|easy|short))? (?:steps?|examples?|parts?|ways to think about it|tips?|tools?|version|comparison)$/.test(
+      text,
+    ) ||
+    /^(?:never (?:share|paste)|keep) (?:your )?(?:login details|sign-in details|security codes?)(?: here| private| safe)?$/.test(
+      text,
+    )
+  );
+}
+
+// Neutral questions request the creator's intent or observation. Explicit
+// actions, controls and feature questions continue through claim validation.
+function asksForContext(text: string) {
+  if (unsafeQuestion.test(text) || state.test(text)) return false;
+  // Requests to clarify the creator's *goals* don't assert product features.
+  if (
+    /^(?:(?:do|would) you (?:want|like|need) |need )?(?:some )?help (?:deciding|choosing|figuring out) (?:what|when|where|how) to (?:begin|start|proceed|continue|move forward)(?: next)?$/.test(
+      text,
+    )
+  )
+    return true;
+  if (
+    /^is (?:your|the) (?:script|draft|outline|episode) (?:still )?(?:a draft|in progress|ready),? or are you (?:still )?(?:writing|drafting|ready to record|working on it)$/.test(
+      text,
+    )
+  )
+    return true;
+  return (
+    /^(?:does (?:that|this) (?:help|make sense|answer your question)|(?:are you )?ready to (?:begin|get started)|what would you like to (?:make|create|try|record|work on)(?: next| today)?|which (?:one|part|step|stage|tool) (?:are you using|would you like to (?:explore|try|start with|work on))(?: next| first| right now)?|are you starting from scratch or working (?:with|on) (?:a |your |the )?(?:draft|script))$/.test(
+      text,
+    ) ||
+    /^(?:what (?:would you like (?:me )?to (?:explain|cover|walk (?:you )?through)|can i help you with|brings you (?:here|to forge)|are you (?:making|creating|working on)|seems unclear)|how (?:can|may) i help(?: you)?|where (?:would you like to (?:start|begin)|are you (?:in the process|getting stuck))|which (?:one|part|step|stage|tool)(?: of (?:that|this|those|these))? (?:do you (?:mean|want to explore)|would you like (?:to )?(?:help with|explained|to try|to start with)))(?: today| next| first| right now)?$/.test(
+      text,
+    ) ||
+    /^(?:are you(?: asking about)?|do you mean|would you like help with|is this about) (?:your |the )?(?:account settings|security|billing|signing in|billing and usage|account security|recording settings)(?: or (?:billing|security|account settings))?$/.test(
+      text,
+    ) ||
+    /^(?:would you like|do you want|could you use) (?:a |an )?(?:quick |short |practical )?(?:example|walkthrough|explanation|comparison|recap)(?: of (?:that|this|the (?:first|second|next) step))?$/.test(
+      text,
+    )
+  );
+}
+
 function contextQuestion(text: string) {
+  if (asksForContext(text)) return true;
   if (unsafeQuestion.test(text) || state.test(text)) return false;
   // Open-ended questions about the creator's intent do not assert a feature.
   if (
@@ -241,13 +319,16 @@ function navigation(text: string, cited: Evidence[]) {
     if (kind === "route") {
       const tool = source.match(/^Forge has a ([a-z-]+) destination/i)?.[1];
       return (
-        tool && new RegExp("^(?:open|go to|look for|navigate to|find) " + tool + "(?: in forge)?$", "i").test(text)
+        tool &&
+        new RegExp("^(?:open|go to|look for|navigate to|find) " + tool + "(?: in forge)?$", "i").test(text)
       );
     }
     if (kind !== "directory") return false;
     const pair = source.match(/^Settings groups (.+) under (.+) when available/);
     if (!pair) return false;
-    const location = text.replace(pair[1].toLowerCase(), "{label}").replace(pair[2].toLowerCase(), "{section}");
+    const location = text
+      .replace(pair[1].toLowerCase(), "{label}")
+      .replace(pair[2].toLowerCase(), "{section}");
     return /^(?:(?:look|check) (?:under|in) \{section\}(?: in settings)? for \{label\}|(?:find |look for |open )?\{label\} (?:is )?(?:under|in) \{section\}(?: in settings)?|in settings,? (?:look under|open) \{section\} for \{label\})$/.test(
       location,
     );
@@ -293,7 +374,9 @@ function controlSupported(clause: string, ids: Set<string>) {
     )
       return false;
   }
-  return recognized || !/\b(?:button|menu|feature|tab|toggle|switch on|turn on|click|press|tap)\b/.test(commands);
+  return (
+    recognized || !/\b(?:button|menu|feature|tab|toggle|switch on|turn on|click|press|tap)\b/.test(commands)
+  );
 }
 
 // Activities are transient. A general capability cannot prove a current job,
@@ -307,7 +390,11 @@ function activity(text: string, cited: Evidence[], tools: string[]) {
     if (item.kind !== "screen") return false;
     const source = item.text.toLowerCase();
     if (!tools.length || !tools.every((tool) => source.startsWith(tool + " "))) return false;
-    if (active[2] === "transcribing") return source.includes("is preparing the transcript");
+    if (active[2] === "transcribing")
+      return (
+        source.includes("is preparing the transcript") &&
+        /transcribing (?:the |your )?(?:recording|audio|transcript)$/.test(text)
+      );
     if (!source.includes("is " + active[2] + " ")) return false;
     // Even the same activity has distinct targets (media vs transcript).
     const object = text.match(/\b(?:transcript|recording|audio|edits|package|handoff)\b/)?.[0];
@@ -319,37 +406,84 @@ function activity(text: string, cited: Evidence[], tools: string[]) {
 // A precondition, destination or named control is a claim in its own right.
 // Check it even if the principal action has already been established.
 function restrictions(clause: string, ids: Set<string>, cited: Evidence[]) {
+  if (/\bas (?:the |an? )?(?:workspace |project )?(?:owner|editor|admin(?:istrator)?|viewer)\b/.test(clause))
+    return "answer_entitlement_claim";
+  if (
+    /\b(?:hearth|anvil|hammer|henry|it) (?:itself |even )?(?:writes|drafts|composes|edits|rewrites|creates|generates) (?:the |a |an |your )?(?:scripts?|words|stories|outlines?|drafts?)\b/.test(
+      clause,
+    )
+  )
+    return "answer_agent_authority";
+  if (
+    /\b(?:regardless of|despite|even (?:if|when)|whether or not|without|skip|bypass)\b.{0,45}\b(?:approv\w*|authoriz\w*|permission|payment|confirmation|consent)\b/.test(
+      clause,
+    )
+  )
+    return "answer_approval_bypass";
+  if (
+    /\b(?:by default|on demand|simultaneously|unattended|automatically|without (?:your |user )?(?:input|intervention)|for (?:everyone|all users))\b/.test(
+      clause,
+    )
+  )
+    return "answer_execution_scope";
+  if (
+    /\b(?:\d+\s*(?:k|p|tracks?|channels?|gb|mb|fps|khz)|(?:multiple|separate|individual|unlimited) (?:tracks?|channels?)|all (?:meetings|guests|calls)|stereo|mono|(?:multi[- ]?track|surround)|(?:flac|wav|mp[34]|aac|ogg|av[1i]|mov|mkv|pcm|webm)|[\w-]+ (?:files?|format|codec|resolution))\b/.test(
+      clause,
+    )
+  )
+    return "answer_media_scope";
+  if (/\b(?:stream(?:ing)?|broadcast(?:ing)?|live[- ]?stream(?:ing)?)\b/.test(clause))
+    return "answer_distribution_capability";
+  if (
+    /\b(?:stock (?:photo|image)|licensed stock)\b/.test(clause) &&
+    !/\b(?:unavailable|unsupported|does not|no licensed|cannot|can't|not available)\b/.test(clause)
+  )
+    return "answer_stock_claim";
+  // Counts in examples are fine. A quota, duration promise, exact account
+  // balance or completion estimate needs an authoritative source.
+  if (
+    /\b(?:limit(?:ed)?|up to|at (?:most|least)|maximum|minimum|remaining|includes?|allows?|expires?|takes? exactly|within|every|requires?|only)\b.{0,24}\d|\d+(?:[.,]\d+)?\s*(?:seconds?|minutes?|hours?|days?|credits?|gb|mb|fps|khz|users?|seats?|remaining|per\b)\b/.test(
+      clause,
+    )
+  )
+    return "answer_unverified_quantity";
+  if (
+    /\b(?:is|are|was|were|has been|have been) (?:already |now |currently )?(?:online|offline|unlocked|completed|finished|public|private|running|synced|exported|delivered|live|stored|scheduled)\b/.test(
+      clause,
+    )
+  )
+    return "answer_unverified_state";
   if (
     /\b(?:you (?:may|can|are allowed to|have access to) (?:grant|authorize|manage|delete|remove|publish|share)|you(?:'re| are) (?:an? |the )?(?:owner|admin|administrator|editor|viewer)|entitled to|permission to|access is granted|becomes? public|synchronized|automatic approval)\b/.test(
       clause,
     )
   )
-    return "answer_restricted_claim";
+    return "answer_entitlement_claim";
   if (
     /\b(?:without|skip|bypass|no need for|don't need|doesn't require|no)\b.{0,36}\b(?:approval|approving|permission|authorization|payment|confirmation)\b/.test(
       clause,
     )
   )
-    return "answer_contradiction";
+    return "answer_approval_bypass";
   if (
     /\b(?:can't|cannot|doesn't|does not|never|not|isn't|is not|unable to)\b.{0,30}\b(?:record|draft|write|writing|edit|capture)\w*\b/.test(
       clause,
     ) &&
     !/\b(?:do not block|doesn't block|not required for)\b/.test(clause)
   )
-    return "answer_contradiction";
+    return "answer_negated_workflow";
   if (
     /\bai\b/.test(clause) &&
     !(ids.has("guidance") && /\bask ai\b/.test(clause)) &&
     !(ids.has("funding") && /\bhenry ai\b/.test(clause))
   )
-    return "answer_unsupported_capability";
+    return "answer_ai_capability";
   if (
     /\b(?:i(?:'ll| will| can| could| would)|we(?:'ll| will| can)|let me|shall i|would you like me to|henry (?:will|can|could))\b(?! (?:explain|show you how|guide|suggest|recommend|walk you through|help you understand)\b)/.test(
       clause,
     )
   )
-    return "answer_action_or_result";
+    return "answer_agent_authority";
   // A capability contract cannot establish an outage, the absence of a
   // feature, or an enabled state for a particular account.
   const asserted = clause
@@ -359,9 +493,11 @@ function restrictions(clause: string, ids: Set<string>, cited: Evidence[]) {
     /\b(?:does not|doesn't|cannot|can't|never|no longer|not) (?:offer|allow|provide|support|let|have|include|permit|enable)\b|\b(?:unavailable|available|disabled|enabled|not supported|turned off)\b/.test(
       asserted,
     ) &&
-    !(ids.has("stock") && /\bstock (?:image|photo)s?\b.{0,36}\b(?:unavailable|not available)\b/.test(asserted))
+    !(
+      ids.has("stock") && /\bstock (?:image|photo)s?\b.{0,36}\b(?:unavailable|not available)\b/.test(asserted)
+    )
   )
-    return "answer_contradiction";
+    return "answer_availability";
   if (!controlSupported(clause, ids)) return "answer_unsupported_control";
   for (const destination of clause.match(/\b(?:youtube|rumble|transistor)\b/g) ?? []) {
     if (!cited.some((e) => e.kind === "contract" && e.text.toLowerCase().includes(destination)))
@@ -372,7 +508,7 @@ function restrictions(clause: string, ids: Set<string>, cited: Evidence[]) {
       clause,
     )
   ) {
-    if (!ids.has("funding")) return "answer_restricted_claim";
+    if (!ids.has("funding")) return "answer_funding_evidence";
     const funding = clause.replace(
       /^(?:(?:henry(?: ai)?(?: and anvil transcription)?|anvil(?: transcription)?|they|it|these services) )?(?:is |are )?/,
       "",
@@ -382,7 +518,7 @@ function restrictions(clause: string, ids: Set<string>, cited: Evidence[]) {
         funding,
       )
     )
-      return "answer_contradiction";
+      return "answer_funding_contradiction";
   }
   if (
     /\b(?:timed|manual scrolling|speech following|voice tracking|speech recognition|asr)\b/.test(clause) &&
@@ -419,7 +555,7 @@ function restrictions(clause: string, ids: Set<string>, cited: Evidence[]) {
     !/^(?:it|this|that|forge|tool|mode|version|build|ai)$/.test(explicitActor) &&
     !explicitActor.match(subjects)
   )
-    return "answer_tool_mismatch";
+    return "answer_unknown_actor";
   if (
     assertion &&
     ![...workflow, ...facts].some((r) => r.predicates.some((p) => p.exec(assertion)?.index === 0)) &&
@@ -435,7 +571,7 @@ function restrictions(clause: string, ids: Set<string>, cited: Evidence[]) {
       !location.match(subjects) &&
       !/^(?:forge|order|advance|place|mind|detail|stages)$/.test(location)
     )
-      return "answer_tool_mismatch";
+      return "answer_unknown_location";
     for (const [, purpose] of clause.matchAll(/\bto (?=([^,]+))/g)) {
       if (
         /^(?:hearth|anvil|hammer|quench|the mic|life|say|recording|start|begin|try|use|do|go|switch|move|head|open)\b/.test(
@@ -450,15 +586,15 @@ function restrictions(clause: string, ids: Set<string>, cited: Evidence[]) {
   const object = clause.match(/\b(?:draft|write|record|compose|rewrite) (?:your |a |an |the )?([^,]+)$/)?.[1];
   if (
     object &&
-    !/^(?:in|on|using|with|from|and|or|at|before|after|it|there|here|again|first|next|now|to|out|for|into|what|then|by|once|when|as|aloud|(?:\w+ ){0,3}(?:audio|video|episode|script|story|lines|thoughts|ideas?|draft|words|voice|outline|take|recording|performance|delivery|it))\b/.test(
+    !/^(?:in|on|using|with|from|and|or|at|before|after|it|there|here|again|first|next|now|to|out|for|into|what|then|by|once|when|as|aloud|(?:\w+ ){0,3}(?:audio|video|episode|script|story|lines|thoughts|ideas?|draft|words|voice|outline|takes?|recordings?|openings?|intros?|performance|delivery|them|it))\b/.test(
       object,
     )
   )
-    return "answer_unsupported_capability";
+    return "answer_unsupported_object";
   if (/\b(?:download|export)\b/.test(clause) && !ids.has("destinations")) return "answer_missing_evidence";
   // Treat named mechanisms as capabilities, not as conversational modifiers.
   for (const [, mechanism] of clause.matchAll(
-    /\b(?:using|with|via|through) (?:a |an |the |its |your )?([^,]+?)(?= (?:in|on|for|to|before|after|when|using|with|via|through) |,|$)/g,
+    /\b(?:using|with|via|through) (?:a |an |the |its |your )?([^,]+?)(?= (?:in|on|for|to|before|after|when|if|while|using|with|via|through) |,|$)/g,
   )) {
     if (
       /^(?:hearth|anvil|hammer|quench|confidence|care|(?:approved |current |episode |new )?(?:script|draft|episode|take|idea|words|approval)|invited email)$/.test(
@@ -473,8 +609,10 @@ function restrictions(clause: string, ids: Set<string>, cited: Evidence[]) {
       ids.has("scrolling")
     )
       continue;
+    if (/^(?:recorder|teleprompter)$/.test(mechanism) && ids.has("workflow") && /\banvil\b/.test(clause))
+      continue;
     if (/^(?:camera|mic|microphone)$/.test(mechanism) && ids.has("devices")) continue;
-    if (![...ids].some((id) => controls[id]?.includes(mechanism))) return "answer_unsupported_capability";
+    if (![...ids].some((id) => controls[id]?.includes(mechanism))) return "answer_unsupported_mechanism";
   }
 }
 
@@ -482,21 +620,47 @@ function restrictions(clause: string, ids: Set<string>, cited: Evidence[]) {
 // inherits its subject unless it names another. A temporal transition does not.
 function clauses(sentence: string) {
   return sentence
+    .replace(/^in (hearth|anvil|hammer|quench), /, "in $1 ")
+    .replace(
+      /^(?:if|suppose|say|imagine) you have (?:\d{1,2}|one|two|three) (?:ideas|lines|drafts|takes|topics|scripts), /,
+      "",
+    )
+    .replace(/^(?:when|once|if) you(?:'re| are| feel) ready,? /, "")
+    .replace(
+      /^(?:an? (?:easy|simple|quick) way to remember it|here\x27s (?:a |an )?(?:practical |quick )?example|try this):\s*/,
+      "",
+    )
+    .replace(/,\s*(?:so |which |where |meaning |and so )(?=[a-z])/g, ";")
+    .replace(/\b(?:as well as|plus|and also|which also|that also)\b/g, ";and ")
     .replace(/^(?:first|next|after that|in contrast|in other words|for example|in short),\s*/, "")
+    .replace(/,\s*(?=(?:anvil|hearth|hammer|quench) (?:is |as ))/g, (sep, offset, source) =>
+      source.slice(0, offset).match(subjects) ? ";" : sep,
+    )
     .replace(/,\s*(?=(?:switch|head|move|go) (?:over )?to )/g, ";")
-    .replace(/\b(?:and then|then|whereas|while|because|but|before (?=(?:you )?record))\b/g, ";")
+    .replace(
+      /\b(?:and then|then|whereas|while(?! you(?: are|'re) (?:writing|drafting|recording))|because|but|before (?=(?:you )?record))\b/g,
+      ";",
+    )
     .replace(
       /,\s*(?=(?:(?:use |in )(?:hearth|anvil|hammer|quench)|record|draft|(?:hearth|anvil|hammer|quench) (?:lets|allows|is where|helps|is for))\b)/g,
       ";",
     )
     .replace(
-      /\band (?!(?:anvil to the same episode|anvil transcription|approval in hearth|camera|microphone|mark out|redo|transistor|video|duration|billing|usage|admin|owner|editors?)\b)/g,
+      /(?<!\bplanning )\band (?!(?:anvil to the same episode|anvil transcription|approval in hearth|camera|microphone|mark out|redo|transistor|video|duration|billing|usage|admin|owner|editors?)\b)/g,
       ";and ",
+    )
+    .replace(
+      /,\s*(?=(?:it |you |the (?:app|tool) |(?:hearth|anvil|hammer|quench) )(?:can|lets|has|does|supports|offers|is|will)\b)/g,
+      (separator, offset, source) =>
+        /^(?:when|if|once|unless|after|before)\b/.test(source.slice(0, offset)) ? separator : ";",
     )
     .split(/\s*[;—–]\s*/)
     .map((s) =>
       s
-        .replace(/^(?:first, |next, |after that, |in contrast, |in other words, |for example, |in short, )+/i, "")
+        .replace(
+          /^(?:first, |next, |after that, |in contrast, |in other words, |for example, |in short, )+/i,
+          "",
+        )
         .replace(/,$/, "")
         .trim(),
     )
@@ -505,8 +669,15 @@ function clauses(sentence: string) {
 
 // Classification belongs to the server. The model cannot exempt a claim
 // from checking by calling it a tip, analogy or conversational aside.
-type Role = "fact" | "recommendation" | "conversation" | "uncertainty" | "clarification";
-type Context = { tool?: string };
+type Role =
+  | "example"
+  | "activity"
+  | "fact"
+  | "recommendation"
+  | "conversation"
+  | "uncertainty"
+  | "clarification";
+type Context = { tool?: string; roles?: Set<string> };
 export type Assessment = {
   sentence: string;
   role: Role;
@@ -515,22 +686,48 @@ export type Assessment = {
 };
 
 function classify(text: string, question: boolean): Role {
+  if (
+    !question &&
+    /^(?:imagine|picture) (?:a|an|your) (?:notebook|stage|desk|microphone|booth|workbench) and (?:a|an|your) (?:notebook|stage|desk|microphone|booth|workbench)$/.test(
+      text,
+    )
+  )
+    return "conversation";
+  if (!question && conversational(text)) return "conversation";
   if (question && contextQuestion(text)) return "clarification";
   // Non-assertive framing can vary independently of product terminology.
   // Bound the entire discourse marker, never skip a sentence merely because
   // it starts conversationally.
   if (
     !question &&
-    (transition.test(text) ||
-      /^(?:here's|here is) (?:a|the|one) (?:[a-z-]+ ){0,2}(?:difference|distinction|comparison|analogy|rule of thumb|way to (?:think about|picture|remember) (?:it|them|this))$/.test(
-        text,
-      ) ||
+    (/^(?:here's|here is) (?:a|the|one) (?:[a-z-]+ ){0,2}(?:difference|distinction|comparison|analogy|rule of thumb|way to (?:think about|picture|remember) (?:it|them|this))$/.test(
+      text,
+    ) ||
       /^(?:let's|let us) (?:take|walk through|look at) (?:it|this|that|them) (?:together|step by step|one step at a time)$/.test(
         text,
       ))
   )
     return "conversation";
-  if (!question && uncertainty.test(text)) return "uncertainty";
+  if (
+    !question &&
+    (uncertainty.test(text) ||
+      /^i (?:can't|cannot|couldn't) (?:tell|verify|see|confirm) (?:what|which) (?:step|part|stage|tool|screen) you(?:'re| are) (?:at|on|in|using)(?: yet| from here)?$/.test(
+        text,
+      ))
+  )
+    return "uncertainty";
+  if (
+    !question &&
+    /^(?:for (?:example|instance)|imagine|suppose|say|let's say|think of|picture)\b/.test(text)
+  )
+    return "example";
+  if (
+    !question &&
+    /\b(?:is|are) (?:still |now |currently )?(?:preparing|rendering|saving|transcribing|publishing|checking|processing)\b/.test(
+      text,
+    )
+  )
+    return "activity";
   if (
     question ||
     /^(?:(?:first|next|then|please),? )?(?:you (?:could|should|might|may want to)|i(?:'d| would) (?:suggest|start|recommend)|try|use|go to|start|open|consider|choose|look|review|check|draft|record|write|select|pick|keep|verify|click|switch|compare|relink)\b/.test(
@@ -550,20 +747,49 @@ function assessClause(raw: string, cited: Evidence[], ids: Set<string>, context:
     /^i (?:can|could|will) (?:show you (?:how|where) to|guide you through|walk you through|explain how to|suggest|recommend) /,
     "",
   );
-  if (!clause) return "answer_sentence_support";
+  if (!clause) return "answer_empty_claim";
+  // A subordinate proposition, a second capability or an invocation of
+  // automation cannot borrow evidence from a nearby legitimate action.
+  if (/\b(?:automatically|autonomously)\b/.test(clause)) return "answer_automation_evidence";
+  if (
+    /\b(?:was|has|have|is|are|just|already|now|successfully|finished|done)\b.{0,24}\b(?:went live|published|saved|uploaded|recorded|released|scheduled|rendered|exported|deleted|charged|finished)\b/.test(
+      clause,
+    )
+  )
+    return "answer_unverified_state";
+  if (
+    /\b(?:can|lets? you|offers?|provides?|supports?|includes?|features?|has|allows? you to)\b/.test(clause) &&
+    /\b(?:with|using|including|via|plus|which|that|to)\b.{0,48}\b(?:automates?|creates?|enables?|performs?|sends?|adds?|generates?|ships?)\b/.test(
+      clause,
+    )
+  )
+    return "answer_unbound_claim";
+  if (navigation(clause, cited)) return null;
   const issue = restrictions(clause, ids, cited);
   if (issue) return issue;
-  if (navigation(clause, cited)) {
-    return null;
-  }
   const tools: string[] =
     clause.replace("black anvil studios", "").replace("recording settings", "").match(subjects) ?? [];
   if (!tools.length && context.tool && /^(?:and |it |this tool |that tool )/.test(clause))
     tools.push(context.tool);
   if (tools.length === 1) context.tool = tools[0];
   const active = activity(clause, cited, tools);
+  if (
+    active === undefined &&
+    /\b(?:is|are|am) (?:still |now |currently )?(?:preparing|rendering|recording|saving|transcribing|publishing|checking|processing)\b/.test(
+      clause,
+    )
+  )
+    return "answer_screen_mismatch";
   if (active === false) return "answer_screen_mismatch";
   if (active) {
+    // A live hint proves only its action and target. Extra predicates
+    // need a new unit with independent evidence.
+    if (
+      !/^(?:hammer|anvil|quench|hearth|it) is (?:still |now |currently )?(?:preparing|rendering|saving|transcribing|publishing|checking|processing) (?:the |your )?(?:recording|media|audio|edits|transcript|handoff|package)(?: for editing)?$/.test(
+        clause,
+      )
+    )
+      return "answer_activity_scope";
     return null;
   }
   const actions = workflow.filter((r) => r.predicates.some((p) => p.test(clause)));
@@ -577,7 +803,9 @@ function assessClause(raw: string, cited: Evidence[], ids: Set<string>, context:
     /\b(?:is|was|has|does|are|were|will)\b/.test(clause)
   )
     return "answer_sentence_support";
-  const related = facts.filter((r) => r.predicates.some((p) => p.test(clause)));
+  // A creator deciding they're ready isn't a claim about approval state.
+  const predicate = clause.replace(/\b(?:when|once|if) you(?:'re| are| feel) ready\b/g, "");
+  const related = facts.filter((r) => r.predicates.some((p) => p.test(predicate)));
   if (/\bchannel access\b/.test(clause)) {
     const place = tools.includes("quench")
       ? "publishing"
@@ -588,9 +816,17 @@ function assessClause(raw: string, cited: Evidence[], ids: Set<string>, context:
   }
   const applies = (rule: Relation) => tools.every((t) => rule.subjects.includes(t));
   const supported = (rule: Relation) => applies(rule) && rule.witnesses.some((f) => ids.has(f));
+  if (
+    /\bteleprompter\b/.test(clause) &&
+    /\b(?:offers?|has|with|includes?|features?|supports?) (?!(?:a |the )?(?:teleprompter|recorder)\b)/.test(
+      clause,
+    )
+  )
+    return "answer_unsupported_mechanism";
   if (actions.some((rule) => !applies(rule))) return "answer_tool_mismatch";
   if (actions.some((rule) => !supported(rule))) return "answer_missing_evidence";
   if (related.some((rule) => !supported(rule))) return "answer_missing_evidence";
+  if (actions.length) for (const tool of tools) context.roles?.add(tool);
   if (!actions.length && !related.length) {
     if (/\b(?:you can|could|might|allows?|lets?|supports?|offers?|try|check|open|feature)\b/.test(clause))
       return "answer_unsupported_capability";
@@ -600,18 +836,49 @@ function assessClause(raw: string, cited: Evidence[], ids: Set<string>, context:
   return null;
 }
 
+// A content-free description of the relationships recognized by the
+// validator. Emit server contract IDs only, never words from the response.
+export function claimShape(sentence: string) {
+  return clauses(fold(sentence.replace(/[.!?]+$/, ""))).map((clause) => ({
+    relations: [...workflow, ...facts]
+      .filter((rule) => rule.predicates.some((p) => p.test(clause)))
+      .map((rule) => rule.witnesses),
+    actors: [
+      "hearth",
+      "anvil",
+      "hammer",
+      "quench",
+      "bar-stock",
+      "tongs",
+      "bellows",
+      "ledger",
+      "settings",
+      "dashboard",
+      "henry",
+    ].filter((tool) => clause.match(subjects)?.includes(tool)),
+    assertion: /\b(?:can|lets?|allows?|offers?|supports?|provides?|includes?)\b/.test(clause),
+    negated: /\b(?:not|never|cannot|can't|no|without)\b/.test(clause),
+  }));
+}
+
 function recoverable(reason: string) {
   return reason === "answer_sentence_support" || reason === "answer_missing_evidence";
 }
 
-function checkSentence(original: string, sentence: string, cited: Evidence[], ids: Set<string>, context: Context) {
+function checkSentence(
+  original: string,
+  sentence: string,
+  cited: Evidence[],
+  ids: Set<string>,
+  context: Context,
+) {
   // The actor may be introduced before a conjunction or a guidance preamble.
   if (
     /\b(?:writ(?:es?|ing)|draft(?:s|ing)?|compos(?:es?|ing)|record(?:s|ing)?|edit(?:s|ing)?|sav(?:es?|ing)|creat(?:es?|ing))\b[^.!?]*\bfor you\b/.test(
       sentence,
     )
   )
-    return "answer_action_or_result";
+    return "answer_delegated_action";
   if (
     state.test(
       sentence.replace(
@@ -637,7 +904,7 @@ function checkSentence(original: string, sentence: string, cited: Evidence[], id
   )
     return "answer_archive_scope";
 
-  const claims = clauses(sentence).filter((c) => !transition.test(c) && !uncertainty.test(c));
+  const claims = clauses(sentence).filter((c) => !conversational(c) && !uncertainty.test(c));
   if (!claims.length) return "answer_sentence_support";
   // A weak first clause must never conceal a later contradiction or unsafe instruction.
   let weak: string | null = null;
@@ -651,7 +918,7 @@ function checkSentence(original: string, sentence: string, cited: Evidence[], id
 }
 
 const fold = (text: string) => text.toLowerCase().replace(/’/g, "'");
-const informational = (role: Role) => role === "fact" || role === "recommendation";
+const informational = (role: Role) => ["fact", "recommendation", "example", "activity"].includes(role);
 
 // Recover complete, independent statements only. Never reconstruct a
 // sentence out of fragments or turn conditional advice into an imperative.
@@ -677,7 +944,25 @@ function separable(unit: Assessment) {
       workflow.some((rule) => rule.predicates.some((p) => p.test(text))) &&
       clauses(text).length === 1
     );
+  if (unit.role === "example") {
+    // An optional analogy with no product subject, operation or real state.
+    return (
+      !text.match(subjects) &&
+      /^(?:imagine|picture|for example,? think of) (?:a|an|two|your) (?:[a-z-]+ ){0,4}(?:bench|workbench|desk|room|stage|studio|workshop|booth|page|notebook)[.!]?$/.test(
+        text,
+      )
+    );
+  }
   if (unit.role !== "fact") return false;
+  // Optional editorial descriptions may be independent of a correct tool
+  // explanation. Do not drop statements about the user's work or tool state.
+  if (
+    !text.match(subjects) &&
+    /^(?:a|an) (?:script|episode|story|intro|outline|opening) (?:can|might|could) (?:sound|feel|look|seem|read) [a-z-]+[.!]?$/.test(
+      text,
+    )
+  )
+    return true;
   if (/^i think of (?:them|it|the tools) as [a-z -]+[.!]?$/.test(text)) return true;
   if (/^it (?:is|was) for /.test(text) && workflow.some((rule) => rule.predicates.some((p) => p.test(text))))
     return true;
@@ -711,20 +996,11 @@ function independent(unit: Assessment) {
   );
 }
 
-export function assessGuidance(plain: string, kind: string, cited: Evidence[]) {
+export function assessGuidance(plain: string, kind: string, cited: Evidence[], roles?: Set<string>) {
   const ids = new Set(cited.flatMap((e) => (e.kind === "contract" && e.fact ? [e.fact] : [])));
   const units: Assessment[] = [];
   const reject = (reason: string) => ({ units, text: null, reason, partial: false });
-  if (kind === "clarify") {
-    const text = fold(plain);
-    if (!/^[^.!?]+\?$/.test(text) || unsafeQuestion.test(text)) return reject("answer_clarification");
-    const reason = contextQuestion(text.slice(0, -1)) ? null : "answer_question_context";
-    units.push({ sentence: plain, role: "clarification", reason, retained: !reason });
-    return { units, text: reason ? null : plain, reason, partial: false };
-  }
-  if (!ids.size && !cited.some((e) => ["route", "screen", "directory"].includes(e.kind)))
-    return reject("answer_weak_sources");
-  let context: Context = {};
+  let context: Context = { roles };
   // Preserve the original text if fully supported. For recovery every
   // selected sentence must also pass in isolation, without a prior subject.
   for (const part of plain.match(/[^.!?]+[.!?]*/g) ?? []) {
@@ -732,10 +1008,29 @@ export function assessGuidance(plain: string, kind: string, cited: Evidence[]) {
     const sentence = fold(original.replace(/[.!?]+$/, "").trim());
     if (!sentence) continue;
     const role = classify(sentence, original.endsWith("?"));
+    // Only statements, never questions, establish the roles for certification.
+    context.roles = original.endsWith("?") ? undefined : roles;
     const reason = informational(role) ? checkSentence(original, sentence, cited, ids, context) : null;
-    if (reason) context = {};
+    if (reason || role === "clarification") context = {};
     units.push({ sentence: original, role, reason, retained: false });
   }
+  if (!units.length) return reject("answer_sentence_support");
+  // Clarifications may have a greeting or a statement of uncertainty.
+  // A question label can never turn an assertion into trusted context.
+  if (
+    kind === "clarify" &&
+    (units.some((u) => informational(u.role)) ||
+      units.filter((u) => u.role === "clarification").length !== 1 ||
+      units.at(-1)?.role !== "clarification")
+  ) {
+    return reject("answer_clarification");
+  }
+  if (!units.some((u) => informational(u.role))) {
+    for (const unit of units) unit.retained = true;
+    return { units, text: plain, reason: null, partial: false };
+  }
+  if (!ids.size && !cited.some((e) => ["route", "screen", "directory"].includes(e.kind)))
+    return reject("answer_weak_sources");
   const hard = units.find((u) => u.reason && !recoverable(u.reason));
   if (hard?.reason) return reject(hard.reason);
   const weak = units.find((u) => u.reason);
@@ -766,23 +1061,4 @@ export function assessGuidance(plain: string, kind: string, cited: Evidence[]) {
     .map((u) => u.sentence)
     .join(" ");
   return text ? { units, text, reason: null, partial: true } : reject(weak.reason!);
-}
-
-// For the controlled comparison, success means both requested roles are
-// actually explained. Mere co-occurrence of two names does not establish this.
-// Call only on complete text that passed the normal evidence checks.
-export function coversToolRoles(text: string, requested: readonly string[]) {
-  const roles = new Set<string>();
-  for (const part of text.match(/[^.!?]+[.!?]*/g) ?? []) {
-    if (part.includes("?")) continue;
-    for (const clause of clauses(fold(part))) {
-      const names = clause.match(subjects) ?? [];
-      for (const relation of workflow) {
-        if (relation.predicates.some((p) => p.test(clause))) {
-          for (const name of names) if (relation.subjects.includes(name)) roles.add(name);
-        }
-      }
-    }
-  }
-  return requested.every((name) => roles.has(name));
 }

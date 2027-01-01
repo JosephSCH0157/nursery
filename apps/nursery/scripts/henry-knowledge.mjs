@@ -58,7 +58,8 @@ const relationships = [
   [
     "workflow",
     "architecture flow start draft finish workflow stages lifecycle production tools connect",
-    "Start with an idea (a Spark) in Bar-Stock. Develop the episode script in Hearth, record in Anvil, edit in Hammer and prepare distribution in Quench.",
+    "Start with an idea (a Spark) in Bar-Stock. Develop the episode script in Hearth, record in Anvil, edit in Hammer and prepare distribution in Quench. Anvil includes the teleprompter.",
+    [routes + "Anvil.tsx", "teleprompter_pro.html"],
     [canon, "Bar-Stock Spark"],
     [navigation, 'path="/app/hammer"'],
     [navigation, 'path="quench"'],
