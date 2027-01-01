@@ -9,7 +9,7 @@ test("file-backed master checks scope, immutable Storage, readback, authorizatio
   const key="workpieces/"+episode+"/"+path;
   const bytes=Buffer.alloc(65536,54),file=new Blob([bytes],{type:"audio/wav"});
   const sha256=createHash("sha256").update(bytes).digest("hex");
-  const signal=new AbortController().signal;
+  const signal=new globalThis.AbortController().signal;
   let calls=[],corrupt=false,existing=false,revoked=false;
   const table={from(){return this;},select(){return this;},eq(){return this;},
     async single(){return {data:{hash_value:sha256,bytes:file.size,storage_key:key,storage_bucket:"forge-workpieces",path,workpiece_id:episode,content_type:file.type}};}};

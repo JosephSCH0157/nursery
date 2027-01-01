@@ -240,7 +240,26 @@ test('exact-route validators and effective six-control implementation retain ori
         [26495,1,26497,1], [1694,0,1695,1], [1600,0,1600,1],
       ]) next.splice(offset,removed,...additions.slice(start,start+added));
       assert.ok(next.join('\n') === groups, 'Unexpected Tongs edits outside visual package projection');
-      expected = groups;
+      // Admit only the pinned Hammer stream, proxy and master verification edits.
+      // Compare every other byte to the visual package successor above.
+      const transport = normalized(execFileSync('git', ['show',
+        '38258cf6221bb8260f7625ba3d49010bb22eed21:' + path],
+        {maxBuffer: 8 * 1024 * 1024, env: {...process.env, GIT_OPTIONAL_LOCKS: '0'}}));
+      const rebuilt = groups.split('\n'), changes = transport.split('\n');
+      for (const [offset, removed, start, added] of [
+        [43388,1,43496,2], [43385,2,43493,2], [43382,0,43489,1], [41157,1,41263,2],
+        [41135,1,41233,9], [37583,0,37674,7], [18412,1,18503,1], [18329,1,18420,1],
+        [18318,0,18403,6], [18307,1,18392,1], [18302,0,18386,1], [18263,0,18323,24],
+        [18262,0,18315,7], [18225,1,18278,1], [18193,1,18246,1], [18157,1,18210,1],
+        [18155,1,18208,1], [18136,12,18189,12], [18134,1,18187,1], [17170,0,17210,13],
+        [16852,1,16892,1], [16816,1,16854,3], [16797,1,16835,1], [16773,1,16811,1],
+        [16752,1,16790,1], [16732,1,16770,1], [16714,2,16739,15], [16706,1,16731,1],
+        [16699,1,16719,6], [16686,1,16706,1], [13227,0,13235,12], [13225,1,13233,1],
+        [9688,0,9695,1], [9687,0,9692,2], [9664,0,9667,2], [3785,1,3788,1],
+        [2356,0,2358,1], [0,0,0,2],
+      ]) rebuilt.splice(offset, removed, ...changes.slice(start, start + added));
+      assert.ok(rebuilt.join('\n') === transport, 'Unexpected Tongs edits outside Hammer transport projection');
+      expected = transport;
     }
     assert.ok(normalized(readFileSync(path)) === expected, path);
   }

@@ -60,7 +60,7 @@ test("Hammer import streams the exact original through authenticated Tongs and t
     return new Response(corrupt?Buffer.alloc(bytes.length):object,{headers:{"content-type":"video/mp4"}});
   });
   const handle=createTongsCommitApiHandlerWithService(service);
-  const send=(token="editor")=>handle(new Request("https://app.invalid/tongs/workspaces/"+workspace+"/workpieces/"+episode+"/hammer/recording-import",{
+  const send=(token="editor")=>handle(new globalThis.Request("https://app.invalid/tongs/workspaces/"+workspace+"/workpieces/"+episode+"/hammer/recording-import",{
     method:"POST",body:bytes,headers:{"x-forge-user-token":token,"content-type":"application/octet-stream","x-forge-recording":encodeURIComponent(JSON.stringify(details))},
   }));
   delete process.env.FORGE_HAMMER_IMPORT_SCRATCH_BYTES;

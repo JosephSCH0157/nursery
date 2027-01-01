@@ -6,7 +6,7 @@ import {proxyResponse} from "../dist/server/hammer-proxy.js";
 const data=Buffer.alloc(5*1024**2+11,57);
 const digest=bytes=>createHash("sha256").update(bytes).digest("hex");
 const hash=digest(data);
-const signal=new AbortController().signal;
+const signal=new globalThis.AbortController().signal;
 const input=()=>new Blob([data]).stream();
 const mime="video/mp4";
 
@@ -28,7 +28,7 @@ test("private import staging admits immutable matching bytes and releases on abo
     await assert.rejects(start(input(),data.length-1),/size mismatch/);
     await assert.rejects(start(input(),data.length+1),/identity mismatch/);
     await assert.rejects(start(input(),data.length,"c".repeat(64)),/identity mismatch/);
-    await assert.rejects(start(input(),data.length,hash,AbortSignal.abort()));
+    await assert.rejects(start(input(),data.length,hash,globalThis.AbortSignal.abort()));
     await assert.rejects(start(input(),data.length,hash,signal,async()=>{throw Error("capacity");}),/capacity/);
     assert.equal(published,0);
     assert.equal(await start(),true);
