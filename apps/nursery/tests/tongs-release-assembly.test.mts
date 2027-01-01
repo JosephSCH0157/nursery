@@ -556,6 +556,8 @@ test("buildTongsHammerReleaseAssembly prefers an existing prepared release packa
     preparedReleasePackage,
   });
 
+  assert.equal(assembly.release_prep.release_profile_authority.profile, "audio_episode");
+  assert.equal(preparedReleasePackage.releaseProfileAuthority.profile, "audio_episode");
   assert.equal(assembly.prepared_release_package?.provenance.timelineRevision, "sig_release_pkg_01");
   assert.equal(assembly.prepared_release_comparison.preparedStatus, "partial");
   assert.deepEqual(assembly.prepared_release_comparison.staleReasons, []);

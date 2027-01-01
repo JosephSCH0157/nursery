@@ -228,7 +228,19 @@ test('exact-route validators and effective six-control implementation retain ori
         [2426,0,2426,1],
       ]) projected.splice(offset,removed,...source.slice(start,start+added));
       assert.ok(projected.join('\n') === reviewed, 'Storage changes outside the reviewed lifecycle and inventory edits');
-      expected = reviewed;
+      // Keep the preceding inventory comparison intact. Permit exactly the
+      // nine visual package / metadata hunks from the reviewed development tree.
+      const groups = normalized(execFileSync('git', ['show',
+        '8bc3bedfade6ee1668cedde83a500f6266dd34d5:' + path],
+        {maxBuffer: 8 * 1024 * 1024, env: {...process.env, GIT_OPTIONAL_LOCKS: '0'}}));
+      const next = reviewed.split('\n'), additions = groups.split('\n');
+      for (const [offset, removed, start, added] of [
+        [28198,0,28172,1], [27768,0,27741,1], [27652,1,27625,1],
+        [27651,0,27607,17], [26512,47,26514,1], [26504,1,26506,1],
+        [26495,1,26497,1], [1694,0,1695,1], [1600,0,1600,1],
+      ]) next.splice(offset,removed,...additions.slice(start,start+added));
+      assert.ok(next.join('\n') === groups, 'Unexpected Tongs edits outside visual package projection');
+      expected = groups;
     }
     assert.ok(normalized(readFileSync(path)) === expected, path);
   }

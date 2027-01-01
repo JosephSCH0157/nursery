@@ -308,11 +308,12 @@ export function buildHammerReleasePrepPackageFromSnapshot(
   snapshot: HammerPersistenceSnapshot | null | undefined,
   options?: {
     mediaBackboneRuntime?: HammerMediaBackboneRuntimeSummary | null | undefined;
-    releaseProfileAuthority: HammerReleaseProfileAuthority;
+    releaseProfileAuthority?: HammerReleaseProfileAuthority;
   },
 ): HammerReleasePrepPackage {
   return buildHammerReleasePrepPackage({
-    releaseProfileAuthority: options?.releaseProfileAuthority ?? HAMMER_VIDEO_RELEASE_PROFILE_AUTHORITY,
+    releaseProfileAuthority: options?.releaseProfileAuthority ?? (snapshot?.editor_session?.data?.media_ref?.kind === "recording_audio"
+      ? { profile: "audio_episode", audio_visual_intent: "none" } : HAMMER_VIDEO_RELEASE_PROFILE_AUTHORITY),
     workspaceId: snapshot?.state?.workspace_id ?? null,
     workpieceId: snapshot?.state?.workpiece_id ?? null,
     prepStatus: snapshot?.state?.prep_status ?? null,

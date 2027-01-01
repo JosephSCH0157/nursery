@@ -280,7 +280,14 @@ function buildSnapshot(args?: {
   const snapshot = buildSnapshot({
     transcript: rawOutputTranscript,
   });
-  const pkg = buildHammerReleasePrepPackageFromSnapshot(snapshot);
+  const audio = buildHammerReleasePrepPackageFromSnapshot(snapshot);
+  assert.equal(audio.release_profile_authority.profile, "audio_episode");
+  assert.equal(audio.readiness.subtitles.srt, "stale");
+  assert.equal(audio.readiness.fully_prepared, true);
+  assert.deepEqual(audio.readiness.blocking_statuses, []);
+  const pkg = buildHammerReleasePrepPackageFromSnapshot(snapshot, {
+    releaseProfileAuthority: {profile:"video_episode",audio_visual_intent:"none"},
+  });
 
   assert.equal(pkg.text_outputs?.output_selection.source_kind, "raw");
   assert.equal(pkg.readiness.subtitles.srt, "stale");
