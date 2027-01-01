@@ -19,7 +19,9 @@ export async function isolatedR2(run){
   const transport=async(url,init)=>{
    assert.equal(url,endpoint);
    counts.requests++;counts.sent+=init.body?.byteLength??0;
-   const res=await mf.dispatchFetch(url,{method:init.method,headers:{...init.headers,...(init.body?{'content-length':String(init.body.length)}:{})},body:init.body});
+   // SQL calls between parts may outlive an idle workerd loopback socket.
+   // A fresh local connection avoids replaying a failed provider command.
+   const res=await mf.dispatchFetch(url,{method:init.method,headers:{...init.headers,connection:"close",...(init.body?{'content-length':String(init.body.length)}:{})},body:init.body});
    if(res.status===206){
     const [,first,last]=res.headers.get('content-range').match(/^bytes (\d+)-(\d+)\//);
     counts.received+=Number(last)-Number(first)+1;

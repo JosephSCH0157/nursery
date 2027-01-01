@@ -11,6 +11,21 @@ export default [
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
+    files: ["src/server/media-r2.mjs"],
+    languageOptions: {
+      globals: {
+        crypto: "readonly",
+        TextEncoder: "readonly",
+        TextDecoder: "readonly",
+        Response: "readonly",
+        URL: "readonly",
+        FixedLengthStream: "readonly",
+        atob: "readonly",
+        btoa: "readonly",
+      },
+    },
+  },
+  {
     files: ["scripts/**/*.mjs", "tests/**/*.mjs"],
     languageOptions: {
       globals: {

@@ -270,7 +270,22 @@ test('exact-route validators and effective six-control implementation retain ori
         [9694,0,9696,1], [9667,0,9668,1], [2358,1,2359,1], [0,0,0,1],
       ]) priorTransport.splice(offset, removed, ...partial.slice(start, start + added));
       assert.ok(priorTransport.join('\n') === resumed, 'Unexpected Tongs edits outside Hammer resume');
-      expected = resumed;
+      // Forward projection for the reviewed private-media routes only.
+      // Rebuild from the prior pinned bytes before comparing the whole file.
+      const privateMedia = normalized(execFileSync('git', ['show',
+        'd6cf8750e38e70bd2fffa5352a0a3791032f7381:' + path],
+        {maxBuffer: 8 * 1024 * 1024, env: {...process.env, GIT_OPTIONAL_LOCKS: '0'}}));
+      const beforeMedia = resumed.split('\n'), mediaLines = privateMedia.split('\n');
+      for (const [offset, removed, start, added] of [
+        [41304,2,41343,2], [41283,0,41318,4], [27386,0,27416,5], [27381,1,27411,1],
+        [27376,0,27405,1], [27369,1,27398,1], [24643,1,24672,1], [24638,0,24666,1],
+        [18530,0,18557,1], [18412,1,18439,1], [18330,1,18348,10], [18195,1,18210,4],
+        [17216,1,17231,1], [16754,0,16768,1], [16746,0,16750,10], [16710,1,16714,1],
+        [13494,1,13498,1], [13478,1,13479,4], [13253,1,13254,1], [2359,1,2360,1],
+        [0,0,0,1],
+      ]) beforeMedia.splice(offset, removed, ...mediaLines.slice(start, start + added));
+      assert.ok(beforeMedia.join('\n') === privateMedia, 'Unexpected Tongs edits outside private media integration');
+      expected = privateMedia;
     }
     assert.ok(normalized(readFileSync(path)) === expected, path);
   }
