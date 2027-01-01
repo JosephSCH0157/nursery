@@ -193,6 +193,13 @@ export async function provisionBrowserFixtures(): Promise<BrowserFixtureManifest
   const orgId = personalOrg.data?.id ?? deterministicFixtureUuid(`${config.projectRef}:org`); const workspaceId = deterministicFixtureUuid(`${config.projectRef}:workspace`);
   const hearthId = deterministicFixtureUuid(`${config.projectRef}:hearth`); const readyIds = [deterministicFixtureUuid(`${config.projectRef}:ready:1`), deterministicFixtureUuid(`${config.projectRef}:ready:2`)] as [string, string];
   const hammerId = deterministicFixtureUuid(`${config.projectRef}:hammer`); const recordingId = deterministicFixtureUuid(`${config.projectRef}:hammer:recording`); const revisionId = deterministicFixtureUuid(`${config.projectRef}:hammer:revision`);
+  const previous = await tongs.from("canonical_recordings")
+    .select("workspace_id,workpiece_id,source_kind,source_authority_id,sealed_at").eq("id",recordingId).maybeSingle();
+  if (previous.error) throw new Error("Could not verify the disposable Hammer recording.");
+  if (previous.data && (previous.data.workspace_id !== workspaceId || previous.data.workpiece_id !== hammerId ||
+      !previous.data.sealed_at || previous.data.source_kind !== "hammer_import" || !previous.data.source_authority_id)) {
+    throw new Error("The existing Hammer fixture has incompatible provenance. Use a fresh isolated database.");
+  }
   const now = new Date().toISOString();
   await requireSuccess(tongs.from("orgs").upsert({ id: orgId, name: `[fixture] Forge Browser Release ${config.projectRef}`, personal_owner_user_id: userId, created_by: userId, updated_at: now }), "Org");
   await requireSuccess(tongs.from("org_members").upsert({ org_id: orgId, user_id: userId, org_role: "owner", created_by: userId }, { onConflict: "org_id,user_id" }), "Org membership");
@@ -350,33 +357,50 @@ export async function provisionBrowserFixtures(): Promise<BrowserFixtureManifest
       throw new Error(`Ready approval ${index + 1} did not persist the exact creator-readiness v4 authority.`);
     }
   }
-  const transcriptPath = `hammer/revisions/${revisionId}/transcript.v1.json`; const editorPath = `hammer/revisions/${revisionId}/editor-session.v1.json`; const timelinePath = `hammer/revisions/${revisionId}/visual-timeline.v2.json`; const placementsPath = `hammer/revisions/${revisionId}/visual-placements.v1.json`; const audioPath = `hammer/revisions/${revisionId}/audio-polish.v1.json`; const authorityPath = `hammer/revisions/${revisionId}/editorial-authority.v1.json`; const historyPath = `hammer/revisions/${revisionId}/history.v1.json`; const mediaPath = "recordings/browser-fixture.wav";
+  const transcriptPath = `hammer/revisions/${revisionId}/transcript.v1.json`; const editorPath = `hammer/revisions/${revisionId}/editor-session.v1.json`; const timelinePath = `hammer/revisions/${revisionId}/visual-timeline.v2.json`; const placementsPath = `hammer/revisions/${revisionId}/visual-placements.v1.json`; const audioPath = `hammer/revisions/${revisionId}/audio-polish.v1.json`; const authorityPath = `hammer/revisions/${revisionId}/editorial-authority.v1.json`; const historyPath = `hammer/revisions/${revisionId}/history.v1.json`;
+  // A sealed editor fixture needs the same committed source as an actual import.
   const wav = makeSilentWav();
-  hashes[`${hammerId}:${mediaPath}`] = await uploadWorkpieceFile(admin, config.bucket, hammerId, mediaPath, "audio/wav", wav);
-  const mediaSignature = hashes[`${hammerId}:${mediaPath}`];
+  const mediaSignature = sha256(wav);
+  const operation = deterministicFixtureUuid(config.projectRef + ":hammer:import");
+  const mediaPath = "recordings/imports/" + operation + "/" + mediaSignature + ".wav";
+  const imported = await publication.importHammerRecording(hammerId, {
+    workspace_id: workspaceId, operation_id: operation, original_filename: "browser-fixture.wav",
+    media_hash: mediaSignature, media_bytes: wav.byteLength, media_content_type: "audio/wav",
+    hammer_version: "browser-fixture-v1", provenance: { fixture_namespace: BROWSER_FIXTURE_NAMESPACE },
+    bytes_base64: wav.toString("base64"), user_access_token: authenticated.session.access_token,
+  });
+  const receipt = imported.import;
+  if (!receipt || typeof receipt !== "object" || Array.isArray(receipt) ||
+      typeof receipt.id !== "string" || !receipt.id || receipt.state !== "committed" ||
+      receipt.workspace_id !== workspaceId || receipt.workpiece_id !== hammerId ||
+      receipt.media_path !== mediaPath || receipt.storage_bucket !== config.bucket ||
+      receipt.storage_key !== "workpieces/" + hammerId + "/" + mediaPath ||
+      receipt.verified_media_bytes !== wav.byteLength || receipt.verified_media_hash !== mediaSignature) {
+    throw new Error("The disposable Hammer import did not produce a matching committed receipt.");
+  }
+  if (previous.data && previous.data.source_authority_id !== receipt.id) throw new Error("Disposable Hammer receipt changed.");
+  const mediaId = "hammer-import:" + receipt.id;
+  hashes[`${hammerId}:${mediaPath}`] = mediaSignature;
   const segments = Array.from({ length: 8 }, (_, index) => ({ segment_id: `fixture-segment-${index + 1}`, speaker: index % 2 ? "S2" : "S1", text: `Authenticated browser fixture segment ${index + 1}.`, start_sec: index * 3.5, end_sec: index * 3.5 + 3 }));
   hashes[`${hammerId}:${transcriptPath}`] = await uploadWorkpieceFile(admin, config.bucket, hammerId, transcriptPath, "application/json", canonicalJsonBytes({
     schema_version: 1,
     transcript_id: `fixture-transcript-${hammerId}`,
-    media_id: `fixture-media-${hammerId}`,
+    media_id: mediaId,
     media_signature: mediaSignature,
     prepared_at: now,
     structure: "speaker_turns",
-    source_media_ref: { media_id: `fixture-media-${hammerId}`, kind: "recording_audio", source_hint: "cloud", cloud_uri: mediaPath, byte_size: wav.byteLength, duration_ms: 30000, sha256: mediaSignature },
+    source_media_ref: { media_id: mediaId, kind: "recording_audio", source_hint: "cloud", cloud_uri: mediaPath, byte_size: wav.byteLength, duration_ms: 30000, sha256: mediaSignature },
     diarization: { label_scheme: "forge-neutral-speakers.v1", labels: ["S1", "S2"], raw_labels: ["S1", "S2"], version: "browser-fixture.v1", provider: "openai", provider_request_id: null, model: null },
     confidence_flags: [],
     segments,
   }));
-  hashes[`${hammerId}:${editorPath}`] = await uploadWorkpieceFile(admin, config.bucket, hammerId, editorPath, "application/json", jsonBytes({ schema_version: 1, session_id: `fixture-session-${hammerId}`, source_mode: "tongs", preview_mode: "edit-aware", transcript_source_id: `fixture-transcript-${hammerId}`, selected_segment_id: null, selected_overlay_row_id: null, media_ref: { media_id: `fixture-media-${hammerId}`, kind: "recording_audio", source_hint: "cloud", cloud_uri: mediaPath, duration_ms: 30000 }, workspace_mapping: null, media_source_label: "authenticated browser fixture", visual_preview: { white_balance: 0, color_amount: 0, background_blur: false }, last_opened_at: now }));
+  hashes[`${hammerId}:${editorPath}`] = await uploadWorkpieceFile(admin, config.bucket, hammerId, editorPath, "application/json", jsonBytes({ schema_version: 1, session_id: `fixture-session-${hammerId}`, source_mode: "tongs", preview_mode: "edit-aware", transcript_source_id: `fixture-transcript-${hammerId}`, selected_segment_id: null, selected_overlay_row_id: null, media_ref: { media_id: mediaId, kind: "recording_audio", source_hint: "cloud", cloud_uri: mediaPath, duration_ms: 30000 }, workspace_mapping: null, media_source_label: "authenticated browser fixture", visual_preview: { white_balance: 0, color_amount: 0, background_blur: false }, last_opened_at: now }));
   hashes[`${hammerId}:${timelinePath}`] = await uploadWorkpieceFile(admin, config.bucket, hammerId, timelinePath, "application/json", canonicalJsonBytes({ version: 2, revision: 1, updated_at: now, source_mode: "packaging", selected_clip_id: null, assets: [], lanes: [], clips: [], packaging: { version: 1, intro_asset_id: null, outro_asset_id: null, intro_source: null, outro_source: null } }));
   hashes[`${hammerId}:${placementsPath}`] = await uploadWorkpieceFile(admin, config.bucket, hammerId, placementsPath, "application/json", canonicalJsonBytes({ schema_version: 1, status: "not_started", source_refs: [], uncertainty_flags: [], placements: [] }));
   hashes[`${hammerId}:${audioPath}`] = await uploadWorkpieceFile(admin, config.bucket, hammerId, audioPath, "application/json", canonicalJsonBytes({ schema_version: 1, status: "not_started", prepared_passes: [], source_artifact_paths: [], settings_summary: {}, analysis: null, audio_edit: null, source_media_id: null, source_media_signature: null, processor_version: "forge-v1.2.0/audio-polish.v4", prepared_at: null, output_local_relpath: null, output_workpiece_path: null, output_mime_type: null, output_duration_ms: null, failure_code: null, failure_reason: null }));
   hashes[`${hammerId}:${authorityPath}`] = await uploadWorkpieceFile(admin, config.bucket, hammerId, authorityPath, "application/json", canonicalJsonBytes({ schema_version: 1, workspace_id: workspaceId, workpiece_id: hammerId, canonical_recording_id: recordingId, recording_revision_id: revisionId, authority: { schema_version: 1, workspace_id: workspaceId, workpiece_id: hammerId, graph_id: `fixture-authority-${hammerId}`, graph_version: 1, operation_order: [], operations: [], created_at: now, updated_at: now } }));
   hashes[`${hammerId}:${historyPath}`] = await uploadWorkpieceFile(admin, config.bucket, hammerId, historyPath, "application/json", jsonBytes({ version: 1, workpieceId: hammerId, sessionId: `fixture-session-${hammerId}`, baseRevisionId: `fixture-base-${revisionId}`, createdAt: now, updatedAt: now, headEntryId: null, entries: [], checkpoints: [], undoStack: [], redoStack: [], metadata: { fixture_namespace: BROWSER_FIXTURE_NAMESPACE } }));
-  const existingRecording = await tongs.from("canonical_recordings").select("sealed_at").eq("id", recordingId).maybeSingle();
-  if (existingRecording.error) throw new Error(`Canonical recording lookup failed: ${existingRecording.error.message}`);
-  const sealedAt = existingRecording.data?.sealed_at ?? now;
-  await requireSuccess(tongs.from("canonical_recordings").upsert({ id: recordingId, workspace_id: workspaceId, workpiece_id: hammerId, media_id: `fixture-media-${hammerId}`, media_path: mediaPath, media_signature: mediaSignature, media_content_type: "audio/wav", media_bytes: wav.byteLength, media_duration_ms: 30000, source_kind: "hammer_import", status: "sealed", sealed_at: sealedAt, baseline_transcript_path: transcriptPath, created_by: userId, updated_by: userId }), "Canonical recording");
+  if (!previous.data) await requireSuccess(tongs.from("canonical_recordings").insert({ id: recordingId, workspace_id: workspaceId, workpiece_id: hammerId, media_id: mediaId, media_path: mediaPath, media_signature: mediaSignature, media_content_type: "audio/wav", media_bytes: wav.byteLength, media_duration_ms: 30000, source_kind: "hammer_import", source_authority_id: receipt.id, status: "sealed", sealed_at: now, baseline_transcript_path: transcriptPath, created_by: userId, updated_by: userId }), "Canonical recording");
   await requireSuccess(tongs.from("recording_revisions").upsert({ id: revisionId, workspace_id: workspaceId, workpiece_id: hammerId, canonical_recording_id: recordingId, status: "active", label: "Authenticated browser fixture", editor_session_path: editorPath, revision_transcript_path: transcriptPath, audio_polish_path: audioPath, visual_timeline_path: timelinePath, visual_placements_path: placementsPath, history_path: historyPath, editorial_authority_path: authorityPath, editorial_authority_fingerprint: hashes[`${hammerId}:${authorityPath}`], editorial_authority_revision: 1, created_by: userId, updated_by: userId }), "Hammer revision");
   await requireSuccess(tongs.from("episodes").update({ canonical_recording_id: recordingId, active_revision_id: revisionId, updated_at: now }).eq("id", hammerId), "Hammer pointers");
   const { session } = authenticated;
@@ -437,9 +461,21 @@ export async function verifyBrowserFixtureRecords(client: SupabaseClient, manife
   const revision = await userTongs.from("recording_revisions").select("id,workspace_id,workpiece_id,status,canonical_recording_id,revision_transcript_path,editor_session_path,audio_polish_path,visual_timeline_path,visual_placements_path,history_path,editorial_authority_path").eq("id", manifest.hammer_revision_id).maybeSingle();
   const rev = revision.data;
   if (revision.error || !rev || rev.id !== manifest.hammer_revision_id || rev.workspace_id !== manifest.workspace_id || rev.workpiece_id !== manifest.hammer_workpiece_id || rev.canonical_recording_id !== manifest.hammer_recording_id || rev.status !== "active") throw new Error("Hammer fixture revision identity/status is missing or stale.");
-  const canonical = await userTongs.from("canonical_recordings").select("id,workspace_id,workpiece_id,media_id,media_path,media_signature,media_bytes,media_duration_ms,status,sealed_at,baseline_transcript_path").eq("id", manifest.hammer_recording_id).eq("workpiece_id", manifest.hammer_workpiece_id).maybeSingle();
+  const canonical = await userTongs.from("canonical_recordings").select("id,workspace_id,workpiece_id,media_id,media_path,media_signature,media_bytes,media_duration_ms,status,sealed_at,baseline_transcript_path,source_kind,source_authority_id").eq("id", manifest.hammer_recording_id).eq("workpiece_id", manifest.hammer_workpiece_id).maybeSingle();
   const recording = canonical.data;
   if (canonical.error || !recording || recording.id !== manifest.hammer_recording_id || recording.workspace_id !== manifest.workspace_id || recording.workpiece_id !== manifest.hammer_workpiece_id || recording.status !== "sealed" || !recording.sealed_at || recording.media_duration_ms < 25000) throw new Error("Hammer canonical recording is missing or malformed through normal RLS.");
+  if (recording.source_kind !== "hammer_import" || !recording.source_authority_id ||
+      recording.media_id !== "hammer-import:" + recording.source_authority_id) {
+    throw new Error("Hammer fixture import identity is missing or stale.");
+  }
+  const source = await userTongs.from("current_workpiece_recorded_takes")
+    .select("workspace_id,workpiece_id,media_hash,media_bytes,media_path,source_kind,source_authority_id")
+    .eq("workspace_id", manifest.workspace_id).eq("workpiece_id", manifest.hammer_workpiece_id)
+    .eq("source_kind", "hammer_import").eq("source_authority_id", recording.source_authority_id).maybeSingle();
+  if (source.error || !source.data || source.data.media_hash !== recording.media_signature ||
+      source.data.media_bytes !== recording.media_bytes || source.data.media_path !== recording.media_path) {
+    throw new Error("Hammer fixture import evidence is unavailable or mismatched through authenticated access.");
+  }
   const paths = [rev.revision_transcript_path, rev.editor_session_path, rev.audio_polish_path, rev.visual_timeline_path, rev.visual_placements_path, rev.history_path, rev.editorial_authority_path, recording.media_path];
   if (paths.some((value) => !readString(value)) || new Set(paths).size !== paths.length) throw new Error("Required Hammer artifact path is missing or duplicated.");
   if (recording.baseline_transcript_path !== rev.revision_transcript_path) throw new Error("Fixture baseline transcript is not the active revision transcript.");
