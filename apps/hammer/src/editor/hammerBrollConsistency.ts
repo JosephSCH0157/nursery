@@ -71,9 +71,19 @@ export function evaluateHammerBrollConsistency(args: {
   const operations = args.graph?.operations ?? [];
   const operationsById = new Map(operations.map((operation) => [operation.operation_id, operation]));
   const assetsById = new Map((args.visualTimeline?.assets ?? []).map((asset) => [asset.asset_id, asset]));
-  const governedClips = (args.visualTimeline?.clips ?? []).filter((clip) => (
-    isGovernedBrollClip(clip, clip.asset_id ? assetsById.get(clip.asset_id) ?? null : null)
-  ));
+  const governedClips = (args.visualTimeline?.clips ?? []).filter((clip) => {
+    const asset = clip.asset_id ? assetsById.get(clip.asset_id) ?? null : null;
+    const role = clip.system_type;
+    // The package selection owns the intro/outro. A second use of that same
+    // file on the program timeline still needs its own insert_broll operation.
+    if ((role === "intro" || role === "outro") && clip.system_managed && !clip.authority_operation_id
+      && clip.source_mode === "packaging" && clip.entry_id === `packaging:${role}` && clip.visual_mode === `packaging_${role}`
+      && clip.asset_id && args.visualTimeline?.packaging?.[`${role}_asset_id`] === clip.asset_id
+      && clip.system_asset_id === clip.asset_id && clip.canonical_asset_id === clip.asset_id
+      && asset?.canonical_asset_id === clip.asset_id && asset.authority_state === "canonical_proven"
+      && clip.canonical_asset_state === "canonical_proven") return false;
+    return isGovernedBrollClip(clip, asset);
+  });
   const clipsByOperationId = new Map<string, HammerVisualClip[]>();
   const findings: HammerBrollConsistencyFinding[] = [];
 

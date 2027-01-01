@@ -456,6 +456,16 @@ export function buildHammerRenderAssembly(args: {
     .filter((operation) => operation.lifecycle === "active")
     .sort((left, right) => left.sequence - right.sequence)
     .map((operation) => {
+      // These legacy graph instructions have no deterministic mapping to
+      // current source ranges or saved visual clips. Do not silently drop them.
+      if (operation.instruction.type === "cut_range" || operation.instruction.type === "overlay_graphic") {
+        return {
+          operation_id: operation.operation_id, instruction_id: operation.instruction.instruction_id,
+          type: operation.instruction.type, lifecycle: operation.lifecycle,
+          preview_posture: "unavailable", export_posture: "unavailable", handoff_posture: "unavailable",
+          capability: "unavailable", reason_codes: ["operation_not_implemented"],
+        } satisfies HammerRenderAssemblyOperationResolution;
+      }
       const baseline = baseOperationPosture({
         instruction: operation.instruction,
         capabilities: args.runtimeCapabilities,

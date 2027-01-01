@@ -36,6 +36,36 @@ The permanent fixture `forge-ffmpeg/packaging.test.json` binds two compiled fram
 
 These gaps prevent a claim of complete production editing or external beta readiness.
 
+## Control review for Founder acceptance
+
+| Control | What the current evidence supports | Limitation and consequence |
+| --- | --- | --- |
+| Take selection, undo, redo, cold reopen | Disposable browser playback verified byte identity, cloud fallback and rejection of changed local files. A component rehearsal used the real visual editing hook, history controller and save adapter. | Repeat on two historical and one new disposable production with independent sessions and persisted revision pointers. |
+| Structural and transcript tools | Program ranges follow ripple deletes. Mute preserves time. Split, merge and trim can change transcript boundaries. | Do not infer a media cut solely from changed transcript bounds. Verify transcript delete, trim, split, merge, filler, gap, retake and cleanup presets against the intended audio samples and video frames. An active legacy `cut_range` lacks a verified source mapping. Both renders stop for review. |
+| Still, logo, reference and B-roll | Placement, asset and motion data survive through saved clips. Duplicate, mismatched, orphaned and stale B-roll operations remain checked. A matching canonical package clip uses its separate intro/outro selection. | Check anchors, grid and segment snap, replacement, reversion, logo removal and historical overrides on populated copies. A legacy graph-only `overlay_graphic` has no verified spatial projection and stops video. Independent program WAV remains available. Ordinary saved images continue to render. |
+| Spatial composition | Decoded overlap, layer order and alpha checks. Geometry is carried into the frame plan. | Compare contain, cover, mask, subject clearance, resize, manual stacking and each fade, flip and shutter variant at transition boundaries. The worker rejects a ninth simultaneous overlay decoder. This is a processing limit to measure, never permission to discard a clip. |
+| Treatments | Normal video, authenticated blur and a synthetic brightness comparison. | Compare neutral, Clean Daylight, Warm Studio, Cool Evening, High Contrast, Soft Documentary, exposure, white balance, color and the full matte parameter range. Solid and image replacement and wash remain open. Eye Contact Assist is labeled Preview. Cursor, seek, playback rate, zoom, matte diagnostics and comparison views are monitoring controls. |
+| Sound | Protected WAV registration and a decoded mute. The program segment test checks gain, linked duck and ripple placement. | Validate voice cleanup, compression, EQ, de-esser, gate, reverb, tube, threshold, bypass, mix, loudness and master presets individually with reference signals and exact receipts. Resolve fade and seam envelopes and standalone packaging before promising final audio parity. |
+| Captions and delivery | Video requires SRT. Profile and handoff tests cover missing, failed and stale evidence. | Check SRT and VTT cue timing after cuts and bookends, speaker, punctuation, line length and speed changes. Shorts and other derivatives need their own comparison. Validate four destination packages through the full application before external use. |
+
+### Additional disposable observations at 63e5390a
+
+- An isolated Chromium component rehearsal used mocked registration and a synthetic MP4. Browser metadata returned 7.200 s. The verified duration was 7.168 s. Full, explicit trim, undo, redo and restore returned 7.168 / 6 / 7.168 / 6 / 7.168 s after serialization. The 6 s states retained an explicit 6000 ms out point.
+- Hearth editor approval, viewer reopening, rejected stale change and subsequent separation passed with mocked RPCs and overlapping image and B-roll cues. The browser tests exercised Quench program WAV, MP4, episode notes, missing video reference, standalone edited WAV and a corrupted download. The fixture intercepted every request. No provider, hosted registration, publication or upload was exercised.
+- The final group database rerun at 08:00:37 UTC on this revision reproduced the exact catalog and delta below. The following readiness corrections do not change the SQL.
+- Two local runs used the existing Linux image, a read-only source mount, no network, two CPU cores and a 2 GiB memory ceiling. Synthetic 30-asset jobs included 28 generated 1536 × 1024 images in batches of four, an intro and an outro, plus a two-second presenter. All 305 H.264 frames and AAC audio decoded. Video lasted 10.166667 s and audio 10.166000 s. No inference about hosted capacity or a complete episode follows from this short test.
+
+| Resolution | Render elapsed, two runs | Input bytes including plan | MP4 bytes | Highest observed container peak |
+| --- | ---: | ---: | ---: | ---: |
+| 1280 × 720 | 5.58 / 5.67 s | 9,957,575 | 7,061,096 | 223,391,744 bytes |
+| 1920 × 1080 | 9.63 / 9.28 s | 20,175,682 | 14,386,361 | 349,941,760 bytes |
+
+The peak is the cumulative container high-water mark. Elapsed time excludes fixture creation and verification. Second-run SHA-256 values follow.
+
+- Program WAV `d1f8f17029cf2c34e6b204277d55aeb9f990e3e001559f470d56e2c3a8ade9a3`
+- 720p MP4 `f27bfd8b8d25b4fccaa22654fe68f8e6c3d3988d4c3b8edb55ee6bc8aab16a61`
+- 1080p MP4 `52088f44874aaf21b4ee272e30316cd9abb1974345762d197c507c7fc6b0990c`
+
 ## Visual group migration candidate
 
 `20270101064809_hearth_visual_group_decisions.sql` • SHA-256 `60abb48a1ff4011b46c1090ffa15735461e9b178be2f2cfcd1faf0c4f5866af8`. Only the pair decision and its access contracts are new. The provider can recommend companions. The creator decides in Hearth. Hammer checks timing against registered assets. Ordering and spending remain separately governed. Saved timelines take precedence. The transcript worker defers projection to an authenticated editor. Failed refreshes must preserve the old artifact.
@@ -61,6 +91,16 @@ Independent read-only reviews covered timeline persistence and freshness, audio 
 **A DB migration and access-control review are required for audited missing-only metadata repair.** The canonical authority in `20260827190000_tongs_canonical_asset_authority_s4_1.sql` lines 294–297 checks image dimensions and timed media duration. An absent hint cannot establish dimensions. Generic asset updates do not atomically bind a trusted decode, original missing fields, current bytes, authorization and an immutable correction record.
 
 Proposed separate change, pending owner decision. A service-only Tongs operation should revalidate actor admission and editor role, workspace, workpiece, asset ID, kind, path, bucket, object key, hash and byte count. Lock and compare the original values. Accept measured positive dimensions or duration from a trusted inspection of those exact bytes. Fill only missing values, reject contradictions, record idempotent before/after evidence and make no Storage write. Handle absent and JSON null durations explicitly. Deny direct client writes. Tongs would invoke it after trusted inspection and Hammer would reread canonical authority before offering a binding. Test wrong tenant, stale bytes, replay, partial fields and concurrent repairs. No SQL or hosted write for this operation is included.
+
+## Florida Oranges recovery scope for Founder review
+
+**Deferred. Do not execute.** The following is a preparation checklist. A signable repair order requires a verified disposable replay and an exact, privately held list of proposed changes. The original remains closed.
+
+1. On an authorized disposable copy, verify 29 UUID-related candidates and the path-only opening against the registration, workspace and episode, object key, size, content hash and decode. Account for both relative keys. Require one authoritative match per placement. Preserve all 30 objects. A filename is insufficient.
+2. If separately approved, obtain missing-only measurement receipts for the 19 PNGs. Confirm each measured width and height against the prior observation of 1536 × 1024. Keep the ten stills previously classified as B-roll and the intro video separate from registration corrections. Preserve creative roles, transforms and layer order.
+3. Compare the original 6.000 s opening with 7.168 s and establish intent from prior edits. At 00:12.850 the saved footage span exceeds the source by 5.418 s. At 07:26.774 the difference is 0.058 s. Confirm frame coverage and Joe's decision separately for each. A hold or loop requires verified implementation before it is offered. Present the two uncertain cues with their own identities and context. No substitutions, regenerated media or silent changes.
+4. Check the original baseline again immediately before any separately authorized change. Preserve the 475 integrity fix, head 11, authority revision 3, all 36 saves and the 32 undo steps. A metadata-only change must not create a save. An approved editorial repair must use a new guarded successor with sufficient retained history and no forced indices. Verify unrelated balances, occupancy, objects and history independently.
+5. Stop on identity, hash, revision, permission or capacity mismatch. Reconcile any ambiguous result by reading it back before considering another action. Capture current recovery evidence before writing. A database backup excludes Storage bodies. No restoration or compensating action is authorized.
 
 ## Founder rehearsal boundaries
 

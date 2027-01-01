@@ -3,6 +3,7 @@ import { createEmptyVisualTimelineState } from "../src/visuals/model/hammerVisua
 import { buildHammerVisualTimelineSaveRequest, loadHammerVisualTimelineStateFromSnapshot } from "../src/visuals/persistence/hammerVisualTimelinePersistence";
 import { migrateLegacyPlacementRecordToAsset, migrateLegacyPlacementRecordToClip } from "../src/visuals/model/hammerVisualMigrations";
 import { resolvePackagingTransport } from "../src/editor/hammerPackagingTransport";
+import { evaluateHammerBrollConsistency } from "../src/editor/hammerBrollConsistency";
 import { createServer } from "node:http";
 import { requestHammerVideoMaster } from "../../nursery/server/tongs/hammer-video-transport";
 
@@ -15,7 +16,7 @@ import { kernelSigma } from "../src/features/visual-effects/effects/backgroundBl
 import { buildHammerBaseMediaProjection } from "../src/composition/hammerBaseMediaComposition";
 import { projectLegacyHammerCompositionV2 } from "../src/composition/hammerLegacyCompositionProjection";
 import { compileHammerRenderPlan } from "../src/composition/hammerRenderPlanV1";
-import { projectBackgroundTracks } from "../src/editor/hammerBackgroundProjection";
+import { presenterRanges, projectBackgroundTracks } from "../src/editor/hammerBackgroundProjection";
 import { backgroundRenderBody, buildBackgroundTimeline } from "../../nursery/server/tongs/hammer-background-timeline";
 import type { HammerEditorialAuthorityGraph } from "../../../packages/contracts/hammer/editorial-authority.contract";
 
@@ -97,6 +98,12 @@ test("visual plan survives JSON reopening without promoting a legacy playback re
     recordingRevisionId:"revision", canonicalRecordingId:"recording", mediaId:"camera", mediaPath:"camera.webm",
     mediaSha256:"a".repeat(64), mimeType:"video/webm", durationMs:10000, transcriptId:null, createdAt:"2026-01-01T00:00:00Z" });
   const graph = { operations: [] } as unknown as HammerEditorialAuthorityGraph;
+  const legacy = (type:string, lifecycle="active") => ({operations:[{instruction:{type},lifecycle}]}) as unknown as HammerEditorialAuthorityGraph;
+  assert.throws(()=>presenterRanges(10,legacy("cut_range")),/range cut/);
+  await assert.rejects(projectBackgroundTracks(base,legacy("cut_range"),null),/range cut/);
+  await assert.rejects(projectBackgroundTracks(base,legacy("overlay_graphic"),null),/legacy graphic/);
+  assert.deepEqual(presenterRanges(10,legacy("overlay_graphic")),[{start:0,end:10}]);
+  for (const type of ["cut_range","overlay_graphic"]) await projectBackgroundTracks(base,legacy(type,"superseded"),null);
   const id = "e2510035-058f-47a3-ade9-bb928f86a423";
   const path = "assets/still.png";
   const asset = { asset_id:"still", asset_ref:id, path, kind:"image", canonical_asset_id:id as string | undefined };
@@ -188,6 +195,16 @@ test("visual plan survives JSON reopening without promoting a legacy playback re
     const restored = loadHammerVisualTimelineStateFromSnapshot(JSON.parse(JSON.stringify({
       ...buildHammerVisualTimelineSaveRequest({timeline}), visual_placements:{data:null}, editor_session:{data:null},
     })));
+    const consistency = () => evaluateHammerBrollConsistency({graph, visualTimeline:restored}).findings;
+    assert.deepEqual(consistency(), []);
+    const first = restored.clips[0]!;
+    restored.clips.push({...first, clip_id:"second-use", system_type:undefined, visual_mode:"broll"});
+    assert.deepEqual(consistency().map(f=>f.clipId),["second-use"]);
+    restored.clips.pop();
+    const selection = restored.packaging.intro_asset_id;
+    restored.packaging.intro_asset_id = outroId;
+    assert.equal(consistency()[0]?.code,"timeline_clip_without_operation");
+    restored.packaging.intro_asset_id = selection;
     const timing = resolvePackagingTransport({introDurationSec:restored.clips[0]!.end_sec, compositionDurationSec:2,
       outroDurationSec:1, playheadSec:expected.duration/1000});
     assert.equal(timing.phase,"composition");

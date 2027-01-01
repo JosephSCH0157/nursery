@@ -9,6 +9,8 @@ import { requireReadyHammerCanonicalAssetAuthority } from "../lib/hammerCanonica
 import { visualPlaybackId } from "../lib/hammerVisualPlayback";
 
 export function presenterRanges(duration: number, graph: HammerEditorialAuthorityGraph) {
+  if (graph.operations.some(o => o.lifecycle === "active" && o.instruction.type === "cut_range"))
+    throw Error("Review the legacy range cut before exporting. Its source mapping cannot be verified.");
   let ranges = [{ start: 0, end: duration }];
   for (const operation of [...graph.operations].sort((a,b) => a.sequence-b.sequence)) {
     const cut = operation.instruction;
@@ -28,6 +30,8 @@ export function presenterRanges(duration: number, graph: HammerEditorialAuthorit
 // Existing compositions always retain their own tracks, media and history.
 export async function projectBackgroundTracks(base: HammerLegacyCompositionProjectionInput,
   graph: HammerEditorialAuthorityGraph, visual: HammerVisualTimelineState | null) {
+  if (graph.operations.some(o => o.lifecycle === "active" && o.instruction.type === "overlay_graphic"))
+    throw Error("Review the legacy graphic instruction before rendering. Its placement cannot be verified.");
   const missing = missingPackageRoles(visual);
   if (missing.length) throw Error(`Review the selected ${missing.join(" and ")} before rendering.`);
   const target = { workspaceId: base.workspace_id, workpieceId: base.workpiece_id };

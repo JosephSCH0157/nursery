@@ -20,6 +20,16 @@ function buildGraphWithInstructions(instructions: Array<Record<string, unknown>>
 }
 
 async function testReadyState() {
+  for (const type of ["overlay_graphic", "cut_range"] as const) {
+    const legacy = buildGraphWithInstructions([{type, instruction_id:"old",segment_id:"seg_01", start_sec:1, end_sec:2,
+      asset_ref:"assets/old.png",created_at:"2026-03-24T13:00:00Z"}]);
+    const renderAssembly = buildHammerRenderAssembly({canonicalGraph:legacy, runtimeCapabilities:{
+      preview_supported_operation_types:[type], export_supported_operation_types:[type], handoff_supported_operation_types:[type],
+    }});
+    assert.equal(renderAssembly.operations[0]?.export_posture, "unavailable");
+    assert.equal(evaluateHammerReadinessGate({renderAssembly, canonicalGraph:legacy, visualTimeline:null,
+      boundAttentionQueue:[], unresolvedBrollSuggestionOperationIds:[]}).status,"blocked");
+  }
   const graph = buildGraphWithInstructions([]);
   const assembly = buildHammerRenderAssembly({
     canonicalGraph: graph,
