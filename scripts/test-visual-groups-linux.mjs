@@ -1,5 +1,7 @@
 // Targeted B1 + shared tail. No external endpoints or credential inputs.
 import {deriveNativeInactiveRouteInsert,NATIVE_INACTIVE_ROUTE_SOURCE} from './lib/h444-er1-native-inactive-route-fixture.mjs';
+import {testStoredRepair} from './lib/hammer-delivery-media.mjs';
+import {surfaces as expectedSurfaces} from './lib/hammer-delivery-gate.mjs';
 import assert from 'node:assert/strict';
 import {execFile,execFileSync} from 'node:child_process';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -188,6 +190,7 @@ lanes: for(const lane of ['permissive','restrictive']){
     assert.equal(inspectHammer('surface'),'475');
     assert.equal(inspectHammer('predecessor'),'1');
     const result=inspectHammerDelivery('surface');
+    assert.equal(result,expectedSurfaces[stage-475]);
     console.log('DELIVERY',stage,result);
     return result;
   };
@@ -205,7 +208,6 @@ lanes: for(const lane of ['permissive','restrictive']){
   surfaces.push(observe(476));
   assert.equal(protectedData(476),before476);
   assert.equal(sql("select count(*) from tongs.visual_group_decisions"),"0");
-  const before477=protectedData(477);
   assert.equal(inspectHammer('protected'),snapshot);
   assert.equal(surface(),pre);
   assert.equal(sql(query),henrySurface);
@@ -227,32 +229,6 @@ lanes: for(const lane of ['permissive','restrictive']){
   assert.ok(changes.length && changes.every(r=>r.identity.includes('visual_group')));
   if(agreed)assert.deepEqual(agreed,after.entries);
   agreed=after.entries;
-  js(DATABASE_INSTALL_FILES,{config,files:[repair]});
-  js(DATABASE_NORMAL_CLI,{password});
-  assert.deepEqual(versions(),[...files,repair].map(f=>f.name.slice(0,14)));
-  const repaired=capture(sql);
-  surfaces.push(observe(477));
-  assert.equal(protectedData(477),before477);
-  assert.equal(sql("select count(*) from tongs.asset_metadata_repairs"),"0");
-  assert.equal(inspectHammer('protected'),snapshot);
-  assert.equal(surface(),pre);
-  assert.equal(sql(query),henrySurface);
-  const known=new Map(after.entries.map(r=>[r.category+'|'+r.identity,r.sha256]));
-  const added=repaired.entries.filter(r=>{
-    const key=r.category+'|'+r.identity;
-    if(!known.has(key))return true;
-    if(key==='dependency_set|public+tongs') assert.equal(r.sha256,'6d01e56dd70cbba2511f665885d8d4d8e5e140fdd6a18656f4ce318e527a3686');
-    else assert.equal(known.get(key),r.sha256,key);
-    known.delete(key);return false;
-  });
-  assert.equal(known.size,0);
-  const repairDelta=databaseSha(JSON.stringify(added));
-  assert.equal(repaired.objectCount,17491);
-  assert.equal(repaired.contractSha256,'d8e2465d223e1b571ba2aa0f412b8d73280b32a426d2f720379c07ddfff202cb');
-  assert.equal(repairDelta,'b1becc90cde10dc32205f8963972df71f66068272c2551778272f7a00d459d1d');
-  assert.ok(added.length && added.every(r=>r.identity.includes('asset_metadata')));
-  if(agreedInstalled)assert.deepEqual(agreedInstalled,repaired.entries);
-  agreedInstalled=repaired.entries;
   const seed=buildSyntheticNativeIdentitySeed(randomUUID());
   const {actor,otherActor,workspace}=seed.ids;
   const episode=randomUUID(),approval=randomUUID(),map=randomUUID();
@@ -321,8 +297,38 @@ lanes: for(const lane of ['permissive','restrictive']){
     assert.equal(access(actor,request),group);
     assert.ok(JSON.parse(access(otherActor,'select '+ctx)).decisions.some(d=>d.id===group&&d.state==='approved'));
   }
+  const decisionState=access(actor,'select '+ctx);
+  const before477=protectedData(477),populated=inspectHammer('protected');
+  js(DATABASE_INSTALL_FILES,{config,files:[repair]});
+  js(DATABASE_NORMAL_CLI,{password});
+  assert.deepEqual(versions(),[...files,repair].map(f=>f.name.slice(0,14)));
+  const repaired=capture(sql);
+  surfaces.push(observe(477));
+  assert.equal(protectedData(477),before477);
+  assert.equal(sql("select count(*) from tongs.asset_metadata_repairs"),"0");
+  assert.equal(inspectHammer('protected'),populated);
+  assert.equal(surface(),pre);
+  assert.equal(sql(query),henrySurface);
+  const known=new Map(after.entries.map(r=>[r.category+'|'+r.identity,r.sha256]));
+  const added=repaired.entries.filter(r=>{
+    const key=r.category+'|'+r.identity;
+    if(!known.has(key))return true;
+    if(key==='dependency_set|public+tongs') assert.equal(r.sha256,'6d01e56dd70cbba2511f665885d8d4d8e5e140fdd6a18656f4ce318e527a3686');
+    else assert.equal(known.get(key),r.sha256,key);
+    known.delete(key);return false;
+  });
+  assert.equal(known.size,0);
+  const repairDelta=databaseSha(JSON.stringify(added));
+  assert.equal(repaired.objectCount,17491);
+  assert.equal(repaired.contractSha256,'d8e2465d223e1b571ba2aa0f412b8d73280b32a426d2f720379c07ddfff202cb');
+  assert.equal(repairDelta,'b1becc90cde10dc32205f8963972df71f66068272c2551778272f7a00d459d1d');
+  assert.ok(added.length && added.every(r=>r.identity.includes('asset_metadata')));
+  if(agreedInstalled)assert.deepEqual(agreedInstalled,repaired.entries);
+  agreedInstalled=repaired.entries;
+  assert.deepEqual(JSON.parse(access(actor,'select '+ctx)),JSON.parse(decisionState));
   await testRepairs({sql,pg,access,actor,otherActor,workspace,episode});
-  proof.lanes.push({lane,surfaces,crossFamily:true,protectedUnchanged:true,repair:repair.sha256,repairDelta,successor:repaired.contractSha256,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
+  await testStoredRepair({sql,js,token:settings.SERVICE_KEY,actor,otherActor,workspace,episode});
+  proof.lanes.push({lane,surfaces,storedRepair:true,preservedDecisions:true,crossFamily:true,protectedUnchanged:true,repair:repair.sha256,repairDelta,successor:repaired.contractSha256,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
  }catch(e){
   console.error((e.stderr?.toString()||e.stack||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
   process.exitCode=1;break lanes;
