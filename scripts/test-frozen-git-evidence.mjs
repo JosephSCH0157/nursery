@@ -187,6 +187,7 @@ try {
     "supabase/migrations/20261230112521_anvil_customer_accounting.sql",
     "supabase/migrations/20261231091702_henry_operating_authority.sql",
     "supabase/migrations/20261231164803_henry_governed_model_configuration.sql",
+    "supabase/migrations/20270101041326_hammer_editorial_pointer_integrity.sql",
   ];
   assert.equal(published.successorFileCount, expectedSuccessorPaths.length);
   assert.deepEqual(
