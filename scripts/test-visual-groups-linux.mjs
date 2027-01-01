@@ -20,6 +20,7 @@ const predecessor='79b309d0d1a2cd43b1532ce17597c0544c3d777f';
 const candidateSha=git('rev-parse','HEAD');
 function requireReviewedTree(){
  const paths=['scripts/test-visual-groups-linux.mjs','supabase/migrations','scripts/lib'];
+ if(process.argv[2]==='--long-form')paths.push('scripts/hammer-long-form-fixture.mjs','packages/tongs/src/server/hammer-resume.ts','docs/database/proposals/20270101200200_hammer_long_form_authority.sql');
  assert.equal(git('status','--porcelain','--',...paths),'','Commit certification inputs before running');
  assert.equal(candidateSha,git('rev-parse','HEAD'));
 }
@@ -333,6 +334,23 @@ lanes: for(const lane of ['permissive','restrictive']){
   assert.equal(usage().used_bytes,0);
   await testStoredRepair({sql,js,token:settings.SERVICE_KEY,actor,otherActor,workspace,episode});
   assert.ok(usage().used_bytes>0);
+  if(process.argv[2]==='--long-form'){
+    const pending='docs/database/proposals/20270101200200_hammer_long_form_authority.sql';
+    const raw=readFileSync(pending);
+    assert.equal(databaseSha(raw),databaseSha(run('git',['show','HEAD:'+pending])));
+    const migration={name:pending.split('/').at(-1),base64:raw.toString('base64'),sha256:databaseSha(raw)};
+    const baseline=protectedData(477);
+    js(DATABASE_INSTALL_FILES,{config,files:[migration]});
+    js(DATABASE_NORMAL_CLI,{password});
+    assert.equal(versions().at(-1),migration.name.slice(0,14));
+    assert.equal(protectedData(477),baseline);
+    assert.equal(surface(),pre);
+    assert.equal(sql(query),henrySurface);
+    assert.equal(observe(477),expectedSurfaces[2]);
+    const {verifyLongForm}=await import('./hammer-long-form-fixture.mjs');
+    await verifyLongForm({sql,js,token:settings.SERVICE_KEY,actor,otherActor,workspace,episode,access,usage});
+    console.log('LONG_FORM',lane,migration.sha256,capture(sql).contractSha256);
+  }
   proof.lanes.push({lane,surfaces,masters:true,storedRepair:true,preservedDecisions:true,crossFamily:true,protectedUnchanged:true,repair:repair.sha256,repairDelta,successor:repaired.contractSha256,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
  }catch(e){
   console.error((e.stderr?.toString()||e.stack||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
