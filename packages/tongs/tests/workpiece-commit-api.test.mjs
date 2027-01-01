@@ -3840,7 +3840,7 @@ function createReadyQueueSupabase({
                     matchesFilters(candidate, filters)
                   ));
                   if (index < 0) {
-                    return { data: null, error: { message: "No rows" } };
+                    return { data: null, error: { code: "PGRST116", message: "No rows" } };
                   }
                   episodes[index] = {
                     ...episodes[index],
@@ -3852,24 +3852,25 @@ function createReadyQueueSupabase({
                     error: null,
                   };
                 };
-                const buildSelectChain = () => ({
-                  async single() {
-                    return applyEpisodePatch();
-                  },
-                });
-                const buildEqChain = () => ({
-                  eq(nextField, nextValue) {
-                    filters[nextField] = nextValue;
-                    return Object.assign(Promise.resolve(applyEpisodePatch()), {
-                      select: buildSelectChain,
-                    });
-                  },
-                  select: buildSelectChain,
-                });
+                // A conditional update runs once, after every predicate has been applied.
                 return {
                   eq(field, value) {
                     filters[field] = value;
-                    return buildEqChain();
+                    return this;
+                  },
+                  is(field, value) {
+                    assert.equal(value, null);
+                    filters[field] = value;
+                    return this;
+                  },
+                  select() { return this; },
+                  async single() { return applyEpisodePatch(); },
+                  async maybeSingle() {
+                    const result = applyEpisodePatch();
+                    return result.data ? result : { data: null, error: null };
+                  },
+                  then(resolve, reject) {
+                    return Promise.resolve(applyEpisodePatch()).then(resolve, reject);
                   },
                 };
               },
@@ -8301,11 +8302,23 @@ test("TongsCommitService.deleteWorkpiece requires archived episode state", async
   );
 });
 
-test("TongsCommitService.restoreWorkpiece clears active ready eligibility without deleting planner history", async () => {
+test("TongsCommitService.restoreWorkpiece clears readiness but preserves scripts and planner history", async () => {
   const workspaceId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const editorId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const workpieceId = "11111111-1111-4111-8111-111111111111";
   const events = [];
+  const scriptFiles = [
+    ["script/script.md", "script/publications/saved-operation/script.md"],
+    ["scripts/script.source.md", "scripts/script.source.md"],
+    ["scripts/script.anvil.txt", "scripts/script.anvil.txt"],
+    ["script/script.published.md", "script/script.published.md"],
+  ].map(([path, key]) => ({
+    workpiece_id: workpieceId, path,
+    updated_at: "2026-03-10T10:30:00.000Z", created_at: "2026-03-10T10:00:00.000Z",
+    file_type: "script_markdown", content_type: "text/markdown; charset=utf-8",
+    bytes: Buffer.byteLength(path), hash_algo: "sha256", hash_value: registryJsonSha256(path),
+    storage_bucket: "forge-workpieces", storage_key: `workpieces/${workpieceId}/${key}`,
+  }));
 
   const { state, ...supabase } = createReadyQueueSupabase({
     workspaceId,
@@ -8321,21 +8334,7 @@ test("TongsCommitService.restoreWorkpiece clears active ready eligibility withou
         archive_reason: "pause work",
       },
     ],
-    files: [
-      {
-        workpiece_id: workpieceId,
-        path: "script/script.md",
-        updated_at: "2026-03-10T10:30:00.000Z",
-        created_at: "2026-03-10T10:00:00.000Z",
-        file_type: "script_markdown",
-        content_type: "text/markdown; charset=utf-8",
-        bytes: 123,
-        hash_algo: "sha256",
-        hash_value: "abc",
-        storage_bucket: "forge-workpieces",
-        storage_key: `workpieces/${workpieceId}/script/script.md`,
-      },
-    ],
+    files: scriptFiles,
     readyMeta: [
       {
         workspace_id: workspaceId,
@@ -8357,19 +8356,8 @@ test("TongsCommitService.restoreWorkpiece clears active ready eligibility withou
     storage_profile: null,
   });
   service.assertWorkspaceRoleFromAccessToken = async () => ({ userId: editorId, role: "editor" });
-  service.getCradleOrThrow = async () => ({
-    id: workpieceId,
-    workspace_id: workspaceId,
-    label: "Restorable Ready Episode",
-    status: "draft",
-    manifest_path: "manifest.json",
-    metadata: {},
-    created_by: null,
-    created_at: "2026-03-01T10:00:00.000Z",
-    updated_at: "2026-03-10T10:00:00.000Z",
-  });
-  service.loadManifestOrDefault = async () => createManifestFixture(workpieceId, workspaceId);
-  service.upsertWorkpieceFile = async () => {};
+  supabase.storage.from = () => assert.fail("Restoring readiness must never touch Storage");
+  service.publishManifest = async () => assert.fail("Restoring readiness must not rewrite the manifest");
 
   const beforeRestore = await service.listWorkspaceReadyScripts(workspaceId, {
     userAccessToken: "editor_token",
@@ -8383,7 +8371,7 @@ test("TongsCommitService.restoreWorkpiece clears active ready eligibility withou
   });
 
   assert.equal(restored.archived_at, null);
-  assert.equal(state.fileRows.some((row) => row.workpiece_id === workpieceId && row.path === "script/script.md"), false);
+  assert.deepEqual(state.fileRows, scriptFiles, "Restore must preserve every script, registry hash and key");
   assert.equal(state.readyMetaRows.some((row) => row.workpiece_id === workpieceId), false);
 
   const afterRestore = await service.listWorkspaceReadyScripts(workspaceId, {
@@ -8394,6 +8382,59 @@ test("TongsCommitService.restoreWorkpiece clears active ready eligibility withou
   assert.equal(events.at(-1)?.event_name, "hearth.workpiece.restored.v1");
   assert.deepEqual(events.at(-1)?.payload?.cleared_ready_paths, ["script/script.md"]);
   assert.equal(events.at(-1)?.payload?.ready_revalidation_required, true);
+});
+
+test("A stale restore cannot change an active or deleted episode or clear its readiness", async () => {
+  const workspace_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const id = "11111111-1111-4111-8111-111111111111";
+  const at = "2026-03-10T10:00:00.000Z";
+  for (const state of [
+    { archived_at: null, lifecycle_state: "active" },
+    { archived_at: at, deleted_at: at },
+    { archived_at: at, archive_reason: "deleted:delete_keep_performance" },
+  ]) {
+    const episodes = [{ id, workspace_id, created_at: at, updated_at: at, ...state }];
+    const original = structuredClone(episodes);
+    const events = [];
+    const db = createReadyQueueSupabase({ episodes, events });
+    const service = new TongsCommitService(db, "forge-workpieces", null);
+    service.getWorkspaceOrThrow = async () => ({ id: workspace_id });
+    service.assertWorkspaceRoleFromAccessToken = async (ws, role, token) => {
+      assert.deepEqual([ws, role, token], [workspace_id, "editor", "fixture"]);
+      return { userId: "editor", role };
+    };
+    service.clearReadyEligibilityOnRestore = async () => assert.fail("Readiness must be preserved");
+    await assert.rejects(
+      service.restoreWorkpiece(id, { workspace_id }, { userAccessToken: "fixture" }),
+      { status: 409, code: "restore_target_changed" },
+    );
+    assert.deepEqual(episodes, original);
+    assert.deepEqual(events, []);
+  }
+});
+
+test("Restore refuses an episode changed between the eligibility read and the lifecycle update", async () => {
+  const workspace_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const id = "11111111-1111-4111-8111-111111111111";
+  const at = "2026-03-10T10:00:00.000Z";
+  const later = "2026-03-11T10:00:00.000Z";
+  for (const change of [{ archived_at: null }, { updated_at: later }, { deleted_at: later }]) {
+    const episodes = [{ id, workspace_id, created_at: at, updated_at: at, archived_at: at }];
+    const events = [];
+    const db = createReadyQueueSupabase({ episodes, events });
+    const service = new TongsCommitService(db, "forge-workpieces", null);
+    service.getWorkspaceOrThrow = async () => ({ id: workspace_id });
+    service.assertWorkspaceRoleFromAccessToken = async () => ({ userId: "editor", role: "editor" });
+    const otherWriter = { ...episodes[0], ...change };
+    service.clearReadyEligibilityOnRestore = async () => {
+      episodes[0] = { ...otherWriter };
+      return { clearedPaths: [], clearedReadyMetaCount: 0, warnings: [] };
+    };
+    await assert.rejects(service.restoreWorkpiece(id, { workspace_id }, { userAccessToken: "fixture" }),
+      { status: 409, code: "restore_target_changed" });
+    assert.deepEqual(episodes, [otherWriter]);
+    assert.deepEqual(events, []);
+  }
 });
 
 test("TongsCommitService.getWorkpieceImageMap returns normalized semantic entries plus current asset summary", async () => {
@@ -10866,6 +10907,130 @@ test("Deletion checks reusable aliases beyond the first 500 assets before making
   assert.equal(db.state.deleteCalls.length,0);
 });
 
+test("Archive, restore and deletion each require current edit permission", async () => {
+  const workspace_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const id = "11111111-1111-4111-8111-111111111111";
+  const episodes = [{ id, workspace_id, archived_at: "2026-12-01T00:00:00Z" }];
+  const service = new TongsCommitService(createReadyQueueSupabase({ episodes }), "forge-workpieces", null);
+  service.getWorkspaceOrThrow = async () => ({ id: workspace_id });
+  service.resolveUserIdFromAccessToken = async token => token;
+  service.resolveWorkspaceRoleForUser = async (ws, user) => {
+    assert.equal(ws, workspace_id);
+    return user === "viewer" ? "viewer" : null;
+  };
+  service.clearReadyEligibilityOnRestore = async () => assert.fail("Unauthorized restore");
+  for (const userAccessToken of ["viewer", "revoked"]) {
+    const options = { userAccessToken };
+    const error = { status: 403, code: userAccessToken === "viewer" ? "insufficient_role" : "workspace_access_denied" };
+    await assert.rejects(service.archiveWorkpiece(id, { workspace_id }, options), error);
+    await assert.rejects(service.restoreWorkpiece(id, { workspace_id }, options), error);
+    await assert.rejects(service.deleteWorkpiece(id, { workspace_id, deletion_mode: "full_delete" }, options), error);
+  }
+});
+
+test("Archive and delete reject a stale target with a deletion timestamp even without a reason", async () => {
+  const workspace_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const id = "11111111-1111-4111-8111-111111111111";
+  const at = "2026-12-01T00:00:00Z";
+  const episodes = [{ id, workspace_id, archived_at: at, deleted_at: at, archive_reason: null }];
+  const before = structuredClone(episodes);
+  const service = new TongsCommitService(createReadyQueueSupabase({ episodes }), "forge-workpieces", null);
+  service.getWorkspaceOrThrow = async () => ({ id: workspace_id });
+  service.assertWorkspaceRoleFromAccessToken = async () => ({ userId: "owner", role: "owner" });
+  const options = { userAccessToken: "fixture" };
+  const error = { status: 409, code: "already_deleted" };
+  await assert.rejects(service.archiveWorkpiece(id, { workspace_id }, options), error);
+  await assert.rejects(service.deleteWorkpiece(id, { workspace_id, deletion_mode: "full_delete" }, options), error);
+  assert.deepEqual(episodes, before);
+});
+
+test("Deletion requires a script publication role before performance retention or asset promotion", async () => {
+  const workspace_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const id = "11111111-1111-4111-8111-111111111111";
+  const service = new TongsCommitService({}, "forge-workpieces", null);
+  service.getWorkspaceOrThrow = async () => ({ id: workspace_id });
+  service.assertWorkpieceInWorkspace = async () => ({ archived_at: "2026-12-01T00:00:00Z" });
+  service.assertWorkspaceRoleFromAccessToken = async () => ({ userId: "admin", role: "admin" });
+  service.captureWorkpiecePerformanceRetention = async () => assert.fail("Retention must not start");
+  for (const deletion_mode of ["full_delete", "delete_keep_performance", "delete_keep_reusable_media"]) {
+    await assert.rejects(
+      service.deleteWorkpiece(id, { workspace_id, deletion_mode }, { userAccessToken: "fixture" }),
+      { status: 403, code: "publication_role_required" },
+    );
+  }
+});
+
+test("Deletion preserves files that another episode references in the registry or asset catalog", async () => {
+  const workspace_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const id = "11111111-1111-4111-8111-111111111111";
+  const other = "22222222-2222-4222-8222-222222222222";
+  const at = "2026-12-01T00:00:00Z";
+  const files = Array.from({ length: 501 }, (_, index) => ({
+    workpiece_id: id, path: "recordings/" + index, storage_bucket: "forge-workpieces",
+    storage_key: "workpieces/" + id + "/recordings/" + index, bytes: index + 1,
+  }));
+  const alias = { ...files[500], workpiece_id: other, path: "assets/kept", workspace_id, status: "ready" };
+  for (const aliasIn of ["assets", "workpiece_files"]) {
+    const db = createReadyQueueSupabase({
+      episodes: [{ workspace_id, id, archived_at: at, updated_at: at }, { workspace_id, id: other }],
+      files: aliasIn === "assets" ? files : [...files, alias],
+      assets: aliasIn === "assets" ? [alias] : [],
+    });
+    // No publication closure RPC is available. A known alias must block it first.
+    const before = structuredClone(db.state);
+    const service = new TongsCommitService(db, "forge-workpieces", null);
+    service.getWorkspaceOrThrow = async () => ({ id: workspace_id });
+    service.assertWorkspaceRoleFromAccessToken = async () => ({ userId: "editor", role: "editor" });
+    service.captureWorkpiecePerformanceRetention = async () => assert.fail("Retention must not start");
+    for (const deletion_mode of ["full_delete", "delete_keep_performance", "delete_keep_reusable_media"]) {
+      await assert.rejects(
+        service.deleteWorkpiece(id, { workspace_id, deletion_mode }, { userAccessToken: "fixture" }),
+        { status: 409, code: "retention_overlap" },
+      );
+      assert.deepEqual(db.state, before);
+    }
+  }
+});
+
+test("Script cleanup keys cannot remove retained assets or files shared with another episode", async () => {
+  const workspace_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const id = "11111111-1111-4111-8111-111111111111";
+  const other = "22222222-2222-4222-8222-222222222222";
+  const storage_key = "workpieces/" + id + "/script/publications/previous/script.md";
+  const at = "2026-12-01T00:00:00Z";
+  for (const workpiece_id of [id, other]) {
+    const db = createReadyQueueSupabase({
+      episodes: [{ workspace_id, id, archived_at: at, updated_at: at }, { workspace_id, id: other }],
+      assets: [{
+        id: "asset", workspace_id, workpiece_id, path: "assets/reusable", storage_key,
+        storage_bucket: "forge-workpieces", metadata_json: { is_reusable: true },
+      }],
+    });
+    const schema = db.schema;
+    let closures = 0;
+    db.schema = name => ({
+      ...schema(name),
+      async rpc(operation, input) {
+        assert.equal(operation, "close_episode_script_publications");
+        assert.deepEqual(input, { p_actor: "editor", p_workspace: workspace_id, p_workpiece: id });
+        closures++;
+        return { data: [storage_key], error: null };
+      },
+    });
+    db.storage.from = () => assert.fail("A shared object must not be removed");
+    const service = new TongsCommitService(db, "forge-workpieces", null);
+    service.getWorkspaceOrThrow = async () => ({ id: workspace_id });
+    service.assertWorkspaceRoleFromAccessToken = async () => ({ userId: "editor", role: "editor" });
+    await assert.rejects(
+      service.deleteWorkpiece(id, { workspace_id, deletion_mode: "delete_keep_reusable_media" },
+        { userAccessToken: "fixture" }),
+      { status: 409, code: "retention_overlap" },
+    );
+    assert.equal(closures, 1);
+    assert.equal(db.state.deleteCalls.length, 0);
+  }
+});
+
 test("Workspace inventory spans pages, separates discarded decisions, and rechecks membership", async () => {
   const workspaceId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const at = "2026-03-10T10:00:00.000Z";
@@ -10899,6 +11064,132 @@ test("Workspace inventory spans pages, separates discarded decisions, and rechec
   assert.equal((await list()).find(r=>r.id===id).recording_decision_status,"discarded");
   service.assertWorkspaceRoleFromAccessToken=async()=>{if(++checks===6)throw Error("membership revoked");};
   await assert.rejects(list,/membership revoked/);
+});
+
+function storageInventoryFixture(count = 1) {
+  const workspaceId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const at = "2026-03-10T10:00:00.000Z";
+  const episodes = Array.from({ length: count }, (_, index) => ({
+    id: "11111111-1111-4111-8111-" + String(index).padStart(12, "0"),
+    workspace_id: workspaceId, label: "Episode " + index, updated_at: at, created_at: at,
+  }));
+  const file = (index, path, bytes, key) => ({
+    workpiece_id: episodes[index].id, path, bytes, storage_bucket: "forge-workpieces",
+    storage_key: key ?? "workpieces/" + episodes[index].id + "/" + path,
+  });
+  const asset = (index, path, bytes, key) => ({
+    ...file(index, path, bytes, key), workspace_id: workspaceId,
+    id: path, status: "ready", metadata_json: { is_reusable: true },
+  });
+  const read = async (files, assets = []) => {
+    const db = createReadyQueueSupabase({ episodes, files, assets });
+    const service = new TongsCommitService(db, "forge-workpieces", null);
+    service.getWorkspaceOrThrow = async () => ({ id: workspaceId });
+    service.assertWorkspaceRoleFromAccessToken = async (ws, role, token) => {
+      assert.deepEqual([ws, role, token], [workspaceId, "viewer", "fixture"]);
+      return { userId: "reader", role };
+    };
+    const rows = await service.listWorkspaceEpisodes(workspaceId, {
+      userAccessToken: "fixture", includeArchived: true,
+    });
+    return episodes.map(({ id }) => rows.find(row => row.id === id).inventory);
+  };
+  return { file, asset, read };
+}
+
+test("Episode storage accounts for category bytes without exposing paths or counting placeholders and aliases", async () => {
+  const { file, asset, read } = storageInventoryFixture();
+  const files = [
+    file(0, "script/script.md", 11),
+    file(0, "recordings/take.webm", 13),
+    file(0, "hammer/session/editor-state.v1.json", 17),
+    file(0, "renders/finished.mp4", 19),
+    file(0, "exports/episode.mp3", 23),
+    file(0, "metadata/titles.json", 29),
+    file(0, "recordings/.emptyFolderPlaceholder", 0),
+    file(0, "recordings/.keep", 0),
+    file(0, "recordings/.gitkeep", 0),
+  ];
+  const [inventory] = await read(files, [
+    asset(0, "assets/cover.png", 31),
+    asset(0, "assets/take-alias.webm", 13, files[1].storage_key),
+    { ...asset(0, "assets/in-progress.png", 37), status: "pending" },
+    { ...asset(0, "assets/foreign.png", 41), workspace_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" },
+  ]);
+  assert.deepEqual(inventory.categoryBytes, {
+    scripts: 11, recordings: 13, editing: 17, renders: 19, exports: 23, other: 29, assets: 31,
+  });
+  assert.equal(inventory.bytes, 143);
+  assert.equal(inventory.reusableBytes, 44);
+  for (const category of Object.keys(inventory.categoryBytes)) assert.equal(inventory[category], 1, category);
+  assert.doesNotMatch(JSON.stringify(inventory), /workpieces|titles\.json|editor-state|emptyFolderPlaceholder|storage_key/);
+});
+
+test("Episode storage keeps partial byte evidence separate from unavailable totals", async () => {
+  const { file, read } = storageInventoryFixture(3);
+  const [partial, conflicting, zero] = await read([
+    file(0, "recordings/a.wav", 123),
+    file(0, "recordings/b.wav", null),
+    file(0, "scripts/intro.md", 8),
+    file(1, "assets/original", 17),
+    file(1, "assets/alias", 22, file(1, "assets/original").storage_key),
+  ]);
+  assert.equal(partial.bytes, null);
+  assert.equal(partial.categoryBytes.recordings, 123);
+  assert.equal(partial.categoryBytes.scripts, 8);
+  assert.equal(conflicting.bytes, null);
+  assert.equal(zero.bytes, 0);
+});
+
+test("Ready Hammer masters are rendered media even when the registry labels them as assets", async () => {
+  const { asset, read } = storageInventoryFixture();
+  const [inventory] = await read([], [
+    { ...asset(0, "assets/audio.wav", 43), asset_kind: "hammer_audio_master" },
+    { ...asset(0, "assets/video.mp4", 59), asset_kind: "hammer_video_master" },
+  ]);
+  assert.equal(inventory.renders, 2);
+  assert.equal(inventory.categoryBytes.renders, 102);
+  assert.equal(inventory.assets, 0);
+  assert.equal(inventory.bytes, 102);
+});
+
+test("Contradictory sizes for a shared object prevent claiming exact episode or workspace totals", async () => {
+  const { file, asset, read } = storageInventoryFixture(2);
+  const take = file(0, "recordings/episode.webm", 123);
+  const [first, second] = await read([take], [asset(1, "assets/alias", 124, take.storage_key)]);
+  assert.equal(first.bytes, null);
+  assert.equal(second.bytes, null);
+  assert.equal(first.shared.length, 1);
+  assert.equal(first.shared[0].group, second.shared[0].group);
+});
+
+test("Shared objects get one opaque group per identity across episode and file pages", async () => {
+  const { file, asset, read } = storageInventoryFixture(76);
+  const files = Array.from({ length: 500 }, (_, i) => file(0, "recordings/" + i, 3));
+  const key = files[0].storage_key;
+  files.push(
+    file(0, "recordings/alias", 3, key),
+    { ...file(1, "recordings/different-bucket", 3, key), storage_bucket: "distinct" },
+    file(2, "recordings/second-group", 3),
+    file(3, "recordings/second-alias", 3, file(2, "recordings/second-group").storage_key),
+    file(75, "recordings/shared", 3, key),
+  );
+  const assets = [asset(75, "assets/alias", 3, key)];
+  const rows = await read(files, assets);
+  assert.deepEqual(await read(files, assets), rows, "Unchanged input yields stable alias groups");
+  assert.equal(rows[0].bytes, 1500);
+  assert.equal(rows[0].recordings, 500);
+  assert.equal(rows[75].bytes, 3);
+  assert.equal(rows[0].shared.length, 1);
+  const [{ group }] = rows[0].shared;
+  assert.ok(Number.isSafeInteger(group));
+  assert.deepEqual(rows[0].shared, [{ group, bytes: 3 }]);
+  assert.deepEqual(rows[75].shared, rows[0].shared);
+  assert.deepEqual(rows[2].shared, rows[3].shared);
+  assert.notEqual(rows[2].shared[0].group, group, "Equal byte counts do not merge distinct objects");
+  assert.equal(rows[1].bytes, 3);
+  assert.equal(rows[1].shared?.length ?? 0, 0);
+  assert.doesNotMatch(JSON.stringify(rows), /forge-workpieces|recordings\/alias|distinct/);
 });
 
 test("A missing newest take cannot replace a selected edit or hide a registered older choice", async () => {

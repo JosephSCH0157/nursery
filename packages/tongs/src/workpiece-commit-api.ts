@@ -2424,7 +2424,11 @@ export type WorkspaceSparkSummary = {
   linked_workpiece_id: string | null;
 };
 
+type InventoryKind = "scripts"|"recordings"|"renders"|"exports"|"assets"|"editing"|"other";
 type EpisodeInventory = {
+  editing:number;
+  categoryBytes:Record<InventoryKind,number>;
+  shared:{group:number;bytes:number}[];
   scripts:number; recordings:number; renders:number; exports:number; assets:number; other:number;
   bytes:number|null; reusableBytes:number;
 };
@@ -9977,119 +9981,9 @@ export class TongsCommitService {
     clearedReadyMetaCount: number;
     warnings: string[];
   }> {
+    // Restoring an episode invalidates readiness, never the underlying script,
+    // revision, manifest or Storage object. Current readiness joins this metadata.
     const warnings: string[] = [];
-    const { data: readyFileRows, error: readyFileRowsError } =
-      await this.supabase
-        .schema("tongs")
-        .from("workpiece_files")
-        .select("*")
-        .eq("workpiece_id", cradle.id)
-        .in("path", READY_SCRIPT_PATH_CANDIDATES as unknown as string[]);
-
-    if (readyFileRowsError) {
-      throw new HttpError(
-        502,
-        "db_read_failed",
-        "Failed to read ready script rows during restore",
-        {
-          reason: readyFileRowsError.message,
-        },
-      );
-    }
-
-    const readyFiles = (readyFileRows ?? []).filter((row) =>
-      READY_SCRIPT_PATH_SET.has(row.path),
-    );
-    const clearedPaths = Array.from(new Set(readyFiles.map((row) => row.path)));
-    const nowIso = new Date().toISOString();
-
-    if (clearedPaths.length > 0) {
-      const manifest = await this.loadManifestOrDefault(cradle);
-      manifest.updated_at = nowIso;
-      for (const path of clearedPaths) {
-        delete manifest.files[path];
-      }
-      const clearedPathSet = new Set(clearedPaths);
-      for (const pointerKey of Object.keys(
-        manifest.pointers,
-      ) as ManifestPointerKey[]) {
-        if (clearedPathSet.has(manifest.pointers[pointerKey] ?? "")) {
-          manifest.pointers[pointerKey] = null;
-        }
-      }
-
-      const finalized = await this.publishManifest(
-        manifest,
-        DEFAULT_WRITTEN_BY,
-        nowIso,
-      );
-      await this.upsertWorkpieceFile([
-        {
-          workpiece_id: cradle.id,
-          path: MANIFEST_PATH,
-          file_type: "manifest",
-          content_type: "application/json",
-          bytes: finalized.finalBytes,
-          hash_algo: SHA256_ALGO,
-          hash_value: finalized.finalHash,
-          storage_bucket: this.bucket,
-          storage_key: buildStorageKey(cradle.id, MANIFEST_PATH),
-          written_by_tool: DEFAULT_WRITTEN_BY.tool,
-          written_by_tool_version: DEFAULT_WRITTEN_BY.tool_version,
-          written_by_lane: DEFAULT_WRITTEN_BY.lane,
-        },
-      ]);
-
-      const { error: deleteReadyFilesError } = await this.supabase
-        .schema("tongs")
-        .from("workpiece_files")
-        .delete()
-        .eq("workpiece_id", cradle.id)
-        .in("path", clearedPaths);
-
-      if (deleteReadyFilesError) {
-        throw new HttpError(
-          502,
-          "db_write_failed",
-          "Failed to clear ready script files during restore",
-          {
-            reason: deleteReadyFilesError.message,
-          },
-        );
-      }
-
-      const storageKeysByBucket = new Map<string, string[]>();
-      for (const row of readyFiles) {
-        const storageBucket = row.storage_bucket?.trim() || this.bucket;
-        const storageKey =
-          row.storage_key?.trim() || buildStorageKey(cradle.id, row.path);
-        const existingKeys = storageKeysByBucket.get(storageBucket);
-        if (existingKeys) {
-          if (!existingKeys.includes(storageKey)) existingKeys.push(storageKey);
-        } else {
-          storageKeysByBucket.set(storageBucket, [storageKey]);
-        }
-      }
-
-      for (const [
-        storageBucket,
-        storageKeys,
-      ] of storageKeysByBucket.entries()) {
-        const { error: storageDeleteError } = await this.supabase.storage
-          .from(storageBucket)
-          .remove(storageKeys);
-        if (storageDeleteError) {
-          logStorageError(
-            "delete",
-            storageBucket,
-            storageKeys.join(","),
-            storageDeleteError,
-          );
-          warnings.push("storage_delete_failed");
-        }
-      }
-    }
-
     const { data: deletedReadyMetaRows, error: deleteReadyMetaError } =
       await this.supabase
         .schema("tongs")
@@ -10111,7 +10005,7 @@ export class TongsCommitService {
     }
 
     return {
-      clearedPaths,
+      clearedPaths: [...new Set((deletedReadyMetaRows ?? []).map(row=>row.script_path))],
       clearedReadyMetaCount: (deletedReadyMetaRows ?? []).length,
       warnings,
     };
@@ -25229,6 +25123,8 @@ export class TongsCommitService {
     await this.getWorkspaceOrThrow(workspaceId);
 
     const all: WorkspaceEpisodeSummary[] = [];
+    // Keep storage keys private. Only aliases get response-local numbers, never paths.
+    const references = new Map<string, {inventory:EpisodeInventory;bytes:number}[]>();
     const seen = new Set<string>();
     // Keep PostgREST IN lists below the URL limit, including large libraries.
     for (let offset = 0; ; offset += 75) {
@@ -25249,7 +25145,7 @@ export class TongsCommitService {
           .select("workpiece_id,event_name,created_at,id,completion:payload->>completion_id")
           .in("workpiece_id", ids).in("event_name", ["take_completed", "take_kept", "take_discarded"])
           .order("created_at").order("id").range(from,to)),
-        options?.includeArchived ? this.episodeInventory(workspaceId,ids) : null,
+        options?.includeArchived ? this.episodeInventory(workspaceId,ids,references) : null,
       ]);
       const latest = new Map<string,WorkspaceEpisodeSummary["recording_decision_status"]>();
       const pending = new Map<string,Set<string>>();
@@ -25273,41 +25169,63 @@ export class TongsCommitService {
       if (rows.length < 75) break;
     }
     await this.assertWorkspaceRoleFromAccessToken(workspaceId,"viewer",options?.userAccessToken);
+    let group=0;
+    for (const owners of references.values()) {
+      if (owners.length<2) continue;
+      const consistent=owners.every(x=>x.bytes===owners[0].bytes);
+      group++;
+      for(const owner of owners) {
+        if (!consistent) owner.inventory.bytes=null;
+        owner.inventory.shared.push({group,bytes:owner.bytes});
+      }
+    }
     return all.sort((a,b)=>b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id));
   }
 
-  private async episodeInventory(workspaceId: string, ids:string[]) {
+  private async episodeInventory(workspaceId: string, ids:string[], references: Map<string,{inventory:EpisodeInventory;bytes:number}[]>) {
     const [files, assets] = await Promise.all([
       readInventoryPages((from,to)=>this.supabase.schema("tongs").from("workpiece_files")
         .select("workpiece_id,path,bytes,storage_bucket,storage_key")
         .in("workpiece_id",ids).order("workpiece_id").order("path").range(from,to)),
       readInventoryPages((from,to)=>this.supabase.schema("tongs").from("assets")
-        .select("workpiece_id,path,bytes,storage_bucket,storage_key,metadata_json")
+        .select("workpiece_id,path,bytes,storage_bucket,storage_key,metadata_json,asset_kind")
         .eq("workspace_id",workspaceId).eq("status","ready").in("workpiece_id",ids).order("id").range(from,to)),
     ]);
     const result = new Map<string,EpisodeInventory>();
     for (const id of ids) {
       const objects = new Map<string,number>();
       const reusable = new Set<string>();
-      const counts = { scripts:0, recordings:0, renders:0, exports:0, assets:0, other:0 };
+      const counts = { scripts:0, recordings:0, renders:0, exports:0, assets:0, editing:0, other:0 };
+      const categoryBytes = {...counts};
       let complete = true;
       for(const row of [...files,...assets]) {
         if(row.workpiece_id!==id) continue;
+        if (/(^|\/)(?:\.emptyFolderPlaceholder|\.keep|\.gitkeep)$/i.test(row.path)) continue;
         const key = JSON.stringify([row.storage_bucket,row.storage_key]);
         if ("metadata_json" in row && this.isReusableAssetRow(row)) reusable.add(key);
         if (!row.storage_key || !row.storage_bucket || !Number.isSafeInteger(row.bytes) || row.bytes<0
           || (objects.has(key) && objects.get(key)!==row.bytes)) {complete=false;continue;}
         if(objects.has(key)) continue;
         objects.set(key,row.bytes);
-        if (row.path.split("/").includes(".emptyFolderPlaceholder")) continue;
-        const kind = "metadata_json" in row ? "assets" : /^scripts?\//i.test(row.path) ? "scripts"
-          : /^recordings?\//i.test(row.path) ? "recordings" : /(^|\/)renders?\//i.test(row.path) ? "renders"
-          : /(^|\/)exports?\//i.test(row.path) ? "exports" : "other";
+        const kind:InventoryKind = ("asset_kind" in row && /^hammer_(audio|video)_master$/.test(String(row.asset_kind)))
+          || /(^|\/)renders?\//i.test(row.path) ? "renders"
+          : /(^|\/)exports?\//i.test(row.path) ? "exports"
+          : /^scripts?\//i.test(row.path) ? "scripts"
+          : /^recordings?\//i.test(row.path) ? "recordings"
+          : /^(assets|images)\//i.test(row.path) || "metadata_json" in row ? "assets"
+          : /^hammer\//i.test(row.path) ? "editing" : "other";
         counts[kind]++;
+        categoryBytes[kind]+=row.bytes;
       }
       const total = [...objects.values()].reduce((n,b)=>n+b,0);
       const retained = [...reusable].reduce((n,k)=>n+(objects.get(k)??0),0);
-      result.set(id,{...counts, bytes:complete && Number.isSafeInteger(total)?total:null, reusableBytes:retained});
+      const inventory:EpisodeInventory={...counts,categoryBytes,shared:[],bytes:complete && Number.isSafeInteger(total)?total:null,reusableBytes:retained};
+      for(const [key,bytes] of objects) {
+        const owners=references.get(key)??[];
+        owners.push({inventory,bytes});
+        references.set(key,owners);
+      }
+      result.set(id,inventory);
     }
     return result;
   }
@@ -25802,7 +25720,7 @@ export class TongsCommitService {
       "editor",
       options?.userAccessToken,
     );
-    if ((cradle.archive_reason ?? "").startsWith("deleted:")) {
+    if (cradle.deleted_at || (cradle.archive_reason ?? "").startsWith("deleted:")) {
       throw new HttpError(
         409,
         "already_deleted",
@@ -25824,6 +25742,8 @@ export class TongsCommitService {
     const warnings: string[] = [];
     const nowIso = new Date().toISOString();
 
+    // Match close_episode_script_publications before retention side effects.
+    if (auth.role === "admin") throw new HttpError(403,"publication_role_required","Permanent deletion requires an owner or editor.");
     // Check aliases across every registered page before retaining or deleting any object.
     const [workpieceFileRows, assetRows] = await Promise.all([
       readInventoryPages((from, to) => this.supabase.schema("tongs")
@@ -25849,6 +25769,60 @@ export class TongsCommitService {
       && (kept.storage_key?.trim() || buildStorageKey(workpieceId,kept.path))===(removed.storage_key?.trim() || buildStorageKey(workpieceId,removed.path))))) {
       throw new HttpError(409,"retention_overlap","A reusable file is shared with this episode. Contact support before clearing it.");
     }
+    const fileRows = workpieceFileRows ?? [];
+    const fileStorageRows = fileRows.map((row) => ({
+      bucket: row.storage_bucket?.trim() || this.bucket,
+      key: row.storage_key?.trim() || buildStorageKey(workpieceId, row.path),
+      bytes: row.bytes,
+    }));
+    const assetStorageRows = assetsToDelete.map((row) => ({
+      bucket: row.storage_bucket?.trim() || this.bucket,
+      key: row.storage_key?.trim() || buildStorageKey(workpieceId, row.path),
+      bytes: row.bytes,
+    }));
+    // A shared object cannot be removed just because one referencing episode is archived.
+    // Check aliases across all pages, including previously published script keys.
+    const removal=new Map<string, Map<string,number>>();
+    for(const {bucket,key,bytes} of [...fileStorageRows,...assetStorageRows]){
+      const keys=removal.get(bucket)??new Map<string,number>();
+      keys.set(key,Math.max(keys.get(key)??0,Number.isSafeInteger(bytes)?bytes:0));
+      removal.set(bucket,keys);
+    }
+    const checkAliases=async(bucket:string,keys:string[])=>{
+      for(let offset=0;offset<keys.length;offset+=25){
+        const batch=keys.slice(offset,offset+25);
+        for(const table of ["workpiece_files","assets"] as const){
+          const aliases=await readInventoryPages((from,to)=>this.supabase.schema("tongs").from(table)
+            .select("workpiece_id,storage_key").eq("storage_bucket",bucket).in("storage_key",batch)
+            .order("workpiece_id").order(table==="assets"?"id":"path").range(from,to));
+          if(aliases.some(row=>row.workpiece_id!==workpieceId)){
+            throw new HttpError(409,"retention_overlap","Another item still uses this file. No shared files were removed.");
+          }
+        }
+      }
+    };
+    let bytesRemovedEstimate=0;
+    for(const [bucket,objects] of removal){
+      await checkAliases(bucket,[...objects.keys()]);
+      for(const bytes of objects.values()) bytesRemovedEstimate+=bytes;
+    }
+    const publicationRpc = this.supabase.schema("tongs") as unknown as UntypedTongsSchemaClient;
+    const closure = await publicationRpc.rpc("close_episode_script_publications", {
+      p_actor: auth.userId, p_workspace: input.workspace_id, p_workpiece: workpieceId,
+    });
+    if (closure.error || !Array.isArray(closure.data)) throw new HttpError(502, "script_cleanup_unavailable", "Script publications could not be closed safely.");
+    const scriptKeys:string[]=[];
+    for (const key of closure.data) {
+      if (typeof key !== "string" || !key.startsWith(`workpieces/${workpieceId}/`)) throw new HttpError(409, "script_cleanup_identity_mismatch", "Script cleanup key is outside the episode");
+      if (retainedReusableAssets.some(row=>(row.storage_bucket || this.bucket)===this.bucket &&
+          (row.storage_key || buildStorageKey(workpieceId,row.path))===key))
+        throw new HttpError(409,"retention_overlap","A reusable file is shared with a script.");
+      if (!removal.get(this.bucket)?.has(key)) {
+        scriptKeys.push(key);
+        fileStorageRows.push({bucket:this.bucket,key,bytes:0});
+      }
+    }
+    await checkAliases(this.bucket,scriptKeys);
     let retainedPerformanceStub = false;
     if (input.deletion_mode === "delete_keep_performance") {
       retainedPerformanceStub = await this.captureWorkpiecePerformanceRetention(
@@ -25866,20 +25840,20 @@ export class TongsCommitService {
     }
 
     if (input.deletion_mode === "delete_keep_reusable_media") {
-      const promotedReusableIds = retainedReusableAssets.map((row) => row.id);
-      if (promotedReusableIds.length > 0) {
+      for (const retained of retainedReusableAssets) {
         const { error: promoteError } = await this.supabase
           .schema("tongs")
           .from("assets")
           .update({
             metadata_json: {
+              ...(isRecord(retained.metadata_json) ? retained.metadata_json : {}),
               retained_after_episode_delete: true,
               retained_at: nowIso,
               retained_mode: input.deletion_mode,
             },
             updated_at: nowIso,
           })
-          .in("id", promotedReusableIds);
+          .eq("workspace_id",input.workspace_id).eq("workpiece_id",workpieceId).eq("id",retained.id);
         if (promoteError) {
           throw new HttpError(
             502,
@@ -25892,38 +25866,6 @@ export class TongsCommitService {
         }
       }
     }
-
-    const publicationRpc = this.supabase.schema("tongs") as unknown as UntypedTongsSchemaClient;
-    const closure = await publicationRpc.rpc("close_episode_script_publications", {
-      p_actor: auth.userId, p_workspace: input.workspace_id, p_workpiece: workpieceId,
-    });
-    if (closure.error || !Array.isArray(closure.data)) throw new HttpError(502, "script_cleanup_unavailable", "Script publications could not be closed safely.");
-    const fileRows = workpieceFileRows ?? [];
-    const fileStorageRows = fileRows.map((row) => ({
-      bucket: row.storage_bucket?.trim() || this.bucket,
-      key: row.storage_key?.trim() || buildStorageKey(workpieceId, row.path),
-      bytes: row.bytes,
-    }));
-    for (const key of closure.data) {
-      if (typeof key !== "string" || !key.startsWith(`workpieces/${workpieceId}/`)) throw new HttpError(409, "script_cleanup_identity_mismatch", "Script cleanup key is outside the episode");
-      if (!fileStorageRows.some(row => row.key === key)) fileStorageRows.push({ bucket: this.bucket, key, bytes: 0 });
-    }
-    const assetStorageRows = assetsToDelete.map((row) => ({
-      bucket: row.storage_bucket?.trim() || this.bucket,
-      key: row.storage_key?.trim() || buildStorageKey(workpieceId, row.path),
-      bytes: row.bytes,
-    }));
-    const bytesRemovedEstimate = [
-      ...fileStorageRows,
-      ...assetStorageRows,
-    ].reduce(
-      (sum, row) =>
-        sum +
-        (typeof row.bytes === "number" && Number.isFinite(row.bytes)
-          ? row.bytes
-          : 0),
-      0,
-    );
 
     if (assetsToDelete.length > 0) {
       const { error: deleteAssetsError } = await this.supabase
@@ -26242,7 +26184,7 @@ export class TongsCommitService {
       "editor",
       options?.userAccessToken,
     );
-    if ((cradle.archive_reason ?? "").startsWith("deleted:")) {
+    if (cradle.deleted_at || (cradle.archive_reason ?? "").startsWith("deleted:")) {
       throw new HttpError(
         409,
         "already_deleted",
@@ -26257,12 +26199,14 @@ export class TongsCommitService {
       .schema("tongs")
       .from("episodes")
       .update({
+        lifecycle_state: "archived",
         archived_at: new Date().toISOString(),
         archived_by: auth.userId,
         archive_reason: input.reason ?? "archived",
       })
       .eq("id", workpieceId)
       .eq("workspace_id", input.workspace_id)
+      .is("deleted_at",null).is("archived_at",null)
       .select(
         "id,workspace_id,label,created_at,updated_at,archived_at,archived_by,archive_reason",
       )
@@ -26286,39 +26230,6 @@ export class TongsCommitService {
       );
     }
 
-    const tongsUntyped = this.supabase.schema("tongs") as unknown as {
-      from: (table: string) => {
-        update: (value: Record<string, unknown>) => {
-          eq: (
-            column: string,
-            target: unknown,
-          ) => {
-            eq: (
-              nextColumn: string,
-              nextTarget: unknown,
-            ) => Promise<{ data: unknown; error: { message: string } | null }>;
-          };
-        };
-      };
-    };
-    const lifecycleUpdate = await tongsUntyped
-      .from("episodes")
-      .update({
-        lifecycle_state: "archived",
-      })
-      .eq("id", workpieceId)
-      .eq("workspace_id", input.workspace_id);
-    if (lifecycleUpdate.error) {
-      throw new HttpError(
-        502,
-        "db_write_failed",
-        "Failed to update episode lifecycle on archive",
-        {
-          reason: lifecycleUpdate.error.message,
-        },
-      );
-    }
-
     return toWorkspaceEpisodeSummary(data as EpisodeRow);
   }
 
@@ -26335,78 +26246,23 @@ export class TongsCommitService {
       options?.userAccessToken,
     );
     const cradle = await this.getCradleOrThrow(workpieceId);
+    if (!cradle.archived_at || cradle.deleted_at || cradle.archive_reason?.startsWith("deleted:") ||
+        cradle.workspace_id!==input.workspace_id) {
+      throw new HttpError(409,"restore_target_changed","Select an archived episode to restore.");
+    }
     const readinessReset = await this.clearReadyEligibilityOnRestore(cradle);
     const restoredAt = new Date().toISOString();
-
-    const { data, error } = await this.supabase
-      .schema("tongs")
-      .from("episodes")
-      .update({
-        archived_at: null,
-        archived_by: null,
-        archive_reason: null,
-      })
-      .eq("id", workpieceId)
-      .eq("workspace_id", input.workspace_id)
-      .select(
-        "id,workspace_id,label,created_at,updated_at,archived_at,archived_by,archive_reason",
-      )
-      .single();
-
-    if (error) {
-      throw new HttpError(
-        502,
-        "db_write_failed",
-        "Failed to restore workpiece",
-        {
-          reason: error.message,
-        },
-      );
+    // A competing delete must never be undone. Clear only the archive fields
+    // of the version inspected above, with lifecycle state in the same update.
+    const { data, error } = await this.supabase.schema("tongs").from("episodes")
+      .update({archived_at:null,archived_by:null,archive_reason:null,lifecycle_state:"active",detached_at:null})
+      .eq("id",workpieceId).eq("workspace_id",input.workspace_id)
+      .eq("archived_at",cradle.archived_at).eq("updated_at",cradle.updated_at).is("deleted_at",null)
+      .select("id,workspace_id,label,created_at,updated_at,archived_at,archived_by,archive_reason").single();
+    if(error && error.code!=="PGRST116") {
+      throw new HttpError(502,"db_write_failed","Failed to restore the archived episode.");
     }
-    if (!data) {
-      throw new HttpError(
-        502,
-        "db_write_failed",
-        "episodes restore update returned no row",
-      );
-    }
-
-    const tongsUntyped = this.supabase.schema("tongs") as unknown as {
-      from: (table: string) => {
-        update: (value: Record<string, unknown>) => {
-          eq: (
-            column: string,
-            target: unknown,
-          ) => {
-            eq: (
-              nextColumn: string,
-              nextTarget: unknown,
-            ) => Promise<{ data: unknown; error: { message: string } | null }>;
-          };
-        };
-      };
-    };
-    const lifecycleUpdate = await tongsUntyped
-      .from("episodes")
-      .update({
-        lifecycle_state: "active",
-        deleted_at: null,
-        deleted_by: null,
-        detached_at: null,
-      })
-      .eq("id", workpieceId)
-      .eq("workspace_id", input.workspace_id);
-    if (lifecycleUpdate.error) {
-      throw new HttpError(
-        502,
-        "db_write_failed",
-        "Failed to update restored lifecycle state",
-        {
-          reason: lifecycleUpdate.error.message,
-        },
-      );
-    }
-
+    if(!data || error) throw new HttpError(409,"restore_target_changed","Episode changed. Refresh the library.");
     await this.insertEvent({
       workpieceId,
       eventName: "hearth.workpiece.restored.v1",
