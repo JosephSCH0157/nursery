@@ -1598,6 +1598,7 @@ export type WorkpieceImageMapResponseData = {
 };
 
 export type WorkpieceVisualPackageSelectedAsset = {
+  duration_ms?: number | null;
   asset_id: string;
   path: string;
   storage_bucket: string;
@@ -1692,6 +1693,7 @@ export type WorkpieceVisualPackageVisual = {
 };
 
 export type WorkpieceVisualPackageResponseData = {
+  visual_cues?: Array<{ kind: string; id: string; start: number; group: string | null }>;
   workspace_id: string;
   workpiece_id: string;
   script_path: string | null;
@@ -26493,7 +26495,7 @@ export class TongsCommitService {
         p_expected_storage_key: input.expectedStorageObjectKey ?? null,
         p_expected_path: input.expectedPath ?? null,
       });
-    let result = await resolve();
+    const result = await resolve();
     if (result.error) {
       throw new HttpError(
         502,
@@ -26502,7 +26504,7 @@ export class TongsCommitService {
         { reason: result.error.message },
       );
     }
-    let authority = normalizeCanonicalAssetAuthority(result.data);
+    const authority = normalizeCanonicalAssetAuthority(result.data);
     if (!authority) {
       throw new HttpError(
         502,
@@ -26510,53 +26512,7 @@ export class TongsCommitService {
         "Tongs returned malformed canonical asset authority.",
       );
     }
-    if (
-      authority.state === "invalid" &&
-      authority.code === "canonical_asset_intrinsic_metadata_missing" &&
-      authority.assetKind === IMAGE_MAP_CANDIDATE_ASSET_KIND
-    ) {
-      const { data: row, error: readError } = await this.supabase
-        .schema("tongs")
-        .from("assets")
-        .select("id,metadata_json,width,height")
-        .eq("id", input.canonicalAssetId)
-        .eq("workspace_id", input.workspaceId)
-        .maybeSingle();
-      if (readError || !row) {
-        throw new HttpError(
-          502,
-          "canonical_asset_metadata_repair_failed",
-          "Tongs could not inspect missing candidate dimensions.",
-          { reason: readError?.message },
-        );
-      }
-      const metadata = isRecord(row.metadata_json) ? row.metadata_json : null;
-      const recordedSize = metadata ? readStringField(metadata, "size") : null;
-      if (!recordedSize) return authority;
-      const dimensions = resolveCanonicalGeneratedImageDimensions(recordedSize);
-      await this.updateImageMapAssetRow(
-        row.id,
-        dimensions,
-        "Failed to restore generated image intrinsic metadata",
-      );
-      result = await resolve();
-      if (result.error) {
-        throw new HttpError(
-          502,
-          "canonical_asset_resolution_failed",
-          "Tongs could not resolve repaired canonical asset authority.",
-          { reason: result.error.message },
-        );
-      }
-      authority = normalizeCanonicalAssetAuthority(result.data);
-      if (!authority) {
-        throw new HttpError(
-          502,
-          "canonical_asset_resolution_invalid",
-          "Tongs returned malformed repaired canonical asset authority.",
-        );
-      }
-    }
+    // Resolution is a viewer operation. A requested generation size is not decoded evidence.
     return authority;
   }
 
@@ -27649,8 +27605,25 @@ export class TongsCommitService {
     const skippedKeys = new Set(
       omissions.map((item) => `${item.asset_class}:${item.opportunity_id}`),
     );
+    const visual_cues: NonNullable<WorkpieceVisualPackageResponseData["visual_cues"]> = [];
+    if (options?.userAccessToken && this.userClientFactory && typeof brollClient.rpc === "function") {
+      const context = await brollClient.rpc("visual_group_context", {
+        p_workspace_id: cradle.workspace_id, p_workpiece_id: workpieceId,
+      });
+      if (context.error && !["PGRST202", "42883"].includes(context.error.code ?? ""))
+        throw new HttpError(502, "group_context_unavailable", "Could not verify visual decisions.");
+      if (isRecord(context.data) && Array.isArray(context.data.items) && Array.isArray(context.data.decisions)) {
+        const decisions = context.data.decisions;
+        for (const item of context.data.items) {
+          if (!isRecord(item) || typeof item.id !== "string" || typeof item.kind !== "string" || typeof item.start !== "number") continue;
+          const group = decisions.find(d => isRecord(d) && d.state === "approved" && Array.isArray(d.basis)
+            && d.basis.some((b: unknown) => isRecord(b) && b.kind === item.kind && b.id === item.id));
+          visual_cues.push({id: item.id, kind: item.kind, start: item.start, group: group?.id ?? null});
+        }
+      }
+    }
     let resultWithReferences = {
-      ...result,
+      ...result, visual_cues,
       visuals: result.visuals.filter(
         (item) => !skippedKeys.has(`image:${item.entry_id}`),
       ),
@@ -27766,6 +27739,7 @@ export class TongsCommitService {
                   selected_asset_id: assetId,
                   selected_asset: {
                     asset_id: assetId,
+                    duration_ms: durationMs,
                     path: readStringField(clip, "asset_path") ?? "",
                     storage_bucket:
                       readStringField(clip, "storage_bucket") ?? "",
@@ -28196,6 +28170,7 @@ export class TongsCommitService {
           candidate && assetId
             ? {
                 asset_id: assetId,
+                duration_ms: typeof candidate.duration_ms === 'number' ? candidate.duration_ms : null,
                 path: readStringField(candidate, "asset_path") ?? "",
                 storage_bucket:
                   readStringField(candidate, "storage_bucket") ?? "",

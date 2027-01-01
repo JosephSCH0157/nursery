@@ -12,22 +12,37 @@ test('native effect authority rejects filesystem overrides, alternate authority 
   }
 });
 function fixture() {
-  const composition={workspace_id:'ws',workpiece_id:'ep',recording_revision_id:'rev',revision:1,fingerprint:'composition',editorial_authority:{operations:[{lifecycle:'active',instruction:{type:'apply_background_effect',...plan()}}]}};
+  const composition={rendered_audio:{id:'audio',hash:'a'.repeat(64),mix:'program'},workspace_id:'ws',workpiece_id:'ep',recording_revision_id:'rev',revision:1,fingerprint:'composition',editorial_authority:{operations:[{lifecycle:'active',instruction:{type:'apply_background_effect',...plan()}}]}};
   const job={job_id:'render',workspace_id:'ws',workpiece_id:'ep',recording_revision_id:'rev',composition_revision:1,composition_fingerprint:'composition',render_plan_fingerprint:'plan',renderer_version:'renderer',output_profile:{profile_id:'output'},status:'queued',segmentation_authority:EXPORT_AUTHORITY};
-  const rows={workspace_members:{role:'editor'},workspaces:{created_by:'owner'},recording_revisions:{composition_v2_path:'composition.json',render_jobs_path:'jobs.json',composition_revision:1,composition_fingerprint:'composition'},assets:{metadata_json:{recording_revision_id:'rev',composition_fingerprint:'audio-sha256'}}};
+  const rows={workspace_members:{role:'editor'},workspaces:{created_by:'owner'},recording_revisions:{status:'active',composition_v2_path:'composition.json',render_jobs_path:'jobs.json',composition_revision:1,composition_fingerprint:'composition'},assets:{content_hash:'a'.repeat(64),metadata_json:{recording_revision_id:'rev',composition_fingerprint:'audio-sha256'}}};
   let reads=0;
   const db={from(table){const q={select(){return q},eq(){return q},maybeSingle:async()=>({data:rows[table],error:null})};return q}};
   const supabase={schema:()=>db,storage:{from:()=>({download:async path=>{reads++;return {data:new Blob([JSON.stringify(path.endsWith('composition.json')?{composition}:[job])]),error:null}}})}};
   const payload={operation_id:'attacker-id',operation_fingerprint:'untrusted',recording_revision_id:'rev',composition_revision:1,composition_fingerprint:'composition',render_job_id:'render',render_plan_fingerprint:'plan',renderer_version:'renderer',output_profile_id:'output',background_effect_plan:plan(),segmentation_authority:EXPORT_AUTHORITY,audio_master_asset_id:'audio'};
   return {composition,job,rows,supabase,payload,reads:()=>reads};
 }
+test('plain video requires agreement of the committed graph, render job and request',async()=>{
+  const f=fixture();
+  f.composition.editorial_authority.operations=[];
+  Object.assign(f.job,{segmentation_authority:null,background_effect_fingerprint:null});
+  Object.assign(f.payload,{segmentation_authority:null,background_effect_fingerprint:null,background_effect_plan:{effect_kind:'none'}});
+  const resolve=()=>resolveHammerRenderPayload(f.supabase,'forge-workpieces','ws','ep','editor',f.payload);
+  assert.equal((await resolve()).background_effect_fingerprint,null);
+  f.job.segmentation_authority=EXPORT_AUTHORITY;
+  await assert.rejects(resolve());
+  f.job.segmentation_authority=null;
+  f.payload.background_effect_plan.extra=true;
+  await assert.rejects(resolve());
+});
+
 test('canonical payload derives stable operation identity and preserves the separate audio identity', async () => {
   const f=fixture();const resolve=()=>resolveHammerRenderPayload(f.supabase,'forge-workpieces','ws','ep','editor',f.payload);
   const first=await resolve();f.payload.operation_id='another-attacker-id';f.payload.operation_fingerprint='another';
   assert.deepEqual(await resolve(),first);assert.match(first.operation_id,/^hammer-video:[0-9a-f]{64}$/);
 });
 test('stale/revoked/fabricated plan authority fails before native execution', async () => {
-  for (const mutate of [f=>f.rows.workspace_members.role='viewer',f=>f.payload.composition_revision=2,
+  for (const mutate of [f=>f.rows.workspace_members.role='viewer',f=>f.rows.recording_revisions.status='sealed',
+    f=>f.rows.assets.content_hash='b'.repeat(64),f=>f.composition.rendered_audio.id='other',f=>f.payload.composition_revision=2,
     f=>f.job.render_plan_fingerprint='forged',f=>f.payload.background_effect_plan.settings_v1.blur_px=12,
     f=>f.rows.assets.metadata_json.recording_revision_id='foreign',f=>f.composition.editorial_authority.operations=[]]) {
     const f=fixture();mutate(f);

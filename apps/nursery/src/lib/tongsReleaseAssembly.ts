@@ -109,7 +109,8 @@ export function buildTongsHammerReleaseAssembly(
 ): TongsHammerReleaseAssembly {
   const releasePrep = buildHammerReleasePrepPackageFromSnapshot(snapshot, {
     mediaBackboneRuntime: options?.mediaBackboneRuntime ?? null,
-    releaseProfileAuthority: HAMMER_VIDEO_RELEASE_PROFILE_AUTHORITY,
+    releaseProfileAuthority: snapshot.editor_session?.data?.media_ref?.kind === "recording_audio"
+      ? { profile: "audio_episode", audio_visual_intent: "none" } : HAMMER_VIDEO_RELEASE_PROFILE_AUTHORITY,
   });
   const preparedReleasePackage = options?.preparedReleasePackage ?? null;
   const preparedReleaseComparison = compareHammerPreparedReleasePackageToCurrent(

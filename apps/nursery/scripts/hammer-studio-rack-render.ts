@@ -307,6 +307,7 @@ export function normalizeStudioRackRenderRequest(body: unknown): NormalizedStudi
         start_sec: startSec,
         end_sec: endSec,
         is_disabled: segment?.is_disabled === true,
+        ...(segment?.is_muted === true ? { is_muted: true } : {}),
         gain_db: readNumber(segment?.gain_db) ?? 0,
       });
       return acc;

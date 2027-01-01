@@ -155,7 +155,12 @@ def audio_inputs(args, timeline, fps):
     clips = timeline["clips"]
     total = clips[-1]["end"]
     timeline["master_frames"] = round(duration * fps)
-    if abs(duration * fps - total) <= 1:
+    mix = timeline.get("audioMix")
+    if mix not in ("program", "packaged", None):
+        raise ValueError("background_effect_audio_mix_invalid")
+    if mix == "packaged" and abs(duration * fps - total) > 1:
+        raise ValueError("background_effect_audio_timeline_mismatch")
+    if mix == "packaged" or (mix is None and abs(duration * fps - total) <= 1):
         return inputs + ["-map", "0:v:0", "-map", "1:a:0"]
     program = sum(c["end"] - c["start"] for c in clips if c["asset"] == -1)
     if abs(duration * fps - program) > 1 or not program:
@@ -188,6 +193,35 @@ def audio_inputs(args, timeline, fps):
     return inputs + ["-filter_complex", ";".join(filters), "-map", "0:v:0", "-map", "[mix]"]
 
 
+def color_matrices(steps):
+    # CSS filter functions run in sRGB on the completed preview surface.
+    if not isinstance(steps, list) or len(steps) > 6:
+        raise ValueError("invalid_color_steps")
+    eye = np.eye(3)
+    luma = np.tile([.213, .715, .072], (3, 1))
+    sepia = np.array([[.393, .769, .189], [.349, .686, .168], [.272, .534, .131]])
+    hue = np.array([[-.213, -.715, .928], [.143, .140, -.283], [-.787, .715, .072]])
+    for step in steps:
+        k, v = step["kind"], float(step["value"])
+        if not np.isfinite(v) or (abs(v) > 180 if k == "hue-rotate" else not 0 <= v <= 2):
+            raise ValueError("invalid_color_amount")
+        offset = 0.
+        if k == "brightness":
+            m = eye * v
+        elif k == "contrast":
+            m = eye * v
+            offset = 127.5 * (1 - v)
+        elif k == "saturate":
+            m = luma + v * (eye - luma)
+        elif k == "sepia":
+            m = eye + v * (sepia - eye)
+        elif k == "hue-rotate":
+            m = luma + np.cos(np.deg2rad(v)) * (eye - luma) + np.sin(np.deg2rad(v)) * hue
+        else:
+            raise ValueError("unknown_color_step")
+        yield np.column_stack((m[::-1, ::-1], np.full(3, offset))).astype(np.float32)
+
+
 @contextmanager
 def codec(args, fps, timeline):
     common = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-xerror", "-filter_threads", "1", "-threads", "2"]
@@ -203,6 +237,7 @@ def codec(args, fps, timeline):
             encode += ["-colorspace", "bt709"]
     encode += ["-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-tune", "zerolatency", "-crf", "18",
                "-pix_fmt", "yuv420p", "-y", args.output]
+    grade = list(color_matrices((timeline or {}).get("color", [])))
     layers = {}
     with subprocess.Popen(encode, stdin=subprocess.PIPE) as sink:
         def write(frame, index):
@@ -224,11 +259,31 @@ def codec(args, fps, timeline):
                 if not frame.flags.writeable:
                     frame = frame.copy()
                 region = frame[y:y+h, x:x+w]
-                alpha = overlay[:, :, 3].astype(np.float32) / 255
+                opacity = float(layer.get("opacity", 1))
+                samples = layer.get("samples", [])
+                first, last = index - layer["start"], layer["end"] - index - 1
+                alpha_scale, width_scale, inset = 1., 1., 0.
+                if min(first, last) < len(samples):
+                    alpha_scale, width_scale, inset = samples[min(first, last)][int(first > last)]
+                if not (0 <= opacity <= 1 and 0 <= alpha_scale <= 1 and 0 < width_scale <= 1 and 0 <= inset <= .5):
+                    raise ValueError("video_motion_invalid")
+                if width_scale < 1:
+                    target = max(1, round(w * width_scale))
+                    left = (w - target) // 2
+                    scaled = np.zeros_like(overlay)
+                    scaled[:, left:left+target] = cv2.resize(overlay, (target, h))
+                    overlay = scaled
+                alpha = overlay[:, :, 3].astype(np.float32) * (opacity * alpha_scale / 255)
+                edge = round(w * inset)
+                if edge:
+                    alpha[:, :edge] = 0
+                    alpha[:, -edge:] = 0
                 region[:] = cv2.blendLinear(overlay[:, :, :3], region, alpha, 1 - alpha)
                 if index + 1 == layer["end"]:
                     if next(layers.pop(n), None) is not None:
                         raise ValueError("background_effect_layer_overrun")
+            for matrix in grade:
+                frame = cv2.transform(frame, matrix)
             sink.stdin.write(memoryview(frame))
         try:
             yield write
@@ -244,6 +299,22 @@ def codec(args, fps, timeline):
 
 def render(args: argparse.Namespace) -> dict:
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+    if plan.get("effect_kind") == "none":
+        timeline = plan.get("timeline")
+        if set(plan) != {"effect_kind", "timeline"} or not timeline or args.replacement or not args.audio:
+            raise ValueError("ordinary_video_authority_invalid")
+        width, height = args.width, args.height
+        if min(width, height) < 2 or width * height > 4096 * 2160 or width % 2 or height % 2:
+            raise ValueError("background_effect_dimensions_invalid")
+        cv2.setNumThreads(1)
+        count = 0
+        with codec(args, 30, timeline) as write:
+            for original, _, _ in program_frames(args, timeline, 30):
+                write(original, count)
+                count += 1
+        if count != timeline["clips"][-1]["end"]:
+            raise ValueError("ordinary_video_incomplete")
+        return {"frame_count": count, "fps": 30, "width": width, "height": height, "model_sha256": None}
     authority = plan["export_authority"]
     # Filesystem/model authority belongs exclusively to server configuration.
     if "model_path" in authority:
@@ -345,7 +416,7 @@ def main() -> int:
     parser.add_argument("--audio")
     args = parser.parse_args()
     try:
-        print(json.dumps({"ok": True, "evidence": render(args)}, sort_keys=True))
+        print(json.dumps({"ok": True, "evidence": {**render(args), "kernel": 3}}, sort_keys=True))
         return 0
     except Exception as error:
         print(json.dumps({"ok": False, "error": str(error)}, sort_keys=True), file=sys.stderr)

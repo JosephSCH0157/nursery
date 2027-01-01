@@ -1,6 +1,6 @@
 import { offerHenryActivity } from "../../../../packages/shared/henry/contract";
 import { executeBackgroundVideo } from "./hammerBackgroundVideoExecution";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { HammerPreparedNextStepActionId } from "./hammerPreparedHandoff";
 import type { HammerPassId } from "../persistence/hammerPersistenceContract";
@@ -9,7 +9,7 @@ import { HAMMER_QUENCH_HANDOFF_PACKAGE_SAVED_MESSAGE, decideHammerQuenchHandoff,
 import type { HammerDialogueRenderExecutionResult } from "./hammerAudioProcessingBackend";
 import { buildHammerAudioDspPlan } from "./hammerAudioDspPlan";
 import { validateHammerExactAudioReleaseReceipt } from "./hammerExactAudioReceipt";
-import { executeHammerFinalAudioRender } from "./hammerFinalAudioRenderExecution";
+import { canRenderProgramAudio, executeHammerFinalAudioRender } from "./hammerFinalAudioRenderExecution";
 import type { HammerReadinessGateResult } from "./hammerReadinessGate";
 import type { HammerRenderAssemblyResult } from "./hammerRenderAssembly";
 import type { HammerTranscriptSegment } from "../../../../packages/contracts/hammer/transcript.contract";
@@ -28,82 +28,7 @@ import { buildHammerQuenchReleasePacket } from "../lib/hammerQuenchReleasePacket
 import { saveHammerQuenchReleasePacket } from "../lib/hammerQuenchReleasePacketApi";
 import type { HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
 import { validateHammerReleasePrepPackageMedia } from "../lib/hammerPackageMediaAuthority";
-import {
-  buildHammerWorkspaceShellReleaseBasis,
-  type HammerWorkspaceShellReleaseBasisInput,
-  type HammerWorkspaceShellReleasePackageProjection,
-} from "./hammerWorkspaceShellReleasePackage";
-
-export function useHammerWorkspaceShellReleaseBasis(
-  input: HammerWorkspaceShellReleaseBasisInput,
-): HammerWorkspaceShellReleasePackageProjection {
-  const {
-    launchContext, releaseProfileAuthority, previewMode, transcriptSourceId, transcriptSegments, structuredTranscript,
-    outputSelection, captionFormatting, selectedCaptionArtifactFormat, captionBuildState,
-    captionEditedState, editorialAuthorityGraph, visualTimeline, visualPlacements, audioPolish,
-    selectedSegmentId, selectedClipId, mediaRef, workspaceMapping, mediaSourceLabel,
-    visualWhiteBalance, visualColorAmount, visualBackgroundBlur, visualEyeContactAssistEnabled,
-    visualEyeContactAssistStrength, visualBackgroundBlurPx, visualBackgroundBlurFeatherPx,
-    visualBackgroundBlurTemporalSmoothing, visualBackgroundBlurSubjectExpansionPx,
-    visualBackgroundBlurQualityMode, visualBackgroundBlurFallbackMode, visualBackgroundBlurProviderId,
-    visualBackgroundReplaceEnabled, visualBackgroundReplaceMode, visualBackgroundReplaceColor,
-    visualBackgroundReplaceImageUrl, visualBackgroundReplaceImageAssetPath,
-    selectedBackgroundReplacementAssetId, visualBackgroundWashEnabled,
-    visualBackgroundWashDimAmount, visualBackgroundWashDesaturateAmount, ffmpegAvailable,
-  } = input;
-  return useMemo(() => buildHammerWorkspaceShellReleaseBasis({
-    packageTiming: input.packageTiming, launchContext, releaseProfileAuthority, previewMode, transcriptSourceId, transcriptSegments, structuredTranscript,
-    outputSelection, captionFormatting, selectedCaptionArtifactFormat, captionBuildState,
-    captionEditedState, editorialAuthorityGraph, visualTimeline, visualPlacements, audioPolish,
-    selectedSegmentId, selectedClipId, mediaRef, workspaceMapping, mediaSourceLabel,
-    visualWhiteBalance, visualColorAmount, visualBackgroundBlur, visualEyeContactAssistEnabled,
-    visualEyeContactAssistStrength, visualBackgroundBlurPx, visualBackgroundBlurFeatherPx,
-    visualBackgroundBlurTemporalSmoothing, visualBackgroundBlurSubjectExpansionPx,
-    visualBackgroundBlurQualityMode, visualBackgroundBlurFallbackMode, visualBackgroundBlurProviderId,
-    visualBackgroundReplaceEnabled, visualBackgroundReplaceMode, visualBackgroundReplaceColor,
-    visualBackgroundReplaceImageUrl, visualBackgroundReplaceImageAssetPath,
-    selectedBackgroundReplacementAssetId, visualBackgroundWashEnabled,
-    visualBackgroundWashDimAmount, visualBackgroundWashDesaturateAmount, ffmpegAvailable,
-  }), [
-    input.packageTiming, captionBuildState,
-    captionEditedState,
-    captionFormatting, outputSelection,
-    transcriptSegments,
-    launchContext,
-    releaseProfileAuthority,
-    mediaRef,
-    mediaSourceLabel,
-    previewMode,
-    structuredTranscript,
-    visualPlacements,
-    audioPolish,
-    selectedCaptionArtifactFormat,
-    selectedSegmentId, selectedClipId, visualTimeline,
-    visualBackgroundBlur,
-    visualBackgroundBlurFallbackMode,
-    visualBackgroundBlurFeatherPx,
-    visualBackgroundBlurPx,
-    visualBackgroundBlurProviderId,
-    visualBackgroundBlurQualityMode,
-    visualBackgroundBlurSubjectExpansionPx,
-    visualBackgroundBlurTemporalSmoothing,
-    visualBackgroundReplaceColor,
-    visualBackgroundReplaceEnabled,
-    visualBackgroundReplaceImageAssetPath,
-    selectedBackgroundReplacementAssetId,
-    visualBackgroundReplaceImageUrl,
-    visualBackgroundReplaceMode,
-    visualBackgroundWashEnabled, visualBackgroundWashDimAmount, visualBackgroundWashDesaturateAmount,
-    visualColorAmount,
-    visualEyeContactAssistEnabled,
-    visualEyeContactAssistStrength,
-    visualWhiteBalance,
-    transcriptSourceId,
-    workspaceMapping,
-    editorialAuthorityGraph,
-    ffmpegAvailable,
-  ]);
-}
+export { useHammerWorkspaceShellReleaseBasis } from "./useHammerWorkspaceShellReleaseBasis";
 
 export type HammerReleasePrepSaveState = {
   preparedAt: string;
@@ -126,6 +51,8 @@ export type UseHammerWorkspaceShellReleasePrepArgs = {
 };
 
 export type SendToQuenchArgs = {
+  programOnly?: boolean;
+  isCurrent: () => boolean;
   releasePrepPackage: HammerReleasePrepPackage;
   renderAssembly: HammerRenderAssemblyResult;
   canonicalGraph: HammerEditorialAuthorityGraph | null;
@@ -164,6 +91,7 @@ export type UseHammerWorkspaceShellReleasePrepResult = {
 export function useHammerWorkspaceShellReleasePrep(
   args: UseHammerWorkspaceShellReleasePrepArgs,
 ): UseHammerWorkspaceShellReleasePrepResult {
+  const inFlight = useRef(false);
   const [rendering, setRendering] = useState(false);
   const [releasePrepSaving, setReleasePrepSaving] = useState(false);
   const [releasePrepLoading, setReleasePrepLoading] = useState(false);
@@ -213,7 +141,11 @@ export function useHammerWorkspaceShellReleasePrep(
   }, [args.recordingRevisionId, args.setStudioRackRenderStatus, args.toErrorMessage, args.workpieceId]);
 
   const sendToQuench = useCallback(async (sendArgs: SendToQuenchArgs): Promise<void> => {
-    if (releasePrepSaving) return;
+    if (releasePrepSaving || inFlight.current || !sendArgs.isCurrent()) return;
+    inFlight.current = true;
+    const requireCurrent = () => {
+      if (!sendArgs.isCurrent()) throw new Error("The edit changed. Prepare the current recording again.");
+    };
 
     setReleasePrepSaving(true);
     setReleasePrepError(null);
@@ -221,7 +153,9 @@ export function useHammerWorkspaceShellReleasePrep(
     setQuenchHandoffStatus(null);
 
     try {
-      const releasePrepPackageSnapshot = await validateHammerReleasePrepPackageMedia(sendArgs.releasePrepPackage);
+      const releasePrepPackageSnapshot = sendArgs.programOnly ? sendArgs.releasePrepPackage
+        : await validateHammerReleasePrepPackageMedia(sendArgs.releasePrepPackage);
+      requireCurrent();
       const renderAssemblySnapshot = sendArgs.renderAssembly;
       const canonicalGraphSnapshot = sendArgs.canonicalGraph;
       const subtitlesSnapshot = sendArgs.subtitles;
@@ -230,14 +164,14 @@ export function useHammerWorkspaceShellReleasePrep(
         releasePrepPackage: releasePrepPackageSnapshot,
         readinessGate: sendArgs.readinessGate,
       });
-      if (handoffDecision.status === "blocked") {
+      if (!sendArgs.programOnly && handoffDecision.status === "blocked") {
         setQuenchHandoffStatus({
           status: "blocked",
           message: handoffDecision.reasons.join(" "),
         });
         return;
       }
-      if (handoffDecision.status === "requires_confirmation") {
+      if (!sendArgs.programOnly && handoffDecision.status === "requires_confirmation") {
         const proceed = window.confirm(
           `This episode still needs review (${sendArgs.readinessGate.review_count} item${sendArgs.readinessGate.review_count === 1 ? "" : "s"}). Send to Quench anyway?`,
         );
@@ -250,13 +184,16 @@ export function useHammerWorkspaceShellReleasePrep(
         }
       }
 
+      if (sendArgs.programOnly && (releasePrepPackageSnapshot.readiness.audio_polish !== "ready"
+        || !canRenderProgramAudio(renderAssemblySnapshot, sendArgs.readinessGate)))
+        throw new Error("Resolve the audio preparation issues before downloading the program WAV.");
       setRendering(true);
       const renderExecution = await executeHammerFinalAudioRender({ workspaceId: args.workspaceId, workpieceId: args.workpieceId,
         recordingRevisionId: args.recordingRevisionId, timelineRevision: sendArgs.timelineRevision, mediaRef: sendArgs.mediaRef,
         preferredPlayback: sendArgs.preferredPlayback, playbackLocalRootAbs: sendArgs.playbackLocalRootAbs,
         transcriptSegments: sendArgs.editableTranscriptSegments, studioRack: sendArgs.editableStudioRack,
         canonicalGraph: sendArgs.canonicalGraph, renderAssembly: sendArgs.renderAssembly, runtimeSummary: sendArgs.mediaBackboneRuntime });
-      setRendering(false);
+      requireCurrent();
       args.setStudioRackRenderStatus(renderExecution);
 
       const finalAudioMaster = renderExecution.rawResponse?.canonical_audio_master ?? null;
@@ -269,14 +206,28 @@ export function useHammerWorkspaceShellReleasePrep(
       const exactReceiptValidation = validateHammerExactAudioReleaseReceipt({ receipt: renderExecution.exactAudioReceipt, plan: exactPlan, renderIdentity: renderExecution.exactAudioReceipt?.renderIdentity ?? { sourceIdentity: "missing", timelineIdentity: "missing", historyHead: "missing", dspFingerprint: "missing", rendererVersion: "missing", algorithmVersions: {}, renderFingerprint: "missing" }, canonicalAssetId: finalAudioMaster.canonical_asset_id, contentHash: finalAudioMaster.canonical_content_hash, renderFingerprint: finalAudioMaster.render_fingerprint, receiptFingerprint: finalAudioMaster.exact_audio_receipt_fingerprint });
       if (!exactReceiptValidation.ok) throw new Error(exactReceiptValidation.reasons.map((reason) => reason.label).join(" "));
 
-      const blur = renderAssemblySnapshot.export_timeline.visual_layers.some(layer =>
-        layer.kind === "background_effect" && layer.meta?.effect_kind === "blur");
-      const finalVideoMaster = blur && releasePrepPackageSnapshot.release_profile_authority.profile === "video_episode"
+      if (sendArgs.programOnly) {
+        const { verifiedMaster, finalMaster } = await import("../lib/verifiedMaster");
+        const { tongsFetch } = await import("../lib/tongsFetch");
+        const ref = finalMaster(args.workspaceId, args.workpieceId, "audio", { ...finalAudioMaster, kind: "final_master" });
+        if (!ref || finalAudioMaster.recording_revision_id !== args.recordingRevisionId
+          || finalAudioMaster.readiness !== "ready") throw Error("The edited WAV could not be verified.");
+        const file = await verifiedMaster(ref, tongsFetch);
+        requireCurrent();
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(file);
+        link.download = args.workpieceId + "-program.wav";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        return;
+      }
+      const finalVideoMaster = releasePrepPackageSnapshot.release_profile_authority.profile === "video_episode"
         && args.recordingRevisionId && canonicalGraphSnapshot && sendArgs.mediaRef?.sha256
-        ? await executeBackgroundVideo({ workspaceId: args.workspaceId, workpieceId: args.workpieceId,
-          recordingRevisionId: args.recordingRevisionId, audioMasterAssetId: finalAudioMaster.canonical_asset_id,
+        ? await executeBackgroundVideo({ requireCurrent, edit: releasePrepPackageSnapshot.edit_evidence, workspaceId: args.workspaceId, workpieceId: args.workpieceId,
+          recordingRevisionId: args.recordingRevisionId, audioMasterAssetId: finalAudioMaster.canonical_asset_id, audioHash: finalAudioMaster.canonical_content_hash,
           graph: canonicalGraphSnapshot, timeline: renderAssemblySnapshot.export_timeline, sourceSha: sendArgs.mediaRef.sha256 })
         : null;
+      requireCurrent();
       const preparedPackage = buildHammerPreparedReleasePackage({
         finalVideoMaster,
         current: releasePrepPackageSnapshot,
@@ -285,15 +236,6 @@ export function useHammerWorkspaceShellReleasePrep(
         finalAudioMaster,
         exactAudioReceipt: renderExecution.exactAudioReceipt,
       });
-
-      const result = await saveHammerPreparedReleasePackage({
-        workpieceId: args.workpieceId,
-        pkg: preparedPackage,
-        subtitles: subtitlesSnapshot,
-      });
-      if (!result.ok) {
-        throw new Error(result.error);
-      }
 
       const quenchPacket = buildHammerQuenchReleasePacket({
         finalVideoMaster,
@@ -318,10 +260,19 @@ export function useHammerWorkspaceShellReleasePrep(
         });
         return;
       }
+      requireCurrent();
+      const result = await saveHammerPreparedReleasePackage({
+        workpieceId: args.workpieceId,
+        pkg: preparedPackage,
+        subtitles: subtitlesSnapshot,
+      });
+      requireCurrent();
+      if (!result.ok) throw new Error(result.error);
       const packetSave = await saveHammerQuenchReleasePacket({
         workpieceId: args.workpieceId,
         packet: quenchPacket,
       });
+      requireCurrent();
       if (!packetSave.ok) {
         setQuenchHandoffStatus({
           status: "failed_handoff",
@@ -344,6 +295,7 @@ export function useHammerWorkspaceShellReleasePrep(
         message: HAMMER_QUENCH_HANDOFF_PACKAGE_SAVED_MESSAGE,
       });
     } catch (error) {
+      if (!sendArgs.isCurrent()) return;
       const message = args.toErrorMessage(error, "Hammer could not send the Quench release packet.");
       setReleasePrepError(message);
       setQuenchHandoffStatus({
@@ -351,10 +303,11 @@ export function useHammerWorkspaceShellReleasePrep(
         message,
       });
     } finally {
+      inFlight.current = false;
       setRendering(false);
       setReleasePrepSaving(false);
     }
-  }, [args.setStudioRackRenderStatus, args.toErrorMessage, args.workpieceId, args.workspaceId, releasePrepSaving]);
+  }, [args.recordingRevisionId, args.setStudioRackRenderStatus, args.toErrorMessage, args.workpieceId, args.workspaceId, releasePrepSaving]);
 
   useEffect(() => {
     if (!args.prepHandoffAction) return;

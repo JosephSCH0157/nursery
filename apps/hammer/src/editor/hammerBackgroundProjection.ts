@@ -37,29 +37,34 @@ export async function projectBackgroundTracks(base: HammerLegacyCompositionProje
   // serializes them. Omit undefined optional properties exactly as JSON does.
   const clips = (visual?.clips ?? []).filter(c => c.enabled)
     .map(c => JSON.parse(JSON.stringify(c)) as typeof c)
-    .sort((a,b) => a.z_index-b.z_index);
+    .sort((a,b) => a.z_index-b.z_index || a.start_sec-b.start_sec || a.clip_id.localeCompare(b.clip_id));
   const registered = await Promise.all(clips.map(async clip => {
+    if (clip.placement_status === "uncertain") throw Error("Confirm the timing of " + (clip.label || clip.clip_id) + " before rendering.");
     const asset = visual?.assets.find(a => a.asset_id === clip.asset_id);
     const id = asset && visualPlaybackId(clip, asset);
     // A path or a legacy playback reference alone is not an export identity.
     if (!asset?.path || !id || !(asset.canonical_asset_id ?? clip.canonical_asset_id))
       throw new Error("Resolve the visual registration before exporting.");
-    if (clip.animation.preset !== "none" || clip.opacity !== 1)
+    if (clip.system_type && (clip.animation.preset !== "none" || clip.opacity !== 1))
       throw new Error("Animated or translucent layers require a matching video compositor.");
     const proof = await requireReadyHammerCanonicalAssetAuthority({ ...target, canonicalAssetId: id as CanonicalAssetId,
       expectedPath: asset.path, expectedContentHash: asset.authority_content_hash });
     if (!proof.contentHash || proof.canonicalAssetId !== id || (!proof.durationMs && clip.system_type)
       || proof.scope?.kind !== "workpiece" || proof.scope.workpieceId !== target.workpieceId
       || proof.provenanceClassification === "conflicting_evidence" || proof.provenanceClassification === "legacy_unresolved"
-      || !proof.mimeType?.startsWith(asset.kind === "image" ? "image/" : "video/"))
+      || !proof.mimeType?.startsWith(!clip.system_type && asset.kind === "image" ? "image/" : "video/"))
       throw new Error("Package duration or media identity is unavailable.");
+    const span = clip.end_sec - clip.start_sec;
+    if ((clip.system_type || asset.kind !== "image") && (!proof.durationMs || span * 1000 > proof.durationMs + 0.5
+        || (clip.system_type && Math.abs(span * 1000 - (clip.package_end_ms ?? proof.durationMs)) > 0.5)))
+      throw new Error(`Review ${clip.label || clip.clip_id}: saved ${span.toFixed(3)}s, source ${proof.durationMs ? proof.durationMs / 1000 + "s" : "unverified"}.`);
     return { clip, asset, proof, path: asset.path, hash: proof.contentHash };
   }));
   for (const {clip, proof} of registered) {
     if (clip.system_type === "intro") {
       if (introId) throw new Error("Multiple intros are unresolved.");
       introId = clip.clip_id;
-      intro = Number(proof.durationMs)/1000;
+      intro = Number(clip.package_end_ms ?? proof.durationMs)/1000;
     }
     if (clip.system_type === "outro") {
       if (outroId) throw new Error("Multiple outros are unresolved.");
@@ -79,7 +84,7 @@ export async function projectBackgroundTracks(base: HammerLegacyCompositionProje
   for (const {clip, asset, proof, path, hash} of registered) {
     const id = "visual:" + clip.clip_id;
     const start = clip.system_type === "intro" ? 0 : clip.system_type === "outro" ? intro + program : intro + clip.start_sec;
-    const length = clip.system_type ? Number(proof.durationMs)/1000 : clip.end_sec-clip.start_sec;
+    const length = clip.system_type ? Number(clip.package_end_ms ?? proof.durationMs)/1000 : clip.end_sec-clip.start_sec;
     media.push({ schema_version: 1, media_id: id, canonical_asset_id: proof.canonicalAssetId,
       role: clip.system_type ?? (asset.kind === "image" ? "image" : "broll"), content_fingerprint: hash,
       canonical_path: path, mime_type: proof.mimeType ?? null, duration_ms: proof.durationMs ?? null,
@@ -87,7 +92,7 @@ export async function projectBackgroundTracks(base: HammerLegacyCompositionProje
     tracks.push({ track_id: id, role: "visual", kind: "video", locked: clip.locked, muted: false, solo: false, visible: true,
       clips: [{ clip_id: clip.clip_id, track_id: id, kind: "media", source_media_id: id, source_start_sec: 0,
         source_end_sec: length, timeline_start_sec: start, timeline_end_sec: start + length, enabled: true,
-        linked_group_id: null, payload: { asset_ref: asset.asset_ref, saved_clip: clip,
+        linked_group_id: null, payload: { asset_ref: asset.asset_ref, saved_clip: clip, ...(clip.package_end_ms ? { package_trim: true } : {}),
           transform: clip.geometry.width === 1 && clip.geometry.height === 1
             ? {leftPct:0,topPct:0,widthPct:100,heightPct:100} : geometryToPercentBox(clip.geometry), fit: clip.fit_mode ?? "contain" } }] });
   }

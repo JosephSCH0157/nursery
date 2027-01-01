@@ -2,7 +2,7 @@ export const HAMMER_VISUAL_TIMELINE_VERSION = 2 as const;
 export const HAMMER_VISUAL_ANCHOR_RESOLVER_VERSION = "hammer.semantic-anchor.v1" as const;
 export const HAMMER_VISUAL_TIMELINE_SOURCE_MODE = "packaging" as const;
 export const HAMMER_VISUAL_DEFAULT_UPDATED_AT = "1970-01-01T00:00:00.000Z" as const;
-export const HAMMER_VISUAL_DEFAULT_MIN_DURATION_SEC = 0.25 as const;
+export const HAMMER_VISUAL_DEFAULT_MIN_DURATION_SEC = 0.001 as const;
 
 export type HammerVisualSourceMode = "packaging" | "manual" | "seeded";
 export type HammerVisualTimelineDebugOrigin = "canonical_load" | "legacy_migration" | "empty_init";
@@ -127,6 +127,8 @@ export interface HammerVisualClip {
   canonical_asset_state?: "canonical_proven" | "legacy_resolved" | "legacy_unresolved" | "conflicting_evidence";
   lane_id: string;
   entry_id: string | null;
+  /** Explicit creator-selected out point measured from the beginning of this package asset. */
+  package_end_ms?: number;
   system_managed?: boolean;
   system_type?: "intro" | "outro";
   system_source?: "profile" | "episode" | "manual";

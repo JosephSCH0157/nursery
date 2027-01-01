@@ -279,7 +279,9 @@ function resolveReadiness(args: {
     releasePrepPackage: args.releasePrepPackage,
     readinessGate: args.readinessGate,
   });
-  const packagingReady = args.releasePrepPackage.packaging_media.readiness.state === "ready";
+  const profile = args.releasePrepPackage.release_profile_authority;
+  const packagingReady = (profile.profile === "audio_episode" && profile.audio_visual_intent === "none")
+    || args.releasePrepPackage.packaging_media.readiness.state === "ready";
   return {
     status: packagingReady ? posture.verdict.status : "blocked",
     ready_for_quench: packagingReady && posture.ready_for_quench,
@@ -312,7 +314,7 @@ export function buildHammerQuenchReleasePacket(args: {
   const pkg = args.releasePrepPackage;
   const activeBackgroundEffect = args.renderAssembly?.export_timeline.visual_layers
     .some((layer) => layer.kind === "background_effect") ?? false;
-  if (activeBackgroundEffect && !args.finalVideoMaster) throw new Error("final_video_master_stale");
+  if (pkg.release_profile_authority.profile === "video_episode" && activeBackgroundEffect && !args.finalVideoMaster) throw new Error("final_video_master_stale");
   const transcriptText = normalizeText(pkg.text_outputs?.resolved_output.full_text ?? null);
   const srtText = normalizeText(pkg.text_outputs?.subtitles.srt.artifact?.content ?? null);
   const vttText = normalizeText(pkg.text_outputs?.subtitles.vtt.artifact?.content ?? null);

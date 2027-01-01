@@ -65,7 +65,9 @@ async function testTranscriptDuration() {
     buildSegment({ segment_id: "a", end_sec: 8 }),
     buildSegment({ segment_id: "b", end_sec: 22 }),
   ];
-  assert.equal(resolveTranscriptDurationSec(segments), 32);
+  assert.equal(resolveTranscriptDurationSec(segments), 22);
+  assert.equal(resolveTranscriptDurationSec(segments, 32), 32);
+  assert.equal(resolveTranscriptDurationSec([buildSegment({ start_sec: 0, end_sec: 7.168 })]), 7.168);
   assert.equal(resolveTranscriptDurationSec(segments, 12), 22);
   assert.equal(resolveTranscriptDurationSec([], 15), 15);
 }

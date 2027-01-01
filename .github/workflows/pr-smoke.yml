@@ -32,7 +32,7 @@ jobs:
       - name: Build native media certification image
         run: docker build --target certification -t forge-ffmpeg-cert:ci forge-ffmpeg
       - name: Verify native isolation and legitimate media paths
-        run: docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --memory 1g --pids-limit 256 --entrypoint sh forge-ffmpeg-cert:ci -c 'npm test && npm run test:native'
+        run: docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --memory 1g --pids-limit 256 --entrypoint sh forge-ffmpeg-cert:ci -c 'npm test && npm run test:native && python ordinary-video.test.py'
 
       - uses: pnpm/action-setup@v4
       - name: Build Hammer audio worker and disposable test harness

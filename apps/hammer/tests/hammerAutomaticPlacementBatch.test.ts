@@ -8,12 +8,13 @@ import type { HammerVisualClip, HammerVisualTimelineState } from "../src/visuals
 import { createDefaultSemanticAnchor, createEmptyVisualTimelineState } from "../src/visuals/model/hammerVisualDefaults";
 
 function clip(id: string, x: number): HammerVisualClip {
-  return { clip_id: id, lane_id: "images", asset_id: `asset:${id}`, canonical_asset_id: `asset:${id}`, canonical_asset_state: "canonical_proven", start_sec: Number(id.slice(1)), end_sec: Number(id.slice(1)) + 2,
+  return { entry_id:null, label:id, visual_mode:null, confidence:null, ingest_state:null, source_mode:"manual",
+    clip_id: id, lane_id: "images", asset_id: `asset:${id}`, canonical_asset_id: `asset:${id}`, canonical_asset_state: "canonical_proven", start_sec: Number(id.slice(1)), end_sec: Number(id.slice(1)) + 1,
     geometry: { x, y: 0.3, width: 0.2, height: 0.2, anchor: "top_left" }, placement_status: "placed", enabled: true,
     updated_at: `2026-08-25T00:00:0${id.slice(1)}.000Z`, uncertainty_flags: [], animation: { preset: "none" },
     anchor_hint: { anchor_segment_id: null, matched_segment_ids: [], anchor_text: null, anchor_label: null, detached: false },
     semantic_anchor: createDefaultSemanticAnchor({ status: "no_placement_intent" }),
-    divergence: { state: "not_comparable", start_delta_sec: null, end_delta_sec: null }, opacity: 1, z_index: 1, locked: false } as HammerVisualClip;
+    divergence: { state: "not_comparable", start_delta_sec: null, end_delta_sec: null }, opacity: 1, z_index: 1, locked: false };
 }
 
 function timeline(clips: HammerVisualClip[]): HammerVisualTimelineState {
@@ -26,10 +27,21 @@ function timeline(clips: HammerVisualClip[]): HammerVisualTimelineState {
 
 function entry(tl: HammerVisualTimelineState, item: HammerVisualClip, status: "resolved-safe" | "safe-existing" | "needs-review",
   leftPct = 60, canonicalRevision = automaticPlacementCanonicalRevision(tl, item)) {
-  return { item: { placementId: item.clip_id, sessionIdentity: "session", sourceIdentity: "workpiece:blob:video", compositionPresentationTimeSec: item.start_sec,
+  return { item: { placementId: item.clip_id, sessionIdentity: "session", sourceIdentity: "workpiece:blob:video", compositionPresentationTimeSec: item.start_sec, sourceMediaTimeSec: item.start_sec,
     canonicalRevision, mediaRevision: "blob:video", geometryRevision: "g1" }, status,
     ...(status === "resolved-safe" ? { resolvedTransform: { leftPct, topPct: 10, widthPct: 20, heightPct: 20 } } : {}) } as const;
 }
+
+test("concurrent proposals use actual dimensions and leave conflicting positions for review", () => {
+  const first = clip("p1",0.05), second = {...clip("p2",0.35),start_sec:1};
+  const tl = timeline([first,second]);
+  const resolve = (left:number) => selectAutomaticPlacementBatch({timeline:tl,mediaRevision:"blob:video",
+    entries:[entry(tl,first,"resolved-safe",50),entry(tl,second,"resolved-safe",left)]});
+  assert.equal(resolve(55).changes.length,1);
+  assert.equal(resolve(55).review,1);
+  assert.equal(resolve(75).changes.length,2);
+  assert.equal(second.geometry.x,0.35);
+});
 
 test("batch eligibility includes only current changed resolved-safe placements", () => {
   const clips = [clip("p1", 0.1), clip("p2", 0.1), clip("p3", 0.1), clip("p4", 0.1), clip("p5", 0.1), clip("p6", 0.1), clip("p7", 0.1), clip("p8", 0.1), clip("p9", 0.6)];

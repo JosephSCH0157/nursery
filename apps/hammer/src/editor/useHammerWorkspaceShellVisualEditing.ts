@@ -183,8 +183,8 @@ export type UseHammerWorkspaceShellVisualEditingResult = {
     label: string;
     kind: "broll" | "reference_clip";
   }) => void;
-  applyIntroPlacement: () => void;
-  applyOutroPlacement: () => void;
+  applyIntroPlacement: (seconds?: number) => void;
+  applyOutroPlacement: (seconds?: number) => void;
   toggleLogoOverlay: () => void;
   applyLogoOverlayStyle: (next: {
     position?: HammerLogoOverlayPosition;
@@ -488,8 +488,8 @@ export function useHammerWorkspaceShellVisualEditing(
           ? Math.max(0, roundToTenth(anchorSegment.start_sec))
           : Math.max(0, roundToTenth(before.playheadSec));
         const nextEnd = transcriptPlacement
-          ? Math.max(nextStart + 0.25, roundToTenth(anchorSegment.end_sec))
-          : Math.max(nextStart + 0.5, Math.min(args.transcriptDurationSec, roundToTenth(nextStart + 3)));
+          ? Math.max(nextStart + MIN_IMAGE_PLACEMENT_DURATION_SEC, anchorSegment.end_sec)
+          : Math.max(nextStart + MIN_IMAGE_PLACEMENT_DURATION_SEC, Math.min(args.transcriptDurationSec, nextStart + 3));
         const visualTimeline = args.resolveCanonicalVisualTimeline(before);
         const updatedAt = insertedAt;
         const nextPlacement: HammerVisualPlacementRecord = {
@@ -631,6 +631,7 @@ export function useHammerWorkspaceShellVisualEditing(
     overlayGeometry?: HammerVisualGeometry;
     contentHash?: string | null;
     storageKey?: string | null;
+    packageEndMs?: number;
     systemMeta?: {
       system_managed: true;
       system_type: "intro" | "outro";
@@ -648,6 +649,7 @@ export function useHammerWorkspaceShellVisualEditing(
         if (!anchorSegment) return before;
         const visualTimeline = args.resolveCanonicalVisualTimeline(before);
         const existingClip = visualTimeline.clips.find((clip) => clip.entry_id === placementArgs.entryId) ?? null;
+        if (existingClip?.locked) return before;
         const placementId = existingClip ? existingClip.clip_id : createVisualPlacementId();
         const updatedAt = new Date().toISOString();
         const nextPlacement: HammerVisualPlacementRecord = {
@@ -667,9 +669,9 @@ export function useHammerWorkspaceShellVisualEditing(
           storage_key: placementArgs.storageKey ?? null,
           label: placementArgs.label,
           visual_mode: placementArgs.visualMode,
-          start_sec: placementArgs.systemMeta ? placementArgs.startSec : Math.max(0, roundToTenth(placementArgs.startSec)),
+          start_sec: Math.max(0, placementArgs.startSec),
           end_sec: placementArgs.systemMeta ? placementArgs.endSec
-            : Math.max(roundToTenth(placementArgs.startSec + MIN_IMAGE_PLACEMENT_DURATION_SEC), roundToTenth(placementArgs.endSec)),
+            : Math.max(placementArgs.startSec + MIN_IMAGE_PLACEMENT_DURATION_SEC, placementArgs.endSec),
           confidence: null,
           timing_source: "ordered_fallback",
           status: "placed",
@@ -687,6 +689,7 @@ export function useHammerWorkspaceShellVisualEditing(
         const nextClip: HammerVisualClip = placementArgs.systemMeta
           ? {
             ...nextClipBase,
+            ...(placementArgs.packageEndMs ? { package_end_ms: placementArgs.packageEndMs } : {}),
             system_managed: true,
             system_type: placementArgs.systemMeta.system_type,
             system_source: placementArgs.systemMeta.system_source,
@@ -730,6 +733,11 @@ export function useHammerWorkspaceShellVisualEditing(
               ? {
                 ...clip,
                 asset_id: assetId,
+                canonical_asset_id: nextClip.canonical_asset_id,
+                canonical_asset_state: nextClip.canonical_asset_state,
+                package_end_ms: nextClip.package_end_ms,
+                start_sec: nextClip.start_sec,
+                end_sec: nextClip.end_sec,
                 entry_id: nextClip.entry_id,
                 system_managed: placementArgs.systemMeta?.system_managed ?? clip.system_managed,
                 system_type: placementArgs.systemMeta?.system_type ?? clip.system_type,
@@ -838,7 +846,7 @@ export function useHammerWorkspaceShellVisualEditing(
 
   const programDuration = args.compositionDurationSec ?? transcriptDurationSec;
   const applyPackage = useCallback(async (role: "intro" | "outro", assetId: string, assetPath: string,
-    source: "profile" | "episode" | "manual", restore = false) => {
+    source: "profile" | "episode" | "manual", restore = false, seconds?: number) => {
     const entryId = role === "intro" ? PACKAGING_INTRO_ENTRY_ID : PACKAGING_OUTRO_ENTRY_ID;
     const pending = packageRequests.current.get(entryId);
     if (pending && (restore || pending.assetId === assetId)) return;
@@ -846,13 +854,21 @@ export function useHammerWorkspaceShellVisualEditing(
     packageRequests.current.set(entryId, request);
     try {
       const authority = await requireReadyHammerCanonicalAssetAuthority({ workspaceId, workpieceId, canonicalAssetId: assetId as CanonicalAssetId, expectedPath: assetPath });
-      const duration = await measureRegisteredPackageMedia(workpieceId, assetId, assetPath);
+      const measured = await measureRegisteredPackageMedia(workpieceId, assetId, assetPath);
+      const sourceMs = authority.durationMs ?? Math.round(measured * 1000);
+      if (!Number.isSafeInteger(sourceMs) || sourceMs <= 0 || Math.abs(measured * 1000 - sourceMs) > 34)
+        throw Error("The selected file and registered duration disagree. Check the media before placing it.");
+      const endMs = seconds == null ? sourceMs : Math.round(seconds * 1000);
+      if (!Number.isSafeInteger(endMs) || endMs <= 0 || endMs > sourceMs)
+        throw Error(`Choose a positive duration up to ${sourceMs / 1000} seconds.`);
+      const duration = endMs / 1000;
       if (packageRequests.current.get(entryId) !== request) return;
       const startSec = role === "intro" ? 0 : programDuration;
       upsertPackagingPlacement({
         entryId,
         contentHash: authority.contentHash, storageKey: authority.storageObjectKey,
         assetPath, assetId, label: role === "intro" ? "Packaging Intro" : "Packaging Outro",
+        packageEndMs: seconds == null ? undefined : endMs,
         startSec, endSec: startSec + duration, visualMode: `packaging_${role}`,
         uncertaintyFlags: [`packaging:${role}`],
         systemMeta: { system_managed: true, system_type: role, system_source: source, system_asset_id: assetId },
@@ -1009,40 +1025,40 @@ export function useHammerWorkspaceShellVisualEditing(
     }
   }, [args, introOutroSelection]);
 
-  const applyIntroToTimeline = useCallback((assetId: string, source: "profile" | "episode" | "manual"): void => {
+  const applyIntroToTimeline = useCallback((assetId: string, source: "profile" | "episode" | "manual", seconds?: number): void => {
     const resolved = introOutroCandidateItemsById.get(assetId) ?? null;
     if (!resolved?.path) {
       args.setTranscriptTimingHint("Intro asset is unavailable. Re-upload or re-select it in Intro/Outro Source Desk.");
       return;
     }
-    void applyPackage("intro", assetId, resolved.path, source);
+    void applyPackage("intro", assetId, resolved.path, source, false, seconds);
   }, [args.setTranscriptTimingHint, applyPackage, introOutroCandidateItemsById]);
 
-  const applyOutroToTimeline = useCallback((assetId: string, source: "profile" | "episode" | "manual"): void => {
+  const applyOutroToTimeline = useCallback((assetId: string, source: "profile" | "episode" | "manual", seconds?: number): void => {
     const resolved = introOutroCandidateItemsById.get(assetId) ?? null;
     if (!resolved?.path) {
       args.setTranscriptTimingHint("Outro asset is unavailable. Re-upload or re-select it in Intro/Outro Source Desk.");
       return;
     }
-    void applyPackage("outro", assetId, resolved.path, source);
+    void applyPackage("outro", assetId, resolved.path, source, false, seconds);
   }, [args.setTranscriptTimingHint, applyPackage, introOutroCandidateItemsById]);
 
-  const applyIntroPlacement = useCallback((): void => {
+  const applyIntroPlacement = useCallback((seconds?: number): void => {
     const assetId = introOutroSelection.intro_asset_id;
     if (!assetId) {
       args.setTranscriptTimingHint("Select an intro asset first in Intro/Outro Source Desk.");
       return;
     }
-    applyIntroToTimeline(assetId, "manual");
+    applyIntroToTimeline(assetId, "manual", seconds);
   }, [applyIntroToTimeline, args.setTranscriptTimingHint, introOutroSelection.intro_asset_id]);
 
-  const applyOutroPlacement = useCallback((): void => {
+  const applyOutroPlacement = useCallback((seconds?: number): void => {
     const assetId = introOutroSelection.outro_asset_id;
     if (!assetId) {
       args.setTranscriptTimingHint("Select an outro asset first in Intro/Outro Source Desk.");
       return;
     }
-    applyOutroToTimeline(assetId, "manual");
+    applyOutroToTimeline(assetId, "manual", seconds);
   }, [applyOutroToTimeline, args.setTranscriptTimingHint, introOutroSelection.outro_asset_id]);
 
   useEffect(() => {

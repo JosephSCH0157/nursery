@@ -673,7 +673,7 @@ function buildHammerExportTimelineAssembly(args: {
   const timing = args.packageTiming;
   const packaged = timing && !timing.issue && (timing.introDurationSec || timing.outroDurationSec) ? timing : null;
   const structuralDurationSec = computeFinalDurationFromStructuralDeletes({
-    base_duration_sec: packaged?.compositionDurationSec ?? transcriptDurationSec,
+    base_duration_sec: timing?.compositionDurationSec || transcriptDurationSec,
     rippleDeletes,
   });
 

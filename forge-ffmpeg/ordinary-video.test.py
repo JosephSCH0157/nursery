@@ -1,0 +1,82 @@
+"""Offline Linux render and decode regression. Only synthetic frames and test tones."""
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+import numpy as np
+
+
+def ff(*args):
+    return subprocess.check_output(["ffmpeg", "-nostdin", "-loglevel", "error", "-threads", "1", *args])
+
+
+def tone(hz):
+    return ["-f", "lavfi", "-i", f"sine=frequency={hz}:sample_rate=48000"]
+
+
+def check_audio(path, at, hz):
+    samples = np.frombuffer(ff("-ss", str(at), "-i", path, "-t", "0.1", "-ac", "1",
+                               "-ar", "48000", "-f", "f32le", "-"), dtype="<f4")
+    assert len(samples) == 4800 and np.abs(samples).max() > 0.01
+    assert np.argmax(abs(np.fft.rfft(samples))) * 10 == hz
+
+
+def check_color(frame, x, y, channel):
+    pixel = frame[y, x]
+    assert pixel[channel] > 200 and sum(map(int, pixel)) < 290, pixel
+
+
+with tempfile.TemporaryDirectory() as td:
+    root = Path(td)
+    wav = root / "dialogue.wav"
+    ff(*tone(700), "-t", "2", "-c:a", "pcm_s16le", wav)
+    check_audio(wav, 1, 700)
+    assets = []
+    for name, color, length, hz in [("intro", "red", "7.168", 400), ("program", "blue", "2", 700),
+                                    ("overlay", "lime", "2", 500), ("outro", "red", "1", 800)]:
+        path = root / (name + ".mp4")
+        ff("-f", "lavfi", "-i", f"color={color}:s=160x96:r=30", *tone(hz), "-t", length,
+           "-c:v", "libx264", "-threads:v", "1", "-c:a", "aac", path)
+        assets.append({"path": str(path), "format": "mov", "image": False})
+    picture = root / "still.png"
+    ff("-f", "lavfi", "-i", "color=red:s=40x24", "-frames:v", "1", "-threads", "1", picture)
+    assets.append({"path": str(picture), "format": "png_pipe", "image": True})
+    for ms, offset in [(7168, 0), (6000, 12)]:
+        intro = round(ms * 30 / 1000)
+        clips = [{"asset": 0, "start": 0, "end": intro, "offset": offset},
+                 {"asset": -1, "start": intro, "end": intro + 60, "offset": 0},
+                 {"asset": 3, "start": intro + 60, "end": intro + 90, "offset": 0}]
+        layers = [{"asset": asset, "start": intro, "end": intro + 30, "offset": 0,
+                   "rect": [left, top, 25, 25], "cover": True}
+                  for asset, left, top in [(2, 0, 0), (2, 75, 0), (4, 0, 75), (4, 75, 75), (4, 12.5, 0)]]
+        layers.append({"asset": 4, "start": intro + 1, "end": intro + 30, "offset": 0,
+                       "rect": [37.5, 37.5, 25, 25], "cover": True, "opacity": .5})
+        timeline = {"audioMix": "program", "clips": clips, "layers": layers, "assets": assets}
+        if offset:
+            timeline["color"] = [{"kind": "brightness", "value": .85}]
+        plan = root / "plan.json"
+        plan.write_text(json.dumps({"effect_kind": "none", "timeline": timeline}))
+        output = root / "master.mp4"
+        cmd = [sys.executable, str(Path(__file__).with_name("background-effects-render.py")),
+               "--input", assets[1]["path"], "--audio", str(wav), "--output", str(output),
+               "--width", "160", "--height", "96", "--container", "mov", "--plan", str(plan)]
+        evidence = json.loads(subprocess.check_output(cmd))["evidence"]
+        assert evidence["frame_count"] == intro + 90 and evidence["model_sha256"] is None
+        decoded = np.frombuffer(ff("-i", output, "-pix_fmt", "rgb24", "-f", "rawvideo", "-"),
+                                dtype=np.uint8).reshape((-1, 96, 160, 3))
+        assert len(decoded) == intro + 90 and evidence["kernel"] == 3
+        if offset:
+            assert 204 < decoded[intro, 48, 80, 2] < 226
+        check_color(decoded[intro - 1], 80, 48, 0)
+        check_color(decoded[intro], 80, 48, 2)
+        for x, y, color in [(8, 8, 1), (150, 8, 1), (10, 90, 0), (150, 90, 0), (32, 8, 0)]:
+            check_color(decoded[intro + 15], x, y, color)
+        blend = decoded[intro + 15, 48, 80]
+        assert abs(int(blend[0]) - (108 if offset else 127)) < 12 and abs(int(blend[2]) - (108 if offset else 127)) < 12 and blend[1] < 20, blend
+        check_color(decoded[intro + 30], 8, 8, 2)
+        check_color(decoded[intro + 60], 80, 48, 0)
+        check_audio(output, intro / 30 - 0.2, 400)
+        check_audio(output, intro / 30 + 0.1, 700)
+        check_audio(output, intro / 30 + 2.1, 800)
+        print("Decoded WAV, MP4, six simultaneous layers and package boundaries", ms, evidence)

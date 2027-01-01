@@ -14,7 +14,9 @@ const coverageMigration=await readFile(new URL("../../../supabase/migrations/202
 const imageRetentionMigration=await readFile(new URL("../../../supabase/migrations/20260902170000_tongs_unified_image_retention_no_append.sql",import.meta.url),"utf8");
 
 test("cross-family visual coverage is arbitrated before canonical child plans commit",()=>{
-  assert.match(provider,/Each script passage belongs to exactly one visual family/);
+  assert.match(provider,/Choose one treatment per moment/);
+  assert.match(provider,/DISTINCT overlapping exact unique excerpts/);
+  assert.match(provider,/Never repeat a focus/);
   assert.match(service,/arbitrateUnifiedVisualPlanCoverage\(\s*normalizeUnifiedVisualPlanContextAnchors/);
   assert.match(service,/assert_unified_visual_plan_coverage_exclusive/);
   assert.match(coverageMigration,/has_workspace_role\(p_workspace_id, 'editor'\)/);
@@ -191,6 +193,20 @@ test("mixed planning selects one strongest family for an overlapping script span
   const result=arbitrateUnifiedVisualPlanCoverage(plan,focus);
   assert.equal(result.reference_visuals.length,1);
   assert.equal(result.images.length+result.broll.length+result.reference_clips.length,0);
+});
+
+test("a deliberate companion pair survives competing families in a single moment without accepting duplicate anchors", () => {
+  const text = "Buses moved through the city at dawn.";
+  const a = {context_focus:"Buses moved through the city",placement_hint:"companion"};
+  const b = {context_focus:"through the city at dawn.",placement_hint:"companion"};
+  const plan = {images:[a], broll:[b], reference_visuals:[{context_focus:text}], reference_clips:[]};
+  const result = arbitrateUnifiedVisualPlanCoverage(plan, text);
+  assert.deepEqual(result.images,[a]);
+  assert.deepEqual(result.broll,[b]);
+  assert.equal(result.reference_visuals.length,0);
+  b.context_focus = a.context_focus;
+  const duplicate = arbitrateUnifiedVisualPlanCoverage(plan, text);
+  assert.equal(Object.values(duplicate).flat().length,1);
 });
 
 test("coverage arbitration keeps non-overlapping moments and prefers motion B-roll",()=>{

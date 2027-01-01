@@ -10,7 +10,6 @@ import { spawn } from "node:child_process";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@forge/tongs";
 import type { HammerTranscriptPrepSegment } from "../../../hammer/src/prep/hammerPrepApi";
-import type { HammerPersistedVisualPlacements } from "../../../hammer/src/persistence/hammerPersistenceContract";
 import type { HammerLaunchContext } from "../../../../packages/contracts/hammer/launch-context.contract";
 import type { MediaKind, MediaRef } from "../../../../packages/contracts/hammer/media-resolver.contract";
 import { TongsCommitService } from "../../../../packages/tongs/src/workpiece-commit-api";
@@ -21,10 +20,6 @@ import {
   buildHammerPrepPersistenceSaveRequest,
   buildPreparedTranscript,
 } from "../../../hammer/src/prep/hammerPrep";
-import {
-  buildUnavailableHammerVisualPlacements,
-  deriveHammerVisualPlacements,
-} from "../../../hammer/src/lib/hammerVisualPlacements";
 import { detectHammerMediaRuntime } from "../../scripts/hammer-media-runtime";
 import {
   readHammerForgeFfmpegClientConfig,
@@ -104,7 +99,10 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
   const replacementAssetId = readTrimmed(payload.replacement_asset_id);
   const segmentationAuthority = readJsonObject(payload.segmentation_authority);
   const effectPlan = readJsonObject(payload.background_effect_plan);
-  if (!Number.isInteger(compositionRevision) || compositionRevision <= 0 || !effectPlan || !segmentationAuthority) throw new Error("Final video render authority is invalid.");
+  const ordinary = effectPlan?.effect_kind === "none";
+  if (!Number.isInteger(compositionRevision) || compositionRevision <= 0 || !effectPlan ||
+      (ordinary ? segmentationAuthority || backgroundEffectFingerprint || replacementAssetId || Object.keys(effectPlan).length !== 1
+        : !segmentationAuthority || !backgroundEffectFingerprint)) throw new Error("Final video render authority is invalid.");
   const rpc = deps.service.supabase.schema("tongs") as unknown as { rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: { message?: string } | null }> };
   const begun = await rpc.rpc("begin_hammer_video_render", { p_operation_id: operationId, p_operation_fingerprint: operationFingerprint, p_workspace_id: job.workspace_id, p_workpiece_id: job.workpiece_id, p_recording_revision_id: recordingRevisionId, p_composition_revision: compositionRevision, p_composition_fingerprint: compositionFingerprint, p_render_plan_fingerprint: renderPlanFingerprint, p_background_effect_fingerprint: backgroundEffectFingerprint, p_audio_master_asset_id: audioMasterAssetId, p_replacement_asset_id: replacementAssetId, p_renderer_version: rendererVersion, p_output_profile_id: outputProfileId, p_segmentation_authority: segmentationAuthority, p_actor_id: job.requested_by });
   if (begun.error) throw new Error(begun.error.message ?? "Final video render reservation failed.");
@@ -135,6 +133,8 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
     ]);
     const client = readHammerForgeFfmpegClientConfig();
     if (!client) throw new Error("Forge media runtime is not configured for final video rendering.");
+    if (audioAsset.content_hash !== payload.audio_master_hash || crypto.createHash("sha256").update(audio).digest("hex") !== audioAsset.content_hash)
+      throw new Error("Audio master identity mismatch.");
     const visuals: Uint8Array[] = [];
     for (const asset of timeline.assets) {
       const stored = await resolveReadyWorkpieceAssetStorage(deps.service.supabase, job.workspace_id, job.workpiece_id,
@@ -146,7 +146,7 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
     const evidence = encodedEvidence ? readJsonObject(JSON.parse(Buffer.from(encodedEvidence, "base64url").toString("utf8"))) : null;
     if (!evidence) throw new Error("Forge final video render returned no verified evidence.");
     const fps = Number(evidence.fps); const frameCount = Number(evidence.frame_count); const width = Number(evidence.width); const height = Number(evidence.height);
-    if (fps !== 30 || frameCount !== timeline.clips.at(-1)?.end || evidence.model_sha256 !== segmentationAuthority.model_sha256 || !(width > 0 && height > 0)) throw new Error("Forge final video render evidence is invalid.");
+    if ((rendererVersion === "hammer-kernel-v3" && evidence.kernel !== 3) || fps !== 30 || frameCount !== timeline.clips.at(-1)?.end || evidence.model_sha256 !== (ordinary ? null : segmentationAuthority?.model_sha256) || !(width > 0 && height > 0)) throw new Error("Forge final video render evidence is invalid.");
     const contentHash = crypto.createHash("sha256").update(output).digest("hex");
     const outputPath = `hammer/renders/video/${operationId}.mp4`; const storageKey = `workpieces/${job.workpiece_id}/${outputPath}`;
     const uploaded = await deps.service.supabase.storage.from("forge-workpieces").upload(storageKey, output, { contentType: "video/mp4", upsert: false });
@@ -172,13 +172,13 @@ async function runFinalVideoRenderJob(deps: RunnerDeps, job: WorkpieceJobRow): P
 async function resolveReadyWorkpieceAssetStorage(
   supabase: SupabaseClient<Database>, workspaceId: string, workpieceId: string, assetId: string,
   assetKind: string | null, mimePrefix?: string,
-): Promise<{ storage_bucket: string; storage_key: string }> {
-  let query = supabase.schema("tongs").from("assets").select("storage_bucket,storage_key,mime_type,asset_kind,status")
+): Promise<{ storage_bucket: string; storage_key: string; content_hash: string | null }> {
+  let query = supabase.schema("tongs").from("assets").select("storage_bucket,storage_key,mime_type,asset_kind,status,content_hash")
     .eq("id", assetId).eq("workspace_id", workspaceId).eq("workpiece_id", workpieceId).eq("status", "ready");
   if (assetKind) query = query.eq("asset_kind", assetKind);
   const result = await query.maybeSingle();
   if (result.error || !result.data || (mimePrefix && !result.data.mime_type.startsWith(mimePrefix))) throw new Error("Canonical render asset relationship mismatch.");
-  return { storage_bucket: result.data.storage_bucket, storage_key: result.data.storage_key };
+  return { storage_bucket: result.data.storage_bucket, storage_key: result.data.storage_key, content_hash: result.data.content_hash };
 }
 
 async function downloadAssetStorageBytes(supabase: SupabaseClient<Database>, bucket: string, storageKey: string): Promise<Uint8Array> {
@@ -1249,32 +1249,15 @@ async function runTranscriptJob(deps: RunnerDeps, job: WorkpieceJobRow): Promise
     }
   }
 
-  let placementsRefreshed = false;
-  let placementsData: HammerPersistedVisualPlacements | null = null;
-  if (refreshPlacements) {
-    try {
-      const visualPackage = await deps.service.getWorkpieceVisualPackage(job.workpiece_id, { userId: job.requested_by, trustedJobId: job.id });
-      placementsData = deriveHammerVisualPlacements({
-        transcriptSourceId: prepared.transcriptId,
-        transcriptSegments: prepared.turns,
-        visualPackage,
-      });
-      placementsRefreshed = true;
-    } catch (error) {
-      placementsData = buildUnavailableHammerVisualPlacements(
-        prepared.transcriptId,
-        error instanceof Error ? `visual_package_unavailable:${error.message}` : "visual_package_unavailable",
-      );
-      placementsRefreshed = false;
-    }
-  }
+  // Only an authenticated editor can read group decisions. Never seal a
+  // provisional visual projection in a service-role transcript job.
+  const placementsRefreshed = false;
   await updateJobProgressPercent(deps.service, job.id, 86);
 
   const persistenceRequest = buildHammerPrepPersistenceSaveRequest({
     launchContext: nextLaunchContext,
     status: "prepared",
     preparedTranscript: prepared,
-    ...(placementsData ? { visualPlacements: placementsData } : {}),
   });
 
   // Save revision pointers.
@@ -1286,7 +1269,6 @@ async function runTranscriptJob(deps: RunnerDeps, job: WorkpieceJobRow): Promise
       written_by: { ...HAMMER_RUNTIME_WRITTEN_BY },
       editor_session: persistenceRequest.editor_session,
       revision_transcript: { data: prepared.structuredTranscript },
-      ...(placementsData ? { visual_placements: { data: placementsData } } : {}),
     },
     { userId: job.requested_by, trustedJobId: job.id },
   );
@@ -1301,18 +1283,15 @@ async function runTranscriptJob(deps: RunnerDeps, job: WorkpieceJobRow): Promise
   );
   await updateJobProgressPercent(deps.service, job.id, 97);
 
-  const placementCountAfter = placementsRefreshed && placementsData?.placements && Array.isArray(placementsData.placements)
-    ? placementsData.placements.length
-    : null;
-  const uncertainCountAfter = placementsRefreshed && placementsData?.placements && Array.isArray(placementsData.placements)
-    ? placementsData.placements.reduce((count, placement) => count + (placement.status === "uncertain" ? 1 : 0), 0)
-    : null;
+  const placementCountAfter = placementCountBefore;
+  const uncertainCountAfter = uncertainCountBefore;
 
   const result = {
     finished_at: new Date().toISOString(),
     segment_count_before: segmentCountBefore,
     segment_count_after: prepared.turns.length,
     placements_refreshed: placementsRefreshed,
+    visual_refresh_pending: refreshPlacements,
     placement_count_before: placementCountBefore,
     placement_count_after: placementCountAfter,
     uncertain_count_before: uncertainCountBefore,

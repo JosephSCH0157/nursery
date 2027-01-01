@@ -192,6 +192,10 @@ async function canonicalHash(value: unknown): Promise<string> {
   return Array.from(new Uint8Array(digest), (part) => part.toString(16).padStart(2, "0")).join("");
 }
 
+export function visualGroupRequest(name: "visual_group_context" | "decide_visual_group", args: Record<string, unknown>, signal?: AbortSignal) {
+  return postgrest("rpc/" + name, { method: "POST", body: JSON.stringify(args), signal });
+}
+
 async function postgrest(path: string, init: RequestInit = {}): Promise<Response> {
   const url = runtimeEnv("VITE_SUPABASE_URL");
   const anon = runtimeEnv("VITE_SUPABASE_ANON_KEY");

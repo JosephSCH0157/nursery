@@ -15,7 +15,10 @@ import {
   type HearthVisualPlanFailure,
 } from "../../lib/hearth-visual-plan-operation";
 
+import { VisualGroupReview } from "./VisualGroupReview";
+
 type EpisodeMediaMapPanelProps = {
+  groupScope?: { workspaceId: string; workpieceId: string };
   canonicalItems?: Array<{ id: string; kind: "image" | "broll" | "reference_clip" | "reference_visual"; focus: string; description: string; status: string }>;
   entries: EpisodeMediaMapEntry[];
   selectedEntryId: string | null;
@@ -562,6 +565,9 @@ export default function EpisodeMediaMapPanel(props: EpisodeMediaMapPanelProps) {
         />
       </details>
 
+      {props.groupScope && canonicalItems.length > 1 && <VisualGroupReview
+        key={JSON.stringify([props.groupScope, canonicalItems.map(i => [i.id, i.kind, i.focus, i.status])])}
+        {...props.groupScope} items={canonicalItems} />}
       {canonicalItems.length ? (
         <section className="hs-imap-beat-cards" aria-label="Canonical visual moments">
           {canonicalItems.map((item, index) => <article key={`${item.kind}:${item.id}`} className="hs-imap-beat-card"><div className="hs-imap-beat-card-header"><div><div className="hs-imap-beat-card-title">{item.focus}</div><div className="hs-imap-beat-card-meta">Moment {index + 1} · {formatMediaKindLabel(item.kind)} · {item.status.replaceAll("_", " ")}</div></div></div><div className="hs-imap-beat-card-copy">{item.description}</div></article>)}

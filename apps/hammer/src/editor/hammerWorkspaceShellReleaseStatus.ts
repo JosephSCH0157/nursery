@@ -40,10 +40,10 @@ export function useHammerWorkspaceShellReleaseComparison(args: {
     ? "current"
     : "stale";
   const exportStatusLabel = exportTruthState === "never_prepared"
-    ? "Never exported"
+    ? "No prepared package"
     : exportTruthState === "current"
-    ? "Exported and current"
-    : "Exported, but stale";
+    ? "Preparation current"
+    : "Preparation out of date";
   const podcastMasterLayer = useMemo(
     () => args.renderAssembly.export_timeline.audio_layers.find((layer) => layer.kind === "podcast_master_pass") ?? null,
     [args.renderAssembly.export_timeline.audio_layers],

@@ -25,7 +25,9 @@ async function digest(value: unknown) {
 }
 
 export async function executeBackgroundVideo(args: {
-  workspaceId: string; workpieceId: string; recordingRevisionId: string; audioMasterAssetId: string;
+  workspaceId: string; workpieceId: string; recordingRevisionId: string; audioMasterAssetId: string; audioHash: string;
+  edit: import("../lib/hammerReleasePrepPackage").HammerReleasePrepPackage["edit_evidence"];
+  requireCurrent: () => void;
   graph: HammerEditorialAuthorityGraph; timeline: HammerExportTimelineAssembly; sourceSha: string;
 }): Promise<HammerFinalVideoMasterAuthority> {
   const { workspaceId, workpieceId, recordingRevisionId, audioMasterAssetId, graph, timeline } = args;
@@ -38,31 +40,53 @@ export async function executeBackgroundVideo(args: {
   const result = await loadHammerRecordingRevisionArtifacts(revision);
   if (!result.ok) throw new Error(result.error);
   const saved = result.data;
-  if (!saved.editorial_authority || stable(saved.editorial_authority) !== stable(graph)) throw new Error("Save the accepted effect before rendering.");
+  if (!saved.editorial_authority || stable(saved.editorial_authority) !== stable(graph)) throw new Error("Save the accepted edit before rendering.");
   const current = saved.composition_transaction;
   if (!current && (revision.composition_v2_path || saved.history_v2 || revision.composition_revision != null))
     throw new Error("The committed composition could not be verified.");
   if (current) readAcknowledgedHammerCompositionV2({ transaction: current, recordingRevisionId,
     acknowledgedRevision: revision.composition_revision ?? null, acknowledgedFingerprint: revision.composition_fingerprint ?? null,
     acknowledgedHistoryHeadId: revision.composition_history_head_id ?? null });
-  const history = current?.history ?? createHammerCompositionHistory(projectLegacyHammerCompositionV2(
+  const projected = projectLegacyHammerCompositionV2(
     await projectBackgroundTracks(buildHammerBaseMediaProjection({ ...target, recordingRevisionId, canonicalRecordingId: recording.id,
       mediaId: recording.media_id ?? recording.id, mediaPath: recording.media_path, mediaSha256: args.sourceSha,
       mimeType: recording.media_content_type ?? null, durationMs: recording.media_duration_ms ?? 0,
-      transcriptId: null, createdAt: recording.sealed_at ?? revision.updated_at }), graph, saved.visual_timeline)));
-  const changed = !current || stable(current.composition.editorial_authority) !== stable(graph);
+      transcriptId: null, createdAt: recording.sealed_at ?? revision.updated_at }), graph, saved.visual_timeline));
+  const history = current?.history ?? createHammerCompositionHistory(projected);
+  const audio = { id: audioMasterAssetId, hash: args.audioHash, mix: "program" as const };
+  const projection = { tracks: projected.tracks, source_media: projected.source_media,
+    packaging: { ...current?.composition.packaging, intro_clip_id: projected.packaging.intro_clip_id,
+      outro_clip_id: projected.packaging.outro_clip_id, thumbnail_asset_id: current?.composition.packaging.thumbnail_asset_id ?? null } };
+  const tracksChanged = current && (stable(current.composition.tracks) !== stable(projected.tracks)
+    || stable(current.composition.source_media) !== stable(projected.source_media));
+  if (tracksChanged && (history.entries.slice(0, history.head_index + 1)
+    .some(entry => !["set_editorial_authority", "bind_release_projection"].includes(entry.command.type))
+    || current.composition.source_groups.length || current.composition.automated_placements.length))
+    throw new Error("Review independent composition edits before refreshing the recording tracks.");
+  const preview = saved.editor_session?.visual_preview;
+  const color = { whiteBalance: preview?.white_balance ?? 0, colorAmount: preview?.color_amount ?? 0 };
+  if (!args.edit || stable(args.edit.timeline ?? null) !== stable(saved.visual_timeline ?? null)
+    || stable(args.edit.color) !== stable(color))
+    throw new Error("Save the current visual positions and color adjustments before rendering.");
+  args.requireCurrent();
+  const changed = !current || stable(current.composition.color) !== stable(color) || tracksChanged || stable(current.composition.editorial_authority) !== stable(graph)
+    || stable(current.composition.rendered_audio) !== stable(audio);
   if (changed && history.head_index !== history.entries.length - 1)
     throw new Error("Resolve pending composition redo before creating a video master.");
   const transaction = changed ? prepareHammerCompositionTransactionV2({ history,
-    command: { type: "set_editorial_authority", authority: { ...saved.editorial_authority } }, label: "Bind accepted background effect",
+    command: { type: "bind_release_projection", projection, audio, color, authority: { ...saved.editorial_authority } }, label: "Bind accepted video edit",
     expectedRevisionUpdatedAt: revision.updated_at }) : current;
   const composition = transaction.composition;
   const plan = compileHammerRenderPlan(composition);
-  const effect = plan.operations.find(o => o.kind === "background_effect")?.payload;
+  const effects = plan.operations.filter(o => o.kind === "background_effect");
+  const effect = effects[0]?.payload ?? { effect_kind: "none" };
+  const ordinary = effects.length === 0;
   const visuals = saved.visual_timeline?.clips.filter(c => c.enabled) ?? [];
-  if (!effect || effect.effect_kind !== "blur" || !plan.segmentation_authority
+  if (effects.length > 1 || (ordinary ? plan.segmentation_authority !== null
+      || timeline.visual_layers.some(layer => layer.kind === "background_effect")
+      : effect.effect_kind !== "blur" || !plan.segmentation_authority)
       || Math.abs(plan.duration_sec - timeline.final_duration_sec) > 1/30
-      || timeline.visual_layers.some(l => !["background_effect", "primary_video", "broll"].includes(l.kind))
+      || timeline.visual_layers.some(l => !["background_effect", "primary_video", "broll", "look_treatment", "exposure_adjustment"].includes(l.kind))
       || timeline.transition_layers.some(l => l.kind !== "hard_cut")
       || visuals.some(c => !plan.operations.some(o => o.operation_id === "clip:" + c.clip_id && stable(o.payload.saved_clip) === stable(c)))
       || plan.operations.some(o => o.payload.saved_clip && !visuals.some(c => o.operation_id === "clip:" + c.clip_id))
@@ -70,7 +94,7 @@ export async function executeBackgroundVideo(args: {
       || timeline.visual_layers.some(l => l.kind === "broll" && !plan.operations.some(o =>
         o.kind === "video" && o.start_sec === l.start_sec && o.end_sec === l.end_sec && o.payload.asset_ref === l.meta?.asset_ref)))
     throw new Error("The committed video composition does not cover the current timeline. No partial master was submitted.");
-  const rendererVersion = "hammer-kernel-v2", outputProfileId = "hammer-video-master-mp4-v1";
+  const rendererVersion = "hammer-kernel-v3", outputProfileId = "hammer-video-master-mp4-v1";
   const fingerprint = await digest({ ...target, recordingRevisionId, compositionRevision: composition.revision,
     compositionFingerprint: composition.fingerprint, renderPlanFingerprint: plan.fingerprint, audioMasterAssetId,
     plan: effect, rendererVersion, outputProfileId });
@@ -81,6 +105,7 @@ export async function executeBackgroundVideo(args: {
     const job = createHammerRenderJob({ jobId, composition, plan, rendererVersion,
       outputProfile: { profile_id: outputProfileId, container: "mp4", video_codec: "h264", audio_codec: "aac",
         width: null, height: null, frame_rate: 30, loudness_lufs: null } });
+    args.requireCurrent();
     const acknowledged = await saveHammerRecordingRevision(target, recordingRevisionId, {
       expected_revision_updated_at: revision.updated_at,
       ...(changed ? { composition_v2: { data: transaction } } : {}),
@@ -89,10 +114,11 @@ export async function executeBackgroundVideo(args: {
     if (!acknowledged.ok) throw new Error(acknowledged.error);
     acknowledgedAt = acknowledged.data.revision.updated_at;
   }
+  args.requireCurrent();
   const identity = { workspace_id: workspaceId, workpiece_id: workpieceId, recording_revision_id: recordingRevisionId,
     composition_revision: composition.revision, composition_fingerprint: composition.fingerprint, render_job_id: jobId,
     render_plan_fingerprint: plan.fingerprint, audio_master_asset_id: audioMasterAssetId,
-    segmentation_authority: plan.segmentation_authority, replacement_asset_id: null, background_effect_fingerprint: await digest(effect) };
+    segmentation_authority: plan.segmentation_authority, replacement_asset_id: null, background_effect_fingerprint: ordinary ? null : await digest(effect) };
   let status = await createWorkpieceJob({ ...target, jobType: "hammer_final_video_render", payloadJson: {
     ...identity, operation_id: jobId, operation_fingerprint: fingerprint, background_effect_plan: effect,
     renderer_version: rendererVersion, output_profile_id: outputProfileId,

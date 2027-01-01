@@ -164,6 +164,7 @@ export function buildHammerPreparedReleasePackage(args: {
   const srtContent = normalizeText(args.current.text_outputs?.subtitles.srt.artifact?.content ?? null);
   const vttContent = normalizeText(args.current.text_outputs?.subtitles.vtt.artifact?.content ?? null);
   const mediaFingerprint = stableHashString(toStableJson({
+    ...(args.current.edit_evidence ? { edit: JSON.parse(JSON.stringify(args.current.edit_evidence)) } : {}),
     media_id: args.current.media_prep_outputs.audio.raw_source.media_id,
     media_signature: args.current.media_prep_outputs.audio.raw_source.media_signature,
     preferred_playback_kind: args.current.media_prep_outputs.audio.preferred_playback.kind,
@@ -178,6 +179,12 @@ export function buildHammerPreparedReleasePackage(args: {
   const vttStatus = mapReleaseStatus(args.current.readiness.subtitles.vtt);
   const mediaStatus = mapReleaseStatus(args.current.readiness.audio_polish);
 
+  const video = args.current.release_profile_authority.profile === "video_episode";
+  const status = resolveOverallStatus(video ? [transcriptStatus, srtStatus, mediaStatus] : [transcriptStatus, mediaStatus]);
+  const requiresVisuals = video || args.current.release_profile_authority.audio_visual_intent === "visual_deliverable";
+  const complete = args.finalAudioMaster && args.exactAudioReceipt
+    && (video ? args.finalVideoMaster?.readiness === "ready" : !args.finalVideoMaster)
+    && (!requiresVisuals || (args.current.readiness.visuals === "ready" && args.current.packaging_media.readiness.state === "ready"));
   return {
     version: 1,
     releaseProfileAuthority: structuredClone(args.current.release_profile_authority),
@@ -231,9 +238,7 @@ export function buildHammerPreparedReleasePackage(args: {
     exactAudioReceipt: args.exactAudioReceipt ?? null,
     finalVideoMaster: args.finalVideoMaster ?? null,
     packagingMedia: structuredClone(args.current.packaging_media),
-    overallStatus: resolveOverallStatus(args.current.release_profile_authority.profile === "video_episode"
-      ? [transcriptStatus, srtStatus, vttStatus, mediaStatus]
-      : [transcriptStatus, mediaStatus]),
+    overallStatus: status === "ready" && !complete ? "partial" : status,
   };
 }
 
@@ -280,10 +285,27 @@ export function compareHammerPreparedReleasePackageToCurrent(
     staleReasons.push("Release profile changed");
   }
 
+  if (options?.timelineRevision && prepared.provenance.timelineRevision !== options.timelineRevision) {
+    staleReasons.push("Timeline changed");
+  }
+  const audio = prepared.finalAudioMaster;
+  const verified = audio?.readiness === "ready" && prepared.exactAudioReceipt
+    && audio.workspace_id === current.identity.workspace_id && audio.workpiece_id === current.identity.workpiece_id
+    && audio.recording_revision_id === prepared.recordingRevisionId
+    && audio.exact_audio_receipt_fingerprint === prepared.exactAudioReceipt.receiptFingerprint
+    && (current.release_profile_authority.profile === "audio_episode" ? !prepared.finalVideoMaster
+      : prepared.finalVideoMaster?.readiness === "ready"
+        && prepared.finalVideoMaster.workspace_id === audio.workspace_id
+        && prepared.finalVideoMaster.workpiece_id === audio.workpiece_id
+        && prepared.finalVideoMaster.recording_revision_id === audio.recording_revision_id
+        && prepared.finalVideoMaster.audio_master_asset_id === audio.canonical_asset_id)
+    && ((current.release_profile_authority.profile === "audio_episode" && current.release_profile_authority.audio_visual_intent === "none")
+      || (current.readiness.visuals === "ready"
+        && current.packaging_media.readiness.state === "ready" && prepared.packagingMedia?.readiness.state === "ready"));
   const preparedStatus = staleReasons.length > 0
     ? "stale"
     : prepared.overallStatus === "ready"
-    ? "current"
+    ? verified ? "current" : "partial"
     : prepared.overallStatus;
 
   return {

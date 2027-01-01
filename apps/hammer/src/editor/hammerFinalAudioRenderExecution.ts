@@ -1,3 +1,4 @@
+import { presenterRanges } from "./hammerBackgroundProjection";
 import type { HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
 import type { MediaRef } from "../../../../packages/contracts/hammer/media-resolver.contract";
 import type { HammerTranscriptSegment } from "../../../../packages/contracts/hammer/transcript.contract";
@@ -5,29 +6,66 @@ import type { HammerMediaBackboneRuntimeSummary } from "../media/hammerMediaBack
 import { executeDialogueAudioRenderWithBackend, type HammerDialogueRenderExecutionResult } from "./hammerAudioProcessingBackend";
 import type { HammerRenderAssemblyResult } from "./hammerRenderAssembly";
 import type { HammerStudioRackState } from "./hammerStudioRack";
-import { HAMMER_AUDIO_RENDERER_VERSION, buildHammerAudioDspPlan, buildHammerAudioRenderIdentity } from "./hammerAudioDspPlan";
+import { canonicalHammerAudioJson, HAMMER_AUDIO_RENDERER_VERSION, buildHammerAudioDspPlan, buildHammerAudioRenderIdentity } from "./hammerAudioDspPlan";
 
 async function sha256Json(value: unknown): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function buildSegments(segments: HammerTranscriptSegment[], renderAssembly: HammerRenderAssemblyResult) {
-  const ducks = renderAssembly.export_timeline.audio_layers.filter((layer) => layer.kind === "duck_region");
-  return segments.flatMap((segment) => {
-    const boundaries = new Set([segment.start_sec, segment.end_sec]);
-    for (const duck of ducks) {
-      if (duck.end_sec <= segment.start_sec || duck.start_sec >= segment.end_sec) continue;
-      boundaries.add(Math.max(segment.start_sec, duck.start_sec));
-      boundaries.add(Math.min(segment.end_sec, duck.end_sec));
+export function canRenderProgramAudio(assembly: HammerRenderAssemblyResult,
+  gate: { blockingReasons: readonly {code:string}[]; reviewReasons: readonly {code:string}[] }) {
+  const timeline = assembly.export_timeline;
+  const visualOnly = new Set(["insert_broll", "overlay_graphic", "apply_look", "apply_exposure", "apply_background_effect", "dip_to_black"]);
+  const unsupported = timeline.unsupported_or_degraded_ops;
+  if (unsupported.some(op => !visualOnly.has(op.type))) return false;
+  return [...gate.blockingReasons, ...gate.reviewReasons].every(({code}) => {
+    if (code === "bound_attention_video" || code === "unresolved_broll_intent") return true;
+    if (code.startsWith("broll_")) return code !== "broll_linked_duck_divergence";
+    return unsupported.length > 0 && ["operation_unavailable", "operation_degraded",
+      "export_posture_unavailable", "export_posture_degraded"].includes(code);
+  });
+}
+
+// A transcript annotates the recording. Silence, music beds and non-speech
+// intervals remain in the program unless the edit removes them.
+export function buildProgramSegments(segments: HammerTranscriptSegment[], renderAssembly: HammerRenderAssemblyResult,
+  graph: HammerEditorialAuthorityGraph | null, durationMs: number | undefined) {
+  const layers = renderAssembly.export_timeline.audio_layers;
+  const primary = layers.find(layer => layer.kind === "primary_dialogue");
+  const ducks = layers.filter(layer => layer.kind === "duck_region");
+  if (!primary || !durationMs || durationMs <= 0) throw Error("Verify the recording length before exporting audio.");
+  if (layers.some(l => l.kind === "fade_audio" || l.posture !== "authoritative"))
+    throw Error("This audio treatment needs a matching final renderer.");
+  const ranges = graph ? presenterRanges(durationMs / 1000, graph) : [{start:0,end:durationMs/1000}];
+  let cursor = primary.start_sec;
+  const output = ranges.flatMap(({start,end}, index) => {
+    const shift = cursor - start;
+    cursor += end - start;
+    const points = new Set([start,end]);
+    const add = (s: number) => {
+      const point = Math.round(s * 1e6) / 1e6;
+      if (point - start > 1e-7 && end - point > 1e-7) points.add(point);
+    };
+    for (const s of segments) {
+      if (s.is_disabled || s.gain_db) { add(s.start_sec); add(s.end_sec); }
     }
-    const sorted = [...boundaries].sort((left, right) => left - right);
-    return sorted.slice(0, -1).map((start, index) => {
-      const end = sorted[index + 1]!;
-      const duckDb = ducks.reduce((total, duck) => start < duck.end_sec && end > duck.start_sec ? total + Number(duck.meta?.duck_gain_db ?? 0) : total, 0);
-      return { segment_id: `${segment.segment_id}:${index}`, start_sec: start, end_sec: end, is_disabled: segment.is_disabled, gain_db: Number(segment.gain_db ?? 0) + duckDb };
+    for (const duck of ducks) { add(duck.start_sec - shift); add(duck.end_sec - shift); }
+    const sorted = [...points].sort((a,b) => a-b);
+    return sorted.slice(1).map((to,i) => {
+      const from = sorted[i]!;
+      const active = segments.filter(s => s.start_sec < to && s.end_sec > from);
+      const gain = active.reduce((sum,s) => sum + Number(s.gain_db ?? 0), 0);
+      const midpoint = (from + to) / 2 + shift;
+      const duck = ducks.reduce((sum,d) => midpoint >= d.start_sec && midpoint < d.end_sec
+        ? sum + Number(d.meta?.duck_gain_db ?? 0) : sum, 0);
+      return {segment_id: `program:${index}:${i}`,start_sec:from,end_sec:to,
+        is_muted:active.some(s => !!s.is_disabled),gain_db:gain+duck};
     });
   });
+  if (!output.length || Math.abs(cursor - primary.end_sec) > 0.001)
+    throw Error("Audio and video program ranges disagree. Check the saved edit.");
+  return output;
 }
 
 export async function executeHammerFinalAudioRender(args: {
@@ -54,9 +92,10 @@ export async function executeHammerFinalAudioRender(args: {
   if (!args.recordingRevisionId) {
     throw new Error("Final audio rendering requires the canonical recording revision.");
   }
+  const timelineSegments = buildProgramSegments(args.transcriptSegments, args.renderAssembly, args.canonicalGraph, args.mediaRef.duration_ms);
   const compositionRevision = Math.max(1, args.canonicalGraph?.graph_version ?? 1);
   const compositionFingerprint = await sha256Json({ recording_revision_id: args.recordingRevisionId, timeline_revision: args.timelineRevision, transcript_segments: args.transcriptSegments, studio_rack: args.studioRack, editorial_authority: args.canonicalGraph, render_assembly: args.renderAssembly.export_timeline });
-  const renderPlanFingerprint = await sha256Json({ renderer_version: HAMMER_AUDIO_RENDERER_VERSION, composition_fingerprint: compositionFingerprint, timeline_segments: buildSegments(args.transcriptSegments, args.renderAssembly), rack: args.studioRack, audio_layers: args.renderAssembly.export_timeline.audio_layers });
+  const renderPlanFingerprint = await sha256Json({ renderer_version: HAMMER_AUDIO_RENDERER_VERSION, composition_fingerprint: compositionFingerprint, timeline_segments: timelineSegments, rack: args.studioRack, audio_layers: args.renderAssembly.export_timeline.audio_layers });
   const renderJobId = `hammer-audio:${renderPlanFingerprint}`;
   const operationFingerprint = await sha256Json({ render_job_id: renderJobId, composition_fingerprint: compositionFingerprint, render_plan_fingerprint: renderPlanFingerprint });
   const masterOperation = args.canonicalGraph?.operations.find((candidate) => candidate.lifecycle === "active" && candidate.instruction.type === "podcast_master_pass");
@@ -64,9 +103,9 @@ export async function executeHammerFinalAudioRender(args: {
   const dspPlan = buildHammerAudioDspPlan(args.studioRack, { podcastMaster });
   const renderIdentity = buildHammerAudioRenderIdentity({ sourceIdentity: args.recordingRevisionId, timelineIdentity: renderPlanFingerprint, historyHead: args.timelineRevision ?? compositionFingerprint, dspFingerprint: dspPlan.dspFingerprint });
   const polished = args.preferredPlayback.kind === "polished";
-  return executeDialogueAudioRenderWithBackend({
+  const result = await executeDialogueAudioRenderWithBackend({
     workspaceId: args.workspaceId, workpieceId: args.workpieceId, mediaKind: args.mediaRef.kind,
-    timelineSegments: buildSegments(args.transcriptSegments, args.renderAssembly), rackState: { ...args.studioRack, backend_preference: "ffmpeg" },
+    timelineSegments: timelineSegments, rackState: { ...args.studioRack, backend_preference: "ffmpeg" },
     sourceSha256: polished ? null : args.mediaRef.sha256,
     localRootAbs: polished && !args.preferredPlayback.local_relpath ? null : args.playbackLocalRootAbs, localRelpath: polished ? args.preferredPlayback.local_relpath : (args.mediaRef.local_relpath ?? null),
     canonicalWorkpiecePath: polished ? args.preferredPlayback.workpiece_path : args.mediaRef.local_relpath,
@@ -74,4 +113,7 @@ export async function executeHammerFinalAudioRender(args: {
     finalAudioIdentity: { recording_revision_id: args.recordingRevisionId, composition_revision: compositionRevision, composition_fingerprint: compositionFingerprint, render_job_id: renderJobId, render_plan_fingerprint: renderPlanFingerprint, operation_fingerprint: operationFingerprint, renderer_version: renderIdentity.rendererVersion, output_profile_id: "hammer-audio-master-wav-v1" },
     podcastMaster, renderIdentity,
   });
+  if (result.exactAudioReceipt && canonicalHammerAudioJson(result.exactAudioReceipt.renderIdentity) !== canonicalHammerAudioJson(renderIdentity))
+    throw new Error("The audio receipt belongs to a different recording, timeline or mix.");
+  return result;
 }

@@ -24,9 +24,7 @@ const MATCH_WINDOW_MAX_SEGMENTS = 12;
 const MATCH_MIN_SCORE = 0.18;
 const MATCH_STRONG_SCORE = 0.72;
 const ORDER_PENALTY_PER_SEGMENT = 0.04;
-const MIN_VISUAL_HOLD_SEC = 1.6;
-const MAX_VISUAL_HOLD_SEC = 6;
-const MIN_VISUAL_SLIVER_SEC = 0.25;
+
 const EPISODE_MEDIA_MAP_PATH = "hearth/media_map.v1.json";
 const ANCHOR_PLACED_CONFIDENCE = 0.85;
 const ANCHOR_UNCERTAIN_CONFIDENCE = 0.5;
@@ -557,6 +555,7 @@ function normalizeVisualPackage(payload: unknown): WorkpieceVisualPackageRespons
         selected_asset: selectedAssetRow
           ? {
             asset_id: readString(selectedAssetRow.asset_id) ?? "",
+            duration_ms: readNumber(selectedAssetRow.duration_ms),
             path: readString(selectedAssetRow.path) ?? "",
             storage_bucket: readString(selectedAssetRow.storage_bucket) ?? "",
             storage_key: readString(selectedAssetRow.storage_key) ?? "",
@@ -583,6 +582,12 @@ function normalizeVisualPackage(payload: unknown): WorkpieceVisualPackageRespons
     anchor_contract_version: readString(data?.anchor_contract_version),
     image_map_updated_at: readString(data?.image_map_updated_at),
     image_map_asset_updated_at: readString(data?.image_map_asset_updated_at),
+    omissions: Array.isArray(data?.omissions) ? data.omissions.filter(row => readJsonObject(row) && readString(row.opportunity_id)) : [],
+    visual_cues: Array.isArray(data?.visual_cues) ? data.visual_cues.flatMap(value => {
+      const cue = readJsonObject(value);
+      const id = readString(cue?.id), kind = readString(cue?.kind), start = readNumber(cue?.start);
+      return id && kind && start !== null && start >= 0 ? [{ id, kind, start, group: readString(cue?.group) }] : [];
+    }) : [],
     visuals: normalizedVisuals,
   };
 }
@@ -672,9 +677,10 @@ function mergeVisualPackageWithImageMap(
     return visualPackage;
   }
 
-  const entryById = new Map(imageMap.image_map.entries.map((entry) => [entry.id, entry] as const));
+  const skipped = new Set(visualPackage.omissions?.filter(item => item.asset_class === "image").map(item => item.opportunity_id));
+  const entryById = new Map(imageMap.image_map.entries.filter(entry => !skipped.has(entry.id)).map((entry) => [entry.id, entry] as const));
   const mergedVisuals = visualPackage.visuals.map((visual) => {
-    const entry = entryById.get(visual.entry_id);
+    const entry = visual.asset_class === "image" ? entryById.get(visual.entry_id) : undefined;
     if (!entry) {
       return visual;
     }
@@ -706,7 +712,7 @@ function mergeVisualPackageWithImageMap(
 
   const visualIds = new Set(mergedVisuals.map((visual) => visual.entry_id));
   for (const entry of imageMap.image_map.entries) {
-    if (visualIds.has(entry.id)) continue;
+    if (visualIds.has(entry.id) || skipped.has(entry.id)) continue;
     const preferredCandidate = entry.selected_asset_id
       ? (entry.candidate_assets.find((asset) => asset.asset_id === entry.selected_asset_id) ?? null)
       : null;
@@ -882,6 +888,7 @@ function buildVisualPlacementSourceRefs(
     `script:${visualPackage.script_updated_at ?? "none"}`,
     `image-map:${visualPackage.image_map_updated_at ?? "none"}`,
     `image-map-asset:${visualPackage.image_map_asset_updated_at ?? "none"}`,
+    ...(visualPackage.visual_cues ?? []).map(c => JSON.stringify([c.kind, c.id, c.start, c.group])).sort(),
     ...[...visualPackage.visuals]
       .sort((left, right) => {
         if (left.beat_order !== right.beat_order) {
@@ -889,7 +896,7 @@ function buildVisualPlacementSourceRefs(
         }
         return left.entry_id.localeCompare(right.entry_id);
       })
-      .map((visual) => `visual:${visual.entry_id}:${visual.selected_asset_id ?? "none"}`),
+      .map((visual) => `visual:${visual.entry_id}:${visual.selected_asset_id ?? "none"}${visual.selected_asset?.duration_ms ? ":" + visual.selected_asset.duration_ms : ""}`),
   ];
 }
 
@@ -1091,6 +1098,7 @@ export async function loadHammerWorkpieceVisualPackage(
   ]);
 
   if (!visualResponse.ok) {
+    if (visualResponse.status !== 404) return { ok: false, status: visualResponse.status, error: "Could not verify the visual plan." };
     const mediaMapResponse = await tongsFetch(
       `/tongs/workpieces/${encodeURIComponent(workpieceId)}/read-file?path=${encodeURIComponent(EPISODE_MEDIA_MAP_PATH)}`,
       { method: "GET", timeoutMs: 20_000 },
@@ -1132,7 +1140,7 @@ export async function loadHammerWorkpieceVisualPackage(
 
   const imageMap = imageMapResponse.ok ? normalizeImageMap(imageMapPayload) : null;
   const mergedVisualPackage = mergeVisualPackageWithImageMap(visualPackage, imageMap);
-  if (mergedVisualPackage.visuals.length > 0) {
+  if (mergedVisualPackage.visuals.length > 0 || mergedVisualPackage.omissions?.length || mergedVisualPackage.visual_cues?.length) {
     return {
       ok: true,
       status: visualResponse.status,
@@ -1227,9 +1235,14 @@ export function deriveHammerVisualPlacements(args: {
     return buildUnavailableHammerVisualPlacements(transcriptSourceId, "transcript_unavailable");
   }
 
+  const cues = new Map(visualPackage.visual_cues?.map(c => [c.kind + ":" + c.id, c]));
+  const cue = (visual: WorkpieceVisualPackageResponseData["visuals"][number]) =>
+    cues.get(visual.asset_class + ":" + visual.entry_id);
   const visualsWithAssets = visualPackage.visuals
     .filter((visual) => visual.selected_asset)
     .sort((left, right) => {
+      const a = cue(left)?.start ?? Infinity, b = cue(right)?.start ?? Infinity;
+      if (a !== b) return a - b;
       if (left.beat_order !== right.beat_order) {
         return left.beat_order - right.beat_order;
       }
@@ -1263,7 +1276,7 @@ export function deriveHammerVisualPlacements(args: {
   const placements: HammerVisualPlacementRecord[] = [];
   const globalFlags: string[] = [];
   let searchFloor = 0;
-  const transcriptDurationSec = transcriptSegments.at(-1)?.end_sec ?? 0;
+  const grouped = new Map<string, { start: number; floor: number }>();
 
   for (const visual of visualsWithAssets) {
     const selectedAsset = visual.selected_asset;
@@ -1275,6 +1288,10 @@ export function deriveHammerVisualPlacements(args: {
       continue;
     }
 
+    const group = cue(visual)?.group;
+    const paired = group ? grouped.get(group) : undefined;
+    const previousFloor = searchFloor;
+    if (paired) searchFloor = paired.floor;
     const maxWindowSegments = resolveMaxWindowSegments(anchorText);
     const debugEnabled = resolvePlacementDebugEnabled();
     const deterministicDebug: CandidateSearchDebug | null = debugEnabled ? {
@@ -1343,9 +1360,18 @@ export function deriveHammerVisualPlacements(args: {
       deterministicCandidate,
       candidate,
     });
-    const startSec = matchedSegments[0]?.start_sec ?? 0;
-    const endSec = matchedSegments.at(-1)?.end_sec ?? startSec;
-    searchFloor = Math.min(transcriptSegments.length - 1, endIndex + 1);
+    const matchedStart = matchedSegments[0]?.start_sec ?? 0;
+    const startSec = paired?.start ?? matchedStart;
+    if (group && !paired) grouped.set(group, { start: startSec, floor: searchFloor });
+    const timed = selectedAsset.mime_type.startsWith("video/") || visual.asset_class === "broll" || visual.asset_class === "reference_clip";
+    const ms = selectedAsset.duration_ms;
+    const sourceLength = timed && ms && ms > 0 && Number.isSafeInteger(ms) ? ms / 1000 : null;
+    const endSec = startSec + (sourceLength ?? ((matchedSegments.at(-1)?.end_sec ?? matchedStart) - matchedStart));
+    if (timed && sourceLength === null) {
+      placementFlags.push("source_duration_unverified");
+      globalFlags.push("source_duration_unverified:" + visual.entry_id);
+    }
+    searchFloor = Math.max(previousFloor, Math.min(transcriptSegments.length - 1, endIndex + 1));
 
     const promotedCandidate = visual.status !== "selected";
     if (deterministicResult.ambiguous) {
@@ -1396,7 +1422,7 @@ export function deriveHammerVisualPlacements(args: {
     );
     const fallbackUsed = timingSource === "ordered_fallback";
     const persistedStatus: "placed" | "uncertain" = (
-      fallbackUsed
+      fallbackUsed || (timed && !sourceLength) || endSec <= startSec
         ? "uncertain"
         : (anchorMatch.classification === "placed" && !deterministicResult.ambiguous ? "placed" : "uncertain")
     );
@@ -1478,8 +1504,8 @@ export function deriveHammerVisualPlacements(args: {
       alignment: {
         script_cue_id: visual.entry_id,
         transcript_segment_id: matchedSegments[0]?.segment_id ?? transcriptSegments[0]?.segment_id ?? visual.entry_id,
-        transcript_start_sec: startSec,
-        transcript_end_sec: endSec,
+        transcript_start_sec: matchedStart,
+        transcript_end_sec: matchedSegments.at(-1)?.end_sec ?? matchedStart,
         confidence: Number(anchorMatch.confidence.toFixed(3)),
         match_method: alignmentMethod,
         state: alignmentState,
@@ -1505,28 +1531,7 @@ export function deriveHammerVisualPlacements(args: {
     });
   }
 
-  const finalizedPlacements = placements.map((placement, index) => {
-    const nextStartSec = placements[index + 1]?.start_sec ?? null;
-    const naturalEnd = Math.max(
-      placement.end_sec,
-      Math.min(transcriptDurationSec, placement.start_sec + MIN_VISUAL_HOLD_SEC),
-    );
-    const boundedEnd = Math.min(
-      naturalEnd,
-      Math.min(transcriptDurationSec, placement.start_sec + MAX_VISUAL_HOLD_SEC),
-    );
-    let resolvedEnd = boundedEnd;
-    if (nextStartSec != null && nextStartSec > placement.start_sec) {
-      resolvedEnd = Math.min(resolvedEnd, nextStartSec);
-    }
-    if (resolvedEnd <= placement.start_sec) {
-      resolvedEnd = Math.min(transcriptDurationSec, placement.start_sec + MIN_VISUAL_SLIVER_SEC);
-    }
-    return clonePlacementRecord({
-      ...placement,
-      end_sec: resolvedEnd,
-    });
-  });
+  const finalizedPlacements = placements.map(placement => clonePlacementRecord(placement));
 
   return {
     schema_version: 1,

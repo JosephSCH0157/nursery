@@ -127,7 +127,7 @@ function buildGate(status: "ready" | "needs_review" | "blocked") {
         severity: "blocking",
         source: "gate",
         operationId: null,
-        operation_id: null,
+        operation_id: null, clip_id: null, clipId: null,
       }],
       reviewReasons: [],
     });
@@ -140,7 +140,7 @@ function buildGate(status: "ready" | "needs_review" | "blocked") {
       severity: "review",
       source: "gate",
       operationId: null,
-      operation_id: null,
+      operation_id: null, clip_id: null, clipId: null,
     }],
   });
 }
@@ -215,6 +215,24 @@ async function testGateReviewSurvivesEnrichment() {
 }
 
 async function run() {
+  const current = buildHammerReleasePrepPackage({
+    releaseProfileAuthority: { profile: "video_episode", audio_visual_intent: "none" },
+    workspaceId: "ws_posture", workpieceId: "wp_posture", prepStatus: "prepared", alignmentStatus: "aligned",
+    structuredTranscript: transcript, visualPlacements: visuals, audioPolish, editorSession: null,
+  });
+  for (const status of ["failed", "unsupported", "requires_future_ffmpeg"] as const) {
+    const prep = structuredClone(current);
+    prep.readiness.visuals = status;
+    const posture = deriveHammerReleaseHandoffPosture({ releasePrepPackage: prep, readinessGate: buildGate("ready") });
+    assert.equal(posture.handoff_status, "blocked");
+    assert.ok(posture.blocking_reasons.some(reason => reason.includes("Visual")));
+  }
+  const blocked = { ...current, packaging_media: { ...current.packaging_media,
+    readiness: { state: "blocked_evidence_mismatch" as const, blockingPlacementIds: ["clip-A"] } } };
+  const failed = deriveHammerReleaseHandoffPosture({ releasePrepPackage: blocked, readinessGate: buildGate("ready") });
+  assert.equal(failed.artifact_status, "failed");
+  assert.equal(failed.ready_for_quench, false);
+  assert.ok(failed.blocking_reason_details.some(reason => reason.clipId === "clip-A"));
   await testAudioEpisodeDoesNotRequireVisuals();
   await testAudioEpisodeWithVisualIntentRequiresVisuals();
   await testVideoEpisodeStillRequiresVisuals();

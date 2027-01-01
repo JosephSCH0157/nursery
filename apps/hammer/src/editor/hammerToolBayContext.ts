@@ -144,11 +144,11 @@ export type CaptionCommands = Readonly<{
 }>;
 export type MetadataCommands = Readonly<{ focusTool(): void; setTag(tag: string): void }>;
 export type PackagingCommands = Readonly<{
-  focusTool(): void; applyIntro(): void; applyOutro(): void; removePlacement(id: string, label: string): void;
+  focusTool(): void; applyIntro(seconds?: number): void; applyOutro(seconds?: number): void; removePlacement(id: string, label: string): void;
   updateLogoStyle(input: Readonly<{ assetPath?: string | null; position?: HammerLogoOverlayPosition; size?: HammerLogoOverlaySize }>): void; toggleLogo(): void;
 }>;
 export type FinishingCommands = Readonly<{ focusTool(): void; setReviewFlag(flag: "transcript" | "visual" | "audio", complete: boolean): void }>;
-export type ReleaseCommands = Readonly<{ focusIssue(): void; sendToQuench(): void }>;
+export type ReleaseCommands = Readonly<{ focusIssue(): void; sendToQuench(): void; downloadProgramAudio?(): void }>;
 export type PassCompletionCommands = Readonly<{ markPassComplete(): void }>;
 
 export type HammerBrollReferenceToolBayData = Readonly<{

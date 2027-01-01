@@ -65,9 +65,11 @@ export function normalizeSecRange(
 ): { start_sec: number; end_sec: number } {
   const floorSec = readFiniteNumber(options?.floorSec) ?? 0;
   const ceilSec = readFiniteNumber(options?.ceilSec);
+  // Keep the legacy invalid-range repair without lengthening valid short media.
+  const invalid = !Number.isFinite(endSec) || endSec <= Math.max(startSec, floorSec);
   const minDurationSec = Math.max(
     HAMMER_VISUAL_DEFAULT_MIN_DURATION_SEC,
-    readFiniteNumber(options?.minDurationSec) ?? HAMMER_VISUAL_DEFAULT_MIN_DURATION_SEC,
+    readFiniteNumber(options?.minDurationSec) ?? (invalid ? 0.25 : HAMMER_VISUAL_DEFAULT_MIN_DURATION_SEC),
   );
 
   let normalizedStart = readFiniteNumber(startSec) ?? floorSec;

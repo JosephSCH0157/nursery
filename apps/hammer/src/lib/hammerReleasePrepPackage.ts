@@ -40,7 +40,15 @@ export type HammerReleasePrepStatus =
   | "unsupported"
   | "requires_future_ffmpeg";
 
+type ReleaseEditEvidence = {
+  color?: {whiteBalance:number; colorAmount:number};
+  timeline?: HammerPersistenceSnapshot["visual_timeline"]["data"];
+  rack?: HammerPersistedAudioPolish["studio_rack"];
+  operations?: import("../../../../packages/contracts/hammer/editorial-authority.contract").HammerEditorialAuthorityGraph["operations"];
+};
+
 export interface HammerReleasePrepPackage {
+  edit_evidence?: ReleaseEditEvidence;
   schema_version: 1;
   release_profile_authority: HammerReleaseProfileAuthority;
   identity: {
@@ -101,6 +109,8 @@ export interface BuildHammerReleasePrepPackageArgs {
   visualPlacementsPath?: string | null;
   audioPolishPath?: string | null;
   mediaBackboneRuntime?: HammerMediaBackboneRuntimeSummary | null | undefined;
+  editEvidence?: ReleaseEditEvidence;
+  confirmedPresenterOnly?: boolean;
   packagingMedia?: HammerPackagingIntent;
 }
 
@@ -216,13 +226,16 @@ export function buildHammerReleasePrepPackage(
   const transcriptOutputStatus = resolveTranscriptOutputStatus(textOutputs);
   const subtitleSrtStatus = resolveSubtitleStatus(textOutputs?.subtitles.srt.freshness);
   const subtitleVttStatus = resolveSubtitleStatus(textOutputs?.subtitles.vtt.freshness);
-  const visualsStatus = resolveVisualStatus(mediaPrepOutputs);
+  const visualsStatus = args.packagingMedia && args.packagingMedia.readiness.state !== "ready"
+    ? "failed" : args.confirmedPresenterOnly && args.editorSession?.media_ref?.kind === "recording_video"
+      && args.visualPlacements?.status === "not_started" && !args.visualPlacements.placements.length
+      && !args.visualPlacements.uncertainty_flags.length ? "ready" : resolveVisualStatus(mediaPrepOutputs);
   const audioPolishStatus = resolveAudioPolishStatus({
     mediaPrepOutputs,
     audioPlan,
   });
   const readinessStatuses: HammerReleasePrepStatus[] = releaseProfileAuthority.profile === "video_episode"
-    ? [transcriptOutputStatus, subtitleSrtStatus, subtitleVttStatus, visualsStatus, audioPolishStatus]
+    ? [transcriptOutputStatus, subtitleSrtStatus, visualsStatus, audioPolishStatus]
     : [
       transcriptOutputStatus,
       ...(releaseProfileAuthority.audio_visual_intent === "visual_deliverable" ? [visualsStatus] : []),
@@ -232,6 +245,10 @@ export function buildHammerReleasePrepPackage(
   return {
     schema_version: 1,
     release_profile_authority: releaseProfileAuthority,
+    edit_evidence: args.editEvidence && {...args.editEvidence, color: {
+      whiteBalance: args.editorSession?.visual_preview?.white_balance ?? 0,
+      colorAmount: args.editorSession?.visual_preview?.color_amount ?? 0,
+    }},
     identity: {
       workspace_id: args.workspaceId ?? null,
       workpiece_id: args.workpieceId ?? null,
@@ -275,7 +292,7 @@ export function buildHammerReleasePrepPackage(
       audio_polish: audioPolishStatus,
       blocking_statuses: buildBlockingStatuses(readinessStatuses),
       status_flags: {
-        ready: readinessStatuses.includes("ready"),
+        ready: readinessStatuses.every(status => status === "ready"),
         missing: readinessStatuses.includes("missing"),
         stale: readinessStatuses.includes("stale"),
         failed: readinessStatuses.includes("failed"),
@@ -302,6 +319,9 @@ export function buildHammerReleasePrepPackageFromSnapshot(
     alignmentStatus: snapshot?.state?.alignment_status ?? null,
     structuredTranscript: snapshot?.structured_transcript.data,
     visualPlacements: snapshot?.visual_placements.data,
+    editEvidence: {timeline: snapshot?.visual_timeline?.data, rack: snapshot?.audio_polish?.data?.studio_rack,
+      operations: snapshot?.editorial_authority?.data?.operations},
+    confirmedPresenterOnly: snapshot?.visual_timeline?.data?.clips.length === 0,
     audioPolish: snapshot?.audio_polish.data,
     editorSession: snapshot?.editor_session.data,
     structuredTranscriptPath: snapshot?.structured_transcript.path ?? null,

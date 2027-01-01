@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { overlayMotion } from "../model/hammerOverlayMotion";
+import type { HammerVisualAnimationPreset } from "../model/hammerVisualTypes";
 import VisualOverlayHandles from "./VisualOverlayHandles";
 
 export interface VisualPreviewOverlayModel {
@@ -24,6 +26,7 @@ export interface VisualPreviewOverlayModel {
   opacity: number;
   fit_mode: "contain" | "cover";
   animation_class: string;
+  motion?: HammerVisualAnimationPreset;
   selected: boolean;
   locked?: boolean;
   positionSource?: "draft" | "automatic" | "saved";
@@ -99,7 +102,11 @@ export default function VisualPreviewComposer(props: VisualPreviewComposerProps)
     node.style.width = `${overlay.width_pct}%`;
     node.style.height = `${overlay.height_pct}%`;
     node.style.zIndex = String(overlay.z_index);
-    node.style.opacity = String(overlay.opacity);
+    const frames = Math.max(1,Math.round((overlay.endSec ?? 0)*30) - Math.round((overlay.startSec ?? 0)*30));
+    const [alpha,width,inset] = overlayMotion(overlay.motion ?? "none",Math.floor((overlay.localTime ?? 0)*30),frames);
+    node.style.opacity = String(overlay.opacity * alpha);
+    node.style.transform = width === 1 ? "" : `scaleX(${width})`;
+    node.style.clipPath = inset ? `inset(0 ${inset*100}%)` : "";
   };
 
   return (
@@ -121,7 +128,7 @@ export default function VisualPreviewComposer(props: VisualPreviewComposerProps)
           data-position-source={overlay.positionSource}
           className={[
             "hammer-preview-canvas__bbox",
-            !overlay.preload && overlay.animation_class,
+            !overlay.motion && !overlay.preload && overlay.animation_class,
             overlay.playing || overlay.locked || !props.editable ? "is-monitor" : "",
             props.editable && !overlay.locked && !overlay.playing && overlay.selected ? "is-selected" : "",
             props.editable && !overlay.locked && !overlay.playing && overlay.dimmed ? "is-dimmed" : "",

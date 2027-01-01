@@ -1,3 +1,4 @@
+import { HammerPackageDurationControls } from "./HammerPackageDurationControls";
 import type { JSX } from "react";
 import type { HammerFinishingToolBayContext, HammerPackagingToolBayContext } from "./hammerToolBayContext";
 import { derivePackagingIntroStatusView } from "./hammerPackagingIntroStatusView";
@@ -27,15 +28,10 @@ function PackagingSurface(props: { context: HammerPackagingToolBayContext }): JS
                     <div className="hammer-tool-hint">
                       Packaging placement controls only. Choose intro/outro assets in Source Desk.
                     </div>
+                    <HammerPackageDurationControls context={props.context} />
                     <div className="hammer-source-card__actions">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          commands.focusTool();
-                          applyIntroPlacement();
-                        }}
-                        disabled={!introStatusView.canApply}
-                      >
+                      <button type="button" disabled={!introStatusView.canApply}
+                        onClick={() => { commands.focusTool(); applyIntroPlacement(); }}>
                         {introStatusView.applyActionLabel}
                       </button>
                       <button

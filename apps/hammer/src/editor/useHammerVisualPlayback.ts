@@ -185,7 +185,7 @@ export function projectPlaybackLayers(playbackLayers: ReturnType<typeof useHamme
       left_pct: transform.leftPct, top_pct: transform.topPct,
       width_pct: transform.widthPct, height_pct: transform.heightPct,
       z_index: clip.z_index, opacity: clip.opacity, fit_mode: clip.fit_mode ?? "contain",
-      animation_class: resolveImageAnimationClass(clip.animation.preset),
+      motion: clip.animation.preset, animation_class: resolveImageAnimationClass(clip.animation.preset),
       locked: clip.locked || fullFrame(clip),
       positionSource: imagePlacementTransforms[clip.clip_id] ? "draft" : previewAutoPositionOverrides[clip.clip_id] ? "automatic" : "saved",
       fullFrame: fullFrame(clip),

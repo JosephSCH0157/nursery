@@ -91,7 +91,7 @@ export function usePackagingTiming(timeline: HammerVisualTimelineState | null, u
       const clip = timeline?.clips.find(c => c.enabled && c.system_type === role);
       if (!clip) return null;
       const asset = timeline?.assets.find(a => a.asset_id === clip.asset_id);
-      return { path: asset?.path ?? "", id: asset?.canonical_asset_id, hash: asset?.authority_content_hash };
+      return { chosen: clip.package_end_ms, span: clip.end_sec - clip.start_sec, path: asset?.path ?? "", id: asset?.canonical_asset_id, hash: asset?.authority_content_hash };
     };
     return { intro: part("intro"), outro: part("outro") };
   }, [timeline]);
@@ -104,10 +104,13 @@ export function usePackagingTiming(timeline: HammerVisualTimelineState | null, u
         return `Cannot load ${role}. Check the media in Source Desk and retry.`;
       if (!urls[part.path]) return `Loading ${role} media…`;
       if (!length) return `Reading ${role} duration…`;
+      if (part.chosen && part.chosen <= Math.round(length * 1000) && Math.round(part.span * 1000) === part.chosen) return;
+      if (part.chosen || Math.abs(part.span - length) > 0.0005)
+        return `Review ${role}: saved ${part.span.toFixed(3)}s, source ${length.toFixed(3)}s. Confirm the intended range in Source Desk.`;
     };
     const issue = problem(parts.intro, intro, "intro") ?? problem(parts.outro, outro, "outro");
     return { intro: parts.intro?.path ?? null, outro: parts.outro?.path ?? null, issue,
-      introDurationSec: intro ?? 0, outroDurationSec: outro ?? 0, compositionDurationSec };
+      introDurationSec: parts.intro?.span ?? intro ?? 0, outroDurationSec: parts.outro?.span ?? outro ?? 0, compositionDurationSec };
   }, [parts, urls, failures, intro, outro, compositionDurationSec]);
 }
 

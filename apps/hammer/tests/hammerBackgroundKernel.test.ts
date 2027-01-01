@@ -4,6 +4,8 @@ import { requestHammerVideoMaster } from "../../nursery/server/tongs/hammer-vide
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { buildProgramSegments, canRenderProgramAudio } from "../src/editor/hammerFinalAudioRenderExecution";
+import { buildHammerTimelineAudioRenderPlan } from "../src/editor/hammerAudioTimelineRenderPlan";
 import { kernelSigma } from "../src/features/visual-effects/effects/backgroundBlurRenderer";
 import { buildHammerBaseMediaProjection } from "../src/composition/hammerBaseMediaComposition";
 import { projectLegacyHammerCompositionV2 } from "../src/composition/hammerLegacyCompositionProjection";
@@ -108,11 +110,12 @@ test("visual plan survives JSON reopening without promoting a legacy playback re
       else Reflect.deleteProperty(globalThis, key);
     });
   }
+  let intro = false;
   t.mock.method(globalThis, "fetch", async () => Response.json({ data:{ authority:{
-    state:"ready", code:null, canonicalAssetId:id, workspaceId:"ws", assetKind:"image", path,
+    state:"ready", code:null, canonicalAssetId:id, workspaceId:"ws", assetKind:intro ? "source_desk_video" : "image", path, durationMs:intro ? 7168 : null,
     scope:{ kind:"workpiece", workpieceId:"episode", workspaceReusePolicy:"not_applicable" },
     contentHash:"b".repeat(64), storageBucket:"forge-workpieces", storageObjectKey:"workpieces/episode/" + path,
-    assetStatus:"ready", readyAt:"2026-01-01T00:00:00Z", mimeType:"image/png", bytes:10,
+    assetStatus:"ready", readyAt:"2026-01-01T00:00:00Z", mimeType:intro ? "video/mp4" : "image/png", bytes:10,
   } } }));
   const projection = await projectBackgroundTracks(base, graph, visual);
   const composition = projectLegacyHammerCompositionV2(projection);
@@ -121,4 +124,33 @@ test("visual plan survives JSON reopening without promoting a legacy playback re
   assert.equal(composition.fingerprint, projectLegacyHammerCompositionV2(JSON.parse(JSON.stringify(projection))).fingerprint);
   asset.canonical_asset_id = undefined;
   await assert.rejects(projectBackgroundTracks(base, graph, visual), /registration/);
+  asset.canonical_asset_id = id;
+  Object.assign(clip,{placement_status:"uncertain"});
+  await assert.rejects(projectBackgroundTracks(base, graph, visual), /Confirm/);
+  intro = true;
+  Object.assign(clip,{placement_status:"placed",system_type:"intro",start_sec:0,end_sec:7.168});
+  const intervals = async () => {
+    const projected = await projectBackgroundTracks(base, graph, visual);
+    const saved = JSON.parse(JSON.stringify(projectLegacyHammerCompositionV2(projected)));
+    return buildBackgroundTimeline(saved,compileHammerRenderPlan(saved)).clips.map(c => [c.start,c.end]);
+  };
+  assert.deepEqual(await intervals(),[[0,215],[215,515]]);
+  clip.end_sec=6;
+  await assert.rejects(intervals(),/Review/);
+  Object.assign(clip,{package_end_ms:6000});
+  assert.deepEqual(await intervals(),[[0,180],[180,480]]);
+});
+
+test("program audio keeps silence and muted time, removes only ripple cuts and shifts ducking past intro", () => {
+  const primary = {kind:"primary_dialogue",start_sec:7.168,end_sec:10.168,posture:"authoritative"};
+  const duck = {kind:"duck_region",start_sec:9.168,end_sec:10.168,posture:"authoritative",meta:{duck_gain_db:-6}};
+  const assembly = {export_timeline:{audio_layers:[primary,duck],unsupported_or_degraded_ops:[]}} as unknown as Parameters<typeof buildProgramSegments>[1];
+  const cut = {operations:[{sequence:1,lifecycle:"active",instruction:{type:"ripple_delete",start_sec:2,end_sec:3}}]} as unknown as HammerEditorialAuthorityGraph;
+  const spans = buildProgramSegments([{start_sec:1,end_sec:2,is_disabled:true}] as Parameters<typeof buildProgramSegments>[0],assembly,cut,4000);
+  const plan = buildHammerTimelineAudioRenderPlan({segments:spans});
+  assert.deepEqual(plan?.activeSegments.map(s => [s.start_sec,s.end_sec,s.gain_db]),[[0,1,0],[1,2,0],[3,4,-6]]);
+  assert.equal(plan?.activeSegments[1]?.gain_linear,0);
+  assert.match(plan!.filterComplex,/volume=0\.000000/);
+  assert.equal(canRenderProgramAudio(assembly,{blockingReasons:[{code:"operation_unavailable"}],reviewReasons:[]}),false);
+  assert.equal(canRenderProgramAudio(assembly,{blockingReasons:[{code:"broll_asset_binding_mismatch"}],reviewReasons:[]}),true);
 });

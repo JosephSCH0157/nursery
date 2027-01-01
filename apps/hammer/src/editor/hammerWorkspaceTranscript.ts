@@ -43,7 +43,7 @@ export function updateTranscriptSegmentSpeaker(
 
 export function resolveTranscriptDurationSec(
   segments: HammerTranscriptSegment[],
-  minimumDurationSec = 32,
+  minimumDurationSec = 0,
 ): number {
   const maxEndSec = segments.reduce((currentMax, segment) => Math.max(currentMax, segment.end_sec), 0);
   return Math.max(maxEndSec, minimumDurationSec);

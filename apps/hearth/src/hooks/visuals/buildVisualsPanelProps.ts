@@ -28,6 +28,7 @@ type ThumbnailPanelProps = ComponentProps<typeof ThumbnailPanel>;
 
 type BuildMediaMapPanelArgs = {
   entries: EpisodeMediaMapEntry[];
+  groupScope?: MediaMapPanelProps["groupScope"];
   canonicalItems?: MediaMapPanelProps["canonicalItems"];
   selectedEntryId: string | null;
   approvedScriptVersion: number | null;
@@ -312,6 +313,7 @@ type BuildThumbnailPanelArgs = {
 export function buildMediaMapPanelProps(args: BuildMediaMapPanelArgs): MediaMapPanelProps {
   return {
     entries: args.entries,
+    groupScope: args.groupScope,
     canonicalItems: args.canonicalItems,
     selectedEntryId: args.selectedEntryId,
     scriptVersionLabel: args.approvedScriptVersion ? `v${args.approvedScriptVersion}` : "none",

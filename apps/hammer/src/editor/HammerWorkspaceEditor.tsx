@@ -142,7 +142,6 @@ import {
   loadHammerWorkpieceRecordingTruth,
 } from "../app/hammerRuntimeData";
 import {
-  buildUnavailableHammerVisualPlacements,
   deriveHammerVisualPlacements,
   isReusableHammerVisualPlacements,
   loadHammerWorkpieceVisualPackage,
@@ -776,21 +775,18 @@ export default function HammerWorkspaceEditor(
       ok: visualPackageResult.ok,
       status: visualPackageResult.status,
     });
-    const visualPlacements = visualPackageResult.ok
-      ? deriveHammerVisualPlacements({
+    if (!visualPackageResult.ok) {
+      throw new Error("Could not verify the current Hearth visual plan. Saved placements are unchanged. Retry the visual refresh.");
+    }
+    const visualPlacements = deriveHammerVisualPlacements({
         transcriptSourceId: args.transcriptSourceId,
         transcriptSegments: args.transcriptSegments,
         visualPackage: visualPackageResult.data,
         authorityContext: { workspaceId: args.launchContext.workspace_id, workpieceId: args.launchContext.workpiece_id },
-      })
-      : buildUnavailableHammerVisualPlacements(
-        args.transcriptSourceId,
-        `visual_package_unavailable:${visualPackageResult.status}`,
-      );
+      });
 
     if (
-      visualPackageResult.ok
-      && isReusableHammerVisualPlacements(
+      isReusableHammerVisualPlacements(
         args.currentSnapshot?.visual_placements.data ?? null,
         args.transcriptSourceId,
         visualPackageResult.data,

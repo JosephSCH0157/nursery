@@ -8,7 +8,7 @@ import {
   percentBoxToGeometry,
 } from "../visuals/model/visualPlacementGeometry";
 
-export const MIN_IMAGE_PLACEMENT_DURATION_SEC = 0.5;
+export const MIN_IMAGE_PLACEMENT_DURATION_SEC = 0.001;
 export const IMAGE_PLACEMENT_TIME_PRECISION = 100;
 export const IMAGE_PLACEMENT_FINE_STEP_SEC = 0.01;
 export const IMAGE_PLACEMENT_COARSE_STEP_SEC = 0.1;

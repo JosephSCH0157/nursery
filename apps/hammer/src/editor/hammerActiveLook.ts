@@ -1,5 +1,6 @@
 import type { HammerEditorialAuthorityGraph } from "../../../../packages/contracts/hammer/editorial-authority.contract";
-import type { HammerVisualLutPreset } from "./hammerWorkspaceShellCore";
+import type { HammerLookPreset } from "../../../../packages/contracts/hammer/edit-instruction.contract";
+type HammerVisualLutPreset = HammerLookPreset | "neutral";
 
 export function resolveActiveLookPreset(
   graph: HammerEditorialAuthorityGraph | null | undefined,

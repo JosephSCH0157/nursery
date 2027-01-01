@@ -100,6 +100,10 @@ function ExportSurface(props: { context: HammerExportToolBayContext }): JSX.Elem
   return (
     <section className="hammer-tool-card" data-hammer-tool-bay-surface="export">
       <header className="hammer-tool-card__head">Quench Handoff</header>
+      {commands.downloadProgramAudio && <>
+        <button type="button" disabled={data.sending || data.loading} onClick={commands.downloadProgramAudio}>Download program WAV</button>
+        <p className="hammer-tool-hint">Edited recording only. Excludes intro and outro. Your video handoff stays unchanged.</p>
+      </>}
       <div className="hammer-tool-hint">{data.handoffAvailable ? "Handoff path available." : "Handoff path unavailable."}</div>
       <div className="hammer-tool-hint">Export status: {data.exportStatusLabel}</div>
       <div className="hammer-tool-hint">Readiness gate: {data.readinessLabel}{` · blockers ${data.blockerCount} · review ${data.reviewCount}`}</div>

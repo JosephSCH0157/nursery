@@ -152,6 +152,8 @@ function normalizeCanonicalTimeline(value: unknown): HammerVisualTimelineState |
           || clip.canonical_asset_state === "conflicting_evidence" ? clip.canonical_asset_state : "legacy_unresolved",
         lane_id: laneId,
         entry_id: readString(clip.entry_id),
+        ...(typeof clip.package_end_ms === "number" && Number.isSafeInteger(clip.package_end_ms) && clip.package_end_ms > 0
+          ? { package_end_ms: clip.package_end_ms } : {}),
         ...(clip.system_managed === true ? { system_managed: true } : {}),
         ...(clip.system_type === "intro" || clip.system_type === "outro" ? { system_type: clip.system_type } : {}),
         ...(clip.system_source === "profile" || clip.system_source === "episode" || clip.system_source === "manual"

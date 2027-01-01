@@ -50,7 +50,7 @@ export function createGovernedBrollPlacement(args: {
   nowIso: string;
 }): HammerEditorStateSerializable {
   const endSec = Number((args.startSec + args.verifiedDurationSec).toFixed(3));
-  if (!Number.isFinite(endSec) || args.verifiedDurationSec < 0.25
+  if (!Number.isFinite(endSec) || args.verifiedDurationSec <= 0
     || args.canonicalAuthority.state !== "ready" || args.canonicalAuthority.canonicalAssetId !== args.canonicalAssetId
     || (args.canonicalAuthority.durationMs && args.canonicalAuthority.durationMs !== Math.round(args.verifiedDurationSec * 1000))) return args.before;
   let graph = appendAuthorityInstructionToGraph({

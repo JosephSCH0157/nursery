@@ -41,61 +41,29 @@ function resolveArtifactReason(args: {
     requiresFutureFfmpeg?: HammerReadinessReasonCode;
   };
 }): HammerReadinessReason | null {
-  const linkingVerb = args.linkingVerb ?? "is";
-  switch (args.status) {
-    case "ready":
-      return null;
-    case "missing":
-      return args.codes.missing
-        ? createHammerReadinessReason({
-          code: args.codes.missing,
-          label: `${args.label} ${linkingVerb} missing.`,
-          severity: "blocking",
-          source: "artifact",
-        })
-        : null;
-    case "stale":
-      return args.codes.stale
-        ? createHammerReadinessReason({
-          code: args.codes.stale,
-          label: `${args.label} ${linkingVerb} stale.`,
-          severity: "blocking",
-          source: "artifact",
-        })
-        : null;
-    case "failed":
-      return args.codes.failed
-        ? createHammerReadinessReason({
-          code: args.codes.failed,
-          label: `${args.label} failed during preparation.`,
-          severity: "blocking",
-          source: "artifact",
-        })
-        : null;
-    case "unsupported":
-      return args.codes.unsupported
-        ? createHammerReadinessReason({
-          code: args.codes.unsupported,
-          label: `${args.label} is unsupported in the current runtime.`,
-          severity: "blocking",
-          source: "artifact",
-        })
-        : null;
-    case "requires_future_ffmpeg":
-      return args.codes.requiresFutureFfmpeg
-        ? createHammerReadinessReason({
-          code: args.codes.requiresFutureFfmpeg,
-          label: `${args.label} requires future FFmpeg-backed preparation.`,
-          severity: "blocking",
-          source: "artifact",
-        })
-        : null;
-    default:
-      return null;
-  }
+  const { status, codes, label } = args;
+  if (status === "ready") return null;
+  const code = status === "requires_future_ffmpeg" ? codes.requiresFutureFfmpeg : codes[status];
+  const detail = status === "failed" ? "failed during preparation"
+    : status === "requires_future_ffmpeg" ? "requires future FFmpeg-backed preparation"
+    : status === "unsupported" ? "is unsupported in the current runtime"
+    : status === "missing" || status === "stale" ? `${args.linkingVerb ?? "is"} ${status}`
+    : "could not be verified";
+  return createHammerReadinessReason({ code: code ?? "export_posture_unavailable",
+    label: `${label} ${detail}.`, severity: "blocking", source: "artifact" });
+}
+
+function blockedMedia(pkg: HammerReleasePrepPackage) {
+  if (!visualsRequired(pkg)) return [];
+  const media = pkg.packaging_media;
+  if (!media) return [null];
+  const ids = new Set([...media.readiness.blockingPlacementIds,
+    ...media.media.filter(item => item.state !== "validated").map(item => item.placementId)]);
+  return ids.size ? [...ids] : media.readiness.state === "ready" ? [] : [null];
 }
 
 export function resolveHammerReleasePrepOverallStatus(pkg: HammerReleasePrepPackage): HammerReleasePrepStatus {
+  if (blockedMedia(pkg).length) return "failed";
   const relevant = profileRelevantStatuses(pkg);
   return relevant.find((status) => status !== "ready") ?? "ready";
 }
@@ -135,15 +103,10 @@ export function buildHammerReleasePrepArtifactReasonDetails(pkg: HammerReleasePr
         stale: "artifact_subtitles_srt_stale",
       },
     }) : null,
-    pkg.release_profile_authority.profile === "video_episode" ? resolveArtifactReason({
-      label: "VTT captions",
-      linkingVerb: "are",
-      status: pkg.readiness.subtitles.vtt,
-      codes: {
-        missing: "artifact_subtitles_vtt_missing",
-        stale: "artifact_subtitles_vtt_stale",
-      },
-    }) : null,
+    ...blockedMedia(pkg).map(clipId => createHammerReadinessReason({
+      code: "export_posture_unavailable", clipId, severity: "blocking", source: "artifact",
+      label: clipId ? `Verify visual media for placement ${clipId}.` : "Verify the visual media before rendering.",
+    })),
     visualsRequired(pkg) ? resolveArtifactReason({
       label: "Visual placements",
       linkingVerb: "are",

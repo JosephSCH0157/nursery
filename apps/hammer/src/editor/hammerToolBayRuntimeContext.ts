@@ -26,6 +26,7 @@ export function assembleHammerToolBayRuntimeContexts(args: Readonly<{
   exportData: HammerExportToolBayContext["data"] | null;
   focusIssue: () => void;
   sendToQuench: () => void;
+  downloadProgramAudio?: () => void;
   audioFinalizationData: HammerAudioFinalizationToolBayContext["data"] | null;
   audioAdjustmentsData: Extract<HammerToolBayContext, { surface: "audio_adjustments" }>["data"] | null;
   captionsData: HammerCaptionsToolBayContext["data"] | null;
@@ -118,7 +119,7 @@ export function assembleHammerToolBayRuntimeContexts(args: Readonly<{
   }
   if (args.route.surface !== "release_readiness" && args.route.surface !== "export") return { completion: typedCompletion, body: null };
 
-  const releaseCommands = { focusIssue: args.focusIssue, sendToQuench: args.sendToQuench };
+  const releaseCommands = { focusIssue: args.focusIssue, sendToQuench: args.sendToQuench, downloadProgramAudio: args.downloadProgramAudio };
   const body = args.route.surface === "release_readiness"
     ? buildHammerToolBayContext({ surface: "release_readiness", route: args.route, data: args.readinessData, commands: releaseCommands })
     : buildHammerToolBayContext({ surface: "export", route: args.route, data: args.exportData, commands: releaseCommands });

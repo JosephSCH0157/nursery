@@ -315,7 +315,7 @@ const schema = {
     },
   },
 };
-const instructions = `Create one mixed editorial visual plan from the exact approved podcast script. Each script passage belongs to exactly one visual family: never reuse or overlap a context_focus across Images, B-roll, Reference Clips, or Reference Visuals. Choose the single treatment that communicates that moment best. A Reference Clip or Reference Visual is canonical Reference Material and MUST use direct provenance with exactly one opaque source_key from source_catalog. Do not create Reference Material when no catalog Source directly supports it; choose Image or B-roll instead. Prefer a Reference Visual for source-backed numbers, comparisons, timelines, quotes, or documents; an authentic Reference Clip when linked source media itself is essential and obtainable; B-roll for motion, process, atmosphere, or newly filmed coverage; and an Image for a static person, place, object, or concept. For Image and B-roll items, identify provenance only with opaque source_key values from source_catalog. Never invent a URL or source key. Use direct only when one source is the specific basis; supporting for an intentionally joint ordered set; ambiguous when several catalog sources are plausible; none with an empty source_keys array when no catalog source applies. When the script centers named public figures, use verified-photo opportunities rather than inventing their appearance. Planning is editorial only: never invent a Source, statistic, quote, URL, archive, rights claim, or existing asset. Every context_focus must be an exact nonempty excerpt from the supplied script. Return only the structured result.`;
+const instructions = `Create one mixed editorial visual plan from the exact approved podcast script. Choose one treatment per moment, spacing cues for the anticipated media duration. Only when two different families communicate complementary information together, mark both placement_hint values "companion" and give them DISTINCT overlapping exact unique excerpts of the same sentence for creator review. Never repeat a focus. Do not shorten footage to fit. A Reference Clip or Reference Visual is canonical Reference Material and MUST use direct provenance with exactly one opaque source_key from source_catalog. Do not create Reference Material when no catalog Source directly supports it; choose Image or B-roll instead. Prefer a Reference Visual for source-backed numbers, comparisons, timelines, quotes, or documents; an authentic Reference Clip when linked source media itself is essential and obtainable; B-roll for motion, process, atmosphere, or newly filmed coverage; and an Image for a static person, place, object, or concept. For Image and B-roll items, identify provenance only with opaque source_key values from source_catalog. Never invent a URL or source key. Use direct only when one source is the specific basis; supporting for an intentionally joint ordered set; ambiguous when several catalog sources are plausible; none with an empty source_keys array when no catalog source applies. When the script centers named public figures, use verified-photo opportunities rather than inventing their appearance. Planning is editorial only: never invent a Source, statistic, quote, URL, archive, rights claim, or existing asset. Every context_focus must be an exact nonempty excerpt from the supplied script. Return only the structured result.`;
 
 export function buildUnifiedVisualPlanProviderRequestBody(input: {
   scriptText: string;
@@ -628,8 +628,24 @@ export function arbitrateUnifiedVisualPlanCoverage(
         right.end - left.end ||
         right.score - left.score,
     );
-  const winners: typeof candidates = [];
-  for (const candidate of candidates) {
+  // Resolve a genuine pair before exclusivity and the moment budget. No
+  // approval, purchase, or change to a script occurrence follows from a hint.
+  const claimed = new Set<typeof candidates[number]>();
+  const moments = candidates.flatMap(candidate => {
+    if (claimed.has(candidate)) return [];
+    const unique = (c: typeof candidate) => c.item.placement_hint === "companion"
+      && scriptText.lastIndexOf(c.item.context_focus) === c.start;
+    const companion = unique(candidate) && candidates.find(other =>
+      !claimed.has(other) && other.family !== candidate.family && unique(other)
+      && other.item.context_focus.trim().toLowerCase() !== candidate.item.context_focus.trim().toLowerCase()
+      && other.start < candidate.end && candidate.start < other.end);
+    claimed.add(candidate);
+    if (companion) claimed.add(companion);
+    return [{...candidate, companion, end: Math.max(candidate.end, companion ? companion.end : 0),
+      score: companion ? 1000 + Math.max(candidate.score, companion.score) : candidate.score}];
+  });
+  const winners: typeof moments = [];
+  for (const candidate of moments) {
     const conflicts = winners.filter(
       (winner) => candidate.start < winner.end && winner.start < candidate.end,
     );
@@ -658,7 +674,8 @@ export function arbitrateUnifiedVisualPlanCoverage(
       )
       .slice(0, deriveUnifiedVisualMomentBudget(scriptText)),
     keep = new Set(
-      budgeted.map((winner) => `${winner.family}:${winner.index}`),
+      budgeted.flatMap(winner => [`${winner.family}:${winner.index}`,
+        ...(winner.companion ? [`${winner.companion.family}:${winner.companion.index}`] : [])]),
     );
   return {
     images: plan.images.filter((_, index) => keep.has(`images:${index}`)),

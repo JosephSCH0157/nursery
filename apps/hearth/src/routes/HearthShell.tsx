@@ -6612,6 +6612,7 @@ export default function HearthShell({
       },
     });
     const visualPlanSurfaceInput = {
+      groupScope: workspaceId && workpieceId ? { workspaceId, workpieceId } : undefined,
       entries: mediaMapEntries,
       canonicalItems: [
         ...imageMapEntries.map((entry) => ({

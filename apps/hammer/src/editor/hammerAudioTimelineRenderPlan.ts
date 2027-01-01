@@ -3,6 +3,7 @@ export interface HammerAudioTimelineSegmentInput {
   start_sec: number;
   end_sec: number;
   is_disabled?: boolean;
+  is_muted?: boolean;
   gain_db?: number;
 }
 
@@ -50,7 +51,7 @@ export function resolveHammerActiveTimelineAudioSegments(
       start_sec: startSec,
       end_sec: endSec,
       gain_db: gainDb,
-      gain_linear: toLinearFromDb(gainDb),
+      gain_linear: segment.is_muted ? 0 : toLinearFromDb(gainDb),
     });
   }
   return active;

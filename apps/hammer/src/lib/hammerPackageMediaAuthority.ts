@@ -14,6 +14,7 @@ export type HammerPackagingMediaBlockReason =
   | "canonical_asset_not_ready"
   | "canonical_asset_relationship_mismatch"
   | "canonical_asset_evidence_mismatch"
+  | "placement_unconfirmed"
   | "legacy_asset_unresolved";
 
 export type HammerPackageAssetReference = Readonly<{
@@ -86,7 +87,7 @@ export function projectHammerPackagingIntent(args: {
   workpieceId: string;
   timeline: HammerVisualTimelineState | null;
 }): HammerPackagingIntent {
-  const clips = args.timeline?.clips.filter((clip) => clip.enabled && clip.placement_status === "placed") ?? [];
+  const clips = args.timeline?.clips.filter((clip) => clip.enabled) ?? [];
   const media = clips.map((clip): HammerPackageMediaReference => {
     const asset = args.timeline ? findAsset(args.timeline, clip) : null;
     const basis = derivativeBasis(clip, args.workspaceId, args.workpieceId);
@@ -95,6 +96,9 @@ export function projectHammerPackagingIntent(args: {
     const common = { workspaceId: args.workspaceId, workpieceId: args.workpieceId, placementId: clip.clip_id,
       ...(derivativeId ? { sourceDerivativeId: derivativeId } : {}), ...(basis ? { scriptDerivativeBasis: basis } : {}),
       ...(asset?.path ? { assetPath: asset.path } : {}) };
+    if (clip.placement_status === "uncertain") {
+      return { ...common, state: "unresolved", expectedCanonicalAssetId, reason: "placement_unconfirmed" };
+    }
     if (clip.canonical_asset_state !== "canonical_proven" || asset?.authority_state !== "canonical_proven" || !expectedCanonicalAssetId) {
       return { ...common, state: "unresolved", expectedCanonicalAssetId, reason: "legacy_asset_unresolved" };
     }
@@ -102,7 +106,7 @@ export function projectHammerPackagingIntent(args: {
       return { ...common, state: "unresolved", expectedCanonicalAssetId, reason: "canonical_asset_evidence_mismatch" };
     }
     return { ...common, state: "validated", canonicalAssetId: expectedCanonicalAssetId,
-      canonicalContentHash: asset.authority_content_hash as MediaContentHash, assetKind: asset.kind };
+      canonicalContentHash: asset.authority_content_hash as MediaContentHash, assetKind: clip.system_type ? "source_desk_video" : asset.kind };
   });
   return { schemaVersion: 1, workspaceId: args.workspaceId, workpieceId: args.workpieceId, media, readiness: readiness(media) };
 }
@@ -125,9 +129,26 @@ export async function validateHammerPackagingIntent(
   const media = await Promise.all(intent.media.map(async (reference): Promise<HammerPackageMediaReference> => {
     if (reference.state === "unresolved") return reference;
     const authority = await resolveAuthority({ workspaceId: reference.workspaceId, workpieceId: reference.workpieceId,
-      canonicalAssetId: reference.canonicalAssetId, requiredAssetKind: reference.assetKind,
+      canonicalAssetId: reference.canonicalAssetId, requiredAssetKind: null,
       expectedContentHash: reference.canonicalContentHash, expectedPath: reference.assetPath ?? null }).catch(() => null);
     if (!authority || authority.state !== "ready") return failed(reference, authority);
+    const kind = authority.assetKind;
+    const allowed: Record<string, string[]> = {
+      image: ["image_map_candidate_image", "reference_visual_image"],
+      broll: ["broll_candidate_video", "source_desk_video"],
+      reference_clip: ["reference_clip_video"],
+      source_desk_video: ["source_desk_video"],
+    };
+    const sameRole = kind && (kind === reference.assetKind || allowed[reference.assetKind]?.includes(kind));
+    const image = reference.assetKind === "image";
+    if (!sameRole || authority.canonicalAssetId !== reference.canonicalAssetId
+      || authority.workspaceId !== reference.workspaceId || authority.contentHash !== reference.canonicalContentHash
+      || (reference.assetPath && authority.path !== reference.assetPath)
+      || (authority.scope?.kind === "workpiece" ? authority.scope.workpieceId !== reference.workpieceId
+        : authority.scope?.kind !== "workspace" || authority.scope.workspaceReusePolicy !== "allowed")
+      || ((kind !== reference.assetKind || authority.mimeType) && !authority.mimeType?.startsWith(image ? "image/" : "video/"))
+      || (!image && (!authority.durationMs || authority.durationMs <= 0)))
+      return failed(reference, { ...authority, state: "invalid", code: "canonical_asset_evidence_incomplete" });
     return { ...reference, canonicalAssetId: authority.canonicalAssetId,
       canonicalContentHash: (authority.contentHash ?? reference.canonicalContentHash) as MediaContentHash,
       assetKind: authority.assetKind ?? reference.assetKind, ...(authority.path ? { assetPath: authority.path } : {}) };
@@ -140,5 +161,5 @@ export async function validateHammerReleasePrepPackageMedia(pkg: HammerReleasePr
   if (packagingMedia.readiness.state === "ready") return { ...pkg, packaging_media: packagingMedia };
   return { ...pkg, packaging_media: packagingMedia, readiness: { ...pkg.readiness, visuals: "failed",
     blocking_statuses: Array.from(new Set([...pkg.readiness.blocking_statuses, "failed" as const])),
-    status_flags: { ...pkg.readiness.status_flags, failed: true }, fully_prepared: false } };
+    status_flags: { ...pkg.readiness.status_flags, ready: false, failed: true }, fully_prepared: false } };
 }

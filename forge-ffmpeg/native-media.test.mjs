@@ -133,6 +133,29 @@ test('actual protected routes preserve media and reject inert indirection before
       const offset=(i*64*64+16*64+16)*3;
       assert.equal(pixels.stdout[offset+1]>pixels.stdout[offset+2],i>=3 && i<9);
     }
+    const ordinary = Buffer.from(JSON.stringify({plan:{effect_kind:"none"},
+      timeline:{audioMix:"program",images:[],clips:[{start:0,end:12,offset:0,asset:-1}],layers:[]},
+      lengths:[video.length,wav.length,0]}));
+    const size=Buffer.alloc(4);
+    size.writeUInt32BE(ordinary.length);
+    const payload=Buffer.concat([size,ordinary,video,wav]);
+    let presenter = await sendBinary(payload);
+    // The previous streamed response can finish before its sandbox cleanup.
+    for(let attempt=0; presenter.status===429 && attempt<10; attempt++){
+      assert.equal((await presenter.json()).error.message,"Route concurrency limit reached.");
+      await new Promise(resolve=>setTimeout(resolve,50));
+      presenter=await sendBinary(payload);
+    }
+    if (presenter.status !== 200) assert.fail(await presenter.text());
+    const plainProof=JSON.parse(Buffer.from(presenter.headers.get('x-forge-render-evidence'),'base64url'));
+    assert.equal(plainProof.frame_count,12);
+    assert.equal(plainProof.kernel,3);
+    assert.equal(plainProof.model_sha256,null);
+    const decoded=spawnSync('/usr/bin/ffmpeg',['-v','error','-f','mov','-i','pipe:0','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],
+      {input:Buffer.from(await presenter.arrayBuffer()),timeout:15000});
+    assert.equal(decoded.status,0,decoded.stderr.toString());
+    assert.equal(decoded.stdout.length,12*64*64*3);
+    assert.ok(decoded.stdout[2]>200);
     const anonymous=await fetch(endpoint+'/probe/media',{method:'POST',body:media});assert.equal(anonymous.status,401);
   }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await rm(dir,{recursive:true,force:true});}
 });

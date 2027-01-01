@@ -1,3 +1,4 @@
+import { neighbors, previewBox } from "./hammerOverlayLayout";
 import type { TimelinePlacementAnalysisEntry } from "../features/auto-placement/timelinePlacementAnalysisQueue";
 import type { HammerVisualClip, HammerVisualTimelineState } from "../visuals/model/hammerVisualTypes";
 import type { PreviewPlacementTransform } from "./hammerAutoPreviewPosition";
@@ -49,6 +50,16 @@ export function selectAutomaticPlacementBatch(args: {
     }
     const canonical = geometryToTransform(clip.geometry);
     if (transformsEqual(canonical, entry.resolvedTransform)) { unchanged += 1; continue; }
+    const next = entry.resolvedTransform;
+    const overlaps = (box: PreviewPlacementTransform) =>
+      Math.min(next.leftPct + next.widthPct, box.leftPct + box.widthPct) > Math.max(next.leftPct,box.leftPct) + 1e-7
+      && Math.min(next.topPct + next.heightPct, box.topPct + box.heightPct) > Math.max(next.topPct,box.topPct) + 1e-7;
+    if (clip.locked || clip.system_managed || changes.some(change => change.placementId === clip.clip_id)
+      || neighbors(args.timeline.clips, clip).some(other =>
+        overlaps(changes.find(change => change.placementId === other.clip_id)?.transform ?? previewBox(other)))) {
+      review += 1;
+      continue;
+    }
     changes.push(Object.freeze({ placementId: clip.clip_id, transform: entry.resolvedTransform,
       geometry: transformToGeometry(entry.resolvedTransform) }));
   }

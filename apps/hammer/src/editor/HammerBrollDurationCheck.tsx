@@ -13,6 +13,7 @@ export function HammerBrollDurationCheck(props: {
 }) {
   const [original, setOriginal] = useState<{ seconds: number; authority: CanonicalAssetAuthority }>();
   const seconds = original?.seconds;
+  const [trim, setTrim] = useState("");
   const [status, setStatus] = useState("");
   const clip = props.timeline?.clips.find(c => c.clip_id === props.clip?.clip_id);
   const asset = props.timeline?.assets.find(a => a.asset_id === clip?.asset_id);
@@ -46,6 +47,17 @@ export function HammerBrollDurationCheck(props: {
         onClick={() => props.commit(clip.clip_id, { startSec: clip.start_sec, endSec: clip.start_sec + seconds,
           restore: { assetId: asset.asset_id, ...original }, label: "Restore original video duration" })}>
         Restore full duration
+      </button>
+    </>}
+    {original && seconds != null && props.editable && !clip.locked && <>
+      <label>Keep first seconds
+        <input type="number" min="0.001" max={seconds} step="0.001" value={trim}
+          onChange={event => setTrim(event.currentTarget.value)} />
+      </label>
+      <button type="button" disabled={!(Number(trim)>0 && Number(trim)<=seconds)}
+        onClick={() => props.commit(clip.clip_id, { startSec:clip.start_sec, endSec:clip.start_sec + Number(trim),
+          restore:{assetId:asset.asset_id,...original,trimEndMs:Math.round(Number(trim)*1000)}, label:"Trim footage" })}>
+        Apply trim
       </button>
     </>}
   </div>;

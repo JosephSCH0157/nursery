@@ -48,6 +48,8 @@ export type HammerCompositionV2 = Readonly<{
   transcript: Readonly<{ transcript_id: string | null; corrections: readonly { segment_id: string; corrected_text: string }[] }>;
   captions: Readonly<{ artifact_id: string | null; based_on_transcript_id: string | null; stale: boolean; artifact?: HammerCaptionArtifactV1 | null }>;
   audio_treatments: readonly HammerAudioTreatmentV1[];
+  color?: Readonly<{ whiteBalance: number; colorAmount: number }>;
+  rendered_audio?: Readonly<{ id: string; hash: string; mix: "program" }>;
   editorial_authority: Readonly<Record<string, unknown>>;
   automated_placements: readonly Readonly<{ placement_id: string; payload: Readonly<Record<string, unknown>> }>[];
   packaging: Readonly<{ intro_clip_id: string | null; outro_clip_id: string | null; thumbnail_asset_id: string | null; reference_asset_ids?: readonly string[] }>;
@@ -73,6 +75,10 @@ export type HammerCompositionCommand =
   | Readonly<{ type: "set_caption_artifact_v1"; artifact: HammerCaptionArtifactV1 }>
   | Readonly<{ type: "edit_caption_cue"; cue_id: string; corrected_text: string }>
   | Readonly<{ type: "upsert_graphic_template"; clip: HammerCompositionClipV2; template: HammerGraphicTemplateV1 }>
+  | Readonly<{ type: "bind_release_projection"; authority: HammerCompositionV2["editorial_authority"];
+      color: NonNullable<HammerCompositionV2["color"]>;
+      audio: NonNullable<HammerCompositionV2["rendered_audio"]>;
+      projection: Pick<HammerCompositionV2, "tracks" | "source_media" | "packaging"> }>
   | Readonly<{ type: "set_editorial_authority"; authority: Readonly<Record<string, unknown>> }>
   | Readonly<{ type: "set_automated_placement"; placement_id: string; payload: Readonly<Record<string, unknown>> }>
   | Readonly<{ type: "set_clip_payload"; clip_id: string; payload: Readonly<Record<string, unknown>> }>
@@ -161,6 +167,13 @@ export function applyHammerCompositionCommand(composition: HammerCompositionV2, 
   }) : track) });
   if (command.type === "correct_transcript") return withRevision(composition, { transcript: Object.freeze({ ...composition.transcript, corrections: [...composition.transcript.corrections.filter((row) => row.segment_id !== command.segment_id), { segment_id: command.segment_id, corrected_text: command.corrected_text }] }), captions: Object.freeze({ ...composition.captions, stale: true }) });
   if (command.type === "set_audio_treatments") return withRevision(composition, { audio_treatments: command.treatments });
+  if (command.type === "bind_release_projection") {
+    if (!command.audio.id || !/^[0-9a-f]{64}$/.test(command.audio.hash) || command.audio.mix !== "program")
+      throw new Error("composition_audio_invalid");
+    const {tracks, source_media, packaging} = command.projection;
+    return withRevision(composition, {tracks, source_media, packaging, editorial_authority: command.authority,
+      color: command.color, rendered_audio: command.audio});
+  }
   if (command.type === "set_editorial_authority") return withRevision(composition, { editorial_authority: command.authority });
   if (command.type === "set_caption_artifact") return withRevision(composition, { captions: Object.freeze({ artifact_id: command.artifact_id, based_on_transcript_id: command.based_on_transcript_id, stale: false }) });
   if (command.type === "set_caption_artifact_v1") {

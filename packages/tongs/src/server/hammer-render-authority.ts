@@ -53,7 +53,7 @@ export async function resolveHammerRenderPayload(supabase: SupabaseClient<Databa
   if (membership.error || workspace.error || (workspace.data?.created_by !== actorId && (typeof membership.data?.role !== 'string' || !['owner','admin','editor'].includes(membership.data.role)))) throw new Error('hammer_render_actor_forbidden');
   const result = await db.from('recording_revisions').select('*').eq('id',p.recording_revision_id).eq('workspace_id',workspaceId).eq('workpiece_id',workpieceId).maybeSingle();
   const revision = result.data;
-  if (result.error || !revision || !revision.composition_v2_path || !revision.render_jobs_path
+  if (result.error || !revision || revision.status !== "active" || !revision.composition_v2_path || !revision.render_jobs_path
     || revision.composition_revision !== p.composition_revision || revision.composition_fingerprint !== p.composition_fingerprint) throw new Error('hammer_render_composition_stale');
   const read = async (path: string): Promise<unknown> => {
     // Canonical revision paths are relative to the workpiece; never arbitrary buckets/URLs.
@@ -75,22 +75,35 @@ export async function resolveHammerRenderPayload(supabase: SupabaseClient<Databa
     || object(job.output_profile).profile_id !== p.output_profile_id || typeof job.status !== 'string' || !['queued','running'].includes(job.status)) throw new Error('hammer_render_job_authority_mismatch');
   const operations = object(c.editorial_authority).operations;
   const effects = Array.isArray(operations) ? operations.map(object).filter(op => op.lifecycle === 'active' && op.instruction && typeof op.instruction === 'object' && !Array.isArray(op.instruction) && object(op.instruction).type === 'apply_background_effect') : [];
-  if (!Array.isArray(effects) || effects.length !== 1) throw new Error('hammer_render_effect_authority_missing');
+  if (!Array.isArray(operations) || effects.length > 1) throw new Error('hammer_render_effect_authority_missing');
+  const ordinary = effects.length === 0;
+  let plan: Record<string, unknown> = { effect_kind: "none" };
+  let assetId: unknown = null;
+  if (ordinary) {
+    if (!equal(plan, p.background_effect_plan) || p.segmentation_authority !== null || job.segmentation_authority !== null
+      || p.background_effect_fingerprint !== null || job.background_effect_fingerprint !== null)
+      throw new Error('hammer_render_plan_mismatch');
+  } else {
   const instruction = object(effects[0].instruction);
   if ((instruction.production_mode ?? 'production') !== 'production') throw new Error('hammer_render_effect_diagnostic');
-  const plan = validateHammerEffectPlan({ effect_kind: instruction.effect_kind, settings_v1: instruction.settings_v1, export_authority: instruction.export_authority });
+  plan = validateHammerEffectPlan({ effect_kind: instruction.effect_kind, settings_v1: instruction.settings_v1, export_authority: instruction.export_authority });
   const supplied = validateHammerEffectPlan(p.background_effect_plan);
   if (!equal(plan, supplied) || !equal(p.segmentation_authority, EXPORT_AUTHORITY) || !equal(job.segmentation_authority, EXPORT_AUTHORITY)) throw new Error('hammer_render_plan_mismatch');
-  const assetId = instruction.effect_kind === 'replacement_image' ? object(object(instruction.settings_v1).replacement_asset).canonical_asset_id : null;
+  assetId = instruction.effect_kind === 'replacement_image' ? object(object(instruction.settings_v1).replacement_asset).canonical_asset_id : null;
+  }
   if ((p.replacement_asset_id ?? null) !== assetId) throw new Error('hammer_render_replacement_mismatch');
   const audio = await db.from('assets').select('*').eq('id',p.audio_master_asset_id).eq('workspace_id',workspaceId).eq('workpiece_id',workpieceId).eq('asset_kind','hammer_audio_master').eq('status','ready').maybeSingle();
   // Audio uses its own SHA-256 composition identity (not CompositionV2's FNV
   // fingerprint); bind through its canonical recording identity instead.
   if (audio.error || !audio.data || !audio.data.metadata_json || typeof audio.data.metadata_json !== 'object' || Array.isArray(audio.data.metadata_json) || audio.data.metadata_json.recording_revision_id !== p.recording_revision_id) throw new Error('hammer_render_audio_authority_mismatch');
+  const mix = object(c.rendered_audio);
+  if (mix.id !== p.audio_master_asset_id || mix.mix !== "program" || typeof mix.hash !== "string"
+    || !/^[0-9a-f]{64}$/.test(mix.hash) || mix.hash !== audio.data.content_hash)
+    throw new Error('hammer_render_audio_identity_mismatch');
   const identity = { workspaceId,workpieceId,recordingRevisionId:p.recording_revision_id,compositionRevision:c.revision,
     compositionFingerprint:c.fingerprint,renderPlanFingerprint:job.render_plan_fingerprint,audioMasterAssetId:p.audio_master_asset_id,
     plan,rendererVersion:job.renderer_version,outputProfileId:object(job.output_profile).profile_id };
   const fingerprint = hash(identity);
-  return { ...p, operation_id: `hammer-video:${fingerprint}`, operation_fingerprint: fingerprint,
-    background_effect_plan: plan, segmentation_authority: EXPORT_AUTHORITY, background_effect_fingerprint: hash(plan), replacement_asset_id: assetId };
+  return { ...p, audio_master_hash: mix.hash, operation_id: `hammer-video:${fingerprint}`, operation_fingerprint: fingerprint,
+    background_effect_plan: plan, segmentation_authority: ordinary ? null : EXPORT_AUTHORITY, background_effect_fingerprint: ordinary ? null : hash(plan), replacement_asset_id: assetId };
 }

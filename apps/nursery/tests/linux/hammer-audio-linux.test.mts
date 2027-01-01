@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { hammerAudioGateway } from "../../server/hammer-audio-gateway";
@@ -86,5 +87,21 @@ try {
   assert.equal(result.data?.canonical_audio_master?.canonical_asset_id,"asset",JSON.stringify(result.error));
   assert.deepEqual(calls,["begin_hammer_audio_render","commit_hammer_audio_master"]);
   assert.deepEqual(writes,[Buffer.from(preview.data.monitor_wav,"base64")]);
+  const muted = await (await call({...body, timeline_segments:[
+    {segment_id:"before",start_sec:0,end_sec:.5},
+    {segment_id:"mute",start_sec:.5,end_sec:1.5,is_muted:true},
+    {segment_id:"after",start_sec:1.5,end_sec:2},
+  ],render_identity:buildHammerAudioRenderIdentity({sourceIdentity:"recording",
+    timelineIdentity:hash("muted"), historyHead:"head",dspFingerprint:dsp.dspFingerprint})})).json();
+  assert.ok(muted.data?.monitor_wav, JSON.stringify(muted.error));
+  const samples = execFileSync("ffmpeg",["-loglevel","error","-i","pipe:0","-ar","48000","-ac","1","-f","s16le","pipe:1"],
+    {input:Buffer.from(muted.data.monitor_wav,"base64")});
+  assert.ok(Math.abs(samples.length/96000 - 2) < .02);
+  const peak = (at:number) => {
+    let p = 0;
+    for (let i = 0; i < 4800; i++) p = Math.max(p, Math.abs(samples.readInt16LE(2*(Math.round(at*48000)+i))));
+    return p;
+  };
+  assert.ok(peak(.2)>100 && peak(.95)<5 && peak(1.75)>100, "Mute must preserve time and silence only the selected interval.");
   console.log("PASS protected Linux audio preview, final, Tongs fixture and denials");
 } finally { server.close(); }

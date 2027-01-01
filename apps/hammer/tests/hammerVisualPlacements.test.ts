@@ -337,7 +337,31 @@ function testReusesPlacementArtifactWhenVisualSourcesHaveNotChanged() {
   assert.equal(isReusableHammerVisualPlacements(placements, transcriptSourceId, changedPackage), false);
 }
 
+function testGroupedSourceLengths() {
+  const pkg = buildVisualPackage();
+  const a = pkg.visuals[0]!;
+  a.asset_class = "broll";
+  a.selected_asset = { ...a.selected_asset!, duration_ms: 18000, mime_type: "video/mp4" };
+  const b = structuredClone(a);
+  b.asset_class = "reference_clip";
+  b.entry_id = "second";
+  b.selected_asset!.asset_id = "asset_02";
+  b.selected_asset!.duration_ms = 12000;
+  b.script_anchor!.span_text = "The skyline held at dawn.";
+  pkg.visuals = [b,a];
+  pkg.visual_cues = [a,b].map((visual,index) => ({ id: visual.entry_id, kind: visual.asset_class, start: index * 25, group: "decision" }));
+  const derive = () => deriveHammerVisualPlacements({ transcriptSourceId, transcriptSegments: buildTranscriptSegments(), visualPackage: pkg });
+  const result = derive();
+  assert.deepEqual(result.placements.map(p => [p.start_sec,p.end_sec]), [[0,18],[0,12]]);
+  pkg.visual_cues.forEach(c => { c.group = null; });
+  assert.equal(isReusableHammerVisualPlacements(result, transcriptSourceId, pkg), false);
+  assert.deepEqual(derive().placements.map(p => [p.start_sec,p.end_sec]), [[0,18],[2,14]]);
+  a.selected_asset.duration_ms = null;
+  assert.equal(derive().placements[0]?.status, "uncertain");
+}
+
 try {
+  testGroupedSourceLengths();
   testDerivesDeterministicPlacementFromMatchingAnchor();
   testFallsBackToReviewableUncertainPlacementWhenMatchIsWeak();
   testReportsNoSelectedVisualsWithoutFakePlacements();

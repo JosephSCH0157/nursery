@@ -138,5 +138,12 @@ test("explicit restoration changes the placement and duck together, retaining th
     startSec: 1, endSec: 5.067, nowIso: NOW, restore: { assetId: canonicalAssetId, seconds: 4.067, authority: { ...canonicalAuthority, durationMs: 4067 } } });
   assertAligned(after);
   assert.equal(after.visualTimeline?.clips[0]?.end_sec, 5.067);
+  const trim = (trimEndMs:number) => updateGovernedBrollTiming({before:after,operationId:clip.authority_operation_id!,
+    clipId:clip.clip_id,startSec:1,endSec:(1000+trimEndMs)/1000,nowIso:NOW,restore:{
+      assetId:canonicalAssetId,seconds:4.067,trimEndMs,authority:{...canonicalAuthority,durationMs:4067}}});
+  const trimmed = trim(1555);
+  assertAligned(trimmed);
+  assert.equal(trimmed.visualTimeline?.clips[0]?.end_sec,2.555);
+  assert.equal(trim(4068),after);
   assert.equal(before.visualTimeline?.clips[0]?.end_sec, 4);
 });
