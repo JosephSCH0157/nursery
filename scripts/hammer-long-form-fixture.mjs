@@ -38,10 +38,10 @@ export async function verifyLongForm({sql,js,token,actor,otherActor,workspace,ep
  const finish="select tongs.finalize_hammer_recording_import('"+id+"','"+hash+"',"+blob.length+",'audio/wav')";
  const denied=(fn,pattern)=>assert.throws(fn,e=>pattern.test(String(e.stderr)));
  denied(()=>access(actor,finish),/Missing transfer/);
- const ledger=parts=>JSON.parse(svc('select tongs.hammer_import_part('+Object.values(parts).map(literal).join(',')+')'));
+ const ledger=async parts=>JSON.parse(svc('select tongs.hammer_import_part('+Object.values(parts).map(literal).join(',')+')'));
  const claim=[id,actor,fingerprint,randomUUID(),'claim',0,null];
- denied(()=>ledger({...claim,1:otherActor}),/no rows|Denied/);
- denied(()=>ledger({...claim,2:digest('different')}),/no rows/);
+ await assert.rejects(ledger({...claim,1:otherActor}),e=>/no rows|Denied/.test(String(e.stderr)));
+ await assert.rejects(ledger({...claim,2:digest('different')}),e=>/no rows/.test(String(e.stderr)));
  const url=new URL('http://127.0.0.1:5000/upload/resumable');
  let interrupt=false;
  const send=async(target,init)=>{
