@@ -497,7 +497,19 @@ test("Hammer dev-media security uses disposable HTTP and actual OS fixtures", {
     });
     await check("replacement of the configured physical root cannot change its pinned identity", async () => {
       const original = owned(path.join(fixture, "media-original"));
-      await fsp.rename(media, original);
+      // The junction race just closed its final request. Windows may still
+      // deny renaming the parent briefly. Require a real replacement before
+      // testing the pinned identity, and fail if the fixture stays locked.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await fsp.rename(media, original);
+          break;
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (attempt >= 20 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw error;
+          await delay(100);
+        }
+      }
       await fsp.mkdir(media);
       await write("media/recordings/clip.mp4", deniedBytes);
       denied(await request(port, media, "recordings/clip.mp4"));

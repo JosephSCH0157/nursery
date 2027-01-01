@@ -655,7 +655,13 @@ const server = http.createServer(async (req, res) => {
           await audio.loadHammerLinuxRunner();
           return sendJson(res, 200, { ok: true, engine: "hammer-studio-rack", ffmpeg: true, ffprobe: true });
         }
-        const input = await readRequestBuffer(req, MAX_INPUT_BYTES);
+        let input;
+        try {
+          input = await readRequestBuffer(req, MAX_INPUT_BYTES);
+        } catch (error) {
+          if (error.statusCode !== 413) throw error;
+          return sendJson(res, 413, { ok: false, error: { message: "Studio Rack input exceeds the configured byte limit." } });
+        }
         try {
           const result = await audio.computeAudio(input);
           res.writeHead(200, { "content-type": "application/octet-stream", "content-length": result.length, "cache-control": "no-store" });

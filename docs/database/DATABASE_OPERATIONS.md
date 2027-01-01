@@ -901,6 +901,14 @@ their original execution sets and cannot accept this later scope implicitly.
 
 ## 6. Test an existing historical-database upgrade
 
+### Hearth 476 and Tongs 477 targeted candidates (2027-01-01)
+
+The [two-stage Hammer delivery procedure](HAMMER_DELIVERY_EXECUTION.md)
+is proposed for these two immutable files alone. It requires explicit owner
+adoption, a separate authorization and qualified recovery evidence for each
+stage. Use only the reviewed delivery entrypoint. Never submit both at once.
+Keep §§9–12 and the release HOLD in force.
+
 ### Hammer 475 targeted candidate (2027-01-01)
 
 Use only `scripts/invoke-hammer-475-release.ps1 -Stage 475` on the exact reviewed
