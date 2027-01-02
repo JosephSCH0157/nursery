@@ -6,7 +6,7 @@ Under [Database Operations](DATABASE_OPERATIONS.md) §§3, 6 and 9–12, Joe may
 
 | Stage | File and SHA-256 | Single-use identifier |
 |---|---|---|
-| 475 → 476 | `20270101064809_hearth_visual_group_decisions.sql` · `60abb48a1ff4011b46c1090ffa15735461e9b178be2f2cfcd1faf0c4f5866af8` | `APPLY-HEARTH-476-60abb48a` |
+| 475 → 476 | `20270101064809_hearth_visual_group_decisions.sql` · `52903cf267651137d95605bfdfb9e7b6f6212e7ab7bfa06d0a5ee8907dd428a5` | `APPLY-HEARTH-476-52903cf2` |
 | 476 → 477 | `20270101113000_tongs_missing_asset_metadata.sql` · `e6d1c0f0b27d1c2ea5735382fcc0bc508605bb3d14bdf4da57dd1da72d6c84a3` | `APPLY-TONGS-477-e6d1c0f0` |
 
 ## Scope and residual risk

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { RECOVERY_EVIDENCE_V1, validateHostedRecoveryEvidence } from './hosted-recovery-readiness-policy.mjs';
 
-export const source='275acde40a2ff5229307633b386ed84f7f35b897';
+export const source='6b7f214c616490a42f7960f2499def2e34b4dc7d';
 export const predecessor='79b309d0d1a2cd43b1532ce17597c0544c3d777f';
 export const projectRef='wtvdjndyxegudufrompx';
 export const surfaces=Object.freeze(["4c377c63fe38ed79ce8a1e6367cc3429360e8b5c9909e857ff33a0d17921dda8","c92cf91979e6fd5072a7fd1d964dca882a8921cd31ac05e6c84eaab2af59cb27","8454868fa08015a0e621c1815ba0cff6d730fe29f6f4f571c2cabf07c1f0e4b1"]);
@@ -11,7 +11,7 @@ export const surfaces=Object.freeze(["4c377c63fe38ed79ce8a1e6367cc3429360e8b5c99
 export const hostedSurfaces=Object.freeze(["d22ca2539c5f6f12a0fb8b3d80b093fdb38a7344fbd19c4fbdd10eca888f0aac","cd317c23fb4f19ee644a7520d2a8de107284cd353344f7231dcdd257a440446a","5d6c60453328e53be24b1571192b68523d547c52e95b18f086a04a35c9651e40"]);
 const changes=[
  ['20270101041326_hammer_editorial_pointer_integrity.sql','add273025339de0153c62f88343d638a2f4b47fd5c2f383bf725b9afb4ec73ae'],
- ['20270101064809_hearth_visual_group_decisions.sql','60abb48a1ff4011b46c1090ffa15735461e9b178be2f2cfcd1faf0c4f5866af8','APPLY-HEARTH-476-60abb48a'],
+ ['20270101064809_hearth_visual_group_decisions.sql','52903cf267651137d95605bfdfb9e7b6f6212e7ab7bfa06d0a5ee8907dd428a5','APPLY-HEARTH-476-52903cf2'],
  ['20270101113000_tongs_missing_asset_metadata.sql','e6d1c0f0b27d1c2ea5735382fcc0bc508605bb3d14bdf4da57dd1da72d6c84a3','APPLY-TONGS-477-e6d1c0f0'],
 ];
 export const longFormSurface='974ba82204d6df94287506d30d6530f37e5e1f094711a718780675782cdd9b4e';

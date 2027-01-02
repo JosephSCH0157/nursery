@@ -11,7 +11,7 @@ Set-StrictMode -Version Latest
 # Neither proposal has a promoted, executable successor at the hosted predecessor.
 if ($Stage -eq 478) { throw '478 withheld. Provider-aware promotion, pins and a new exact authorization required.' }
 if ($Action -ne 'Apply' -and $Authorization){throw 'Authorization only belongs to Apply.'}
-$required=if($Stage -eq 476){'APPLY-HEARTH-476-60abb48a'}elseif($Stage -eq 477){'APPLY-TONGS-477-e6d1c0f0'}else{'APPLY-HAMMER-478-c2f4fd18'}
+$required=if($Stage -eq 476){'APPLY-HEARTH-476-52903cf2'}elseif($Stage -eq 477){'APPLY-TONGS-477-e6d1c0f0'}else{'APPLY-HAMMER-478-c2f4fd18'}
 if ($Action -eq 'Apply' -and $Authorization -cne $required) { throw 'Exact owner authorization required.' }
 $repo=Split-Path -Parent $PSScriptRoot
 if ((Get-Location).Path -ne $repo -or (git rev-parse HEAD) -cne $Candidate) {throw 'Unexpected release candidate.'}

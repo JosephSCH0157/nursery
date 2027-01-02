@@ -48,7 +48,7 @@ const files=[base,...names.filter(n=>n>='20261022000000'),name].map(n=>{
  return {name:n,base64:bytes.toString('base64'),sha256:databaseSha(bytes)};
 });
 assert.equal(files.length,63);
-assert.equal(files.at(-1).sha256,'60abb48a1ff4011b46c1090ffa15735461e9b178be2f2cfcd1faf0c4f5866af8');
+assert.equal(files.at(-1).sha256,'52903cf267651137d95605bfdfb9e7b6f6212e7ab7bfa06d0a5ee8907dd428a5');
 assert.equal(files.at(-2).sha256,'add273025339de0153c62f88343d638a2f4b47fd5c2f383bf725b9afb4ec73ae');
 assert.equal(files.at(-3).sha256,'6fe889161d0ac4c4c62ab135d25805ca58452145bee562bea9d761862b09d04f');
 assert.equal(files.at(-4).sha256,'86115e22917741d99c559edd08652444a3b26ee7f076a931200979c9f137538b');

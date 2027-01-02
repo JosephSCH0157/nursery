@@ -70,8 +70,8 @@ async function contract(lane,candidate) {
         sha256:'6fe889161d0ac4c4c62ab135d25805ca58452145bee562bea9d761862b09d04f'},
       {path:'supabase/migrations/20270101041326_hammer_editorial_pointer_integrity.sql',bytes:17248,
         sha256:'add273025339de0153c62f88343d638a2f4b47fd5c2f383bf725b9afb4ec73ae'},
-      {path:'supabase/migrations/20270101064809_hearth_visual_group_decisions.sql',bytes:9997,
-        sha256:'60abb48a1ff4011b46c1090ffa15735461e9b178be2f2cfcd1faf0c4f5866af8'},
+      {path:'supabase/migrations/20270101064809_hearth_visual_group_decisions.sql',bytes:12770,
+        sha256:'52903cf267651137d95605bfdfb9e7b6f6212e7ab7bfa06d0a5ee8907dd428a5'},
       {path:'supabase/migrations/20270101113000_tongs_missing_asset_metadata.sql',bytes:4835,
         sha256:'e6d1c0f0b27d1c2ea5735382fcc0bc508605bb3d14bdf4da57dd1da72d6c84a3'},
     ]);
