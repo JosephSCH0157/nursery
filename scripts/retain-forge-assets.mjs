@@ -67,10 +67,10 @@ async function retain() {
   assert.match(deploy, /^[a-f0-9]{24}$/);
   assert.equal(commit, git("rev-parse","HEAD"));
   const parent = git("rev-parse","HEAD^");
-  // The first release descends directly from accepted dac66f09. A recovery
+  // The first release follows the reviewed 19fa7e9a implementation commit. A recovery
   // must carry forward every previous chunk, including the successor's own.
   let id = baseline, previous = published;
-  if (parent !== "dac66f09cecb304e0eaaece6d93642289c433cee") {
+  if (parent !== "19fa7e9aa8394211d2d1d8634f16aac412117ccf") {
     assert.match(pin, /^[a-f0-9]{24}:[a-f0-9]{64}$/);
     const [prior, hash] = pin.split(":");
     id = prior;

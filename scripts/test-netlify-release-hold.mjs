@@ -14,7 +14,7 @@ test('Git deployment is skipped and build-hook path independently fails closed',
 test('Netlify config retains both holds before the existing build and production output', () => {
   const config = readFileSync(new URL('../netlify.toml', import.meta.url), 'utf8');
   assert.match(config, /ignore = "node \.\/scripts\/netlify-release-hold\.mjs --ignore"/);
-  assert.match(config, /command = "node \.\/scripts\/netlify-release-hold\.mjs --build && pnpm install && pnpm build"/);
+  assert.match(config, /^  command = "node \.\/scripts\/netlify-release-hold\.mjs --build && pnpm install && pnpm build && node \.\/scripts\/retain-forge-assets\.mjs"\r?$/m);
   assert.match(config, /publish = "apps\/nursery\/dist"/);
 });
 test('only matching production main Git builds pass both checks', () => {
