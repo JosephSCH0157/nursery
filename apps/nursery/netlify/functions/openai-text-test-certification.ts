@@ -1,3 +1,4 @@
+import { storageReleasePauseResponse } from "../../../../supabase/functions/_shared/storage-release-pause";
 import { createOpenAiTextTestCertificationHandler } from "../../server/billing/openai-text-test-certification";
 
 function required(...names: string[]): string {
@@ -13,4 +14,6 @@ const handler = createOpenAiTextTestCertificationHandler({
   serviceRoleKey: required("TONGS_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_ROLE_KEY"),
 });
 
-export default handler;
+export default async function certification(request: Request) {
+  return storageReleasePauseResponse(process.env.FORGE_STORAGE_RELEASE_MODE) ?? handler(request);
+}

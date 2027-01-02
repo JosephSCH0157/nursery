@@ -12,6 +12,8 @@ import { hammerAudioGateway } from "../../server/hammer-audio-gateway";
 
 const tongs = createNetlifyTongsFunction();
 export default async function handler(req: Request, context?: { deploy?: { context?: string } }) {
+  const paused = storageReleasePauseResponse(process.env.FORGE_STORAGE_RELEASE_MODE);
+  if (paused) return paused;
   const config = readForgeFfmpegClientConfig();
   const runtime = resolveTongsRuntimeConfig();
   if (!config || runtime.missing.length) return Response.json({ ok: false }, { status: 503 });

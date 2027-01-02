@@ -1,6 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {createBrandMediaInspector} from "../../../supabase/functions/inspect-brand-media/handler";
+
+test("paused inspection allows preflight but no Storage or worker traffic", async () => {
+  for (const mode of ["paused", "invalid", ""]) {
+    const inspect = createBrandMediaInspector({
+      readEnv: name => name === "FORGE_STORAGE_RELEASE_MODE" ? mode : undefined,
+      createClient: () => assert.fail("unexpected client"),
+      fetchImpl: async () => assert.fail("unexpected worker"),
+    });
+    const request = (method: string) => new Request("https://edge.invalid", { method });
+    assert.equal((await inspect(request("OPTIONS"))).status, 200);
+    const response = await inspect(request("POST"));
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("retry-after"), "60");
+  }
+});
 const revision={id:"revision",workspace_id:"workspace",operation_id:"operation",role:"video_intro",state:"pending",storage_bucket:"bucket",storage_key:"key/video.mp4",inspection_object_id:"object",inspection_object_version:"version",inspection_verified_at:null};
 function fixture(options:{auth?:boolean;scope?:boolean;admission?:boolean;revoked?:boolean;changed?:boolean;ready?:boolean;legacy?:boolean;probeBad?:boolean;finalDenied?:boolean;configured?:boolean;busy?:boolean;expected?:number;actual?:number;stall?:boolean;probeThrow?:boolean;timeout?:number;probeHuge?:boolean}={}) {
  const events:string[]=[];let beginCount=0;let finalArgs:Record<string,unknown>|null=null;let probeBody:Uint8Array|null=null;

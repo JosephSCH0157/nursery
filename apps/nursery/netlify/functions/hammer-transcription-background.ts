@@ -1,3 +1,4 @@
+import { storageReleasePauseResponse } from "../../../../supabase/functions/_shared/storage-release-pause";
 import type { Config, Context } from "@netlify/functions";
 
 import { HAMMER_TRANSCRIPT_PREP_ROUTE } from "../../../hammer/src/prep/hammerPrepApi";
@@ -69,6 +70,10 @@ export default async function hammerTranscriptionBackground(
   request: Request,
   context: Context,
 ): Promise<void> {
+  // Leave the accepted operation intact for status reconciliation after drain.
+  if (storageReleasePauseResponse(process.env.FORGE_STORAGE_RELEASE_MODE)) {
+    throw new Error("Hammer dispatch paused before execution");
+  }
   const body = await request.arrayBuffer();
   const accepted = readAcceptedBackgroundRequest(body);
   await recordPreoperationReceipt(accepted, "background_started");

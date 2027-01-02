@@ -1,3 +1,5 @@
+import { storageReleasePauseResponse } from "../_shared/storage-release-pause.ts";
+
 type Result = { data: unknown; error: unknown };
 type Options = {auth:{persistSession:boolean;autoRefreshToken:boolean};global?:{headers?:Record<string,string>;fetch?:typeof fetch}};
 type Client = {
@@ -32,6 +34,8 @@ async function readBounded(response:Response,cap:number,signal:AbortSignal):Prom
 export function createBrandMediaInspector(deps:Dependencies){
  return async(request:Request):Promise<Response>=>{
   if(request.method==="OPTIONS")return new Response("ok",{headers:cors});
+  const paused = storageReleasePauseResponse(deps.readEnv("FORGE_STORAGE_RELEASE_MODE"), cors);
+  if (paused) return paused;
   if(request.method!=="POST")return json(405,{ok:false,error:{message:"POST required."}});
   const authorization=request.headers.get("authorization");const token=/^Bearer ([^\s,]+)$/.exec(authorization??"")?.[1];
   if(!token)return json(401,{ok:false,error:{message:"Authentication required."}});

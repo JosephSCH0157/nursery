@@ -1,3 +1,4 @@
+import { storageReleasePauseResponse } from "../../../../supabase/functions/_shared/storage-release-pause";
 import { createYoutubeConnectionHandler } from "../../server/publishing/create-youtube-connection-handler";
 import {
   type AdmissionOperationClass,
@@ -23,6 +24,8 @@ function classifyPublishingOperation(pathname: string): AdmissionOperationClass 
 }
 
 export function publishingYoutubeHandler(request: Request): Promise<Response> {
+  const paused = storageReleasePauseResponse(process.env.FORGE_STORAGE_RELEASE_MODE);
+  if (paused) return Promise.resolve(paused);
   try {
     handler ??= createYoutubeConnectionHandler({
       supabaseUrl: required("TONGS_SUPABASE_URL", "SUPABASE_URL"),

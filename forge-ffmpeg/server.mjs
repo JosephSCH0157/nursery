@@ -800,6 +800,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // Match the gateway's release mode. Only new requests are fenced.
+    const releaseMode = process.env.FORGE_STORAGE_RELEASE_MODE;
+    if (releaseMode !== undefined && releaseMode !== "open") {
+      res.setHeader("Retry-After", "60");
+      res.setHeader("Cache-Control", "no-store");
+      return sendJson(res, 503, { ok: false, error: { message: "Media processing paused." } });
+    }
+
     if (ASR_ONLY && !(method === "POST" && url.pathname === "/transcode/wav")) {
       return sendJson(res, 404, {ok:false,error:{message:"Route unavailable."}});
     }

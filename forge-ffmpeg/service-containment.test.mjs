@@ -27,6 +27,20 @@ try {
   assert.equal(health.status, 200);
   assert.deepEqual(await health.json(), { ok: true, service: "forge-ffmpeg" });
 
+  for (const mode of ["paused", "invalid", ""]) {
+    process.env.FORGE_STORAGE_RELEASE_MODE = mode;
+    assert.equal((await fetch(baseUrl + "/health")).status, 200);
+    for (const path of ["/render/studio-rack", "/render/background-effect", "/render/hammer-transfer", "/transcode/wav"]) {
+      for (const method of ["GET", "POST"]) {
+        const denied = await fetch(baseUrl + path, { method, headers: { "x-forge-release-mode": "open" } });
+        assert.equal(denied.status, 503);
+        assert.equal(denied.headers.get("retry-after"), "60");
+        await denied.text();
+      }
+    }
+  }
+  process.env.FORGE_STORAGE_RELEASE_MODE = "open";
+
   const root = await fetch(`${baseUrl}/`);
   assert.equal(root.status, 404);
 

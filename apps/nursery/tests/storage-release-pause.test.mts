@@ -35,3 +35,60 @@ test('actual Netlify Tongs boundary blocks old clients and direct function URLs 
   assert.equal((await handler(new Request('https://fixture.invalid/tongs/workpieces/fixture/commit-file',{method:'POST'}))).status,204);
   assert.equal(serviceCalls,1);assert.equal(admissionCalls,1,'resume retains ordinary admission');
 });
+
+test("release pause fences browser, direct, scheduled and background admissions before dispatch", async () => {
+  const original = process.env;
+  const transport = globalThis.fetch;
+  let calls = 0;
+  process.env = {
+    ...original, FORGE_STORAGE_RELEASE_MODE: "paused",
+    TONGS_SUPABASE_URL: "https://db.invalid", TONGS_SERVICE_ROLE_KEY: "s".repeat(48),
+    TONGS_API_TOKEN: "t".repeat(48), FORGE_FFMPEG_BASE_URL: "https://worker.invalid",
+    FORGE_FFMPEG_NETLIFY_SERVICE_TOKEN_CURRENT: "w".repeat(48),
+    FORGE_YOUTUBE_PUBLICATION_WORKER_TRIGGER_SECRET: "y".repeat(48),
+  };
+  globalThis.fetch = async input => {
+    calls++;
+    assert.equal(String(input), "https://worker.invalid/render/studio-rack");
+    return Response.json({ engine: "hammer-studio-rack" });
+  };
+  try {
+    const context = { deploy: { context: "production", published: true } };
+    for (const name of [
+      "hammer-studio-rack", "hammer-paid", "henry", "hearth-chat", "hearth-topic-discovery",
+      "anvil-whisper", "publishing-youtube-callback", "publishing-youtube-connect",
+      "youtube-publication-background", "youtube-publication-recovery", "openai-text-test-certification",
+    ]) {
+      const handler = (await import(`../netlify/functions/${name}.ts`)).default;
+      for (const mode of ["paused", "invalid", ""]) {
+        process.env.FORGE_STORAGE_RELEASE_MODE = mode;
+        for (const method of ["GET", "POST", "POST"]) {
+          const path = method === "GET" && name === "hammer-studio-rack"
+            ? "/api/hammer/render/studio-rack" : "/.netlify/functions/" + name;
+          const request = new Request("https://fixture.invalid" + path + "?FORGE_STORAGE_RELEASE_MODE=open", {
+            method, headers: { authorization: "Bearer " + "y".repeat(48), "x-forge-release-mode": "open" },
+          });
+          const res = await handler(request, context);
+          assert.equal(res.status, 503, name);
+          assert.equal(res.headers.get("retry-after"), "60", name);
+          assert.equal(res.headers.get("cache-control"), "no-store", name);
+          assert.equal(request.bodyUsed, false);
+          assert.equal(calls, 0, name);
+        }
+      }
+    }
+    const background = (await import("../netlify/functions/hammer-transcription-background.ts")).default;
+    process.env.FORGE_STORAGE_RELEASE_MODE = "paused";
+    const job = new Request("https://fixture.invalid/background", { method: "POST", body: "{}" });
+    await assert.rejects(background(job, {} as never), /paused before execution/);
+    assert.equal(job.bodyUsed, false);
+    assert.equal(calls, 0);
+    process.env.FORGE_STORAGE_RELEASE_MODE = "open";
+    const rack = (await import("../netlify/functions/hammer-studio-rack.ts")).default;
+    assert.equal((await rack(new Request("https://fixture.invalid/api/hammer/render/studio-rack"))).status, 200);
+    assert.equal(calls, 1);
+  } finally {
+    process.env = original;
+    globalThis.fetch = transport;
+  }
+});

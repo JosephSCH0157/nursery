@@ -1,3 +1,4 @@
+import { storageReleasePauseResponse } from "../../../../supabase/functions/_shared/storage-release-pause";
 import {
   createAnvilWhisperHandler,
   resolveAnvilWhisperRuntimeConfig,
@@ -12,6 +13,8 @@ export function createNetlifyAnvilFunction(pathname: string) {
   return async function netlifyAnvilFunction(
     request: Request, context?: { deploy?: { context?: string } },
   ): Promise<Response> {
+    const paused = storageReleasePauseResponse(process.env.FORGE_STORAGE_RELEASE_MODE);
+    if (paused) return paused;
     let runtimeEnvironment;
     try {
       // Only POST can start paid work. Never infer a billing route from NODE_ENV.
