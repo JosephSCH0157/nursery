@@ -1,6 +1,6 @@
 # Hammer delivery | Consolidated authorization proposal
 
-2027-01-01 · **HOLD** · No change window, approval, hosted inspection or application is represented here.
+2027-01-02 · **HOLD** · The replacement requires fresh authorization. No hosted execution is authorized here.
 
 Under [Database Operations](DATABASE_OPERATIONS.md) §§3, 6 and 9–12, Joe may adopt this narrow amendment for these two files only. Target project `wtvdjndyxegudufrompx`, historical-v1, operator Codex, exact full development SHA in the accompanying CI report. Decisions must bind both the SHA and the individual SQL bytes. A single owner response may identify both decisions. No general tail push, hosted fixture writes, feature activation or repair authority follows.
 
@@ -8,6 +8,34 @@ Under [Database Operations](DATABASE_OPERATIONS.md) §§3, 6 and 9–12, Joe may
 |---|---|---|
 | 475 → 476 | `20270101064809_hearth_visual_group_decisions.sql` · `52903cf267651137d95605bfdfb9e7b6f6212e7ab7bfa06d0a5ee8907dd428a5` | `APPLY-HEARTH-476-52903cf2` |
 | 476 → 477 | `20270101113000_tongs_missing_asset_metadata.sql` · `e6d1c0f0b27d1c2ea5735382fcc0bc508605bb3d14bdf4da57dd1da72d6c84a3` | `APPLY-TONGS-477-e6d1c0f0` |
+
+## Unapplied 476 replacement
+
+The Founder authorized replacement of the unapplied 476 only. Commit
+`e71bcba5a107f09f5439c286cf664b978c3da0be` preserves its original SQL and inventory.
+The unused `APPLY-HEARTH-476-60abb48a` decision and its window are superseded.
+Do not carry forward its approvals or evidence as authority. The SQL-only
+source is `6b7f214c616490a42f7960f2499def2e34b4dc7d`. Re-certify 477 against
+the new predecessor even though its own SQL bytes are unchanged. 478 stays withheld.
+
+The decision RPC screens admission and editor role, serializes on the workpiece,
+then takes transaction-duration SHARE locks on the admitted account, workspace,
+non-creator membership, scoped episode and existing approval and plan pointers.
+It repeats the admission and editor checks under those locks before context,
+replay or insert. Creator authority derives from the locked workspace.
+Concurrent authority changes either take effect first or wait for commit.
+Busy rows and stale decisions fail closed. Refresh before reconsidering a
+decision. Never automatically submit another operation after an uncertain result.
+Use ordinary READ COMMITTED requests. Older transaction snapshots are refused.
+
+Both isolated lanes must demonstrate a queued editor losing membership, role
+or admission, a conflicting row lock, locks retained through transaction end
+and a single winning editor among competing writes. Preserve outsider, viewer,
+creator, replay and stale-basis checks. Existing pointer locks do not prevent
+first insertion of a missing disposition. Context filters obsolete decisions.
+These controls do not eliminate DDL contention or prevent legitimate new
+decisions after installation. Require a quiet interval through independent
+verification, recheck conflicting activity and stop on drift or unexpected rows.
 
 ## Scope and residual risk
 

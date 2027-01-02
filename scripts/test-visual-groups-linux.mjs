@@ -122,6 +122,88 @@ async function testRepairs({sql,pg,access,actor,otherActor,workspace,episode}) {
   assert.equal(sql('select count(*) from tongs.asset_metadata_repairs'),'4');
 }
 
+// Disposable Linux database only. Wait for server-observed lock dependencies,
+// never infer a race from elapsed time or a particular client start order.
+async function testDecisionLocks({sql,pg,actor,otherActor,workspace,episode,call,basis,approved,reject}){
+  const member="workspace_id='"+workspace+"' and user_id='"+otherActor+"'";
+  const role=value=>"update tongs.workspace_members set role='"+value+"' where "+member;
+  const event=kind=>`insert into tongs.account_admission_events(user_id,revision,operation_id,event_type,origin_kind,origin_legacy_user_id,reason,actor_id)
+    select user_id,event_revision+1,gen_random_uuid(),'${kind}','legacy',user_id,'synthetic contention','${actor}'
+    from tongs.account_admissions where user_id='${otherActor}'`;
+  const proposal=()=>call(basis,randomUUID(),"'"+approved+"'","declined");
+  const asEditor=stmt=>"set local role authenticated;set local request.jwt.claims='"+JSON.stringify({sub:otherActor,role:'authenticated'})+"';"+stmt+";";
+  const session=()=>{
+    const name='decision-'+randomUUID();
+    let child,ended=false;
+    const done=new Promise(resolve=>{
+      child=execFile('docker',pg(),{timeout:60000},(err,out,stderr)=>{ended=true;resolve({err,out,stderr});});
+    });
+    child.stdin.on('error',err=>{if(err.code!=='EPIPE')throw err});
+    let prefix="set application_name='"+name+"';set statement_timeout='35s';begin;";
+    const request=s=>{const text=prefix+s+';\n';prefix='';return text};
+    return {name,done,send:s=>child.stdin.write(request(s)),end:s=>{if(child.stdin.writable)child.stdin.end(request(s))},
+      async until(condition){
+        for(let i=0;i<80&&!ended;i++){
+          if(sql("select exists(select 1 from pg_stat_activity where application_name='"+name+"' and "+condition+")")==='t')return;
+          await wait(60);
+        }
+        throw Error(ended?(await done).stderr:'decision lock condition not reached: '+condition);
+      }};
+  };
+  const idle="state='idle in transaction' and (query ilike '%tongs.workspace_members%' or query ilike '%tongs.account_admission_events%' or query ilike '%tongs.decide_visual_group%')";
+  const queued="wait_event_type='Lock' and wait_event='advisory' and cardinality(pg_blocking_pids(pid))>0";
+  const ok=async s=>{const r=await s.done;assert.equal(r.err,null,r.stderr);return r.out.trim()};
+  const count=()=>sql("select count(*) from tongs.visual_group_decisions where workpiece_id='"+episode+"'");
+  sql(role('editor'));
+  for(const [change,restore] of [
+    [role('viewer'),role('editor')],
+    ['delete from tongs.workspace_members where '+member,
+      `insert into tongs.workspace_members(workspace_id,user_id,role,created_by) values ('${workspace}','${otherActor}','editor','${actor}')`],
+    [event('revoke'),event('restore')]
+  ]){
+    const holder=session(),writer=session();
+    try{
+      holder.send("select pg_advisory_xact_lock(hashtextextended('"+episode+"',476));"+change);
+      await holder.until(idle);
+      writer.end(asEditor(proposal())+'commit');
+      await writer.until(queued);
+      holder.end('commit');await ok(holder);
+      const result=await writer.done;
+      assert.ok(result.err);assert.match(result.stderr,/Editor required/);
+      assert.equal(count(),'1');
+      sql(restore);
+    }finally{holder.end('rollback');writer.end('rollback');await Promise.all([holder.done,writer.done]);}
+  }
+  // A writer holding the authority row causes a fail-closed busy response.
+  const busy=session();
+  try{
+    busy.send(role('viewer'));await busy.until(idle);
+    reject(otherActor,proposal(),/Visual group busy/);
+    assert.equal(count(),'1');
+  }finally{busy.end('rollback');await ok(busy);}
+  // Conversely, after a successful decision, authority cannot change until
+  // transaction end. Roll back the synthetic decision to retain fixture state.
+  const active=session();
+  try{
+    active.send(asEditor(proposal()));await active.until(idle);
+    for(const target of ['workspace_members where '+member,"workspaces where id='"+workspace+"'",
+      "account_admissions where user_id='"+otherActor+"'","workpiece_script_approval_sequences where workpiece_id='"+episode+"'"]){
+      assert.throws(()=>sql("select 1 from tongs."+target+" for no key update nowait"),e=>/could not obtain lock/.test(String(e.stderr)));
+    }
+  }finally{active.end('rollback');assert.match(await ok(active),/^[a-f0-9-]{36}$/);}
+  assert.equal(count(),'1');
+  const first=session(),second=session();
+  try{
+    first.send(asEditor(proposal()));await first.until(idle);
+    second.end(asEditor(proposal())+'commit');await second.until(queued);
+    first.end('commit');assert.match(await ok(first),/^[a-f0-9-]{36}$/);
+    const outcome=await second.done;assert.ok(outcome.err);assert.match(outcome.stderr,/Visual group changed/);
+    assert.equal(count(),'2');
+  }finally{first.end('rollback');second.end('rollback');await Promise.all([first.done,second.done]);}
+  sql(role('viewer'));
+  reject(otherActor,proposal(),/Editor required/);
+}
+
 let agreed,agreedInstalled;
 lanes: for(const lane of ['permissive','restrictive']){
  const operationId=randomUUID(),owned=[];
@@ -241,15 +323,15 @@ lanes: for(const lane of ['permissive','restrictive']){
   assert.equal(prior.size,0);
   const delta=databaseSha(JSON.stringify(changes));
   assert.equal(after.objectCount,17479);
-  assert.equal(after.contractSha256,'5c87ed96122b584ef30690b0ea55c9417c91356e38fd3c2a7ec0bd853c7f0aa9');
-  assert.equal(delta,'23b6ccdf676e8848cef942ffe0cddb72a3e61129908e0ce2c74b0c56855864d6');
+  assert.equal(after.contractSha256,'23e2630473e78b8841ef79a3b1efd64b55b63b70b6115986db28b20c0a9ab617');
+  assert.equal(delta,'3a4ac6c6eab2e17da0c23f81c8cb47fc71a086a14e4d3f83655d367d81cb2518');
   assert.ok(changes.length && changes.every(r=>r.identity.includes('visual_group')));
   if(agreed)assert.deepEqual(agreed,after.entries);
   agreed=after.entries;
   const fixtureId=randomUUID(),seed=buildSyntheticNativeIdentitySeed(fixtureId);
   const {actor,otherActor,workspace}=seed.ids;
   const episode=randomUUID(),approval=randomUUID(),map=randomUUID();
-  const access=(id,statement)=>sql("begin;set local role authenticated;set local request.jwt.claims='"+JSON.stringify({sub:id,role:'authenticated'})+"';"+statement+";commit;");
+  const access=(id,statement,rollback=false)=>sql("begin;set local role authenticated;set local request.jwt.claims='"+JSON.stringify({sub:id,role:'authenticated'})+"';"+statement+(rollback?";rollback;":";commit;"));
   const ctx="tongs.visual_group_context('"+workspace+"','"+episode+"')";
   const ids="'"+workspace+"','"+episode+"'";
   sql(seed.sql);
@@ -283,7 +365,11 @@ lanes: for(const lane of ['permissive','restrictive']){
   sql(`insert into tongs.workspace_members(workspace_id,user_id,role,created_by) values ('${workspace}','${otherActor}','viewer','${actor}')`);
   reject(otherActor,call(basis,randomUUID()),/Editor required/);
   reject(actor,'delete from tongs.visual_group_decisions',/permission denied/);
-  access(actor,call(basis,randomUUID(),"'"+approved+"'","declined"));
+  // Keep the original creator decline path, then exercise the same transition
+  // with competing delegated editors against the unchanged predecessor.
+  assert.match(access(actor,call(basis,randomUUID(),"'"+approved+"'","declined"),true),/^[a-f0-9-]{36}$/);
+  await testDecisionLocks({sql,pg,actor,otherActor,workspace,episode,call,basis,approved,reject});
+  console.log('AUTHORITY_LOCKS',lane,'passed');
   const read=JSON.parse(access(otherActor,'select '+ctx));
   assert.equal(read.decisions.length,1);
   assert.equal(read.decisions[0].state,'declined');
@@ -337,7 +423,7 @@ lanes: for(const lane of ['permissive','restrictive']){
   assert.equal(known.size,0);
   const repairDelta=databaseSha(JSON.stringify(added));
   assert.equal(repaired.objectCount,17491);
-  assert.equal(repaired.contractSha256,'d8e2465d223e1b571ba2aa0f412b8d73280b32a426d2f720379c07ddfff202cb');
+  assert.equal(repaired.contractSha256,'a83af95a1e2fe42bb29c76cf9d562547fd1a2c4d5c57742d0755beedffb75a2d');
   assert.equal(repairDelta,'b1becc90cde10dc32205f8963972df71f66068272c2551778272f7a00d459d1d');
   assert.ok(added.length && added.every(r=>r.identity.includes('asset_metadata')));
   if(agreedInstalled)assert.deepEqual(agreedInstalled,repaired.entries);
@@ -405,7 +491,7 @@ lanes: for(const lane of ['permissive','restrictive']){
     else (proof.longForm??=[]).push({lane,migrationSha256:migration.sha256,catalog,surface:control(),protectedUnchanged:true,interruptedUpload:true,fencedPublication:true});
     console.log('LONG_FORM',lane,migration.sha256,catalog);
   }
-  proof.lanes.push({lane,surfaces,masters:true,storedRepair:true,preservedDecisions:true,crossFamily:true,protectedUnchanged:true,repair:repair.sha256,repairDelta,successor:repaired.contractSha256,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
+  proof.lanes.push({lane,surfaces,editorLocks:true,masters:true,storedRepair:true,preservedDecisions:true,crossFamily:true,protectedUnchanged:true,repair:repair.sha256,repairDelta,successor:repaired.contractSha256,prior:before.contractSha256,catalog:after.contractSha256,delta,changes:changes.length});
  }catch(e){
   console.error((e.stderr?.toString()||e.stack||e.message).replaceAll(password,'[private]').replaceAll(secret,'[private]').replace(/Applying migration.*\n/g,'').slice(0,1100));
   process.exitCode=1;break lanes;

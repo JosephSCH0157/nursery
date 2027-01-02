@@ -6,9 +6,9 @@ import { RECOVERY_EVIDENCE_V1, validateHostedRecoveryEvidence } from './hosted-r
 export const source='6b7f214c616490a42f7960f2499def2e34b4dc7d';
 export const predecessor='79b309d0d1a2cd43b1532ce17597c0544c3d777f';
 export const projectRef='wtvdjndyxegudufrompx';
-export const surfaces=Object.freeze(["4c377c63fe38ed79ce8a1e6367cc3429360e8b5c9909e857ff33a0d17921dda8","c92cf91979e6fd5072a7fd1d964dca882a8921cd31ac05e6c84eaab2af59cb27","8454868fa08015a0e621c1815ba0cff6d730fe29f6f4f571c2cabf07c1f0e4b1"]);
+export const surfaces=Object.freeze(["4c377c63fe38ed79ce8a1e6367cc3429360e8b5c9909e857ff33a0d17921dda8","61a7ffe4856a3848db3b8b7fb62ad057a724bc17503b85e6c63aafccc5870c98","05a3b15a1af6a12b69373161e922abe8c157e7f809bf3d84b44034aa32765405"]);
 // The historical has_workspace_role(uuid,text[]) has eight CRLFs.
-export const hostedSurfaces=Object.freeze(["d22ca2539c5f6f12a0fb8b3d80b093fdb38a7344fbd19c4fbdd10eca888f0aac","cd317c23fb4f19ee644a7520d2a8de107284cd353344f7231dcdd257a440446a","5d6c60453328e53be24b1571192b68523d547c52e95b18f086a04a35c9651e40"]);
+export const hostedSurfaces=Object.freeze(["d22ca2539c5f6f12a0fb8b3d80b093fdb38a7344fbd19c4fbdd10eca888f0aac","5de1b7320cd5b131a8666915100e677080fca7b2d033c701bb53ed9610be1835","c34f10204123ca3b5916dc68f7dfd110912f6401a92e86098576344776ccc2d5"]);
 const changes=[
  ['20270101041326_hammer_editorial_pointer_integrity.sql','add273025339de0153c62f88343d638a2f4b47fd5c2f383bf725b9afb4ec73ae'],
  ['20270101064809_hearth_visual_group_decisions.sql','52903cf267651137d95605bfdfb9e7b6f6212e7ab7bfa06d0a5ee8907dd428a5','APPLY-HEARTH-476-52903cf2'],
@@ -41,7 +41,7 @@ const time=value=>{
   assert.equal(new Date(t).toISOString(),value,'Use ISO UTC with milliseconds');
   return t;
 };
-export const laneProof=lane=>({lane,...{"surfaces":["4c377c63fe38ed79ce8a1e6367cc3429360e8b5c9909e857ff33a0d17921dda8","c92cf91979e6fd5072a7fd1d964dca882a8921cd31ac05e6c84eaab2af59cb27","8454868fa08015a0e621c1815ba0cff6d730fe29f6f4f571c2cabf07c1f0e4b1"],"masters":true,"storedRepair":true,"preservedDecisions":true,"crossFamily":true,"protectedUnchanged":true,"repair":"e6d1c0f0b27d1c2ea5735382fcc0bc508605bb3d14bdf4da57dd1da72d6c84a3","repairDelta":"b1becc90cde10dc32205f8963972df71f66068272c2551778272f7a00d459d1d","successor":"d8e2465d223e1b571ba2aa0f412b8d73280b32a426d2f720379c07ddfff202cb","prior":"f09b03f8e4b97056e4fce59ae871eaeb7b235b42f45443f5bcbe4387f9ccc488","catalog":"5c87ed96122b584ef30690b0ea55c9417c91356e38fd3c2a7ec0bd853c7f0aa9","delta":"23b6ccdf676e8848cef942ffe0cddb72a3e61129908e0ce2c74b0c56855864d6","changes":26,"removedVerified":4}});
+export const laneProof=lane=>({lane,...{"surfaces":["4c377c63fe38ed79ce8a1e6367cc3429360e8b5c9909e857ff33a0d17921dda8","61a7ffe4856a3848db3b8b7fb62ad057a724bc17503b85e6c63aafccc5870c98","05a3b15a1af6a12b69373161e922abe8c157e7f809bf3d84b44034aa32765405"],"editorLocks":true,"masters":true,"storedRepair":true,"preservedDecisions":true,"crossFamily":true,"protectedUnchanged":true,"repair":"e6d1c0f0b27d1c2ea5735382fcc0bc508605bb3d14bdf4da57dd1da72d6c84a3","repairDelta":"b1becc90cde10dc32205f8963972df71f66068272c2551778272f7a00d459d1d","successor":"a83af95a1e2fe42bb29c76cf9d562547fd1a2c4d5c57742d0755beedffb75a2d","prior":"f09b03f8e4b97056e4fce59ae871eaeb7b235b42f45443f5bcbe4387f9ccc488","catalog":"23e2630473e78b8841ef79a3b1efd64b55b63b70b6115986db28b20c0a9ab617","delta":"3a4ac6c6eab2e17da0c23f81c8cb47fc71a086a14e4d3f83655d367d81cb2518","changes":26,"removedVerified":4}});
 export function stageGate(stage){
  assert.ok(stage==='476'||stage==='477'||stage==='478');
  const [name,migrationSha256,windowId]=stage==='478'?longFormMigration:changes[Number(stage)-475];
