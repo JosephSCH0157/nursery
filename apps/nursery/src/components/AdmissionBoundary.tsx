@@ -1,3 +1,4 @@
+import WithdrawYoutube from "./WithdrawYoutube";
 import { useMemo, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { supabase, tongsSupabase } from "../lib/supabase";
@@ -24,7 +25,8 @@ export default function AdmissionBoundary({ children, runtime }: { children: Rea
     reload: () => window.location.reload(),
     signOut: () => supabase.auth.signOut(),
   }), []);
-  return <AdmissionBoundaryView runtime={runtime ?? defaultRuntime} exempt={isAdmissionBoundaryExempt(location.pathname)}>
+  return <AdmissionBoundaryView runtime={runtime ?? defaultRuntime} exempt={isAdmissionBoundaryExempt(location.pathname)}
+    withdrawal={window.location.origin === "https://podcastersforge.com" ? <WithdrawYoutube /> : null}>
     {children}
   </AdmissionBoundaryView>;
 }

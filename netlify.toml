@@ -2,7 +2,7 @@
   base = "."
   # Production builds are restricted to this site's Git-backed main branch.
   ignore = "node ./scripts/netlify-release-hold.mjs --ignore"
-  command = "node ./scripts/netlify-release-hold.mjs --build && pnpm install && pnpm build"
+  command = "node ./scripts/netlify-release-hold.mjs --build && pnpm install && pnpm build && node ./scripts/retain-forge-assets.mjs"
   publish = "apps/nursery/dist"
 
   [build.environment]

@@ -67,7 +67,8 @@ export function createYoutubeConnectionHandler(config: YoutubeConnectionRuntimeC
         if (request.method !== "POST") return json(405, { ok: false, code: "method_not_allowed" });
         const input = await body(request);
         if (input.workspace_id != null || input.destination_id != null) return json(400, { ok: false, code: "connection_cannot_select_destination" });
-        const result = await initiateYoutubeConnection({ rpc: rpcClient, ownerUserId: actor.id, config, reconnectConnectionId: text(input.reconnect_connection_id) });
+        if (input.reconnect_connection_id != null) return json(409, { ok: false, code: "youtube_new_connection_required" });
+        const result = await initiateYoutubeConnection({ rpc: rpcClient, ownerUserId: actor.id, config });
         const response = json(200, { ok: true, authorization_url: result.authorizationUrl, connection_id: result.connectionId, expires_at: result.expiresAt });
         response.headers.set('set-cookie', youtubeBrowserCookie(new URL(result.authorizationUrl).searchParams.get('state')!));
         return response;

@@ -9,20 +9,27 @@ import {
   type AdmissionOnboardingState,
 } from "./AdmissionBoundaryRuntime";
 
-export function AdmissionBoundaryView({ children, runtime, exempt }: { children: ReactNode; runtime: AdmissionBoundaryRuntime; exempt: boolean }) {
+export function AdmissionBoundaryView({ children, runtime, exempt, withdrawal }: { children: ReactNode; runtime: AdmissionBoundaryRuntime; exempt: boolean; withdrawal?: ReactNode }) {
   const enabled = runtime.enforcementEnabled;
   const generation = useRef(0);
+  const principal = useRef<string | undefined>(undefined);
+  const hasWithdrawal = !!withdrawal;
   const [state, setState] = useState<AdmissionBoundaryState>({ kind: enabled && !exempt ? "checking" : "allowed" });
   const inspect = useCallback(async (session: Session | null, showChecking: boolean) => {
     const current = ++generation.current;
+    const samePrincipal = !!session?.user?.id && principal.current === session.user.id;
+    principal.current = session?.user?.id;
     if (!enabled || exempt || !session) { setState({ kind: "allowed" }); return; }
-    setState((previous) => showChecking || previous.kind !== "allowed" ? { kind: "checking" } : previous);
+    // Keep the withdrawal receipt mounted during background checks of the same
+    // blocked account. A different identity must always pass a fresh check.
+    setState(previous => showChecking || !samePrincipal || (previous.kind !== "allowed" && !hasWithdrawal)
+      ? { kind: "checking" } : previous);
     try {
       const { data, error } = await runtime.readAdmission();
       if (current !== generation.current) return;
       setState(error ? { kind: "error" } : { kind: classifyAdmissionOnboarding(data as AdmissionOnboardingState) });
     } catch { if (current === generation.current) setState({ kind: "error" }); }
-  }, [enabled, exempt, runtime]);
+  }, [enabled, exempt, runtime, hasWithdrawal]);
   useEffect(() => {
     let alive = true;
     void runtime.getSession().then(({ data, error }) => {
@@ -47,6 +54,7 @@ export function AdmissionBoundaryView({ children, runtime, exempt }: { children:
     <p className="admission-boundary__eyebrow">Forge beta access</p>
     <h1>{revoked ? "Account access is revoked" : state.kind === "error" ? "Admission could not be verified" : "Invitation setup is still pending"}</h1>
     <p>{revoked ? "New Forge operations are unavailable. Existing settlement and recovery work continues safely in the background." : state.kind === "error" ? "Forge failed closed because the admission authority could not be reached. Try again after connectivity is restored." : "Open your invitation link to finish identity binding and workspace provisioning before entering Forge."}</p>
+    {withdrawal}
     <div className="admission-boundary__actions">
       {!revoked && state.kind !== "error" ? <Link to="/welcome/invitation">Continue invitation setup</Link> : null}
       <button type="button" onClick={runtime.reload}>Retry</button>

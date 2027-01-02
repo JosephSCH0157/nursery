@@ -79,6 +79,7 @@ function fakeAuthority() {
   const destinations = new Map<string, string>();
   let attempt: Record<string, unknown> = {};
   let generation = 0;
+  let connectionState = "pending_authorization", credentialState = "unavailable";
   let encryptedRefresh = "";
   const rpc: PublishingRpc = { async rpc(fn, params) {
     calls.push({ fn, params });
@@ -86,14 +87,27 @@ function fakeAuthority() {
     if (fn === "create_publishing_provider_connection_authority") return { data: { disposition: "created", provider_connection_id: "connection-1", credential_authority_id: "credential-1" }, error: null };
     if (fn === "create_publishing_oauth_connection_attempt") { attempt = params; return { data: { disposition: "created", oauth_attempt_id: "attempt-1", connection_id: "connection-1" }, error: null }; }
     if (fn === "consume_publishing_oauth_connection_attempt") return { data: { disposition: "consumed", oauth_attempt_id: "attempt-1", connection_id: "connection-1", owner_user_id: "user-1", encrypted_pkce_verifier: attempt.p_encrypted_pkce_verifier, encryption_key_version: attempt.p_encryption_key_version, ciphertext_version: attempt.p_ciphertext_version }, error: null };
-    if (fn === "get_publishing_credential_execution_authority") return { data: { connection_id: "connection-1", owner_user_id: "user-1", provider: "google", connection_state: "active", credential_state: "available", credential_authority_id: "credential-1", generation, encrypted_refresh_token: encryptedRefresh, encryption_key_version: "test-k1", ciphertext_version: "v1" }, error: null };
-    if (fn === "commit_publishing_credential_generation") { assert.equal(params.p_expected_generation, generation); generation += 1; encryptedRefresh = String(params.p_encrypted_refresh_token); return { data: { disposition: "committed", generation }, error: null }; }
+    if (fn === "get_publishing_credential_execution_authority") return { data: { connection_id: "connection-1", owner_user_id: "user-1", provider: "google", connection_state: connectionState, credential_state: credentialState, credential_authority_id: "credential-1", generation: generation || null, encrypted_refresh_token: encryptedRefresh, encryption_key_version: "test-k1", ciphertext_version: "v1" }, error: null };
+    if (fn === "commit_publishing_credential_generation") {
+      if (params.p_expected_generation !== generation) return {data:{disposition:"generation_conflict",current_generation:generation},error:null};
+      if (["revoked","disconnected","invalid"].includes(connectionState) || ["revoked","invalid"].includes(credentialState))
+        return {data:{disposition:"blocked",code:"connection_reauthorization_required"},error:null};
+      generation += 1;
+      connectionState = "active";
+      credentialState = "available";
+      encryptedRefresh = String(params.p_encrypted_refresh_token);
+      return { data: { disposition: "committed", credential_authority_id: "credential-1", generation }, error: null };
+    }
     if (fn === "record_publishing_provider_account") return { data: { disposition: "recorded", provider_account_id: "account-1" }, error: null };
     if (fn === "record_publishing_executable_destination") { const native = String(params.p_external_destination_id); const id = destinations.get(native) ?? `destination-${destinations.size + 1}`; destinations.set(native, id); return { data: { disposition: "recorded", executable_destination_id: id }, error: null }; }
     if (fn === "get_publishing_destination_capability_head") return { data: { capability_revision: generation > 1 ? 1 : 0 }, error: null };
     if (fn === "commit_publishing_destination_capability_revision") return { data: { disposition: generation > 1 ? "no_change" : "committed", revision: 1 }, error: null };
     if (fn === "complete_publishing_oauth_connection_attempt") return { data: { disposition: "completed", success: params.p_success }, error: null };
-    if (fn === "set_publishing_provider_connection_state") return { data: { disposition: "committed", connection_id: params.p_connection_id, connection_state: params.p_connection_state, credential_state: params.p_credential_state }, error: null };
+    if (fn === "set_publishing_provider_connection_state") {
+      connectionState = String(params.p_connection_state);
+      credentialState = String(params.p_credential_state);
+      return { data: { disposition: "committed", connection_id: params.p_connection_id, connection_state: connectionState, credential_state: credentialState }, error: null };
+    }
     return { data: { disposition: "prepared" }, error: null };
   } };
   return { rpc, calls, generation: () => generation };
@@ -145,6 +159,12 @@ test('HTTP OAuth flow binds callback to HttpOnly host cookie and rejects foreign
     return Response.json(result.data);
   });
   const handler = createYoutubeConnectionHandler({ ...config, supabaseUrl: 'https://db.invalid', serviceRoleKey: 'synthetic-service-key', rpcKey: 'synthetic-anon-key' });
+  const reuse = await handler(new Request('https://forge.example/.netlify/functions/publishing-youtube-connect', {
+    method: 'POST', headers: { authorization: 'Bearer synthetic-user' }, body: JSON.stringify({ reconnect_connection_id: 'old-id' }),
+  }));
+  assert.equal(reuse.status, 409);
+  assert.equal((await reuse.json()).code, 'youtube_new_connection_required');
+  assert.deepEqual(authority.calls.map(call => call.fn), ['read_my_storage_capacity']);
   const opened = await handler(new Request('https://forge.example/.netlify/functions/publishing-youtube-connect', { method: 'POST', headers: { authorization: 'Bearer synthetic-user', 'content-type': 'application/json' }, body: '{}' }));
   assert.equal(opened.status, 200);
   const state = new URL((await opened.json()).authorization_url).searchParams.get('state')!;
@@ -198,6 +218,98 @@ test("callback persists two stable destinations and capabilities but never grant
   const refreshed = await refreshYoutubeConnection({ rpc: authority.rpc, ownerUserId: "user-1", connectionId: "connection-1", config });
   assert.deepEqual(refreshed.destinationIds, result.destinationIds);
   assert.equal(authority.generation(), 2);
+});
+
+test("a pending legacy reconnect cannot exchange code or reactivate a previously used authority", async () => {
+  const authority = fakeAuthority();
+  const opened = await initiateYoutubeConnection({ rpc: authority.rpc, ownerUserId: "user-1", config });
+  const state = new URL(opened.authorizationUrl).searchParams.get("state")!;
+  const rpc: PublishingRpc = { async rpc(fn, params) {
+    const result = await authority.rpc.rpc(fn, params);
+    if (fn === "get_publishing_credential_execution_authority") return {
+      data: { ...result.data as object, generation: 3 }, error: null,
+    };
+    return result;
+  }};
+  let exchanges = 0;
+  await assert.rejects(completeYoutubeConnection({rpc, state, browserState: state, code: "fixture",
+    config: {...config, fetchImpl: async () => { exchanges++; throw Error(); }},
+  }), /oauth_state_new_connection_required/);
+  assert.equal(exchanges, 0);
+  assert.deepEqual(authority.calls.slice(-3).map(c => c.fn), [
+    "consume_publishing_oauth_connection_attempt", "get_publishing_credential_execution_authority", "complete_publishing_oauth_connection_attempt",
+  ]);
+  assert.equal(authority.calls.at(-1)?.params.p_success, false);
+});
+
+test("withdrawal between a failed refresh read and write still blocks a second stale success on 475", async () => {
+  const authority = fakeAuthority();
+  const args = { rpc: authority.rpc, ownerUserId: "user-1", config };
+  const opened = await initiateYoutubeConnection(args);
+  const state = new URL(opened.authorizationUrl).searchParams.get("state")!;
+  await completeYoutubeConnection({ ...args, state, browserState: state, code: "fixture" });
+  const request = { ...args, connectionId: opened.connectionId };
+  const race: PublishingRpc = { async rpc(fn, params) {
+    if (fn === "set_publishing_provider_connection_state") {
+      await disconnectYoutubeConnection({ ...request, config: {...config, fetchImpl: async () => new Response(null, {status: 503})} });
+    }
+    return authority.rpc.rpc(fn, params);
+  }};
+  const stale = refreshYoutubeConnection({ ...request, config: {...config, fetchImpl: async (input, init) => {
+    if (String(input).includes("oauth2.googleapis.com/token")) {
+      await assert.rejects(refreshYoutubeConnection({...request, rpc: race, config: {
+        ...config, fetchImpl: async () => new Response(null, {status: 503}),
+      }}), /youtube_token_refresh_failed/);
+    }
+    return config.fetchImpl(input, init);
+  }}});
+  await assert.rejects(stale, /connection_reauthorization_required/);
+  assert.equal(authority.generation(), 1);
+  assert.deepEqual(authority.calls.filter(c => c.fn === "set_publishing_provider_connection_state")
+    .map(c => [c.params.p_connection_state, c.params.p_credential_state]), [["revoked","revoked"],["refresh_required","invalid"]]);
+  await assert.rejects(refreshYoutubeConnection(request), /youtube_reauthorization_required/);
+});
+
+test("a competing refresh that loses the generation check cannot disable the winner", async () => {
+  const authority = fakeAuthority();
+  const args = {rpc: authority.rpc, ownerUserId: "user-1", config};
+  const opened = await initiateYoutubeConnection(args);
+  const state = new URL(opened.authorizationUrl).searchParams.get("state")!;
+  await completeYoutubeConnection({...args, state, browserState: state, code: "fixture"});
+  const request = {...args, connectionId: opened.connectionId};
+  const loser = refreshYoutubeConnection({...request, config: {...config, fetchImpl: async (input, init) => {
+    if (String(input).includes("oauth2.googleapis.com/token")) await refreshYoutubeConnection(request);
+    return config.fetchImpl(input, init);
+  }}});
+  await assert.rejects(loser, /credential_generation_conflict/);
+  assert.equal(authority.generation(), 2);
+  assert.equal(authority.calls.some(c => c.fn === "set_publishing_provider_connection_state"), false);
+});
+
+test("losing preview eligibility blocks new access but preserves authenticated withdrawal", async t => {
+  const authority = fakeAuthority();
+  const args = { rpc: authority.rpc, ownerUserId: "user-1", config };
+  const opened = await initiateYoutubeConnection(args);
+  const state = new URL(opened.authorizationUrl).searchParams.get("state")!;
+  await completeYoutubeConnection({...args, state, browserState: state, code: "fixture"});
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input)).pathname;
+    if (path === "/auth/v1/user") return Response.json({id:"user-1"});
+    if (path.endsWith("/read_my_storage_capacity")) return Response.json({term:"forge.storage-capacity.v1"});
+    const result = await authority.rpc.rpc(path.split("/").at(-1)!, JSON.parse(String(init?.body)));
+    return Response.json(result.data);
+  });
+  const handler = createYoutubeConnectionHandler({...config, supabaseUrl:"https://db.invalid", serviceRoleKey:"fixture", rpcKey:"fixture"});
+  const post = (route: string) => handler(new Request("https://forge.invalid/publishing-youtube-" + route, {
+    method:"POST", headers:{authorization:"Bearer fixture"}, body:JSON.stringify({connection_id:opened.connectionId}),
+  }));
+  assert.equal((await post("connect")).status, 403);
+  assert.equal((await post("refresh")).status, 403);
+  const withdrawn = await post("disconnect");
+  assert.equal(withdrawn.status, 200);
+  assert.deepEqual(await withdrawn.json(), {
+    ok:true, connection_id:opened.connectionId, connection_state:"revoked", provider_revocation_confirmed:false,
+  });
 });
 
 test("callback rejects a token missing the required publishing scope without persisting credentials", async () => {

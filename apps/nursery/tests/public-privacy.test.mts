@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { withdrawalIds } from "../src/lib/youtube-status";
 import { reviewConsent, retentionPlan } from "../server/publishing/youtube-retention";
+
+test("withdrawal covers pending and orphan connections without a destination or workspace", () => {
+  const row = { provider: "google", provider_connection_id: "a", state: "pending_authorization" };
+  assert.deepEqual(withdrawalIds([row, row, {...row,state:"invalid",provider_connection_id:"b"},
+    {...row,state:"disconnected",provider_connection_id:"c"}, {...row,state:"revoked",provider_connection_id:"d"},
+    {...row,provider:"spotify",provider_connection_id:"e"}]), ["a","b"]);
+  assert.throws(() => withdrawalIds(null));
+  assert.throws(() => withdrawalIds([{provider:"google"}]));
+});
 import { createYoutubeConnectionHandler } from "../server/publishing/create-youtube-connection-handler";
 import { disconnectYoutubeConnection, refreshYoutubeConnection } from "../server/publishing/youtube-connection-service";
 import { youtubeChannels } from "../src/lib/youtube-status";

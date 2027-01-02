@@ -8,6 +8,7 @@ import { Link, useLocation, useOutletContext } from "react-router-dom";
 import { STRIPE_CATALOG } from "../../../../supabase/functions/_shared/stripe-catalog.ts";
 import { supabase, tongsSupabase } from "../lib/supabase";
 import { startYoutubeConsent } from "../lib/youtube-consent";
+import WithdrawYoutube from "../components/WithdrawYoutube";
 import { disconnectChannel, removalPrompt, youtubeChannels, type YoutubeChannel } from "../lib/youtube-status";
 import type { AppShellContext } from "./AppShell";
 import { readHammerLiveFundingContext } from "./hammerLiveFunding";
@@ -866,10 +867,10 @@ function YoutubeChannels({ ownerId }: { ownerId: string }) {
   const shell = useOutletContext<AppShellContext>();
   const workspace = shell.workspaces.find(row => row.id === shell.workspaceId);
   const [grants, setGrants] = useState<string[] | null>(null);
-  async function changeGrant(channel: YoutubeChannel, destination: string, granted: boolean) {
-    if (!workspace || busy || !channel.destinationIds?.includes(destination)) return;
-    const state = granted ? "revoked" : "active";
-    if (!window.confirm(`${granted ? "Revoke" : "Allow"} publishing for ${workspace.name} (${workspace.id}) on ${channel.name} (${channel.id}) via destination ${destination}? Other grants remain unchanged.`)) return;
+  async function revokeGrant(channel: YoutubeChannel, destination: string) {
+    if (!workspace || busy || !grants?.includes(destination) || !channel.destinationIds?.includes(destination)) return;
+    const state = "revoked";
+    if (!window.confirm(`Revoke publishing for ${workspace.name} (${workspace.id}) on ${channel.name} (${channel.id}) via destination ${destination}? Other grants remain unchanged.`)) return;
     setRemoving(destination);
     setNotice("");
     try {
@@ -884,7 +885,7 @@ function YoutubeChannels({ ownerId }: { ownerId: string }) {
         body: JSON.stringify({ workspace_id: workspace.id, destination_id: destination, expected_revision: head.data?.current_revision ?? 0, state }),
       });
       if (!response.ok || (await response.json()).authority?.state !== state) throw new Error();
-      setNotice(granted ? "Workspace permission revoked for this destination." : "Workspace permission granted. Nothing has been published.");
+      setNotice("Workspace permission revoked for this destination.");
     } catch {
       setNotice("Permission change unconfirmed. Check your workspace admin role and refresh before retrying.");
     } finally {
@@ -967,10 +968,10 @@ function YoutubeChannels({ ownerId }: { ownerId: string }) {
           <br /><small>Channel ID {channel.id}</small>
           {workspace && <p>{workspace.name} · {grants === null ? "Workspace permission unverified" :
             channel.destinationIds?.some(id => grants.includes(id)) ? "Workspace grant found. Confirm this release in Quench." : "No active workspace grant found"}</p>}
-          {workspace && grants && channel.destinationIds?.map(id => (
+          {workspace && grants && channel.destinationIds?.filter(id => grants.includes(id)).map(id => (
             <button key={id} type="button" className="subscriptions-button subscriptions-button--ghost" disabled={busy}
-              onClick={() => void changeGrant(channel, id, grants.includes(id))}>
-              {grants.includes(id) ? "Revoke" : "Allow"} publishing · {workspace.name} · {id.slice(-8)}
+              onClick={() => void revokeGrant(channel, id)}>
+              Revoke publishing · {workspace.name} · {id.slice(-8)}
             </button>
           ))}
         </div>
@@ -1032,6 +1033,7 @@ export default function SubscriptionsRoute() {
   const [loadedOverview, setAccountOverview] = useState<{userId: string; value: AccountBillingOverview | null} | null>(null);
   const accountOverview = loadedOverview && loadedOverview.userId === user?.id ? loadedOverview.value : null;
   const [accountOverviewLoading, setAccountOverviewLoading] = useState(false);
+  const [channelRevision, setChannelRevision] = useState(0);
   const [accountOverviewError, setAccountOverviewError] = useState<string | null>(null);
   const [aiSnapshot, setAiSnapshot] = useState<AiCreditsSnapshot | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
@@ -1569,13 +1571,15 @@ export default function SubscriptionsRoute() {
                 </div>
               </div>
 
+              {section === "connections" && window.location.origin === "https://podcastersforge.com" &&
+                <WithdrawYoutube key={user.id} onChange={() => setChannelRevision(revision => revision + 1)} />}
               {section === "connections" && !accountOverviewLoading && !(accountOverview?.storageCapacity.platformOwner && window.location.origin === "https://podcastersforge.com") &&
                 <p id="account-connections">YouTube channel management is currently available to the platform owner on podcastersforge.com. Workspace publishing permission is separate.</p>}
               {accountOverview?.storageCapacity.platformOwner && window.location.origin === "https://podcastersforge.com" && (
                 <div className="subscriptions-status subscriptions-status--info">
                   <strong id="account-connections">YouTube connection</strong>
                   <p>Connecting a channel does not grant workspace publishing access. Confirm the exact destination in Quench.</p>
-                  <YoutubeChannels key={user.id + shell.workspaceId} ownerId={user.id} />
+                  <YoutubeChannels key={user.id + shell.workspaceId + ":" + channelRevision} ownerId={user.id} />
                 </div>
               )}
 

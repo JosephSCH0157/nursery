@@ -1,3 +1,15 @@
+export function withdrawalIds(authorities: unknown): string[] {
+  if (!Array.isArray(authorities)) throw new Error("Missing connection status");
+  const ids = new Set<string>();
+  for (const row of authorities) {
+    if (typeof row?.provider !== "string") throw new Error("Invalid provider");
+    if (row.provider !== "google" || row.state === "revoked" || row.state === "disconnected") continue;
+    if (!row.provider_connection_id || typeof row.provider_connection_id !== "string") throw new Error("Missing connection ID");
+    ids.add(row.provider_connection_id);
+  }
+  return [...ids];
+}
+
 type Destination = {
   id?: string;
   connection_id: string;

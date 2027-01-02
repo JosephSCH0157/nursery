@@ -40,6 +40,9 @@ async function rpc(rpcClient: PublishingRpc, fn: string, params: Record<string, 
   const result = await rpcClient.rpc(fn, params);
   if (result.error) throw new YoutubeConnectionError("publishing_authority_rpc_failed", result.error.message);
   const body = object(result.data);
+  if (fn === "commit_publishing_credential_generation" && body.disposition === "generation_conflict") {
+    throw new YoutubeConnectionError("credential_generation_conflict");
+  }
   if (string(body.disposition) && !["created", "prepared", "consumed", "committed", "recorded", "completed", "no_change"].includes(String(body.disposition))) {
     throw new YoutubeConnectionError(string(body.code) ?? "publishing_authority_blocked");
   }
@@ -61,16 +64,12 @@ async function jsonFetch(fetchImpl: typeof fetch, url: string, init: RequestInit
 function tokenCipher(value: string): PublishingCiphertext { return encryptPublishingCredential(value); }
 
 export async function initiateYoutubeConnection(args: {
-  rpc: PublishingRpc; ownerUserId: string; config: YoutubeConnectionConfig; reconnectConnectionId?: string | null;
+  rpc: PublishingRpc; ownerUserId: string; config: YoutubeConnectionConfig;
 }): Promise<{ authorizationUrl: string; connectionId: string; expiresAt: string }> {
   const now = args.config.now?.() ?? new Date();
-  let connectionId = args.reconnectConnectionId ?? null;
-  if (connectionId) {
-    await rpc(args.rpc, "prepare_publishing_connection_reauthorization", { p_owner_user_id: args.ownerUserId, p_connection_id: connectionId });
-  } else {
-    const created = await rpc(args.rpc, "create_publishing_provider_connection_authority", { p_owner_user_id: args.ownerUserId, p_provider: "google" });
-    connectionId = string(created.provider_connection_id);
-  }
+  // On 475 a reused connection can silently restore every old destination grant.
+  const created = await rpc(args.rpc, "create_publishing_provider_connection_authority", { p_owner_user_id: args.ownerUserId, p_provider: "google" });
+  const connectionId = string(created.provider_connection_id);
   if (!connectionId) throw new YoutubeConnectionError("connection_creation_invalid");
   const state = base64Url(crypto.randomBytes(32));
   const verifier = base64Url(crypto.randomBytes(48));
@@ -119,13 +118,15 @@ async function discoverAndPersist(args: { rpc: PublishingRpc; fetchImpl: typeof 
   const identityHash = hash(`google:${subject}`);
   const refresh = tokenCipher(args.token.refreshToken);
   const access = tokenCipher(args.token.accessToken);
-  await rpc(args.rpc, "commit_publishing_credential_generation", {
+  const committed = await rpc(args.rpc, "commit_publishing_credential_generation", {
     p_credential_authority_id: args.credentialAuthorityId, p_expected_generation: args.expectedGeneration,
     p_encryption_key_version: refresh.encryptionKeyVersion, p_ciphertext_version: refresh.ciphertextVersion,
     p_encrypted_refresh_token: refresh.ciphertext, p_encrypted_access_token: access.ciphertext,
     p_access_token_expires_at: args.token.expiresAt, p_granted_scopes: args.token.scopes,
     p_provider_grant_identity_hash: identityHash, p_validated_at: new Date().toISOString(),
   });
+  if (committed.disposition !== "committed" || committed.credential_authority_id !== args.credentialAuthorityId ||
+      committed.generation !== args.expectedGeneration + 1) throw new YoutubeConnectionError("credential_commit_unconfirmed");
   const account = await rpc(args.rpc, "record_publishing_provider_account", {
     p_connection_id: args.connectionId, p_external_account_id: subject,
     p_display_label: string(profile.email) ?? "Google account", p_state: "active", p_observed_at: new Date().toISOString(),
@@ -165,20 +166,28 @@ export async function completeYoutubeConnection(args: { rpc: PublishingRpc; code
   const attemptId = string(consumed.oauth_attempt_id);
   const connectionId = string(consumed.connection_id);
   const ownerUserId = string(consumed.owner_user_id);
+  let fresh = false;
   try {
-    if (!attemptId || !connectionId) throw new YoutubeConnectionError("oauth_attempt_receipt_invalid");
+    if (!attemptId || !connectionId || !ownerUserId || consumed.disposition !== "consumed") throw new YoutubeConnectionError("oauth_attempt_receipt_invalid");
+    // Pending attempts can cross a deployment. Only a never-used authority has
+    // a null generation in the 475 left join. Commit also enforces generation 0.
+    const execution = await rpc(args.rpc, "get_publishing_credential_execution_authority", { p_connection_id: connectionId });
+    const credentialAuthorityId = string(execution.credential_authority_id);
+    if (!credentialAuthorityId || execution.connection_id !== connectionId || execution.owner_user_id !== ownerUserId ||
+        execution.provider !== "google" || execution.connection_state !== "pending_authorization" ||
+        execution.credential_state !== "unavailable" || execution.generation !== null) {
+      throw new YoutubeConnectionError("oauth_state_new_connection_required");
+    }
+    fresh = true;
     const verifier = decryptPublishingCredential({ ciphertext: String(consumed.encrypted_pkce_verifier), encryptionKeyVersion: String(consumed.encryption_key_version), ciphertextVersion: String(consumed.ciphertext_version) });
     const tokenBody = await jsonFetch(fetchImpl, GOOGLE_TOKEN, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams({ client_id: args.config.clientId, client_secret: args.config.clientSecret, code: args.code, code_verifier: verifier, grant_type: "authorization_code", redirect_uri: args.config.redirectUri }) }, "youtube_token_exchange_failed");
     const token = normalizeToken(tokenBody);
-    const execution = await rpc(args.rpc, "get_publishing_credential_execution_authority", { p_connection_id: connectionId });
-    const credentialAuthorityId = string(execution.credential_authority_id);
-    if (!credentialAuthorityId) throw new YoutubeConnectionError("credential_authority_missing");
-    const discovered = await discoverAndPersist({ rpc: args.rpc, fetchImpl, connectionId, credentialAuthorityId, expectedGeneration: number(execution.generation), token });
+    const discovered = await discoverAndPersist({ rpc: args.rpc, fetchImpl, connectionId, credentialAuthorityId, expectedGeneration: 0, token });
     await rpc(args.rpc, "complete_publishing_oauth_connection_attempt", { p_attempt_id: attemptId, p_success: true, p_failure_code: null });
     return { connectionId, destinationIds: discovered.destinationIds };
   } catch (error) {
     if (attemptId) await rpc(args.rpc, "complete_publishing_oauth_connection_attempt", { p_attempt_id: attemptId, p_success: false, p_failure_code: safeCode(error) }).catch(() => undefined);
-    if (connectionId && ownerUserId) await rpc(args.rpc, "set_publishing_provider_connection_state", { p_actor_user_id: ownerUserId, p_connection_id: connectionId, p_connection_state: "invalid", p_credential_state: "invalid", p_reason: safeCode(error) }).catch(() => undefined);
+    if (fresh) await rpc(args.rpc, "set_publishing_provider_connection_state", { p_actor_user_id: ownerUserId, p_connection_id: connectionId, p_connection_state: "invalid", p_credential_state: "invalid", p_reason: safeCode(error) }).catch(() => undefined);
     throw error;
   }
 }
@@ -197,6 +206,10 @@ export async function refreshYoutubeConnection(args: { rpc: PublishingRpc; owner
   const execution = await rpc(args.rpc, "get_publishing_credential_execution_authority", { p_connection_id: args.connectionId });
   if (string(execution.owner_user_id) !== args.ownerUserId || string(execution.provider) !== "google") throw new YoutubeConnectionError("connection_owner_required");
   if (execution.connection_state !== "active" || execution.credential_state !== "available") throw new YoutubeConnectionError("youtube_reauthorization_required");
+  if (execution.connection_id !== args.connectionId || !string(execution.credential_authority_id) ||
+      typeof execution.generation !== "number" || !Number.isSafeInteger(execution.generation) || execution.generation < 1) {
+    throw new YoutubeConnectionError("credential_authority_missing");
+  }
   const prior = decryptPublishingCredential({ ciphertext: String(execution.encrypted_refresh_token), encryptionKeyVersion: String(execution.encryption_key_version), ciphertextVersion: String(execution.ciphertext_version) });
   try {
     const tokenBody = await jsonFetch(fetchImpl, GOOGLE_TOKEN, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams({ client_id: args.config.clientId, client_secret: args.config.clientSecret, refresh_token: prior, grant_type: "refresh_token" }) }, "youtube_token_refresh_failed");
@@ -204,8 +217,19 @@ export async function refreshYoutubeConnection(args: { rpc: PublishingRpc; owner
     const discovered = await discoverAndPersist({ rpc: args.rpc, fetchImpl, connectionId: args.connectionId, credentialAuthorityId: String(execution.credential_authority_id), expectedGeneration: number(execution.generation), token });
     return { connectionId: args.connectionId, destinationIds: discovered.destinationIds };
   } catch (error) {
+    if (safeCode(error) === "credential_generation_conflict") throw error;
     const state = safeCode(error) === "youtube_connection_revoked" ? "revoked" : safeCode(error) === "youtube_scope_insufficient" ? "invalid" : "refresh_required";
-    await rpc(args.rpc, "set_publishing_provider_connection_state", { p_actor_user_id: args.ownerUserId, p_connection_id: args.connectionId, p_connection_state: state, p_credential_state: state === "revoked" ? "revoked" : state === "invalid" ? "invalid" : "refresh_required", p_reason: safeCode(error) });
+    const current = await rpc(args.rpc, "get_publishing_credential_execution_authority", { p_connection_id: args.connectionId }).catch(() => null);
+    // Avoid overwriting an observed withdrawal. The read cannot serialize the
+    // write. Even if withdrawal races it, 475 refuses generation commits on
+    // invalid credentials, whereas refresh_required alone allows reactivation.
+    if (!current || (current.connection_state === "active" && current.credential_state === "available" &&
+        current.credential_authority_id === execution.credential_authority_id)) {
+      await rpc(args.rpc, "set_publishing_provider_connection_state", {
+        p_actor_user_id: args.ownerUserId, p_connection_id: args.connectionId, p_connection_state: state,
+        p_credential_state: state === "revoked" ? "revoked" : "invalid", p_reason: safeCode(error),
+      });
+    }
     throw error;
   }
 }
