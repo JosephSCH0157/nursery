@@ -196,6 +196,7 @@ export async function refreshYoutubeConnection(args: { rpc: PublishingRpc; owner
   const fetchImpl = args.config.fetchImpl ?? fetch;
   const execution = await rpc(args.rpc, "get_publishing_credential_execution_authority", { p_connection_id: args.connectionId });
   if (string(execution.owner_user_id) !== args.ownerUserId || string(execution.provider) !== "google") throw new YoutubeConnectionError("connection_owner_required");
+  if (execution.connection_state !== "active" || execution.credential_state !== "available") throw new YoutubeConnectionError("youtube_reauthorization_required");
   const prior = decryptPublishingCredential({ ciphertext: String(execution.encrypted_refresh_token), encryptionKeyVersion: String(execution.encryption_key_version), ciphertextVersion: String(execution.ciphertext_version) });
   try {
     const tokenBody = await jsonFetch(fetchImpl, GOOGLE_TOKEN, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams({ client_id: args.config.clientId, client_secret: args.config.clientSecret, refresh_token: prior, grant_type: "refresh_token" }) }, "youtube_token_refresh_failed");
@@ -212,12 +213,20 @@ export async function refreshYoutubeConnection(args: { rpc: PublishingRpc; owner
 export async function disconnectYoutubeConnection(args: { rpc: PublishingRpc; ownerUserId: string; connectionId: string; config: YoutubeConnectionConfig }): Promise<{ providerRevocationConfirmed: boolean }> {
   const execution = await rpc(args.rpc, "get_publishing_credential_execution_authority", { p_connection_id: args.connectionId });
   if (string(execution.owner_user_id) !== args.ownerUserId || string(execution.provider) !== "google") throw new YoutubeConnectionError("connection_owner_required");
+  // Disable dispatch before attempting a remote call that may time out.
+  const receipt = await rpc(args.rpc, "set_publishing_provider_connection_state", {
+    p_actor_user_id: args.ownerUserId, p_connection_id: args.connectionId,
+    p_connection_state: "revoked", p_credential_state: "revoked", p_reason: "local_revocation_enforced",
+  });
+  if (receipt.disposition !== "committed" || receipt.connection_id !== args.connectionId ||
+      receipt.connection_state !== "revoked" || receipt.credential_state !== "revoked") {
+    throw new YoutubeConnectionError("local_revocation_unconfirmed");
+  }
   let providerRevocationConfirmed = false;
   try {
     const refreshToken = decryptPublishingCredential({ ciphertext: String(execution.encrypted_refresh_token), encryptionKeyVersion: String(execution.encryption_key_version), ciphertextVersion: String(execution.ciphertext_version) });
-    const response = await (args.config.fetchImpl ?? fetch)(GOOGLE_REVOKE, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams({ token: refreshToken }) });
-    providerRevocationConfirmed = response.ok;
+    const response = await (args.config.fetchImpl ?? fetch)(GOOGLE_REVOKE, { redirect: "error", signal: AbortSignal.timeout(5000), method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body: new URLSearchParams({ token: refreshToken }) });
+    providerRevocationConfirmed = response.status === 200 && !response.redirected;
   } catch { providerRevocationConfirmed = false; }
-  await rpc(args.rpc, "set_publishing_provider_connection_state", { p_actor_user_id: args.ownerUserId, p_connection_id: args.connectionId, p_connection_state: "revoked", p_credential_state: "revoked", p_reason: providerRevocationConfirmed ? "provider_revocation_confirmed" : "local_revocation_enforced" });
   return { providerRevocationConfirmed };
 }

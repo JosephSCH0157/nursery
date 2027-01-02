@@ -14,7 +14,7 @@
   <header><a class="brand" href="/"><img src="/forge-favicon.png" width="36" height="36" alt="">Podcasters Forge</a><a href="/login">Sign in →</a></header>
   <main id="main">
     <div class="hero">
-      <small>Podcasters Forge · Updated December 31, 2026</small>
+      <small>Podcasters Forge · Draft P-2027-01-01 · Owner review</small>
       <h1>Privacy Policy</h1>
       <p>What happens to your information when you use Podcasters Forge.</p>
     </div>
@@ -39,6 +39,7 @@
         </section>
         <section id="section-2">
           <h2>Your account and workspace</h2>
+          <p>Netlify Forms receives beta applicants’ names, email addresses, creator profiles, recording habits, goals, optional feedback and application references. Forge uses application and invitation records in Supabase to review requests, contact applicants and control admission.</p>
           <p>We process your email address, display name, account identifiers, sign-in and session information, invitations, workspace roles and subscription status. We use these details to authenticate you, determine access, deliver account notices and support your account. A Google sign-in identifies you. Forge determines whether you can enter a workspace and what you can do there.</p>
         </section>
         <section id="section-3">
@@ -47,29 +48,32 @@
         </section>
         <section id="section-4">
           <h2>Microphone, camera and AI tools</h2>
-          <p>Recording features use the microphone and camera you enable in your browser. When you use speech recognition, Forge sends audio segments for processing and transcription. When you use AI assistance, relevant prompts, text or media may go to the provider for that feature, including OpenAI. You can use Timed or Manual mode without speech recognition. Browser settings let you withdraw device permissions.</p>
+          <p>Browser settings and account keys are separate. Where account keys are enabled, Forge stores an encrypted copy in Supabase and decrypts it on the server to call the provider. Clearing a browser setting does not remove an account key.</p>
+          <p>Recording features use the microphone and camera you enable in your browser. Cloud speech recognition sends audio segments for transcription. When you use AI assistance, relevant prompts, text or media may go to the provider for that feature, including OpenAI. You can use Timed or Manual mode without speech recognition. Generated text, images and transcripts may become part of shared projects. Browser settings let you withdraw device permissions. If you supply your own OpenAI key, Hearth can retain it in browser storage and send it through Forge for provider requests. Avoid shared devices. Revoke unused keys at the provider.</p>
         </section>
         <section id="section-5">
           <h2>Google and YouTube data</h2>
-          <p>Google sign-in may provide a Google identifier, email address and basic profile. Connecting a channel is a separate choice. Forge uses YouTube API Services to identify your channel and, if you authorize publishing, send videos, titles, descriptions, captions and thumbnails and check publishing status. We store channel names and IDs, granted permissions, encrypted authorization credentials and related activity records. Refresh credentials support access when you are away. Connecting alone does not publish anything or give a workspace permission to publish.</p>
-          <p>Forge uses Google user data only to provide or improve the features you choose, subject to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including its Limited Use requirements. We do not sell Google user data, use it for advertising or use it to train general-purpose AI models. See the <a href="https://policies.google.com/privacy">Google Privacy Policy</a> and <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>.</p>
+          <p>Google sign-in may provide a Google identifier, email address and basic profile. Only the platform owner can manage a channel in this preview. Separate Google consent provides account identity, including email and a provider identifier. Embedded YouTube players can send device and network information to Google even without a connected channel. Forge uses YouTube API Services to identify your channel and, if you authorize publishing, send videos, titles, descriptions, captions and thumbnails and check publishing status. We store channel names and IDs, granted permissions, encrypted authorization credentials and related activity records. Refresh credentials support access when you are away. Connecting alone does not publish anything or give a workspace permission to publish.</p>
+          <p>The rules for handling this information include the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a> and its Limited Use restrictions. See the <a href="https://policies.google.com/privacy">Google Privacy Policy</a> and <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>.</p>
         </section>
         <section id="section-6">
           <h2>Disconnecting and deleting YouTube data</h2>
-          <p>You can revoke access in <a href="https://security.google.com/settings/security/permissions">Google Account permissions</a>. To disconnect through Forge or request deletion of stored YouTube data, email support from your Forge account address and name the channel. Do not send a password or token. We handle deletion of authorized YouTube data under the <a href="https://developers.google.com/youtube/terms/developer-policies">YouTube API Services policies</a>. Disconnecting does not remove videos already published on YouTube. Manage those in YouTube Studio.</p>
+          <p>You can revoke access in <a href="https://security.google.com/settings/security/permissions">Google Account permissions</a>. The platform owner can choose <strong>Remove from Forge</strong> in Settings → Connections. This stops access through the removed connections, including for other channels and workspaces sharing them. Check Google permissions if revocation is unconfirmed. Other saved connections may still work.</p>
+          <p>To request deletion, email <a href="mailto:support@podcastersforge.com?subject=YouTube%20data%20deletion">YouTube data support</a> with your account address and channel ID. Never include tokens. Removal starts a separate deletion obligation. A missing channel or successful Google response does not prove erasure. Historical credentials and activity records currently limit complete deletion. The <a href="https://developers.google.com/youtube/terms/developer-policies">YouTube policies</a> require prompt deletion within seven calendar days of in-app revocation or a deletion request. Disconnecting does not remove videos already published on YouTube. Manage those in YouTube Studio.</p>
         </section>
         <section id="section-7">
           <h2>Payments, usage and browser storage</h2>
-          <p>Stripe processes payments. Forge uses billing identifiers, subscription periods, payment status, credit and usage records, storage totals and supplier expenses to provide service, prevent overspending and reconcile transactions. We process technical information such as IP addresses, browser information, timestamps, request identifiers and errors for security, reliability and troubleshooting.</p>
+          <p>Stripe Test processes simulated checkout and subscription activity during the preview. Provider usage can still cost Forge money. Forge uses billing identifiers, subscription periods, payment status, credit and usage records, storage totals and supplier expenses to provide service, prevent overspending and reconcile transactions. We process technical information such as IP addresses, browser information, timestamps, request identifiers and errors for security, reliability and troubleshooting.</p>
           <p>We use cookies, session storage and local browser storage to maintain sign-in, protect connection requests, remember settings and support work in progress. Connected providers may set their own cookies when you visit them. Clearing site data can sign you out and remove local preferences or unsynced work.</p>
         </section>
         <section id="section-8">
           <h2>Who receives information</h2>
-          <p>We share relevant information with service providers for hosting, storage, authentication, payments, media processing, AI and support. These include Netlify, Supabase, Fly.io, Stripe and OpenAI. Providers may process information outside your country. Publishing destinations receive material you choose to send. We may also disclose information when legally required or necessary to protect people, accounts or the service.</p>
+          <p>When enabled, research tools can send search terms to Brave Search, a post URL to X for an embedded preview, or a page request to the site you select. Keep confidential details out of search queries.</p>
+          <p>Netlify serves the site and handles requests. Supabase handles authentication, database records and cloud files. Depending on the feature, Fly.io workers may process media and OpenAI may receive text, images or audio. Stripe receives checkout details. Providers may process information outside your country. Publishing destinations receive material you choose to send. We may also disclose information when legally required or necessary to protect people, accounts or the service.</p>
         </section>
         <section id="section-9">
           <h2>Retention and safeguards</h2>
-          <p>We keep account and project data while needed to provide the service. Retention depends on workspace ownership, outstanding transactions, security investigations and legal obligations. Deleted information may remain in backups until those copies expire. We use access controls, encrypted transport and restricted credential storage to protect information. No service can guarantee absolute security.</p>
+          <p>We keep account and project data while needed to provide the service. Retention depends on workspace ownership, outstanding transactions, security investigations and legal obligations. We have not established fixed expiry dates for all records, logs or backups. Backup copies can outlast removal from the app. Closing an account does not necessarily delete shared projects, accounting records or collaborators’ downloads. Manage local files and exports separately. We use access controls, encrypted transport and restricted credential storage to protect information. No service can guarantee absolute security.</p>
         </section>
         <section id="section-10">
           <h2>Your choices and requests</h2>

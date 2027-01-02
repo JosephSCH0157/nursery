@@ -56,6 +56,13 @@ export function createYoutubeConnectionHandler(config: YoutubeConnectionRuntimeC
       }
       const actor = await user(request);
       if (!actor) return json(401, { ok: false, code: "authentication_required" });
+      // Keep withdrawal available even when preview eligibility changes.
+      if (!pathname.endsWith("/publishing-youtube-disconnect") && !pathname.endsWith("/publishing-destinations")) {
+        const capacity = await userRpc(config, actor.token, "read_my_storage_capacity", {});
+        if (!capacity.ok || (capacity.data as {term?: unknown} | null)?.term !== "forge.owner-storage.v1") {
+          return json(403, { ok: false, code: "platform_owner_required" });
+        }
+      }
       if (pathname.endsWith("/publishing-youtube-connect")) {
         if (request.method !== "POST") return json(405, { ok: false, code: "method_not_allowed" });
         const input = await body(request);
@@ -80,7 +87,19 @@ export function createYoutubeConnectionHandler(config: YoutubeConnectionRuntimeC
       if (pathname.endsWith("/publishing-destination-grant")) {
         if (request.method !== "POST") return json(405, { ok: false, code: "method_not_allowed" });
         const input = await body(request);
-        const result = await userRpc(config, actor.token, "set_publishing_workspace_destination_grant", { p_workspace_id: text(input.workspace_id), p_destination_id: text(input.destination_id), p_expected_revision: Number(input.expected_revision ?? 0), p_state: text(input.state) ?? "active", p_reason: text(input.reason) });
+        if (!text(input.workspace_id) || !text(input.destination_id) ||
+            !Number.isSafeInteger(input.expected_revision) || Number(input.expected_revision) < 0 ||
+            (input.state !== "active" && input.state !== "revoked")) {
+          return json(400, { ok: false, code: "explicit_grant_required" });
+        }
+        const result = await userRpc(config, actor.token, "set_publishing_workspace_destination_grant", {
+          p_workspace_id: input.workspace_id, p_destination_id: input.destination_id,
+          p_expected_revision: input.expected_revision, p_state: input.state, p_reason: null,
+        });
+        const receipt = result.data as { disposition?: string; state?: string } | null;
+        if (result.ok && (receipt?.state !== input.state || !["committed", "no_change"].includes(receipt?.disposition ?? ""))) {
+          return json(409, { ok: false, code: "destination_grant_unconfirmed" });
+        }
         return json(result.ok ? 200 : result.status, result.ok ? { ok: true, authority: result.data } : { ok: false, code: "destination_grant_failed" });
       }
       if (pathname.endsWith("/publishing-destinations")) {

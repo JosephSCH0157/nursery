@@ -1142,6 +1142,7 @@ export function AiControlsPanel({
 
       <div className="forge-ai-panel__section">
         <div className="forge-ai-panel__label">API Key (BYO only)</div>
+        <p>Saving keeps this key in this browser on this device. Avoid shared devices. Requests may send the key and inputs through Forge to OpenAI and incur charges on your account. Clearing the key here does not revoke it at OpenAI. <a href="/privacy">Privacy Policy</a></p>
         <div className="forge-ai-panel__row">
           <input
             type="password"
