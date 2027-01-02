@@ -141,16 +141,22 @@ async function testDecisionLocks({sql,pg,actor,otherActor,workspace,episode,call
     child.stdin.on('error',err=>{if(err.code!=='EPIPE')throw err});
     let prefix="set application_name='"+name+"';set statement_timeout='35s';begin;";
     const request=s=>{const text=prefix+s+';\n';prefix='';return text};
-    return {name,done,send:s=>child.stdin.write(request(s)),end:s=>{if(child.stdin.writable)child.stdin.end(request(s))},
+    // Signal completion on the server after the final statement. The last
+    // query text may be truncated or just an empty psql terminator.
+    let observed=name;
+    return {done,send:s=>{
+        observed=name+'-ready';
+        child.stdin.write(request(s+";set local application_name='"+observed+"'"));
+      },end:s=>{if(child.stdin.writable)child.stdin.end(request(s))},
       async until(condition){
         for(let i=0;i<80&&!ended;i++){
-          if(sql("select exists(select 1 from pg_stat_activity where application_name='"+name+"' and "+condition+")")==='t')return;
+          if(sql("select exists(select 1 from pg_stat_activity where application_name='"+observed+"' and "+condition+")")==='t')return;
           await wait(60);
         }
         throw Error(ended?(await done).stderr:'decision lock condition not reached: '+condition);
       }};
   };
-  const idle="state='idle in transaction' and (query ilike '%tongs.workspace_members%' or query ilike '%tongs.account_admission_events%' or query ilike '%tongs.decide_visual_group%')";
+  const idle="state='idle in transaction'";
   const queued="wait_event_type='Lock' and wait_event='advisory' and cardinality(pg_blocking_pids(pid))>0";
   const ok=async s=>{const r=await s.done;assert.equal(r.err,null,r.stderr);return r.out.trim()};
   const count=()=>sql("select count(*) from tongs.visual_group_decisions where workpiece_id='"+episode+"'");
