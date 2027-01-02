@@ -21,7 +21,7 @@ test("production playback source effects verify local bytes, reject stale identi
         response.setHeader("content-type", "application/json");
         const sendReceipt = () => response.end(JSON.stringify({ ok: true, data: { canonical_recording_id: "fixture-recording", recording_revision_id: "fixture-revision",
           source_sha256: "b2ae8de86c34f29650d162c099a9cd6b3aacc63ea70cb21af05538387126726e", byte_size: fixture.length, duration_ms: 2528,
-          content_type: "video/webm", media_id: "disposable", media_path: "recordings/fixture.webm", url: `${origin}/fixture-media.webm`, expires_at: "2099-01-01T00:00:00Z" } }));
+          content_type: "video/webm", media_id: "disposable", media_path: "recordings/fixture.webm", url: `${origin}/fixture-media.webm`, expires_at: new Date(Date.now() + 3_600_000).toISOString() } }));
         if (holdReceipt) releaseReceipt = () => { holdReceipt = false; sendReceipt(); }; else sendReceipt();
         return;
       }
