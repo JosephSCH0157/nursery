@@ -92,11 +92,52 @@ create function tongs.decide_visual_group(p_workspace_id uuid,p_workpiece_id uui
   p_expected uuid,p_decision text,p_operation uuid)
 returns uuid language plpgsql security definer set search_path=pg_catalog,tongs as $$
 declare ctx jsonb; existing tongs.visual_group_decisions%rowtype; current_id uuid; new_id uuid;
+  caller uuid := auth.uid(); creator uuid;
 begin
   if auth.uid() is null or tongs.current_request_is_admitted() is not true or
     tongs.has_workspace_role(p_workspace_id,'editor') is not true
   then raise exception 'Editor required' using errcode='42501'; end if;
+  -- Context and predecessor must see the preceding writer after the wait.
+  if current_setting('transaction_isolation') not in ('read committed','read uncommitted')
+  then raise exception 'Fresh decision snapshot required' using errcode='40001'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_workpiece_id::text,476));
+  -- The advisory lock orders decisions only. Pin the actual authorization
+  -- sources through commit, including non-key updates. Never infer authority
+  -- from a missing membership or from the screen before the lock wait.
+  begin
+    perform 1 from tongs.account_admissions
+      where user_id=caller and effective_state='admitted' for share nowait;
+    if not found then raise exception 'Editor required' using errcode='42501'; end if;
+    select created_by into creator from tongs.workspaces where id=p_workspace_id for share nowait;
+    if not found then raise exception 'Editor required' using errcode='42501'; end if;
+    if creator is distinct from caller then
+      perform 1 from tongs.workspace_members
+        where workspace_id=p_workspace_id and user_id=caller for share nowait;
+      if not found then raise exception 'Editor required' using errcode='42501'; end if;
+    end if;
+    perform 1 from tongs.episodes where workspace_id=p_workspace_id and id=p_workpiece_id for share nowait;
+    if not found then raise exception 'Visual plan access denied' using errcode='42501'; end if;
+    -- Other editors may lock these pointers in different orders. Fail closed
+    -- on contention instead of waiting while holding authority rows.
+    perform 1 from tongs.workpiece_script_approval_sequences
+      where workspace_id=p_workspace_id and workpiece_id=p_workpiece_id for share nowait;
+    perform 1 from tongs.workpiece_image_map_sequences
+      where workspace_id=p_workspace_id and workpiece_id=p_workpiece_id for share nowait;
+    perform 1 from tongs.broll_plan_sequences
+      where workspace_id=p_workspace_id and workpiece_id=p_workpiece_id for share nowait;
+    perform 1 from tongs.reference_clip_plan_sequences
+      where workspace_id=p_workspace_id and workpiece_id=p_workpiece_id for share nowait;
+    perform 1 from tongs.reference_visual_plan_sequences
+      where workspace_id=p_workspace_id and workpiece_id=p_workpiece_id for share nowait;
+    perform 1 from tongs.visual_opportunity_disposition_sequences
+      where workspace_id=p_workspace_id and workpiece_id=p_workpiece_id
+      order by child_kind,opportunity_id for share nowait;
+  exception when lock_not_available then
+    raise exception 'Visual group busy' using errcode='40001';
+  end;
+  if tongs.current_request_is_admitted() is not true or
+     tongs.has_workspace_role(p_workspace_id,'editor') is not true
+  then raise exception 'Editor required' using errcode='42501'; end if;
   ctx:=tongs.visual_group_context(p_workspace_id,p_workpiece_id);
   select * into existing from tongs.visual_group_decisions where operation_id=p_operation;
   if found then
